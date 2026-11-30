@@ -1,0 +1,37 @@
+{
+  "schema_version": "LiveScheduleSnapshot/v1",
+  "scope": {
+    "account": "acct-synthetic",
+    "workbook": "wb-synthetic",
+    "project_id": "proj-synthetic-1"
+  },
+  "read_revision": "rev-1",
+  "evidence": {
+    "source": "gantt-grid",
+    "read_at": "2026-01-05T09:00:00Z",
+    "detail": "synthetic fixture"
+  },
+  "view": "gantt",
+  "coverage": {
+    "status": "partial",
+    "rows_rendered": 2,
+    "rows_expected": 4
+  },
+  "tasks": [
+    {
+      "task_id": "tsk-a1",
+      "title": "Edit lock",
+      "start": "2026-03-02",
+      "due": "2026-03-06",
+      "unscheduled": false
+    },
+    {
+      "task_id": "tsk-a2",
+      "title": "Colour grade",
+      "start": "2026-03-30",
+      "due": "2026-04-03",
+      "unscheduled": false
+    }
+  ],
+  "watched": []
+}

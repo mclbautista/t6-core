@@ -1,0 +1,114 @@
+{
+  "schema_version": "ApplyResult/v1",
+  "plan_id": "plan-synthetic-1",
+  "plan_version": 1,
+  "plan_digest": "0000000000000000000000000000000000000000000000000000000000000001",
+  "approval_ref": "approval-synthetic-1",
+  "run_id": "run-synthetic-1",
+  "stages": [
+    {
+      "stage": "edits",
+      "status": "incomplete"
+    },
+    {
+      "stage": "additions",
+      "status": "not_attempted"
+    }
+  ],
+  "outcomes": [
+    {
+      "operation_id": "op-edit-1",
+      "stage": "edits",
+      "status": "verified",
+      "target_id": "tsk-a1",
+      "accepted": {
+        "start": "2026-03-09",
+        "due": "2026-03-13"
+      },
+      "watched_effects": [
+        {
+          "task_id": "tsk-a2",
+          "kind": "dependency",
+          "start": "2026-04-06",
+          "due": "2026-04-10",
+          "within_scope": true
+        }
+      ],
+      "read_back_evidence": {
+        "read_revision": "rev-2",
+        "read_at": "2026-01-05T09:05:00Z",
+        "reloaded": true,
+        "in_sync": true
+      },
+      "reason": null
+    },
+    {
+      "operation_id": "op-edit-2",
+      "stage": "edits",
+      "status": "skipped_already_correct",
+      "target_id": "tsk-a2",
+      "accepted": {
+        "start": "2026-03-30",
+        "due": "2026-04-03"
+      },
+      "watched_effects": [],
+      "read_back_evidence": {
+        "read_revision": "rev-2",
+        "read_at": "2026-01-05T09:05:00Z",
+        "reloaded": true,
+        "in_sync": true
+      },
+      "reason": null
+    },
+    {
+      "operation_id": "op-edit-3",
+      "stage": "edits",
+      "status": "blocked",
+      "target_id": null,
+      "accepted": null,
+      "watched_effects": [],
+      "read_back_evidence": null,
+      "reason": "stale_expectation"
+    },
+    {
+      "operation_id": "op-edit-4",
+      "stage": "edits",
+      "status": "failed",
+      "target_id": null,
+      "accepted": null,
+      "watched_effects": [],
+      "read_back_evidence": null,
+      "reason": "verification_failed"
+    },
+    {
+      "operation_id": "op-edit-5",
+      "stage": "edits",
+      "status": "uncertain",
+      "target_id": null,
+      "accepted": null,
+      "watched_effects": [],
+      "read_back_evidence": null,
+      "reason": "uncertain_save"
+    },
+    {
+      "operation_id": "op-edit-6",
+      "stage": "edits",
+      "status": "not_attempted",
+      "target_id": null,
+      "accepted": null,
+      "watched_effects": [],
+      "read_back_evidence": null,
+      "reason": null
+    },
+    {
+      "operation_id": "op-add-1",
+      "stage": "additions",
+      "status": "not_attempted",
+      "target_id": null,
+      "accepted": null,
+      "watched_effects": [],
+      "read_back_evidence": null,
+      "reason": "gate_not_met"
+    }
+  ]
+}

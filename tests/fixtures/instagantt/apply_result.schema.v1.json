@@ -1,0 +1,314 @@
+{
+  "$defs": {
+    "DatePair": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "title": "Start",
+          "type": "string"
+        },
+        "due": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "title": "Due",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "due"
+      ],
+      "title": "DatePair",
+      "type": "object"
+    },
+    "Outcome": {
+      "additionalProperties": false,
+      "description": "One result, keyed by the plan's stable operation ID. `reason` is a code, never a command.",
+      "properties": {
+        "operation_id": {
+          "minLength": 1,
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "edits",
+            "additions"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "verified",
+            "skipped_already_correct",
+            "blocked",
+            "failed",
+            "not_attempted",
+            "uncertain"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "target_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Id"
+        },
+        "accepted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DatePair"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "watched_effects": {
+          "items": {
+            "$ref": "#/$defs/WatchedEffect"
+          },
+          "title": "Watched Effects",
+          "type": "array"
+        },
+        "read_back_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReadBackEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "stale_expectation",
+                "incomplete_coverage",
+                "approval_invalid",
+                "wrong_account",
+                "wrong_project",
+                "auth_expired",
+                "unexpected_cascade",
+                "verification_failed",
+                "not_in_sync",
+                "uncertain_save",
+                "disconnected",
+                "gate_not_met",
+                "expected_absence_failed",
+                "target_not_unique"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "operation_id",
+        "stage",
+        "status"
+      ],
+      "title": "Outcome",
+      "type": "object"
+    },
+    "ReadBackEvidence": {
+      "additionalProperties": false,
+      "description": "The read that confirmed an outcome. `reloaded` is true when the page was reloaded first.",
+      "properties": {
+        "read_revision": {
+          "minLength": 1,
+          "title": "Read Revision",
+          "type": "string"
+        },
+        "read_at": {
+          "format": "date-time",
+          "title": "Read At",
+          "type": "string"
+        },
+        "reloaded": {
+          "default": false,
+          "title": "Reloaded",
+          "type": "boolean"
+        },
+        "in_sync": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "In Sync"
+        }
+      },
+      "required": [
+        "read_revision",
+        "read_at"
+      ],
+      "title": "ReadBackEvidence",
+      "type": "object"
+    },
+    "StageResult": {
+      "additionalProperties": false,
+      "properties": {
+        "stage": {
+          "enum": [
+            "edits",
+            "additions"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "complete",
+            "incomplete",
+            "not_attempted"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "stage",
+        "status"
+      ],
+      "title": "StageResult",
+      "type": "object"
+    },
+    "WatchedEffect": {
+      "additionalProperties": false,
+      "description": "A dependency or rollup task seen after a write. `within_scope` is whether the plan authorized it.",
+      "properties": {
+        "task_id": {
+          "minLength": 1,
+          "title": "Task Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "dependency",
+            "rollup"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "due": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Due"
+        },
+        "within_scope": {
+          "title": "Within Scope",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "task_id",
+        "kind",
+        "within_scope"
+      ],
+      "title": "WatchedEffect",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Response of `apply`. Partial results are explicit: each outcome carries its own status.",
+  "properties": {
+    "schema_version": {
+      "const": "ApplyResult/v1",
+      "default": "ApplyResult/v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "plan_id": {
+      "minLength": 1,
+      "title": "Plan Id",
+      "type": "string"
+    },
+    "plan_version": {
+      "minimum": 1,
+      "title": "Plan Version",
+      "type": "integer"
+    },
+    "plan_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Plan Digest",
+      "type": "string"
+    },
+    "approval_ref": {
+      "minLength": 1,
+      "title": "Approval Ref",
+      "type": "string"
+    },
+    "run_id": {
+      "minLength": 1,
+      "title": "Run Id",
+      "type": "string"
+    },
+    "stages": {
+      "items": {
+        "$ref": "#/$defs/StageResult"
+      },
+      "title": "Stages",
+      "type": "array"
+    },
+    "outcomes": {
+      "items": {
+        "$ref": "#/$defs/Outcome"
+      },
+      "title": "Outcomes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "plan_id",
+    "plan_version",
+    "plan_digest",
+    "approval_ref",
+    "run_id",
+    "stages"
+  ],
+  "title": "ApplyResult",
+  "type": "object"
+}
