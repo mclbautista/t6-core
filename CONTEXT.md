@@ -709,6 +709,22 @@ Modelled in `t6.schedule`; layout in [schedule-monthly-calendar.md](docs/schedul
   two columns that make one weekday.
 - **Non-task**: availability ("NA:"), note or break text; never a Candidate.
 
+## Change plan
+
+Modelled in `t6.schedule_sync` (spec #695, ticket #814). Pure: no browser, network or model.
+
+- **ChangePlan**: `ChangePlan/v1`, the planner's output from a ScheduleSnapshot, a
+  live Instagantt read and a last-verified baseline: ordered `edits` and
+  `additions`, plus `noops`, `conflicts` and `held`. `plan_id` is stable for one
+  source tab and target, `plan_version` is the caller's counter, `plan_digest`
+  is sha256 of the plan without that field.
+- **Edit**: a date change to an existing task, safe because live equals the
+  baseline. It names `expected_live`, `proposed` and a `downstream_scope`.
+- **Addition**: a reviewed new task with an `expected_absence` check and a
+  `placement`. A candidate with no reviewed association is **held**, not added.
+- **Conflict**: source and live differ and live moved since the baseline. It has
+  no winner. A missing task or cell is never a deletion.
+
 ## Consumer contract
 
 The rules every app follows to use t6-core (scope, boundary, the API,

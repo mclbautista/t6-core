@@ -316,7 +316,11 @@ class WorkerDisconnected(Exception):
 
 
 PlanPayload = Mapping[str, Any]
-"""The approved `ChangePlan/v1` as plain JSON values. Its model lands with #814."""
+"""The approved `ChangePlan/v1` as plain JSON values; parse it with `t6.schedule_sync.plan.parse_change_plan`.
+
+The model cannot be named here: `t6.schedule_sync.plan` imports this module, so importing it back would be a cycle
+(import-linter forbids it). Its `plan_id`, `plan_version` and `plan_digest` are the `ApplyResult` fields of the same names.
+"""
 
 
 class ScheduleWorker(Protocol):
