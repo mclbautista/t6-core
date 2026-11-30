@@ -306,9 +306,9 @@ class WorkerTests(unittest.TestCase):
             worker.read(other)
         self.assertEqual(ctx.exception.code, "wrong_project")
 
-    def test_apply_is_not_built_yet(self) -> None:
-        with self.assertRaises(NotImplementedError):
-            BrowserScheduleWorker(grid(1)).apply({})
+    def test_a_worker_built_to_read_cannot_apply(self) -> None:
+        with self.assertRaises(RuntimeError):
+            BrowserScheduleWorker(grid(1)).apply({}, "approval-1")
 
 
 if __name__ == "__main__":

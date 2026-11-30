@@ -724,6 +724,10 @@ Modelled in `t6.schedule_sync` (spec #695, ticket #814). Pure: no browser, netwo
   `placement`. A candidate with no reviewed association is **held**, not added.
 - **Conflict**: source and live differ and live moved since the baseline. It has
   no winner. A missing task or cell is never a deletion.
+- **Apply (edits stage)**: the worker acts on a ChangePlan's `edits`, one at a
+  time, each on a fresh read. An outcome is `verified` only after a reloaded
+  read-back; only confirmed outcomes are checkpointed. See
+  [docs/instagantt-apply-edits.md](docs/instagantt-apply-edits.md).
 
 ## Consumer contract
 

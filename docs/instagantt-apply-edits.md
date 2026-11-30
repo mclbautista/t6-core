@@ -1,0 +1,65 @@
+# Instagantt apply: the edits stage
+
+Spec: #696, ticket #822. Code: `t6.instagantt.apply` (logic), `t6.instagantt.worker` (`BrowserScheduleWorker.apply`),
+`t6.instagantt.checkpoint` (confirmed outcomes and the writer lock), `t6.instagantt.aside` (the real driver).
+`apply(plan, approval_ref)` takes a `ChangePlan/v1` and returns `ApplyResult/v1`. Only `edits` run. Additions come back
+`not_attempted` (#823). `noops`, `conflicts` and `held` are never executed and get no outcome.
+
+## Per edit
+
+Each edit starts from a fresh full read, so an earlier edit's cascade is seen by the next one.
+
+1. Read the grid (account, workbook, project, complete coverage) and require `In Sync`.
+2. The target and every `downstream_scope` task are in the read.
+3. The target already shows the proposed pair: `skipped_already_correct`, zero writes.
+4. The target shows `expected_live` and each scope task shows its `expected_live`, else `blocked` `stale_expectation`.
+5. Everything that moves with the target (dependents, transitively; the children of a rollup parent) is in `downstream_scope`, else `blocked` `unexpected_cascade`.
+6. Choose Start (a draft), check the Due picker belongs to this task, check the saved dates under it did not change, choose Due.
+7. Cancel any picker left open, wait for `In Sync`, reload, wait again, read the whole grid.
+8. Verify: same task IDs and titles; no task outside the scope moved; both endpoints equal the proposal; scope tasks still dated.
+
+| Status | Meaning |
+| --- | --- |
+| `verified` | Step 8 passed. Evidence: accepted pair, watched effects (each with `within_scope`), reloaded read, `In Sync`. |
+| `skipped_already_correct` | Step 3. |
+| `blocked` | Nothing was written (steps 1-5, approval, writer allowlist). |
+| `failed` | The write ran and the read-back shows the target still at `expected_live`. |
+| `uncertain` | The write may have landed or been disturbed: disconnect, teammate edit under the picker or after the commit, a third value, an unauthorized cascade, a renamed or missing task, not `In Sync`, an unreadable read-back. |
+| `not_attempted` | Not tried because the run stopped. |
+
+No blind retry and no rollback: an edit is tried once per run. A disconnect or a sync that does not settle stops the run
+(the remaining edits are `not_attempted`). Every other stop ends only that edit; later edits go on if their own
+preconditions hold. Only `verified` and `skipped_already_correct` are checkpointed.
+
+## Guards outside the plan
+
+- Approval: `ApprovalCheck.is_valid(approval_ref, plan)` (the #816 contract). Not valid: every edit `blocked` `approval_invalid`, the page is not touched.
+- Writer allowlist: the worker writes only to project IDs it was built with (none by default). For #696 that is the QA project `gS7oSXLixstHMZZNmHTv`. Any other project: `blocked` `wrong_project`.
+- One writer per project: a `flock` on `<store>/<project_id>.lock`. A second apply raises `WriterBusy` before it touches the page. The lock dies with the process.
+
+## Races that cannot be excluded
+
+The page has no revision and no compare-and-set. These cannot be ruled out; each ends `uncertain` or is caught at read-back, never `verified` on trust:
+
+- A teammate edits the target between the last read and our Start selection. Caught only if the saved dates show under the open picker (the driver may not be able to read them; then step 8 decides). If they land on the same pair we proposed, we cannot tell, and the result is `verified` with their value: the end state is what the plan asked for.
+- A teammate edit at the moment of the Due selection: our pair wins, theirs is lost. Not detectable.
+- A teammate edit after the commit and before the read-back: a third value, so `uncertain`. If it equals our proposal, `verified`.
+- A teammate moves a task outside the scope during the sequence: seen as an unexpected cascade, `uncertain`, although we did not cause it.
+- The save is accepted by the page but dropped by the server: caught by the reload, `failed`.
+- A cascade through a link the grid does not show (a dependency cell the read cannot see) is found only after the write, as an unexpected cascade. It is not undone.
+- `In Sync` appears before the complete view renders after a reload: the read-back waits for settled rows and compares whole-grid state, but a label that lies cannot be excluded.
+- The simulated teammate in the QA runs is the same browser profile (#812: the Team plan upgrade was declined), so these races are tested on the fake only.
+
+## Checkpoint file
+
+`<store>/<project_id>.jsonl`, one line per confirmed outcome (`ApplyCheckpoint/v1`, see `t6.instagantt.checkpoint`). Readers skip
+kinds they do not know. #823 adds `kind: "attempt"` lines written before a submit. A failed checkpoint write raises `OSError`
+out of `apply` after the page write was verified: the run stops loudly rather than report a verified edit the store lacks.
+Re-running the same plan then finds the target at the proposed pair and skips it.
+
+## What the live run still needs
+
+The Aside Browser profile for the QA account was not connected, so nothing here ran live. Unverified in `t6.instagantt.aside`:
+the read selectors (see `qa-project-dom.md` in the #696 notes), the date picker's DOM (`PICKER`), how to tell a Start picker from a Due picker,
+the `In Sync` label, `page.keyboard.press` and `page.reload` in `aside repl`. Each unknown makes the step refuse, never guess.
+Smoke test: `tests/test_instagantt_edit_smoke.py`, skipped unless `T6_INSTAGANTT_LIVE_WRITE_SMOKE=1`.
