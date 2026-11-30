@@ -728,6 +728,13 @@ Modelled in `t6.schedule_sync` (spec #695, ticket #814). Pure: no browser, netwo
   time, each on a fresh read. An outcome is `verified` only after a reloaded
   read-back; only confirmed outcomes are checkpointed. See
   [docs/instagantt-apply-edits.md](docs/instagantt-apply-edits.md).
+- **Reconcile** (#824): after an ambiguous or interrupted apply, the worker
+  reloads and re-reads, then decides each open **attempt** from the live state
+  and the durable attempt record: `verified` (landed, with evidence),
+  `not_attempted` (did not land, safe to re-plan) or `uncertain` (stays open).
+  It never writes to the page and never advances a baseline; the caller reads
+  the verified results. **Replay** of a plan whose operations are all
+  confirmed makes zero writes and creates nothing twice.
 
 ## Consumer contract
 

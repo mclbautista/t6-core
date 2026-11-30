@@ -38,8 +38,14 @@ Additions stage (#823). It runs inside the same writer lock, after the edits, an
 stop, and every edit `verified` or `skipped_already_correct`. Otherwise every addition is `not_attempted`
 `gate_not_met` and nothing is created. Then, one addition at a time in plan order, each on a fresh read:
 
+0. A torn or damaged checkpoint line: `blocked` `checkpoint_failed`, before any read or write (it could be this
+   operation's record). A placement the driver cannot do (`supports_placement`): `blocked` `unsupported_placement`,
+   before any attempt line.
 1. An `attempt` line for this operation ID with no outcome line after it (`unresolved_attempts`) means an earlier
    submit may have landed: `uncertain` `uncertain_save`, nothing is submitted. Reconcile (#824) decides it.
+   Replay (#824): a confirmed outcome line for this operation (apply or reconcile), with no attempt after it, creates
+   nothing. The addition is `verified` again from a fresh read only if the checkpointed task ID is still on the page
+   with the accepted dates and the planned title; otherwise `blocked` `stale_expectation`. Never by title alone.
 2. Fresh read (login, account, project, complete coverage, `In Sync`), the placement task exists, and no task in
    the project has the title (case and spacing ignored): else `blocked` (`expected_absence_failed` for a same-title
    task). The whole project is checked, not only the placement: a duplicate elsewhere also blocks.
@@ -67,7 +73,7 @@ from datetime import datetime, timezone
 from typing import Final, Protocol
 
 from t6.instagantt.browser import BrowserUnavailable, ScheduleBrowser, WriteNotPossible
-from t6.instagantt.checkpoint import CheckpointStore
+from t6.instagantt.checkpoint import Checkpoint, CheckpointStore
 from t6.instagantt.live import (
     ApplyResult,
     DatePair,
@@ -80,6 +86,7 @@ from t6.instagantt.live import (
     RefusalCode,
     StageResult,
     StageStatus,
+    TargetScope,
     Task,
     Watched,
     WatchedEffect,
@@ -90,7 +97,7 @@ from t6.schedule_sync.plan import Addition, ChangePlan, Edit, parse_change_plan
 
 SYNC_ATTEMPTS: Final = 5
 
-_REFUSAL_REASON: Final[dict[RefusalCode, OutcomeReason]] = {
+REFUSAL_REASON: Final[dict[RefusalCode, OutcomeReason]] = {
     "auth_expired": "auth_expired",
     "wrong_account": "wrong_account",
     "wrong_project": "wrong_project",
@@ -145,6 +152,28 @@ def _closure(watched: list[Watched], target_id: str) -> list[Watched]:
                     seen.add(w.task_id)
                     queue.append(w.task_id)
     return out
+
+
+def wait_in_sync(browser: ScheduleBrowser, sync_attempts: int) -> int | None:
+    """Poll the sync label. Return how many waits it took, or None if it never reached `In Sync`."""
+    for waits in range(sync_attempts + 1):
+        if browser.sync_state() == "in_sync":
+            return waits
+        if waits < sync_attempts:
+            browser.settle()
+    return None
+
+
+def fresh_read(browser: ScheduleBrowser, scope: TargetScope, clock: Callable[[], datetime], sync_attempts: int) -> LiveScheduleSnapshot:
+    """The whole grid, read while the page shows `In Sync` (login, account, project and coverage are checked by
+    `read_snapshot`). Raises `WorkerRefusal`, `BrowserUnavailable` or `NotInSync`."""
+    snapshot = read_snapshot(browser, scope, clock=clock)
+    waited = wait_in_sync(browser, sync_attempts)
+    if waited is None:
+        raise NotInSync
+    if waited:  # the page was still saving: what it showed may have been old
+        snapshot = read_snapshot(browser, scope, clock=clock)
+    return snapshot
 
 
 class _Run:
@@ -207,11 +236,11 @@ class _Run:
         try:
             before = self._fresh_read()
         except WorkerRefusal as refusal:
-            return _outcome(edit, "blocked", _REFUSAL_REASON[refusal.code])
+            return _outcome(edit, "blocked", REFUSAL_REASON[refusal.code])
         except BrowserUnavailable:
             self.halted = True
             return _outcome(edit, "blocked", "disconnected")
-        except _NotInSync:
+        except NotInSync:
             return _outcome(edit, "blocked", "not_in_sync")
 
         decision = self._precheck(edit, before)
@@ -220,22 +249,10 @@ class _Run:
         return self._write_and_verify(edit, before)
 
     def _fresh_read(self) -> LiveScheduleSnapshot:
-        snapshot = read_snapshot(self.browser, self.plan.scope, clock=self.clock)
-        waited = self._wait_in_sync()
-        if waited is None:
-            raise _NotInSync
-        if waited:  # the page was still saving: what it showed may have been old
-            snapshot = read_snapshot(self.browser, self.plan.scope, clock=self.clock)
-        return snapshot
+        return fresh_read(self.browser, self.plan.scope, self.clock, self.sync_attempts)
 
     def _wait_in_sync(self) -> int | None:
-        """Poll the sync label. Return how many waits it took, or None if it never reached `In Sync`."""
-        for waits in range(self.sync_attempts + 1):
-            if self.browser.sync_state() == "in_sync":
-                return waits
-            if waits < self.sync_attempts:
-                self.browser.settle()
-        return None
+        return wait_in_sync(self.browser, self.sync_attempts)
 
     def _precheck(self, edit: Edit, snapshot: LiveScheduleSnapshot) -> Outcome | None:
         """A blocked or skipped outcome, or None when the edit may be written."""
@@ -339,7 +356,7 @@ class _Run:
             return stop("uncertain", "verification_failed")
         except WorkerRefusal as refusal:
             self.halted = refusal.code != "grid_incomplete"
-            return stop("uncertain", _REFUSAL_REASON[refusal.code])
+            return stop("uncertain", REFUSAL_REASON[refusal.code])
         if not after.usable_for_apply:
             return stop("uncertain", "incomplete_coverage")
         try:
@@ -410,31 +427,41 @@ class _Run:
         return outcomes
 
     def _add(self, add: Addition) -> Outcome:
+        project = self.plan.scope.project_id
         try:
-            if any(a.operation_id == add.operation_id for a in self.store.unresolved_attempts(self.plan.scope.project_id)):
+            if self.store.damaged_lines(project):
+                return _add_outcome(add, "blocked", "checkpoint_failed")  # a torn or damaged line could be this operation's record
+            if any(a.operation_id == add.operation_id for a in self.store.unresolved_attempts(project)):
                 return _add_outcome(add, "uncertain", "uncertain_save")  # may have landed: never submit it again
+            confirmed = self.store.verified_outcome(project, add.operation_id)
         except OSError:
             return _add_outcome(add, "blocked", "checkpoint_failed")  # cannot prove there was no earlier attempt
+        after_id = add.placement.after_task_id
+        if confirmed is None and not self.browser.supports_placement(after_id):
+            return _add_outcome(add, "blocked", "unsupported_placement")  # refused before any attempt line exists
         try:
             before = self._fresh_read()
         except WorkerRefusal as refusal:
-            return _add_outcome(add, "blocked", _REFUSAL_REASON[refusal.code])
+            return _add_outcome(add, "blocked", REFUSAL_REASON[refusal.code])
         except BrowserUnavailable:
             self.halted = True
             return _add_outcome(add, "blocked", "disconnected")
-        except _NotInSync:
+        except NotInSync:
             return _add_outcome(add, "blocked", "not_in_sync")
 
+        if not before.usable_for_apply:
+            return _add_outcome(add, "blocked", "incomplete_coverage")
+        if confirmed is not None:
+            return self._replayed(add, confirmed, before)
         ids = {t.task_id for t in before.tasks}
-        after_id = add.placement.after_task_id
-        if not before.usable_for_apply or (after_id is not None and after_id not in ids):
+        if after_id is not None and after_id not in ids:
             return _add_outcome(add, "blocked", "incomplete_coverage")
         if any(_same_title(t.title, add.title) for t in before.tasks):
             return _add_outcome(add, "blocked", "expected_absence_failed")
 
         try:
             self.store.record_attempt(
-                project_id=self.plan.scope.project_id,
+                project_id=project,
                 run_id=self.run_id,
                 plan_id=self.plan.plan_id,
                 plan_version=self.plan.plan_version,
@@ -443,6 +470,8 @@ class _Run:
                 stage="additions",
                 title=add.title,
                 proposed=add.proposed,
+                after_task_id=after_id,
+                known_task_ids=[t.task_id for t in before.tasks],
             )
         except OSError:
             return _add_outcome(add, "blocked", "checkpoint_failed")  # no durable intent, so no submit
@@ -456,6 +485,29 @@ class _Run:
             self.halted = True
             return _add_outcome(add, "uncertain", "disconnected")
         return after if isinstance(after, Outcome) else self._judge_creation(add, before, after)
+
+    def _replayed(self, add: Addition, confirmed: Checkpoint, snapshot: LiveScheduleSnapshot) -> Outcome:
+        """An addition an earlier run (or reconcile) confirmed. Nothing is created: it is verified again only if the
+        checkpointed task ID is still on the page with the accepted dates and the planned title, and the plan still
+        asks for those dates. Never matched by title alone; if the task is gone or changed, nothing is created either."""
+        target = next((t for t in snapshot.tasks if t.task_id == confirmed.target_id), None)
+        if (
+            target is None
+            or confirmed.accepted != add.proposed
+            or _pair(target) != confirmed.accepted
+            or not _same_title(target.title, add.title)
+        ):
+            return _add_outcome(add, "blocked", "stale_expectation")
+        return Outcome(
+            operation_id=add.operation_id,
+            stage="additions",
+            status="verified",
+            target_id=target.task_id,
+            accepted=confirmed.accepted,
+            read_back_evidence=ReadBackEvidence(
+                read_revision=snapshot.read_revision, read_at=snapshot.evidence.read_at, reloaded=False, in_sync=True
+            ),
+        )
 
     def _judge_creation(self, add: Addition, before: LiveScheduleSnapshot, after: LiveScheduleSnapshot) -> Outcome:
         old = {t.task_id: t for t in before.tasks}
@@ -488,7 +540,7 @@ class _Run:
         )
 
 
-class _NotInSync(Exception):
+class NotInSync(Exception):
     pass
 
 

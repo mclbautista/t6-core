@@ -81,11 +81,12 @@ def make_plan(
     noops: list[Noop] | None = None,
     conflicts: list[Conflict] | None = None,
     held: list[Held] | None = None,
+    plan_version: int = 1,
 ) -> dict[str, Any]:
     additions, noops, conflicts, held = additions or [], noops or [], conflicts or [], held or []
     fields: dict[str, Any] = {
         "plan_id": "plan-0123456789abcdef",
-        "plan_version": 1,
+        "plan_version": plan_version,
         "scope": scope,
         "references": References(
             source=SourceRef(document_id="doc", tab_id="tab"),

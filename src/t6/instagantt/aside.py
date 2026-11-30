@@ -386,6 +386,9 @@ class AsideBrowser:
     def reload(self) -> None:
         self._run_json(_repl(self._project_id, "await page.reload(); await sleep(1500); return {};"))
 
+    def supports_placement(self, after_task_id: str | None) -> bool:
+        return after_task_id is None  # a row after another task is not supported until the live page shows how
+
     def create_task(self, operation_id: str, title: str, start: str, due: str, after_task_id: str | None) -> None:
         """Create the task at the end of the project, then give it its dates with the edit picker steps.
 

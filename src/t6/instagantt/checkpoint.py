@@ -17,8 +17,14 @@ operation, with the intended values: `stage`, `operation_id`, `run_id`, `plan_id
 `proposed`, `recorded_at`. The edits stage writes one per edit; the additions stage (#823) writes one per creation
 (`stage: "additions"`, `target_task_id` and `expected_live` null, `title` set) before it submits. An attempt with no
 later outcome line for the same `operation_id` means the operation may or may not have landed (`unresolved_attempts`):
-the additions stage never submits it again and #824 reconciles from it. A created task's ID is only in the outcome line
+the additions stage never submits it again and #824 reconciles from it. A creation's attempt also carries
+`after_task_id` (the planned placement) and `known_task_ids` (every task on the page when the attempt was written):
+reconcile proves a created task only among tasks not in that list. A created task's ID is only in the outcome line
 (`target_id`). Readers skip kinds they do not know.
+
+A `resolution` line (`kind: "resolution"`, `status: "not_landed"`) closes an open attempt that reconcile (#824) proved
+did not land; it is not an outcome and `confirmed` never counts it. A reconcile that proves an operation landed writes
+an ordinary `outcome` line (`resolved_by` names the reconcile run; `run_id` and `plan_digest` stay those of the attempt).
 
 A crash can leave a torn last line (no trailing newline). Readers ignore it and report it (`torn_tail`,
 `damaged_lines`) so reconcile can see it; the next `record` starts on a fresh line. An unparseable line
@@ -69,6 +75,7 @@ class Checkpoint(BaseModel):
     accepted: DatePair
     read_revision: str = Field(min_length=1)
     recorded_at: AwareDatetime
+    resolved_by: str | None = None  # the reconcile run that proved it, when it was not the apply run itself
 
 
 class Attempt(BaseModel):
@@ -88,6 +95,26 @@ class Attempt(BaseModel):
     title: str | None = None
     expected_live: DatePair | None = None
     proposed: DatePair
+    after_task_id: str | None = None  # creations: the planned placement (None: end of project, or not recorded)
+    known_task_ids: list[str] | None = None  # creations: the task IDs on the page before the attempt (None: not recorded)
+    recorded_at: AwareDatetime
+
+
+class Resolution(BaseModel):
+    """An open attempt that reconcile proved did not land. Closes the attempt; it is not an outcome."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal["ApplyCheckpoint/v1"] = SCHEMA_VERSION
+    kind: Literal["resolution"] = "resolution"
+    status: Literal["not_landed"] = "not_landed"
+    run_id: str = Field(min_length=1)  # the run of the attempt it closes
+    plan_id: str = Field(min_length=1)
+    plan_version: int = Field(ge=1)
+    plan_digest: Digest
+    operation_id: str = Field(min_length=1)
+    stage: Stage
+    resolved_by: str = Field(min_length=1)
     recorded_at: AwareDatetime
 
 
@@ -98,7 +125,18 @@ class CheckpointStore:
     def __init__(self, directory: Path) -> None:
         self._dir = Path(directory)
 
-    def record(self, *, run_id: str, plan_id: str, plan_version: int, plan_digest: str, approval_ref: str, project_id: str, outcome: Outcome) -> Checkpoint:
+    def record(
+        self,
+        *,
+        run_id: str,
+        plan_id: str,
+        plan_version: int,
+        plan_digest: str,
+        approval_ref: str,
+        project_id: str,
+        outcome: Outcome,
+        resolved_by: str | None = None,
+    ) -> Checkpoint:
         """Append one confirmed outcome and fsync. Raises ValueError for any other status, OSError if the write fails."""
         status = outcome.status
         if status != "verified" and status != "skipped_already_correct":
@@ -117,9 +155,25 @@ class CheckpointStore:
             accepted=outcome.accepted,
             read_revision=outcome.read_back_evidence.read_revision,
             recorded_at=datetime.now(timezone.utc),
+            resolved_by=resolved_by,
         )
         self._append(project_id, checkpoint.model_dump(mode="json"))
         return checkpoint
+
+    def record_resolution(self, *, project_id: str, attempt: Attempt, resolved_by: str) -> Resolution:
+        """Close an open attempt as not landed and fsync. OSError if it cannot be written."""
+        resolution = Resolution(
+            run_id=attempt.run_id,
+            plan_id=attempt.plan_id,
+            plan_version=attempt.plan_version,
+            plan_digest=attempt.plan_digest,
+            operation_id=attempt.operation_id,
+            stage=attempt.stage,
+            resolved_by=resolved_by,
+            recorded_at=datetime.now(timezone.utc),
+        )
+        self._append(project_id, resolution.model_dump(mode="json"))
+        return resolution
 
     def record_attempt(
         self,
@@ -135,6 +189,8 @@ class CheckpointStore:
         target_task_id: str | None = None,
         title: str | None = None,
         expected_live: DatePair | None = None,
+        after_task_id: str | None = None,
+        known_task_ids: list[str] | None = None,
     ) -> Attempt:
         """Append the intent of an operation and fsync, before its first page step. OSError if it cannot be written."""
         attempt = Attempt(
@@ -148,6 +204,8 @@ class CheckpointStore:
             title=title,
             expected_live=expected_live,
             proposed=proposed,
+            after_task_id=after_task_id,
+            known_task_ids=known_task_ids,
             recorded_at=datetime.now(timezone.utc),
         )
         self._append(project_id, attempt.model_dump(mode="json"))
@@ -175,9 +233,23 @@ class CheckpointStore:
             if kind == "attempt":
                 attempt = Attempt.model_validate(data)
                 open_by_op[attempt.operation_id] = attempt
-            elif kind == "outcome":
+            elif kind in ("outcome", "resolution"):
                 open_by_op.pop(data["operation_id"], None)
         return list(open_by_op.values())
+
+    def verified_outcome(self, project_id: str, operation_id: str) -> Checkpoint | None:
+        """The latest confirmed outcome of this operation, if no attempt or resolution came after it. A new attempt
+        means the operation was tried again, so an older confirmation no longer stands for it."""
+        found: Checkpoint | None = None
+        for data in self._scan(project_id)[0]:
+            if data.get("operation_id") != operation_id:
+                continue
+            kind = data.get("kind", "outcome")
+            if kind == "outcome":
+                found = Checkpoint.model_validate(data)
+            elif kind in ("attempt", "resolution"):
+                found = None
+        return found
 
     def confirmed(self, project_id: str, plan_digest: str) -> list[Checkpoint]:
         return [c for c in self.read(project_id) if c.plan_digest == plan_digest]
@@ -237,8 +309,13 @@ class CheckpointStore:
                 data = json.loads(line)
                 if not isinstance(data, dict):
                     raise ValueError
-                if data.get("kind", "outcome") in ("outcome", "attempt"):
-                    (Attempt if data.get("kind") == "attempt" else Checkpoint).model_validate(data)
+                kind = data.get("kind", "outcome")
+                if kind == "attempt":
+                    Attempt.model_validate(data)
+                elif kind == "resolution":
+                    Resolution.model_validate(data)
+                elif kind == "outcome":
+                    Checkpoint.model_validate(data)
             except ValueError:  # JSONDecodeError and pydantic's ValidationError
                 damaged.append(number)
                 continue

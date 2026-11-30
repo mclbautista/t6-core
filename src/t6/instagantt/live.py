@@ -51,6 +51,7 @@ OutcomeReason = Literal[
     "expected_absence_failed",
     "target_not_unique",
     "checkpoint_failed",
+    "unsupported_placement",
 ]
 RefusalCode = Literal["wrong_account", "wrong_project", "auth_expired", "grid_incomplete", "stale_target"]
 

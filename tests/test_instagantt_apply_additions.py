@@ -185,9 +185,50 @@ class ExpectedAbsenceTests(AdditionsTestCase):
         self.apply(plan)
         self.restart()
         result = self.apply(plan)
-        self.assertEqual(self.addition(result).reason, "expected_absence_failed")
+        out = self.addition(result)
+        self.assertEqual((out.status, out.target_id), ("verified", "new-1"))  # from the checkpointed ID, still on the page (#824)
         self.assertEqual(len(self.fake.creates), 1)
         self.assertEqual(len(self.fake.snapshot()), 9)
+
+    def test_an_unsupported_placement_is_blocked_before_any_attempt_is_written(self) -> None:
+        self.fake.unsupported_placement()
+        result = self.apply(plan_of([add(after="tsk-c"), add("Later", op=OP2)]))
+        out = self.addition(result)
+        self.assertEqual((out.status, out.reason), ("blocked", "unsupported_placement"))
+        self.assertEqual(self.addition(result, OP2).status, "not_attempted")
+        self.assertEqual(self.store.attempts(SCOPE.project_id), [])  # no open attempt left behind
+        self.assertEqual(self.store.unresolved_attempts(SCOPE.project_id), [])
+        self.assertNoCreate()
+
+    def test_a_supported_end_of_project_placement_is_unaffected(self) -> None:
+        self.fake.unsupported_placement()
+        self.assertEqual(self.addition(self.apply(plan_of([add()]))).status, "verified")
+
+    def test_a_damaged_checkpoint_line_blocks_the_additions_before_any_write(self) -> None:
+        path = self.store._dir / f"{SCOPE.project_id}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"{garbled\n")
+        result = self.apply(plan_of([add(), add("Two", op=OP2)]))
+        out = self.addition(result)
+        self.assertEqual((out.status, out.reason), ("blocked", "checkpoint_failed"))
+        self.assertEqual(self.addition(result, OP2).status, "not_attempted")
+        self.assertNoCreate()
+        self.assertEqual(self.store.attempts(SCOPE.project_id), [])
+
+    def test_a_torn_checkpoint_tail_blocks_the_additions_too(self) -> None:
+        path = self.store._dir / f"{SCOPE.project_id}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'{"kind":"attempt"')
+        out = self.addition(self.apply(plan_of([add()])))
+        self.assertEqual((out.status, out.reason), ("blocked", "checkpoint_failed"))
+        self.assertNoCreate()
+
+    def test_the_attempt_line_records_the_placement_and_the_tasks_present_before(self) -> None:
+        self.fake.create_timeout(landed=False)
+        self.apply(plan_of([add(after="tsk-c")]))
+        (attempt,) = self.store.attempts(SCOPE.project_id)
+        self.assertEqual(attempt.after_task_id, "tsk-c")
+        self.assertEqual(attempt.known_task_ids, ["tsk-a", "tsk-b", "tsk-c", "tsk-d", "tsk-e", "tsk-p", "tsk-k1", "tsk-k2"])
 
     def test_a_missing_placement_task_blocks_before_any_attempt(self) -> None:
         result = self.apply(plan_of([add(after="tsk-gone")]))

@@ -2,8 +2,7 @@
 
 Spec: #696, ticket #822. Code: `t6.instagantt.apply` (logic), `t6.instagantt.worker` (`BrowserScheduleWorker.apply`),
 `t6.instagantt.checkpoint` (confirmed outcomes and the writer lock), `t6.instagantt.aside` (the real driver).
-`apply(plan, approval_ref)` takes a `ChangePlan/v1` and returns `ApplyResult/v1`. Only `edits` run. Additions come back
-`not_attempted` (#823). `noops`, `conflicts` and `held` are never executed and get no outcome.
+`apply(plan, approval_ref)` takes a `ChangePlan/v1` and returns `ApplyResult/v1`. Only `edits` run here; additions are below (#823). `noops`, `conflicts` and `held` are never executed and get no outcome.
 
 ## Per edit
 
@@ -82,6 +81,45 @@ One addition at a time, in plan order, each on a fresh read:
 
 Any outcome that is not `verified` (blocked included) stops the stage; the additions not yet tried are `not_attempted` with no reason. No rollback and no delete exist: a created task that ends `uncertain` stays on the page for reconcile.
 
-Not covered, by design: a torn or damaged `attempt` line cannot be tied to an operation (the file does not say which). `unresolved_attempts` does not count it; callers that care check `torn_tail` / `damaged_lines`.
+A torn or damaged line cannot be tied to an operation (the file does not say which). `unresolved_attempts` does not count it, so the additions stage fails closed instead (#824): any damaged or torn line in the project's file makes every addition `blocked` `checkpoint_failed` before any read or write, and reconcile refuses to resolve (see below). The file is repaired by hand: look at the listed lines (`CheckpointStore.damaged_lines`), decide what they were, and remove or fix them. There is no automatic way out, by design.
+
+Placement the driver cannot do (`ScheduleBrowser.supports_placement(after_task_id)` is False; today `after_task` in the Aside driver) is `blocked` `unsupported_placement` BEFORE the attempt line is written, so no open attempt is left behind.
 
 Unverified live (all in `t6.instagantt.aside`): the create control, the new row's DOM, how a row is placed after another task (not supported: `WriteNotPossible`), and whether a new task can be dated with the same picker steps as an edit (a task with no dates may take both endpoints from one Start selection). Smoke test `tests/test_instagantt_add_smoke.py`, skipped unless `T6_INSTAGANTT_LIVE_ADD_SMOKE=1`; it leaves one `QA Smoke Add ...` task behind because the worker cannot delete.
+
+## Reconcile and replay (#824)
+
+Code: `t6.instagantt.reconcile` (`reconcile(...)`, `BrowserScheduleWorker.reconcile(scope)`), `CheckpointStore.verified_outcome`, `record_resolution`.
+
+Reconcile decides every open attempt (an `attempt` line with no later `outcome` or `resolution` line) from a fresh read. It reloads the page, reads the whole grid, requires `In Sync`, and never writes to the page. It holds the project's writer lock (`WriterBusy` when an apply is running) and writes only its own decisions to the checkpoint file.
+
+| Result for the attempt | Meaning | Durable record |
+| --- | --- | --- |
+| `verified` | It landed, with read-back evidence (and `target_id` for an addition). | An ordinary `outcome` line, `run_id` and `plan_digest` of the attempt, `resolved_by` = the reconcile run. |
+| `not_attempted` (no reason) | It did not land. The page is as before. Safe to re-plan and apply again with a new approval. | A `resolution` line (`not_landed`). It closes the attempt. |
+| `uncertain` | Still open. The reason says why. | Nothing. |
+
+Edits: target shows the proposed pair -> `verified`. Still shows `expected_live` -> `not_attempted`. Any other value, or the task is gone -> `uncertain` `verification_failed`.
+
+Additions are never decided by title alone. A candidate is a task on the page now that was not there before the attempt (`known_task_ids` on the attempt line) and that no confirmed outcome already claims. Exactly one candidate with the title, the planned dates and the planned place (end of project: no earlier-known task after it; or right after the placement task) -> `verified` with its `target_id`. No candidate with the title and none with the planned dates -> `not_attempted`. Two or more with the title -> `uncertain` `target_not_unique`. One with the title but other dates or place, or the planned dates under another title -> `uncertain` `verification_failed`. An attempt written before #824 has no `known_task_ids` -> `uncertain` `uncertain_save`.
+
+Nothing is decided, and the result says so, when: the checkpoint file has a torn or damaged line (`checkpoint_damaged`, `damaged_lines`, `torn_tail`; every open attempt `uncertain` `checkpoint_failed`, page untouched); the read is refused or does not settle (`auth_expired`, `wrong_account`, `wrong_project`, `incomplete_coverage`, `not_in_sync`); or the browser is gone (`disconnected`). A decision the store cannot write is `uncertain` `checkpoint_failed`, never reported as decided.
+
+Baseline advance is the caller's decision (#818). The worker only reports. `ReconcileResult.verified(plan_digest=..., run_id=...)` lists what reconcile confirmed; `ApplyResult` and `CheckpointStore.confirmed(project_id, plan_digest)` carry the rest. A partial result is explicit: each outcome has its own status, and the gate keeps additions `not_attempted` `gate_not_met` while an edit is not verified or skipped.
+
+### Replay
+
+Applying a plan again re-reads before each operation and acts only on what is not confirmed.
+
+- Edit already showing the proposed pair: `skipped_already_correct`, zero writes (as in #822).
+- Addition with a confirmed outcome line (by this run's apply or by reconcile) for the same operation ID, no attempt after it: verified again, zero creates, only if the checkpointed `target_id` is still on the page with the accepted dates and the planned title, and the plan still asks for those dates. The evidence says `reloaded: false`: the page was read now, nothing was written now. If the task is gone or changed: `blocked` `stale_expectation`, and still nothing is created. A same-title task with no checkpoint is never taken as ours (`expected_absence_failed`).
+- An operation reconcile resolved as `not_attempted` is tried normally again, under a fresh approval.
+- A revised plan version (new digest, same operation IDs) replays the same way. The checkpoint is matched by operation ID and accepted values, not by digest.
+
+### Known limit
+
+The page cannot tie a row to an operation ID. If our create silently did nothing (the submit returned and no row appeared), and a teammate then adds exactly one task with the same title, the same dates and the same place, reconcile (and the read-back of a later attempt) reads it as ours and reports `verified` with that task's ID. The checks that narrow this: the task must be new since the attempt, unclaimed by another operation, and unique. They cannot remove it. The cost is a wrong `verified` for a task someone else made; nothing is created or deleted because of it.
+
+### Live
+
+The Aside profile for the QA account was not connected, so reconcile has not run live. The #824 live smoke (force a reload mid-sequence in the QA project `gS7oSXLixstHMZZNmHTv`, then reconcile) is pending and needs the #822 and #823 live smoke tests to pass first.

@@ -109,7 +109,8 @@
                 "gate_not_met",
                 "expected_absence_failed",
                 "target_not_unique",
-                "checkpoint_failed"
+                "checkpoint_failed",
+                "unsupported_placement"
               ],
               "type": "string"
             },

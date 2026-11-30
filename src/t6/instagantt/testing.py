@@ -260,6 +260,11 @@ class FakeBrowser:
         fake.create_misplaced()                 # the new row lands at the end whatever the placement
         fake.create_with_dates(start, due)      # the page saves other dates than the ones submitted
         fake.drop_create_on_reload()            # the creation shows in the page but reload brings it back gone
+        fake.unsupported_placement()            # the driver cannot place a task after another one
+
+    Other helpers: `remove_task(id)` (a teammate deleted it), `reopen()` (a closed and reopened session; the worker
+    reconciles after a crash this way) and `write_calls` (the number of Start, Due and create submits so far, for
+    "zero writes" assertions; reads and reloads are not counted).
 
     A task that already has the title is just `add_task` with that title (a duplicate-title pre-existing).
     """
@@ -314,6 +319,7 @@ class FakeBrowser:
         self._misplace = False
         self._create_dates: tuple[str, str] | None = None
         self._drop_create_on_reload = False
+        self._placement_after_task = True
         self._unsaved: set[str] = set()
         self._created = 0
         self.creates: list[tuple[str, str]] = []
@@ -516,6 +522,29 @@ class FakeBrowser:
         self._drop_create_on_reload = True
         return self
 
+    def unsupported_placement(self) -> FakeBrowser:
+        """The driver cannot create a task after another task (as the Aside driver today); only at the end."""
+        self._placement_after_task = False
+        return self
+
+    def remove_task(self, task_id: str) -> FakeBrowser:
+        """A teammate deleted the task."""
+        self._rows.remove(self._row(task_id))
+        return self
+
+    def reopen(self) -> FakeBrowser:
+        """The session was closed and opened again on the same project: no picker, scrolled to the top, only saved
+        state shown. A test that crashed mid-run uses this, then reconciles."""
+        self.calls.append("reopen")
+        self.reload()
+        self.calls.pop()  # reload recorded itself; the reopen is one event
+        return self
+
+    @property
+    def write_calls(self) -> int:
+        """How many write steps were submitted so far: Start choices, Due confirmations and create submits."""
+        return sum(1 for c in self.calls if c in ("choose_start", "confirm_due", "create_task"))
+
     def clear_faults(self) -> FakeBrowser:
         self._logged_out = self._editor_open = False
         self._late_reads = self._placeholder_reads = 0
@@ -651,6 +680,9 @@ class FakeBrowser:
             raise BrowserUnavailable("scripted timeout after the create submit")
         if self._crash_after_create is not None:
             raise SimulatedCrash("scripted crash after the create submit")
+
+    def supports_placement(self, after_task_id: str | None) -> bool:
+        return after_task_id is None or self._placement_after_task
 
     def picker_state(self) -> PickerState:
         self.calls.append("picker_state")

@@ -96,6 +96,15 @@ class AsideBrowserTests(unittest.TestCase):
 ROW = {"task_id": "abc", "title": "T", "start_text": "27/Oct/26", "due_text": "28/Oct/26", "row_number": 1, "parent_id": None, "predecessor_rows": []}
 
 
+class AsidePlacementTests(unittest.TestCase):
+    def test_only_the_end_of_the_project_is_supported_and_asking_touches_no_page(self) -> None:
+        run = Runner()
+        browser = AsideBrowser(PID, run=run)
+        self.assertTrue(browser.supports_placement(None))
+        self.assertFalse(browser.supports_placement("tsk-1"))
+        self.assertEqual(run.codes, [])
+
+
 class AsideWriteTests(unittest.TestCase):
     """The write steps, with `aside repl` stubbed. Nothing here touches a browser."""
 

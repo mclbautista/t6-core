@@ -1,6 +1,6 @@
 """`ScheduleWorker` over a browser driver: the live read (#819) and the edits stage of apply (#822).
 
-Additions (#823) and reconcile/replay (#824) extend `apply` and add methods here. The worker only reports: it
+Additions (#823) extend `apply`; reconcile and replay (#824) add `reconcile` here. The worker only reports: it
 never advances a baseline.
 """
 
@@ -14,6 +14,7 @@ from t6.instagantt.browser import ScheduleBrowser
 from t6.instagantt.checkpoint import CheckpointStore
 from t6.instagantt.live import ApplyResult, LiveScheduleSnapshot, PlanPayload, TargetScope
 from t6.instagantt.live_read import read_snapshot
+from t6.instagantt.reconcile import ReconcileResult, reconcile
 
 
 class BrowserScheduleWorker:
@@ -46,6 +47,13 @@ class BrowserScheduleWorker:
 
     def read(self, scope: TargetScope, min_revision: str | None = None) -> LiveScheduleSnapshot:
         return read_snapshot(self._browser, scope, min_revision, clock=self._clock)
+
+    def reconcile(self, scope: TargetScope) -> ReconcileResult:
+        """Decide every open attempt of the project from a fresh read. Never writes to the page; see
+        `t6.instagantt.reconcile`. Baseline advance stays with the caller, who reads `ReconcileResult.verified`."""
+        if self._store is None:
+            raise RuntimeError("this worker was built read-only: reconcile needs a checkpoint store")
+        return reconcile(self._browser, scope, store=self._store, clock=self._clock, sync_attempts=self._sync_attempts)
 
     def apply(self, plan: PlanPayload, approval_ref: str) -> ApplyResult:
         if self._approvals is None or self._store is None:

@@ -142,6 +142,11 @@ class ScheduleBrowser(Protocol):
 
     # --- write operation of the additions stage (#823) ---------------------------------------------
 
+    def supports_placement(self, after_task_id: str | None) -> bool:
+        """A pure answer from the driver, no page access: can `create_task` place a task here? False means it would
+        raise `WriteNotPossible` for this placement, so the worker refuses before it records an attempt."""
+        ...
+
     def create_task(self, operation_id: str, title: str, start: str, due: str, after_task_id: str | None) -> None:
         """Create ONE task with this title and (ISO) dates at the placement: after `after_task_id`, or at the end
         of the project when it is None. `operation_id` keys the submit: a driver must never submit the same
