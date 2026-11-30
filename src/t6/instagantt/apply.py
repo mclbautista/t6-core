@@ -7,7 +7,7 @@ and returns `ApplyResult/v1`. It acts on `edits`, then on `additions` (see the e
 Order of checks for the plan: approval still valid, project on the writer allowlist, one writer per project
 (`WriterBusy`). Then, per edit, in plan order, each on a fresh read (an earlier edit's cascade is seen by the next):
 
-1. Read the whole grid (`read_snapshot`: login, account, workbook, project, complete coverage). A refusal maps to
+1. Read the whole grid (`read_snapshot`: login, workbook, project, complete coverage). A refusal maps to
    a blocked outcome. Then require `In Sync`.
 2. Coverage: the target and every `downstream_scope` task are in the read.
 3. Proven no-op: the target already shows the proposed pair -> `skipped_already_correct`, zero writes.
@@ -46,7 +46,7 @@ stop, and every edit `verified` or `skipped_already_correct`. Otherwise every ad
    Replay (#824): a confirmed outcome line for this operation (apply or reconcile), with no attempt after it, creates
    nothing. The addition is `verified` again from a fresh read only if the checkpointed task ID is still on the page
    with the accepted dates and the planned title; otherwise `blocked` `stale_expectation`. Never by title alone.
-2. Fresh read (login, account, project, complete coverage, `In Sync`), the placement task exists, and no task in
+2. Fresh read (login, project, complete coverage, `In Sync`), the placement task exists, and no task in
    the project has the title (case and spacing ignored): else `blocked` (`expected_absence_failed` for a same-title
    task). The whole project is checked, not only the placement: a duplicate elsewhere also blocks.
 3. A durable `attempt` line (stage `additions`, no target, the title and the date pair) BEFORE the submit. If it
@@ -165,7 +165,7 @@ def wait_in_sync(browser: ScheduleBrowser, sync_attempts: int) -> int | None:
 
 
 def fresh_read(browser: ScheduleBrowser, scope: TargetScope, clock: Callable[[], datetime], sync_attempts: int) -> LiveScheduleSnapshot:
-    """The whole grid, read while the page shows `In Sync` (login, account, project and coverage are checked by
+    """The whole grid, read while the page shows `In Sync` (login, project and coverage are checked by
     `read_snapshot`). Raises `WorkerRefusal`, `BrowserUnavailable` or `NotInSync`."""
     snapshot = read_snapshot(browser, scope, clock=clock)
     waited = wait_in_sync(browser, sync_attempts)

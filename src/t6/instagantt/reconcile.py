@@ -28,7 +28,7 @@ without `known_task_ids` (written before #824) -> `uncertain` `uncertain_save`.
 Nothing is decided when the checkpoint file has a torn or damaged line (a line that may be one of these attempts'
 records): the result sets `checkpoint_damaged` and lists `damaged_lines`, every open attempt is `uncertain`
 `checkpoint_failed`, and the page is not touched. Nothing is decided either when the read is refused or unsettled (login,
-account, project, coverage, `In Sync`) or the browser is gone: every open attempt is `uncertain` with that reason.
+project, coverage, `In Sync`) or the browser is gone: every open attempt is `uncertain` with that reason.
 
 Baseline advance is the caller's decision. The worker only reports: `ReconcileResult.verified(plan_digest=..., run_id=...)`
 lists what is confirmed, with evidence, and `CheckpointStore.confirmed` holds the same durably. No callback from an

@@ -284,7 +284,6 @@ class FakeBrowser:
         self._unsettled_dates = 0
         self._unsettled_placeholder = 0
         self._logged_out = False
-        self._account: str | None = scope.account
         self._workbook: str | None = scope.workbook
         self._project_id: str | None = scope.project_id
         self._editor_open = False
@@ -374,10 +373,6 @@ class FakeBrowser:
 
     def logged_out(self) -> FakeBrowser:
         self._logged_out = True
-        return self
-
-    def account(self, account: str | None) -> FakeBrowser:
-        self._account = account
         return self
 
     def workbook(self, workbook: str | None) -> FakeBrowser:
@@ -552,7 +547,7 @@ class FakeBrowser:
         self._stuck_after = self._bump_after = None
         self._expected_known = True
         self._extra_expected = 0
-        self._account, self._workbook = self._scope.account, self._scope.workbook
+        self._workbook = self._scope.workbook
         self._project_id = self._scope.project_id
         return self
 
@@ -562,7 +557,6 @@ class FakeBrowser:
         self.calls.append("page_state")
         return PageState(
             authenticated=not self._logged_out,
-            account=self._account,
             workbook=self._workbook,
             project_id=self._project_id,
             view=self._view,

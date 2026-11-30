@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timezone
 
-from t6.instagantt.browser import RawRow
+from t6.instagantt.browser import PageState, RawRow
 from t6.instagantt.live import (
     TargetScope,
     WorkerRefusal,
@@ -38,12 +38,12 @@ class RefusalTests(unittest.TestCase):
     def test_auth_expired(self) -> None:
         self.assertEqual(self.refusal(grid(3).logged_out()), "auth_expired")
 
-    def test_login_wins_over_unknown_account(self) -> None:
-        self.assertEqual(self.refusal(grid(3).logged_out().account(None)), "auth_expired")
-
-    def test_wrong_account_and_unknown_account(self) -> None:
-        self.assertEqual(self.refusal(grid(3).account("someone@else.test")), "wrong_account")
-        self.assertEqual(self.refusal(grid(3).account(None)), "wrong_account")
+    def test_a_read_does_not_check_an_account(self) -> None:
+        # Instagantt shows no account; identity is the configured Aside profile. The browser state has no account at all.
+        self.assertNotIn("account", PageState.__dataclass_fields__)
+        self.assertEqual(grid(3).page_state().workbook, SCOPE.workbook)
+        scope = TargetScope(account="any caller label", workbook=SCOPE.workbook, project_id=SCOPE.project_id)
+        self.assertTrue(read_snapshot(grid(3), scope).usable_for_apply)
 
     def test_wrong_project_workbook_and_unknown(self) -> None:
         self.assertEqual(self.refusal(grid(3).project("other00000000000000")), "wrong_project")

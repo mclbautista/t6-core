@@ -8,11 +8,14 @@ scroll position. The write step (`_WRITE_STEP`, #822) is a separate constant: it
 a Due on one task's row, by task ID, with the date passed as data. The create step (`_CREATE_STEP`, #823) is another:
 it can only type one title into the create control. There is no run-any-JS method.
 
-Every selector and DOM fact below is a best guess from the Instagantt skill notes and is NOT yet
-verified on the live QA project (see `_notes/t6-core-696/qa-project-dom.md`). A guess that is wrong must
-make the read refuse, not mislead it: an unknown account, workbook, project or row count comes back as
-None and the read logic fails closed. Re-verify the `SELECTORS` and the account, workbook and row-count
-sources on the QA project before trusting a live read.
+The READ selectors (`SELECTORS`, `_PAGE_STEP`) were verified on the live QA project on 2026-12-01 (see the
+"LIVE verified" section of `_notes/t6-core-696/qa-project-dom.md`). The write constants (`PICKER`,
+`_WRITE_STEP`, `_CREATE_STEP`) are marked where they are still unverified. A fact the page does not show
+comes back as None and the read logic fails closed.
+
+The signed-in account is NOT shown anywhere in the Instagantt DOM (no email, name or initials outside the
+profile and workbook modals), so the driver has no account: identity is the configured Aside profile, and the
+workbook and the project ID are checked on the page. `wrong_account` is never produced by this driver.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from __future__ import annotations
 import json
 import subprocess
 from collections.abc import Callable
+from functools import partial
 from typing import Any, Final
 
 from t6.instagantt.browser import BrowserUnavailable, PageState, PickerState, RawRow, SyncState, WriteNotPossible
@@ -29,38 +33,50 @@ HOST: Final = "app.instagantt.com"
 TIMEOUT_SECONDS: Final = 130  # `aside repl` itself stops a call at 120 s
 RESULT_PREFIX: Final = "RESULT "
 
-SELECTORS: Final = {  # [re-verify] all of them
-    "row": "li[data-id]",
+SELECTORS: Final = {  # [verified live 2026-12-01] unless marked
+    # Task rows only: the left task list. `li[data-id]` alone also matches the sidebar's project items and the
+    # chart's bar rows (150 elements for 69 tasks). Section rows (`priority_heading`) and the "Add task" /
+    # "Add section" rows (`new-task-handler`) carry a data-id too and are not tasks.
+    "row": "ul.tasks-list > li[data-id]:not(.priority_heading):not(.new-task-handler)",
+    "section": "ul.tasks-list > li.priority_heading[data-id]",
     "cell": '[data-attribute="{name}"]',
-    "title": '[data-attribute="name"] [class*="title" i]',
-    "number": '[data-attribute="number"]',
-    "predecessors": '[data-attribute="dependencies"]',
-    "parent_attr": "data-parent-id",
+    "title": '[data-attribute="name"] .inner-text',
+    "number": ".index",
+    "predecessors": '[data-attribute="dependent_of"]',
+    "scroller": "div.tasks-container",
+    "workbook": ".ig-workbook-picker .ig-workbook-title",
+    "project_item": "ul.projects-list li.project-item.selected[data-id][data-type=project]",
+    "project_header": ".project_list > [data-id]",
+    "sync_row": "#toolbar .toolbar-row.not-collapsible",
+    "modal_open": ".modal.in",
     "create": '[class*="create-task" i], [data-attribute="create"]',  # [re-verify live #823] the "Create task..." control
     "create_input": 'input, textarea, [contenteditable="true"]',
-    # [re-verify live #819] account and workbook stay None until the live probe finds where the page
-    # shows them (see _notes/t6-core-696/qa-project-dom.md). None makes every read refuse (fail closed).
-    "account": None,
-    "workbook": None,
-    "heading": "h1",
 }
 
-PICKER: Final = {  # [re-verify live #822] the date picker's DOM is a guess; unknown parts make a write refuse
-    "dialog": '[role="dialog"]',
-    "title": '[class*="title" i], [class*="month" i], [class*="caption" i]',
-    "prev": '[aria-label*="prev" i]',
-    "next": '[aria-label*="next" i]',
-    "day": 'button, [role="gridcell"], td',
-    "day_outside": '[class*="outside" i], [class*="disabled" i], [aria-disabled="true"]',
+PICKER: Final = {  # [verified live 2026-12-01 by opening and cancelling a picker on QA Unlinked Task]
+    # react-datepicker, rendered in a popper under <body>, not inside the task row. Both the Start and the Due
+    # picker are labelled "Choose Date": the owner row and the endpoint come from the cell that is being edited
+    # (`.cell.editing` inside the task list, its `data-attribute` is `start` or `due`).
+    "dialog": '.react-datepicker[role="dialog"]',
+    "editing": "ul.tasks-list .cell.editing[data-attribute]",
+    "title": ".react-datepicker__current-month",  # "December 2026"
+    "prev": ".react-datepicker__navigation--previous",
+    "next": ".react-datepicker__navigation--next",
+    "day": ".react-datepicker__day",  # aria-label "Choose Monday, December 7th, 2026", text is the day number
+    "day_outside": ".react-datepicker__day--outside-month, .react-datepicker__day--disabled",
 }
 
-# Runs inside the page. `op` picks the one read-only step. Never clicks, never types.
+# Runs inside the page. `op` picks the one read-only step. Never clicks, never types. It only sets the grid's
+# scroll position. [verified live 2026-12-01]
 _PAGE_STEP: Final = r"""
-([op, CFG]) => {
+async ([op, CFG]) => {
   const S = CFG.selectors;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const text = (el) => (el === null || el === undefined ? null : (el.textContent || "").trim());
   const rowEls = () => [...document.querySelectorAll(S.row)];
   const scroller = () => {
+    const known = document.querySelector(S.scroller);
+    if (known) return known;
     let el = (rowEls()[0] || {}).parentElement;
     while (el && el !== document.body) {
       const o = getComputedStyle(el).overflowY;
@@ -69,18 +85,41 @@ _PAGE_STEP: Final = r"""
     }
     return document.scrollingElement;
   };
+  const indentOf = (r) => { const m = r.className.match(/(?:^|\s)indent-(\d+)(?:\s|$)/); return m ? parseInt(m[1], 10) : 0; };
+  const numberOf = (r) => { const n = text(r.querySelector(S.number)); return n && /^\d+$/.test(n) ? parseInt(n, 10) : null; };
   if (op === "state") {
     const a = document.activeElement;
-    // [re-verify live #819] the project path segment shape is a guess
-    const m = location.pathname.match(/^\/(?:p|project|projects)\/([A-Za-z0-9]{20})(?:\/|$)/);
+    // The grid's own numbering counts section rows, which show no number. Sweep the grid once (scroll only),
+    // then: tasks expected = highest row number seen - section rows seen.
+    const s = scroller();
+    s.scrollTop = 0;
+    await sleep(200);
+    let maxNumber = 0;
+    const sections = new Set();
+    for (let i = 0; i < 200; i++) {
+      for (const r of rowEls()) { const n = numberOf(r); if (n !== null && n > maxNumber) maxNumber = n; }
+      for (const el of document.querySelectorAll(S.section)) sections.add(el.getAttribute("data-id"));
+      const before = s.scrollTop;
+      if (before + s.clientHeight >= s.scrollHeight - 1) break;
+      s.scrollTop = before + Math.floor(s.clientHeight * 0.6);
+      await sleep(150);
+    }
+    s.scrollTop = 0;
+    await sleep(200);
+    const items = [...document.querySelectorAll(S.project_item)];
+    const headers = [...document.querySelectorAll(S.project_header)];
+    const fromList = items.length === 1 ? items[0].getAttribute("data-id") : null;
+    const fromHeader = headers.length === 1 ? headers[0].getAttribute("data-id") : null;
+    const wb = document.querySelector(S.workbook);
+    const hasGrid = !!document.querySelector("ul.tasks-list");
     return {
-      authenticated: !location.pathname.startsWith("/login") && !document.querySelector("input[type=password]"),
-      account: S.account ? text(document.querySelector(S.account)) : null,
-      workbook: S.workbook ? text(document.querySelector(S.workbook)) : null,
-      project_id: m ? m[1] : null,
-      view: "gantt",
-      editor_open: !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable),
-      rows_expected: CFG.rowsExpected,
+      authenticated: !location.pathname.startsWith("/login") && !document.querySelector("input[type=password]") && hasGrid,
+      workbook: text(wb),
+      // two page sources must agree: the selected sidebar project and the project header
+      project_id: fromList !== null && (fromHeader === null || fromHeader === fromList) ? fromList : null,
+      view: hasGrid && document.querySelector(".bars-container") ? "gantt" : "unknown",
+      editor_open: !!document.querySelector(S.modal_open) || (!!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable)),
+      rows_expected: maxNumber > 0 ? maxNumber - sections.size : null,
     };
   }
   if (op === "end") {
@@ -94,19 +133,33 @@ _PAGE_STEP: Final = r"""
     return { moved: s.scrollTop > before };
   }
   if (op === "rows") {
+    // Every row of the left list, in order, so a subtask finds its parent: the nearest earlier task row with
+    // a lower indent. A parent outside the rendered window is reported as "?unresolved" (never a task ID).
+    const all = [...document.querySelectorAll("ul.tasks-list > li[data-id]")];
+    const parentOf = (r) => {
+      const level = indentOf(r);
+      if (level === 0) return null;
+      for (let i = all.indexOf(r) - 1; i >= 0; i--) {
+        const c = all[i];
+        if (c.classList.contains("new-task-handler")) continue;
+        if (c.classList.contains("priority_heading")) break;
+        if (indentOf(c) < level) return c.getAttribute("data-id");
+      }
+      return "?unresolved";
+    };
     return {
       rows: rowEls().map((r) => {
         const cell = (n) => r.querySelector(S.cell.replace("{name}", n));
-        const num = text(r.querySelector(S.number));
         const pre = text(r.querySelector(S.predecessors));
         return {
           task_id: r.getAttribute("data-id"),
           title: text(r.querySelector(S.title)),
           start_text: text(cell("start")),
           due_text: text(cell("due")),
-          row_number: num && /^\d+$/.test(num) ? parseInt(num, 10) : null,
-          parent_id: r.getAttribute(S.parent_attr),
-          predecessor_rows: pre ? (pre.match(/\d+/g) || []).map(Number) : [],
+          row_number: numberOf(r),
+          parent_id: parentOf(r),
+          // "8" or "8,9": the number is the predecessor's row number; split first so a lag digit is never one
+          predecessor_rows: pre ? pre.split(/[,;:\s]+/).map((t) => parseInt(t, 10)).filter((n) => Number.isInteger(n)) : [],
         };
       }),
     };
@@ -116,7 +169,7 @@ _PAGE_STEP: Final = r"""
 """
 
 
-# Read-only: the open picker and the sync label. [re-verify live #822] both are guesses.
+# Read-only: the open picker [re-verify live #822: a guess] and the sync label [verified live, In Sync state only].
 _PICKER_READ_STEP: Final = r"""
 ([op, CFG]) => {
   const S = CFG.selectors, P = CFG.picker;
@@ -124,28 +177,29 @@ _PICKER_READ_STEP: Final = r"""
   if (op === "picker") {
     const dlg = document.querySelector(P.dialog);
     if (!dlg) return { open: false };
-    const owner = (document.activeElement && document.activeElement.closest(S.row)) || dlg.closest(S.row);
-    const label = ((dlg.getAttribute("aria-label") || "") + " " + (text(dlg.querySelector("h1,h2,h3,legend")) || "")).toLowerCase();
-    const field = label.includes("due") ? "due" : label.includes("start") ? "start" : null;
+    const cellEl = document.querySelector(P.editing);
+    const owner = cellEl ? cellEl.closest(S.row) : null;
+    const attr = cellEl ? cellEl.getAttribute("data-attribute") : null;
     const cell = (n) => (owner ? text(owner.querySelector(S.cell.replace("{name}", n))) : null);
-    return { open: true, task_id: owner ? owner.getAttribute("data-id") : null, field: field, start_text: cell("start"), due_text: cell("due") };
+    return { open: true, task_id: owner ? owner.getAttribute("data-id") : null, field: attr === "start" || attr === "due" ? attr : null, start_text: cell("start"), due_text: cell("due") };
   }
   if (op === "sync") {
-    for (const el of document.querySelectorAll("*")) {
-      if (el.children.length) continue;
-      const t = (el.textContent || "").trim().toLowerCase();
-      if (t === "in sync") return { state: "in_sync" };
-      if (t.startsWith("syncing")) return { state: "syncing" };
-      if (t.includes("sync") && t.includes("error")) return { state: "error" };
-    }
-    return { state: null };
+    // [verified live 2026-12-01: only the In Sync state] `#toolbar .toolbar-row.inSync` holds the cloud-check icon and the
+    // legend "In Sync". Any other sync row state is unobserved: it counts as "syncing" (never as in sync).
+    const row = document.querySelector(S.sync_row);
+    if (!row) return { state: null };
+    const label = (text(row.querySelector(".legend")) || "").toLowerCase();
+    if (row.classList.contains("inSync") && label === "in sync") return { state: "in_sync" };
+    if (/error|fail|offline/.test(label)) return { state: "error" };
+    return { state: "syncing" };
   }
   return { error: "unknown_op" };
 }
 """
 
 # The ONLY step that changes the page. Chooses a date on one task's row; both values arrive as data in CFG.
-# Never touches the name or checkbox area, the detail panel, a menu or any other control.
+# Never touches the name or checkbox area, the detail panel, a menu or any other control. The picker's DOM is verified
+# live (react-datepicker); that selecting a Start opens a Due picker on the same row is NOT yet verified. [re-verify #822]
 _WRITE_STEP: Final = r"""
 async ([op, CFG]) => {
   const S = CFG.selectors, P = CFG.picker;
@@ -154,9 +208,11 @@ async ([op, CFG]) => {
   const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
   const waitFor = async (fn) => { for (let i = 0; i < 20; i++) { const v = fn(); if (v) return v; await sleep(100); } return null; };
   const rowFor = (id) => [...document.querySelectorAll(S.row)].find((r) => r.getAttribute("data-id") === id) || null;
-  const ownerOf = (dlg) => {
-    const el = (document.activeElement && document.activeElement.closest(S.row)) || dlg.closest(S.row);
-    return el ? el.getAttribute("data-id") : null;
+  // the endpoint being edited: the task row and the cell's data-attribute (the popper itself names neither)
+  const editing = () => {
+    const cellEl = document.querySelector(P.editing);
+    const row = cellEl ? cellEl.closest(S.row) : null;
+    return row ? { id: row.getAttribute("data-id"), field: cellEl.getAttribute("data-attribute") } : null;
   };
   const pick = async (dlg, iso) => {
     const [y, m, d] = iso.split("-").map(Number);
@@ -179,9 +235,9 @@ async ([op, CFG]) => {
     days[0].click();
     return null;
   };
-  // [re-verify live #822] same path shape as the read step; the page must be the configured project
-  const m = location.pathname.match(/^\/(?:p|project|projects)\/([A-Za-z0-9]{20})(?:\/|$)/);
-  if (!m || m[1] !== CFG.projectId) return { refused: "wrong_project" };
+  // the page must be the configured project: the selected project in the sidebar (the URL is only /r/)
+  const items = [...document.querySelectorAll(S.project_item)];
+  if (items.length !== 1 || items[0].getAttribute("data-id") !== CFG.projectId) return { refused: "wrong_project" };
   if (op === "choose_start") {
     if (document.querySelector(P.dialog)) return { refused: "picker_already_open" };
     const row = rowFor(CFG.taskId);
@@ -190,14 +246,16 @@ async ([op, CFG]) => {
     cell.click();
     const dlg = await waitFor(() => document.querySelector(P.dialog));
     if (!dlg) return { refused: "picker_did_not_open" };
-    if (ownerOf(dlg) !== CFG.taskId) return { refused: "picker_on_other_row" };
+    const who = editing();
+    if (!who || who.id !== CFG.taskId || who.field !== "start") return { refused: "picker_on_other_row" };
     const why = await pick(dlg, CFG.value);
     return why ? { refused: why } : {};
   }
   if (op === "confirm_due") {
     const dlg = await waitFor(() => document.querySelector(P.dialog));
     if (!dlg) return { refused: "due_picker_not_open" };
-    if (ownerOf(dlg) !== CFG.taskId) return { refused: "picker_on_other_row" };
+    const who = editing();
+    if (!who || who.id !== CFG.taskId || who.field !== "due") return { refused: "picker_on_other_row" };
     const why = await pick(dlg, CFG.value);
     return why ? { refused: why } : {};
   }
@@ -215,8 +273,8 @@ async ([CFG]) => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const text = (el) => (el === null || el === undefined ? null : (el.textContent || "").trim());
   const waitFor = async (fn) => { for (let i = 0; i < 30; i++) { const v = fn(); if (v) return v; await sleep(100); } return null; };
-  const m = location.pathname.match(/^\/(?:p|project|projects)\/([A-Za-z0-9]{20})(?:\/|$)/);
-  if (!m || m[1] !== CFG.projectId) return { refused: "wrong_project" };
+  const items = [...document.querySelectorAll(S.project_item)];
+  if (items.length !== 1 || items[0].getAttribute("data-id") !== CFG.projectId) return { refused: "wrong_project" };
   const done = (window.__t6SubmittedOps = window.__t6SubmittedOps || {});
   if (done[CFG.operationId]) return { refused: "operation_already_submitted" };
   const rows = () => [...document.querySelectorAll(S.row)];
@@ -263,8 +321,8 @@ console.log({json.dumps(RESULT_PREFIX)} + JSON.stringify(result));
 """
 
 
-def _repl_code(op: str, project_id: str, rows_expected: int | None) -> str:
-    cfg = {"selectors": SELECTORS, "rowsExpected": rows_expected}
+def _repl_code(op: str, project_id: str) -> str:
+    cfg = {"selectors": SELECTORS}
     return _repl(
         project_id,
         f"""const out = await page.evaluate({_PAGE_STEP}, [{json.dumps(op)}, {json.dumps(cfg)}]);
@@ -290,10 +348,15 @@ def _create_code(project_id: str, operation_id: str, title: str) -> str:
     return _repl(project_id, f"return await page.evaluate({_CREATE_STEP}, [{json.dumps(cfg)}]);")
 
 
-def run_aside(code: str) -> str:
+def aside_argv(code: str, profile: str | None) -> list[str]:
+    """The `aside repl` command line. With a profile, every call carries `--profile <id>`."""
+    return ["aside", "repl", *(["--profile", profile] if profile else []), code]
+
+
+def run_aside(code: str, profile: str | None = None) -> str:
     """Run one `aside repl` call and return its stdout. Any failure to reach the browser is `BrowserUnavailable`."""
     try:
-        done = subprocess.run(["aside", "repl", code], capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=False)
+        done = subprocess.run(aside_argv(code, profile), capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise BrowserUnavailable(f"aside repl did not run: {type(exc).__name__}") from exc
     if done.returncode != 0 or "not connected" in done.stderr:
@@ -303,24 +366,29 @@ def run_aside(code: str) -> str:
 
 
 class AsideBrowser:
-    """Read-only driver for the Instagantt tab in Aside Browser. `project_id` only picks the tab to attach."""
+    """Driver for the Instagantt tab in Aside Browser. `project_id` only helps pick the tab to attach.
+
+    `profile` is the Aside browser profile that holds the signed-in session (`aside repl --profile <id>`); it goes
+    on every call and is the driver's only notion of identity (see the module docstring).
+    """
 
     def __init__(
         self,
         project_id: str,
         *,
-        rows_expected: int | None = None,
-        run: Callable[[str], str] = run_aside,
+        profile: str | None = None,
+        run: Callable[[str], str] | None = None,
     ) -> None:
         self._project_id = project_id
-        self._rows_expected = rows_expected  # stopgap until the page's own row count source is known
-        self._run = run
+        self._run = run if run is not None else partial(run_aside, profile=profile)
+        # The task whose Start we chose as a draft: (task ID, saved start, saved due, chosen start). While its Due
+        # picker is open the row's Start cell may already show the draft; that is ours, not a teammate's edit.
+        self._draft: tuple[str, str | None, str | None, str] | None = None
 
     def page_state(self) -> PageState:
         r = self._step("state")
         return PageState(
             authenticated=bool(r["authenticated"]),
-            account=r["account"],
             workbook=r["workbook"],
             project_id=r["project_id"],
             view=r["view"],
@@ -357,26 +425,30 @@ class AsideBrowser:
     # --- writes (#822). Selectors and the picker's DOM are unverified: a step that cannot find its control refuses. ---
 
     def choose_start(self, task_id: str, start: str) -> None:
-        self._reveal(task_id)
+        self._draft = None
+        row = self._reveal(task_id)
+        saved = (self._iso_or_none(row.start_text), self._iso_or_none(row.due_text))
         self._write("choose_start", task_id, start)
+        self._draft = (task_id, saved[0], saved[1], start)
 
     def confirm_due(self, task_id: str, due: str) -> None:
         self._write("confirm_due", task_id, due)
+        self._draft = None
 
     def picker_state(self) -> PickerState:
         r = self._run_json(_picker_read_code("picker", self._project_id))
         if not r.get("open"):
             return PickerState(open=False)
         field = r.get("field") if r.get("field") in ("start", "due") else None
-        return PickerState(
-            open=True,
-            task_id=r.get("task_id"),
-            field=field,
-            committed_start=self._iso_or_none(r.get("start_text")),
-            committed_due=self._iso_or_none(r.get("due_text")),
-        )
+        task_id = r.get("task_id")
+        start, due = self._iso_or_none(r.get("start_text")), self._iso_or_none(r.get("due_text"))
+        draft = self._draft
+        if draft is not None and task_id == draft[0] and field == "due" and start == draft[3]:
+            start = draft[1]  # the row shows our own draft Start: the saved Start is what it was before we chose
+        return PickerState(open=True, task_id=task_id, field=field, committed_start=start, committed_due=due)
 
     def cancel_picker(self) -> None:
+        self._draft = None
         self._run_json(_repl(self._project_id, 'await page.keyboard.press("Escape"); await sleep(200); return {};'))
 
     def sync_state(self) -> SyncState | None:
@@ -384,6 +456,7 @@ class AsideBrowser:
         return state if state in ("in_sync", "syncing", "error") else None
 
     def reload(self) -> None:
+        self._draft = None
         self._run_json(_repl(self._project_id, "await page.reload(); await sleep(1500); return {};"))
 
     def supports_placement(self, after_task_id: str | None) -> bool:
@@ -405,8 +478,6 @@ class AsideBrowser:
         new_id = result.get("task_id")
         if not isinstance(new_id, str) or not new_id:
             raise WriteNotPossible("new_row_not_found")
-        if self._rows_expected is not None:
-            self._rows_expected += 1  # the grid now holds one more row
         self.choose_start(new_id, start)  # an undated task may take both endpoints from this one selection
         picker = self.picker_state()
         if picker.open and picker.task_id == new_id and picker.field == "due":
@@ -420,12 +491,13 @@ class AsideBrowser:
                 raise WriteNotPossible("due_picker_not_open")
             self.confirm_due(new_id, due)
 
-    def _reveal(self, task_id: str) -> None:
-        """Scroll the grid until this task's row is rendered. Reads only."""
+    def _reveal(self, task_id: str) -> RawRow:
+        """Scroll the grid until this task's row is rendered, and return it. Reads only."""
         self.scroll_to_top()
         for _ in range(500):
-            if any(r.task_id == task_id for r in self.read_rows()):
-                return
+            found = next((r for r in self.read_rows() if r.task_id == task_id), None)
+            if found is not None:
+                return found
             if not self.scroll_next():
                 break
         raise WriteNotPossible("the task row is not in the grid")
@@ -444,7 +516,7 @@ class AsideBrowser:
             return None
 
     def _step(self, op: str) -> dict[str, Any]:
-        return self._run_json(_repl_code(op, self._project_id, self._rows_expected))
+        return self._run_json(_repl_code(op, self._project_id))
 
     def _run_json(self, code: str) -> dict[str, Any]:
         out = self._run(code)

@@ -77,6 +77,9 @@ def _check_date(value: str | None) -> str | None:
     return value
 
 
+# `account` is a caller label kept for compatibility. The Aside driver does not check it and never produces
+# `wrong_account`: Instagantt shows no account. Identity is the configured Aside profile; the workbook and the
+# project ID are checked on the page. (A comment, not the docstring: the docstring is in the committed JSON schema.)
 class TargetScope(_Model):
     """The account, workbook and project a read or apply is for. Opaque strings the caller chose."""
 

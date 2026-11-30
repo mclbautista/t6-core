@@ -6,14 +6,15 @@
 T6_INSTAGANTT_LIVE_WRITE_SMOKE=1. Run it by hand on the worker host, with the Aside Browser profile connected
 and the QA project open and signed in:
 
-    T6_INSTAGANTT_LIVE_WRITE_SMOKE=1 T6_INSTAGANTT_QA_ACCOUNT=<account shown on the page> \\
+    T6_INSTAGANTT_LIVE_WRITE_SMOKE=1 \\
+    T6_INSTAGANTT_ASIDE_PROFILE=<aside browser profile id> \\
     T6_INSTAGANTT_QA_WORKBOOK='Instagantt Sync Sandbox' python -m unittest tests.test_instagantt_edit_smoke
 
 The project ID is fixed to the QA project from #812 (`gS7oSXLixstHMZZNmHTv`); the worker is built with that one
 project on its writer allowlist and nothing else can be targeted. It edits two QA tasks, one unlinked and one
 linked, then restores every task it touched (a linked successor is restored by its own edit, because a cascade
-does not undo itself). Status: PENDING. Not yet run live: the Aside Browser profile was not connected, and the
-read selectors and the picker DOM in `t6.instagantt.aside` are unverified.
+does not undo itself). Status: first live run 2026-12-01 stopped at `uncertain` (`stale_expectation`) on the first edit with
+no value changed; the driver was fixed for it and the run has not been repeated. Set T6_INSTAGANTT_ASIDE_PROFILE as in the read smoke.
 """
 
 from __future__ import annotations
@@ -124,11 +125,11 @@ class SmokeLogicOnFakeTests(unittest.TestCase):
 class LiveEditSmokeTests(unittest.TestCase):
     def test_one_unlinked_and_one_linked_edit_then_restore(self) -> None:
         scope = TargetScope(
-            account=os.environ["T6_INSTAGANTT_QA_ACCOUNT"],
+            account="aside-profile",  # a caller label; the Aside driver checks no account
             workbook=os.environ.get("T6_INSTAGANTT_QA_WORKBOOK", "Instagantt Sync Sandbox"),
             project_id=QA_PROJECT_ID,
         )
-        browser = AsideBrowser(QA_PROJECT_ID, rows_expected=len(EXPECTED["tasks"]))
+        browser = AsideBrowser(QA_PROJECT_ID, profile=os.environ.get("T6_INSTAGANTT_ASIDE_PROFILE"))
         with tempfile.TemporaryDirectory() as tmp:
             results = run_edit_smoke(browser, scope, Path(tmp))
         self.assertTrue(all(r.outcomes[0].status == "verified" for r in results))

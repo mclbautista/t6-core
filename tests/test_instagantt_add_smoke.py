@@ -8,7 +8,8 @@ hand in Instagantt afterwards, and the next run's row count (`rows_expected`) mu
 It is skipped unless T6_INSTAGANTT_LIVE_ADD_SMOKE=1. Run it by hand on the worker host, with the Aside Browser profile
 connected and the QA project open and signed in:
 
-    T6_INSTAGANTT_LIVE_ADD_SMOKE=1 T6_INSTAGANTT_QA_ACCOUNT=<account shown on the page> \\
+    T6_INSTAGANTT_LIVE_ADD_SMOKE=1 \\
+    T6_INSTAGANTT_ASIDE_PROFILE=<aside browser profile id> \\
     T6_INSTAGANTT_QA_WORKBOOK='Instagantt Sync Sandbox' python -m unittest tests.test_instagantt_add_smoke
 
 The project ID is fixed to the QA project from #812 (`gS7oSXLixstHMZZNmHTv`); the worker is built with that one
@@ -95,11 +96,11 @@ class LiveAddSmokeTests(unittest.TestCase):
 
     def test_one_addition_is_created_and_read_back(self) -> None:
         scope = TargetScope(
-            account=os.environ["T6_INSTAGANTT_QA_ACCOUNT"],
+            account="aside-profile",  # a caller label; the Aside driver checks no account
             workbook=os.environ.get("T6_INSTAGANTT_QA_WORKBOOK", "Instagantt Sync Sandbox"),
             project_id=QA_PROJECT_ID,
         )
-        browser = AsideBrowser(QA_PROJECT_ID, rows_expected=len(EXPECTED["tasks"]))
+        browser = AsideBrowser(QA_PROJECT_ID, profile=os.environ.get("T6_INSTAGANTT_ASIDE_PROFILE"))
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with tempfile.TemporaryDirectory() as tmp:
             result = run_add_smoke(browser, scope, Path(tmp), stamp=stamp)
