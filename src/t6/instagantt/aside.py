@@ -22,6 +22,7 @@ from collections.abc import Callable
 from typing import Any, Final
 
 from t6.instagantt.browser import BrowserUnavailable, PageState, PickerState, RawRow, SyncState, WriteNotPossible
+from t6.instagantt.live_read import parse_grid_date
 
 HOST: Final = "app.instagantt.com"
 TIMEOUT_SECONDS: Final = 130  # `aside repl` itself stops a call at 120 s
@@ -169,11 +170,15 @@ async ([op, CFG]) => {
       await sleep(120);
     }
     if (!aligned) return "picker_month_not_reached";
-    const days = [...dlg.querySelectorAll(P.day)].filter((el) => text(el) === String(d) && !el.matches(P.day_outside));
+    const hits = [...dlg.querySelectorAll(P.day)].filter((el) => text(el) === String(d) && !el.matches(P.day_outside));
+    const days = hits.filter((el) => !hits.some((o) => o !== el && o.contains(el)));  // a cell and its button are one day
     if (days.length !== 1) return "picker_day_not_unique";
     days[0].click();
     return null;
   };
+  // [re-verify live #822] same path shape as the read step; the page must be the configured project
+  const m = location.pathname.match(/^\/(?:p|project|projects)\/([A-Za-z0-9]{20})(?:\/|$)/);
+  if (!m || m[1] !== CFG.projectId) return { refused: "wrong_project" };
   if (op === "choose_start") {
     if (document.querySelector(P.dialog)) return { refused: "picker_already_open" };
     const row = rowFor(CFG.taskId);
@@ -233,7 +238,7 @@ def _picker_read_code(op: str, project_id: str) -> str:
 
 def _write_code(op: str, project_id: str, task_id: str, value: str) -> str:
     """The write step for one task. `task_id` and `value` go in as JSON data, never spliced into JavaScript."""
-    cfg = {"selectors": SELECTORS, "picker": PICKER, "taskId": task_id, "value": value}
+    cfg = {"selectors": SELECTORS, "picker": PICKER, "projectId": project_id, "taskId": task_id, "value": value}
     return _repl(project_id, f"return await page.evaluate({_WRITE_STEP}, [{json.dumps(op)}, {json.dumps(cfg)}]);")
 
 
@@ -351,8 +356,6 @@ class AsideBrowser:
     @staticmethod
     def _iso_or_none(text: Any) -> str | None:
         """The picker read only has the row's cell text. A date the reader cannot parse is unknown, never a guess."""
-        from t6.instagantt.live_read import parse_grid_date
-
         try:
             return parse_grid_date(text) if isinstance(text, str) and text.strip() else None
         except ValueError:

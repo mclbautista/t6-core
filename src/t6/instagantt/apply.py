@@ -27,7 +27,11 @@ read-back). No blind retry and no rollback: an edit is attempted once per run.
 
 A disconnect or a sync that never settles stops the run: the edits not yet tried are `not_attempted`. Every other
 stop ends only that edit; later edits continue if their own preconditions hold on their own fresh read.
-Only confirmed outcomes are checkpointed (`t6.instagantt.checkpoint`). Races the page cannot exclude are in
+Only confirmed outcomes are checkpointed (`t6.instagantt.checkpoint`), and an `attempt` line with the intended
+values is written before the first page step of each edit. If the attempt cannot be written the edit is
+`blocked` `checkpoint_failed`; if the confirmed outcome cannot be written after a verified write the edit is
+reported `uncertain` `checkpoint_failed`. Either stops the run (the edits not yet tried are `not_attempted`) and
+no earlier outcome is lost; `apply_plan` never lets a checkpoint `OSError` escape. Races the page cannot exclude are in
 `docs/instagantt-apply-edits.md`.
 """
 
@@ -144,15 +148,19 @@ class _Run:
                 continue
             outcome = self._edit(edit)
             if outcome.status in ("verified", "skipped_already_correct"):
-                self.store.record(
-                    run_id=self.run_id,
-                    plan_id=self.plan.plan_id,
-                    plan_version=self.plan.plan_version,
-                    plan_digest=self.plan.plan_digest,
-                    approval_ref=self.approval_ref,
-                    project_id=self.plan.scope.project_id,
-                    outcome=outcome,
-                )
+                try:
+                    self.store.record(
+                        run_id=self.run_id,
+                        plan_id=self.plan.plan_id,
+                        plan_version=self.plan.plan_version,
+                        plan_digest=self.plan.plan_digest,
+                        approval_ref=self.approval_ref,
+                        project_id=self.plan.scope.project_id,
+                        outcome=outcome,
+                    )
+                except OSError:
+                    self.halted = True  # the edit is on the page but not in the store: say so, and stop
+                    outcome = _outcome(edit, "uncertain", "checkpoint_failed")
             outcomes.append(outcome)
         return outcomes
 
@@ -228,8 +236,28 @@ class _Run:
     def _write_and_verify(self, edit: Edit, before: LiveScheduleSnapshot) -> Outcome:
         browser, target = self.browser, edit.target_task_id
         try:
+            self.store.record_attempt(
+                project_id=self.plan.scope.project_id,
+                run_id=self.run_id,
+                plan_id=self.plan.plan_id,
+                plan_version=self.plan.plan_version,
+                plan_digest=self.plan.plan_digest,
+                operation_id=edit.operation_id,
+                stage="edits",
+                target_task_id=target,
+                expected_live=edit.expected_live,
+                proposed=edit.proposed,
+            )
+        except OSError:
+            self.halted = True  # no durable intent, so no write
+            return _outcome(edit, "blocked", "checkpoint_failed")
+        try:
             try:
-                browser.choose_start(target, edit.proposed.start)
+                try:
+                    browser.choose_start(target, edit.proposed.start)
+                except WriteNotPossible:
+                    self._cancel_quietly()  # nothing was written: the row or the picker was not there
+                    return _outcome(edit, "blocked", "incomplete_coverage")
                 picker = browser.picker_state()
                 if not (picker.open and picker.task_id == target and picker.field == "due"):
                     browser.cancel_picker()  # wrong row, or no Due picker: the Start is a draft; discard it
@@ -269,6 +297,15 @@ class _Run:
         except WorkerRefusal as refusal:
             self.halted = refusal.code != "grid_incomplete"
             return _outcome(edit, "uncertain", _REFUSAL_REASON[refusal.code])
+        if not after.usable_for_apply:
+            return _outcome(edit, "uncertain", "incomplete_coverage")
+        try:
+            settled = browser.sync_state() == "in_sync"  # still In Sync after the whole read-back
+        except WriteNotPossible:
+            settled = False
+        if not settled:
+            self.halted = True
+            return _outcome(edit, "uncertain", "not_in_sync")
         return self._judge(edit, before, after)
 
     def _judge(self, edit: Edit, before: LiveScheduleSnapshot, after: LiveScheduleSnapshot) -> Outcome:
@@ -281,6 +318,8 @@ class _Run:
             return _outcome(edit, "uncertain", "verification_failed")
         if any(i != target and i not in scope and _pair(new[i]) != _pair(old[i]) for i in old):
             return _outcome(edit, "uncertain", "unexpected_cascade")
+        if _links(_closure(before.watched, target)) != _links(_closure(after.watched, target)):
+            return _outcome(edit, "uncertain", "verification_failed")  # a dependency or rollup link changed
         accepted = _pair(new[target])
         if accepted != edit.proposed:
             return _outcome(edit, "failed" if accepted == edit.expected_live else "uncertain", "verification_failed")
@@ -316,9 +355,14 @@ class _NotInSync(Exception):
     pass
 
 
+def _links(entries: list[Watched]) -> set[tuple[str, str, str]]:
+    return {(w.task_id, w.kind, w.related_task_id) for w in entries}
+
+
 def _disturbed(start: str | None, due: str | None, expected: DatePair) -> bool:
-    """The saved dates under the open picker differ from what the plan expected. Unknown (None) is not a difference."""
-    return (start is not None and start != expected.start) or (due is not None and due != expected.due)
+    """The saved dates under the open picker are not what the plan expected. Fail closed: a value the driver could
+    not read (None) counts as a difference."""
+    return start != expected.start or due != expected.due
 
 
 def _stage_status(outcomes: list[Outcome]) -> StageStatus:

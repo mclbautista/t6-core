@@ -148,7 +148,7 @@ class FakeScheduleWorker:
             tasks=rendered,
         )
 
-    def apply(self, plan: PlanPayload, approval_ref: str = "") -> ApplyResult:
+    def apply(self, plan: PlanPayload, approval_ref: str) -> ApplyResult:
         self.applies.append(plan)
         if not self._apply_script:
             raise AssertionError("FakeScheduleWorker has no scripted apply step left")

@@ -108,7 +108,8 @@
                 "disconnected",
                 "gate_not_met",
                 "expected_absence_failed",
-                "target_not_unique"
+                "target_not_unique",
+                "checkpoint_failed"
               ],
               "type": "string"
             },

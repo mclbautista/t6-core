@@ -122,6 +122,17 @@ class AsideWriteTests(unittest.TestCase):
         self.assertNotIn(f"({nasty}", code)
         self.assertEqual(code.count(aside._WRITE_STEP), 1)
 
+    def test_the_write_step_checks_the_page_is_the_configured_project(self) -> None:
+        code = aside._write_code("choose_start", PID, "abc", "2026-12-04")
+        self.assertIn(f'"projectId": "{PID}"', code)
+        self.assertIn("m[1] !== CFG.projectId", aside._WRITE_STEP)
+        self.assertLess(aside._WRITE_STEP.index("CFG.projectId"), aside._WRITE_STEP.index("cell.click()"))
+        with self.assertRaises(WriteNotPossible):
+            AsideBrowser(PID, run=Runner(result({}), result({"rows": [ROW]}), result({"refused": "wrong_project"}))).choose_start("abc", "2026-12-04")
+
+    def test_day_matches_are_deduped_to_the_outermost_element(self) -> None:
+        self.assertIn("o.contains(el)", aside._WRITE_STEP)
+
     def test_a_refusal_from_the_page_is_write_not_possible(self) -> None:
         with self.assertRaises(WriteNotPossible) as ctx:
             AsideBrowser(PID, run=Runner(result({"refused": "picker_on_other_row"}))).confirm_due("abc", "2026-12-05")

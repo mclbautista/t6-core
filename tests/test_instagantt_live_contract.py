@@ -244,21 +244,21 @@ class FakeWorkerTests(unittest.TestCase):
     def test_apply_returns_scripted_result_and_records_the_plan(self) -> None:
         result = self._result()
         self.fake.apply_returns(result)
-        self.assertEqual(self.fake.apply({"plan_id": "p"}), result)
+        self.assertEqual(self.fake.apply({"plan_id": "p"}, "approval-1"), result)
         self.assertEqual(self.fake.applies, [{"plan_id": "p"}])
         with self.assertRaises(AssertionError):
-            self.fake.apply({})
+            self.fake.apply({}, "approval-1")
 
     def test_edit_during_apply_lands_at_apply_time(self) -> None:
         self.fake.apply_returns(self._result()).edit_during_apply("t-2", "2026-03-23", "2026-03-27")
         self.assertEqual(self.fake.tasks[1].start, "2026-03-09")
-        self.fake.apply({})
+        self.fake.apply({}, "approval-1")
         self.assertEqual(self.fake.tasks[1].start, "2026-03-23")
 
     def test_disconnect_after_submit_raises_after_edits_landed(self) -> None:
         self.fake.disconnect_after_submit().edit_during_apply("t-1", "2026-03-09", "2026-03-13")
         with self.assertRaises(WorkerDisconnected):
-            self.fake.apply({})
+            self.fake.apply({}, "approval-1")
         self.assertEqual(self.fake.tasks[0].start, "2026-03-09")
 
     def test_fake_satisfies_the_worker_interface(self) -> None:

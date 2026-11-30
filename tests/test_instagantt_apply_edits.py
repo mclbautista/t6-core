@@ -515,6 +515,123 @@ class RaceAndFaultTests(ApplyTestCase):
         self.assertEqual(self.outcome(result, "tsk-e").status, "not_attempted")
 
 
+class FailClosedTests(ApplyTestCase):
+    PLAN_D = PreconditionTests.PLAN_D
+
+    def plan_three(self) -> dict[str, Any]:
+        return make_plan(
+            [
+                edit("tsk-d", *self.PLAN_D),
+                edit("tsk-e", ("2026-03-20", "2026-03-21"), ("2026-03-23", "2026-03-24")),
+                edit("tsk-c", ("2026-03-09", "2026-03-09"), ("2026-03-11", "2026-03-11")),
+            ]
+        )
+
+    def test_a_checkpoint_that_cannot_be_written_after_a_verified_write_is_uncertain_and_stops_the_run(self) -> None:
+        class Failing(CheckpointStore):
+            records = 0
+
+            def record(inner, **kwargs: Any):  # type: ignore[no-untyped-def]
+                inner.records += 1
+                if inner.records == 2:
+                    raise OSError("disk full")
+                return super().record(**kwargs)
+
+        self.store = Failing(self.store._dir)
+        result = self.apply(self.plan_three())  # does not raise
+        self.assertEqual(
+            self.statuses(result),
+            {"edit-tsk-d": ("verified", None), "edit-tsk-e": ("uncertain", "checkpoint_failed"), "edit-tsk-c": ("not_attempted", None)},
+        )
+        self.assertEqual(len(self.fake.writes), 2)
+        self.assertEqual([c.operation_id for c in self.store.read(SCOPE.project_id)], ["edit-tsk-d"])
+        self.assertEqual(parse_apply_result(dump_apply_result(result)), result)
+
+    def test_an_attempt_that_cannot_be_written_blocks_the_edit_before_any_page_step(self) -> None:
+        class NoAttempts(CheckpointStore):
+            def record_attempt(inner, **kwargs: Any):  # type: ignore[no-untyped-def]
+                raise OSError("read-only file system")
+
+        self.store = NoAttempts(self.store._dir)
+        result = self.apply(self.plan_three())
+        self.assertEqual(
+            self.statuses(result),
+            {"edit-tsk-d": ("blocked", "checkpoint_failed"), "edit-tsk-e": ("not_attempted", None), "edit-tsk-c": ("not_attempted", None)},
+        )
+        self.assertNoWrite()
+
+    def test_an_unreadable_saved_value_under_the_picker_is_a_disturbance(self) -> None:
+        class Blind(FakeBrowser):
+            def picker_state(self):  # type: ignore[no-untyped-def]
+                from dataclasses import replace
+
+                state = super().picker_state()
+                return replace(state, committed_start=None, committed_due=None) if state.open else state
+
+        fake = Blind(SCOPE).add_task("tsk-d", "Multi-day", "2026-03-10", "2026-03-14")
+        result = self.apply(make_plan([edit("tsk-d", *self.PLAN_D)]), fake)
+        self.assertEqual(self.statuses(result), {"edit-tsk-d": ("uncertain", "stale_expectation")})
+        self.assertNotIn("confirm_due", fake.calls)
+        self.assertEqual(fake.writes, [])
+
+    def test_a_first_selection_the_page_refuses_is_blocked_not_failed(self) -> None:
+        from t6.instagantt.browser import WriteNotPossible
+
+        class Refuses(FakeBrowser):
+            def choose_start(self, task_id: str, start: str) -> None:
+                self.calls.append("choose_start")
+                raise WriteNotPossible("start cell not found")
+
+        fake = Refuses(SCOPE).add_task("tsk-d", "Multi-day", "2026-03-10", "2026-03-14")
+        result = self.apply(make_plan([edit("tsk-d", *self.PLAN_D)]), fake)
+        self.assertEqual(self.statuses(result), {"edit-tsk-d": ("blocked", "incomplete_coverage")})
+        self.assertEqual(fake.writes, [])
+
+    def test_an_incomplete_final_read_back_is_uncertain(self) -> None:
+        from unittest import mock
+
+        from t6.instagantt import apply as apply_module
+        from t6.instagantt import live_read
+        from t6.instagantt.live import Coverage
+
+        real = live_read.read_snapshot
+        reads: list[int] = []
+
+        def read(*args: Any, **kwargs: Any):  # type: ignore[no-untyped-def]
+            snap = real(*args, **kwargs)
+            reads.append(1)
+            if len(reads) == 2:  # the read-back after the write
+                return snap.model_copy(update={"coverage": Coverage(status="partial", rows_rendered=1, rows_expected=8)})
+            return snap
+
+        with mock.patch.object(apply_module, "read_snapshot", read):
+            result = self.apply(make_plan([edit("tsk-d", *self.PLAN_D)]))
+        self.assertEqual(self.statuses(result), {"edit-tsk-d": ("uncertain", "incomplete_coverage")})
+
+    def test_the_sync_label_is_checked_again_after_the_read_back(self) -> None:
+        class DriftsAtTheEnd(FakeBrowser):
+            polls = 0
+
+            def sync_state(self):  # type: ignore[no-untyped-def]
+                self.polls += 1
+                return "syncing" if self.polls == 4 else super().sync_state()  # precheck, before reload, after reload, final
+
+        fake = DriftsAtTheEnd(SCOPE).add_task("tsk-d", "Multi-day", "2026-03-10", "2026-03-14").add_task("tsk-e", "Other", "2026-03-20", "2026-03-21")
+        plan = make_plan([edit("tsk-d", *self.PLAN_D), edit("tsk-e", ("2026-03-20", "2026-03-21"), ("2026-03-23", "2026-03-24"))])
+        result = self.apply(plan, fake)
+        self.assertEqual(self.statuses(result), {"edit-tsk-d": ("uncertain", "not_in_sync"), "edit-tsk-e": ("not_attempted", None)})
+
+    def test_a_dependency_link_that_changed_during_the_edit_is_uncertain(self) -> None:
+        class Unlinks(FakeBrowser):
+            def confirm_due(self, task_id: str, due: str) -> None:
+                super().confirm_due(task_id, due)
+                self._row("tsk-b").after = ()  # a teammate removed the link
+
+        fake = Unlinks(SCOPE).add_task("tsk-a", "Linked A", "2026-03-03", "2026-03-04").add_task("tsk-b", "Linked B", "2026-03-05", "2026-03-06", after=("tsk-a",))
+        plan = make_plan([edit("tsk-a", ("2026-03-03", "2026-03-04"), ("2026-03-04", "2026-03-06"), [down("tsk-b", expected=("2026-03-05", "2026-03-06"))])])
+        self.assertEqual(self.statuses(self.apply(plan, fake)), {"edit-tsk-a": ("uncertain", "verification_failed")})
+
+
 class WriterAndCheckpointTests(ApplyTestCase):
     PLAN_D = PreconditionTests.PLAN_D
 
@@ -536,21 +653,58 @@ class WriterAndCheckpointTests(ApplyTestCase):
     def test_checkpoints_are_durable_json_lines_a_new_store_can_read(self) -> None:
         self.apply(make_plan([edit("tsk-d", *self.PLAN_D)]))
         lines = (self.store._dir / f"{SCOPE.project_id}.jsonl").read_text().splitlines()
-        self.assertEqual(len(lines), 1)
-        data = json.loads(lines[0])
-        self.assertEqual((data["schema_version"], data["kind"], data["stage"]), ("ApplyCheckpoint/v1", "outcome", "edits"))
+        self.assertEqual([json.loads(line)["kind"] for line in lines], ["attempt", "outcome"])  # intent first, then the result
+        data = json.loads(lines[1])
+        self.assertEqual((data["schema_version"], data["stage"]), ("ApplyCheckpoint/v1", "edits"))
         self.assertEqual(len(CheckpointStore(self.store._dir).read(SCOPE.project_id)), 1)
 
-    def test_readers_skip_unknown_kinds_and_refuse_corrupt_lines(self) -> None:
+    def test_an_attempt_records_the_intent_before_the_first_page_step(self) -> None:
+        class Spy(CheckpointStore):
+            def record_attempt(inner, **kwargs: Any):  # type: ignore[no-untyped-def]
+                self.fake.calls.append("ATTEMPT")
+                return super().record_attempt(**kwargs)
+
+        self.store = Spy(self.store._dir)
+        plan = make_plan([edit("tsk-d", *self.PLAN_D), edit("tsk-c", ("2026-03-01", "2026-03-01"), ("2026-03-09", "2026-03-09"))])
+        self.apply(plan)
+        self.assertLess(self.fake.calls.index("ATTEMPT"), self.fake.calls.index("choose_start"))
+        (attempt,) = self.store.attempts(SCOPE.project_id)  # none for the proven no-op: no page step, no attempt
+        self.assertEqual(
+            (attempt.stage, attempt.operation_id, attempt.run_id, attempt.plan_id, attempt.plan_digest, attempt.target_task_id),
+            ("edits", "edit-tsk-d", "run-test", plan["plan_id"], plan["plan_digest"], "tsk-d"),
+        )
+        self.assertEqual((attempt.expected_live, attempt.proposed), (pair(*self.PLAN_D[0]), pair(*self.PLAN_D[1])))
+
+    def test_readers_skip_unknown_kinds_and_report_damaged_lines(self) -> None:
         self.apply(make_plan([edit("tsk-d", *self.PLAN_D)]))
         path = self.store._dir / f"{SCOPE.project_id}.jsonl"
         with path.open("a") as f:
-            f.write(json.dumps({"kind": "attempt", "operation_id": "add-x"}) + "\n")
+            f.write(json.dumps({"kind": "future", "operation_id": "x"}) + "\n{not json\n")
         self.assertEqual(len(self.store.read(SCOPE.project_id)), 1)
+        self.assertEqual(len(self.store.attempts(SCOPE.project_id)), 1)
+        self.assertEqual(self.store.damaged_lines(SCOPE.project_id), [4])
+        self.assertFalse(self.store.torn_tail(SCOPE.project_id))
+
+    def test_a_torn_last_line_is_ignored_reported_and_not_glued_onto(self) -> None:
+        self.apply(make_plan([edit("tsk-d", *self.PLAN_D)]))
+        path = self.store._dir / f"{SCOPE.project_id}.jsonl"
         with path.open("a") as f:
-            f.write("{not json\n")
-        with self.assertRaises(ValueError):
-            self.store.read(SCOPE.project_id)
+            f.write('{"kind":"attempt","run_id":"run-x","oper')
+        self.assertTrue(self.store.torn_tail(SCOPE.project_id))
+        self.assertEqual((len(self.store.read(SCOPE.project_id)), len(self.store.attempts(SCOPE.project_id))), (1, 1))
+        self.assertEqual(self.store.damaged_lines(SCOPE.project_id), [3])
+        self.apply(make_plan([edit("tsk-e", ("2026-03-20", "2026-03-21"), ("2026-03-23", "2026-03-24"))]))
+        self.assertFalse(self.store.torn_tail(SCOPE.project_id))
+        self.assertEqual(len(self.store.read(SCOPE.project_id)), 2)  # the new records were readable
+
+    def test_a_short_os_write_is_completed(self) -> None:
+        import os as real_os
+        from unittest import mock
+
+        real_write = real_os.write
+        with mock.patch("t6.instagantt.checkpoint.os.write", side_effect=lambda fd, data: real_write(fd, bytes(data)[:7])):
+            self.apply(make_plan([edit("tsk-d", *self.PLAN_D)]))
+        self.assertEqual((len(self.store.read(SCOPE.project_id)), self.store.damaged_lines(SCOPE.project_id)), (1, []))
 
     def test_an_unconfirmed_outcome_cannot_be_recorded(self) -> None:
         with self.assertRaises(ValueError):

@@ -35,7 +35,7 @@ preconditions hold. Only `verified` and `skipped_already_correct` are checkpoint
 
 - Approval: `ApprovalCheck.is_valid(approval_ref, plan)` (the #816 contract). Not valid: every edit `blocked` `approval_invalid`, the page is not touched.
 - Writer allowlist: the worker writes only to project IDs it was built with (none by default). For #696 that is the QA project `gS7oSXLixstHMZZNmHTv`. Any other project: `blocked` `wrong_project`.
-- One writer per project: a `flock` on `<store>/<project_id>.lock`. A second apply raises `WriterBusy` before it touches the page. The lock dies with the process.
+- One writer per project: a `flock` on `<store>/<project_id>.lock`. A second apply raises `WriterBusy` before it touches the page. The lock dies with the process. It is per store directory and per host: use one store directory per worker host, and never run two workers for one project on different hosts or directories.
 
 ## Races that cannot be excluded
 
@@ -53,9 +53,12 @@ The page has no revision and no compare-and-set. These cannot be ruled out; each
 ## Checkpoint file
 
 `<store>/<project_id>.jsonl`, one line per confirmed outcome (`ApplyCheckpoint/v1`, see `t6.instagantt.checkpoint`). Readers skip
-kinds they do not know. #823 adds `kind: "attempt"` lines written before a submit. A failed checkpoint write raises `OSError`
-out of `apply` after the page write was verified: the run stops loudly rather than report a verified edit the store lacks.
-Re-running the same plan then finds the target at the proposed pair and skips it.
+kinds they do not know. Before the first page step of each edit an `attempt` line is written (stage, operation ID, run ID, plan ID and digest,
+target, `expected_live`, `proposed`, time); #823 reuses it for creations and #824 reconciles from it. If the attempt cannot be
+written the edit is `blocked` `checkpoint_failed` and nothing is written to the page. If the confirmed outcome cannot be written after
+a verified write the edit is `uncertain` `checkpoint_failed`. Either stops the run; earlier outcomes are kept and `apply` does not raise.
+Re-running the same plan then finds the target at the proposed pair and skips it. A torn last line (a crash mid-write) is ignored by
+readers and reported by `torn_tail()` / `damaged_lines()`; the next record starts on a fresh line.
 
 ## What the live run still needs
 
