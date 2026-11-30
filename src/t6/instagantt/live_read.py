@@ -4,6 +4,13 @@ Pure logic over a `ScheduleBrowser` driver (`t6.instagantt.browser`). It opens n
 the driver only reports the page and scrolls the grid. Every doubt is a typed `WorkerRefusal`, never a
 snapshot: a snapshot from `read_snapshot` always has complete coverage.
 
+Snapshot revision. The page shows no revision, so `read_snapshot` builds one per read:
+`rev-<read start, ISO UTC>-<12 hex of sha256 over the merged (task_id, title, start, due) rows in row
+order>`. `min_revision`/`stale_target` order revisions by the time part, so a caller that holds an
+earlier snapshot is never refused for it; revision is not a value-staleness guard. Stale values are
+caught at apply (#822) by the exact before-values in the plan, not by revision. A change during the read
+is caught by re-reading the top window after the last scroll and comparing it with the first window.
+
 Order of checks: login (`auth_expired`), account (`wrong_account`), workbook and project (`wrong_project`),
 open editor (`grid_incomplete`), required revision (`stale_target`). An account, workbook or project the
 page does not show counts as wrong. Then the grid is read window by window from the top. Windows overlap;
@@ -12,6 +19,8 @@ rows are merged by task ID. A row number is only used to resolve dependency cell
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import Callable
 from datetime import date, datetime, timezone
@@ -26,7 +35,6 @@ from t6.instagantt.live import (
     Task,
     Watched,
     WorkerRefusal,
-    revision_number,
 )
 
 SETTLE_ATTEMPTS = 3
@@ -94,8 +102,11 @@ def _merge_windows(browser: ScheduleBrowser, attempts: int, max_windows: int) ->
     merged: dict[str, RawRow] = {}
     numbers: dict[int, str] = {}
     browser.scroll_to_top()
+    first: list[RawRow] | None = None
     for _ in range(max_windows):
-        for row in _settled_rows(browser, attempts):
+        rows = _settled_rows(browser, attempts)
+        first = rows if first is None else first
+        for row in rows:
             assert row.task_id is not None
             seen = merged.setdefault(row.task_id, row)
             if seen != row:
@@ -103,8 +114,15 @@ def _merge_windows(browser: ScheduleBrowser, attempts: int, max_windows: int) ->
             if row.row_number is not None and numbers.setdefault(row.row_number, row.task_id) != row.task_id:
                 _refuse("grid_incomplete", "two tasks share a row number; the grid changed during the read")
         if not browser.scroll_next():
-            return merged
-    _refuse("grid_incomplete", f"the grid did not end within {max_windows} windows")
+            break
+    else:
+        _refuse("grid_incomplete", f"the grid did not end within {max_windows} windows")
+    if not browser.at_end():
+        _refuse("grid_incomplete", "scrolling stopped before the end of the grid")
+    browser.scroll_to_top()
+    if _settled_rows(browser, attempts) != first:
+        _refuse("grid_incomplete", "the project changed during the read")
+    return merged
 
 
 def _to_task(row: RawRow) -> Task:
@@ -147,6 +165,23 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+_REVISION = re.compile(r"^rev-(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)-[0-9a-f]{12}$")
+
+
+def _revision_time(revision: str) -> datetime:
+    """The read-start time inside a revision built here. Raises ValueError for any other form."""
+    match = _REVISION.match(revision)
+    if match is None:
+        raise ValueError(f"revision {revision!r} has no read time; it cannot be ordered")
+    return datetime.strptime(match.group(1), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def _revision(started: datetime, tasks: list[Task]) -> str:
+    rows = [[t.task_id, t.title, t.start, t.due] for t in tasks]
+    digest = hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()[:12]
+    return f"rev-{started.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}-{digest}"
+
+
 def read_snapshot(
     browser: ScheduleBrowser,
     scope: TargetScope,
@@ -157,15 +192,16 @@ def read_snapshot(
     max_windows: int = MAX_WINDOWS,
 ) -> LiveScheduleSnapshot:
     """Read the whole grid into a complete `LiveScheduleSnapshot`, or raise `WorkerRefusal`."""
+    started = clock().astimezone(timezone.utc).replace(microsecond=0)
     state = browser.page_state()
     _preflight(state, scope)
     if min_revision is not None:
         try:
-            stale = revision_number(state.revision) < revision_number(min_revision)
+            stale = started < _revision_time(min_revision)
         except ValueError:
-            _refuse("stale_target", "a revision could not be ordered")
+            _refuse("stale_target", "the required revision could not be ordered")
         if stale:
-            _refuse("stale_target", f"{state.revision} is older than {min_revision}")
+            _refuse("stale_target", f"this read ({started:%Y-%m-%dT%H:%M:%SZ}) is older than {min_revision}")
     if state.rows_expected is None:
         _refuse("grid_incomplete", "the page does not say how many rows the grid holds")
 
@@ -173,15 +209,12 @@ def read_snapshot(
 
     if len(rows) != state.rows_expected:
         _refuse("grid_incomplete", f"read {len(rows)} rows, the grid holds {state.rows_expected}")
-    end = browser.page_state()
-    _preflight(end, scope)
-    if end.revision != state.revision:
-        _refuse("grid_incomplete", "the project changed during the read")
+    _preflight(browser.page_state(), scope)
 
     tasks = {task_id: _to_task(row) for task_id, row in rows.items()}
     return LiveScheduleSnapshot(
         scope=scope,
-        read_revision=state.revision,
+        read_revision=_revision(started, list(tasks.values())),
         evidence=ReadEvidence(source="gantt-grid", read_at=clock(), detail=f"{len(rows)} rows"),
         view=state.view,
         coverage=Coverage(status="complete", rows_rendered=len(rows), rows_expected=state.rows_expected),

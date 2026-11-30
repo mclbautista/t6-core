@@ -29,7 +29,7 @@ class PageState:
     """What the page shows right now, before any row is read.
 
     `rows_expected` is the number of task rows the whole grid holds, or None when the page does not say.
-    `revision` is a `<label>-<integer>` string (see `t6.instagantt.live.revision_number`).
+    The page shows no revision, so a driver reports none; `read_snapshot` builds the snapshot revision.
     """
 
     authenticated: bool
@@ -37,7 +37,6 @@ class PageState:
     workbook: str | None
     project_id: str | None
     view: str
-    revision: str
     editor_open: bool
     rows_expected: int | None
 
@@ -75,6 +74,10 @@ class ScheduleBrowser(Protocol):
     def scroll_next(self) -> bool:
         """Scroll one step down, less than one window, so consecutive windows overlap.
         Return False when the grid cannot scroll further."""
+        ...
+
+    def at_end(self) -> bool:
+        """A pure read: is the grid scrolled to its end (`scrollTop + clientHeight >= scrollHeight`)?"""
         ...
 
     def settle(self) -> None:

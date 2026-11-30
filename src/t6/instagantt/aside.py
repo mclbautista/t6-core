@@ -32,8 +32,10 @@ SELECTORS: Final = {  # [re-verify] all of them
     "number": '[data-attribute="number"]',
     "predecessors": '[data-attribute="dependencies"]',
     "parent_attr": "data-parent-id",
-    "account": None,  # unknown: where the page shows the signed-in account
-    "workbook": None,  # unknown: where the page shows the workbook name
+    # [re-verify live #819] account and workbook stay None until the live probe finds where the page
+    # shows them (see _notes/t6-core-696/qa-project-dom.md). None makes every read refuse (fail closed).
+    "account": None,
+    "workbook": None,
     "heading": "h1",
 }
 
@@ -54,17 +56,21 @@ _PAGE_STEP: Final = r"""
   };
   if (op === "state") {
     const a = document.activeElement;
-    const m = location.pathname.match(/[A-Za-z0-9]{20}/);
+    // [re-verify live #819] the project path segment shape is a guess
+    const m = location.pathname.match(/^\/(?:p|project|projects)\/([A-Za-z0-9]{20})(?:\/|$)/);
     return {
       authenticated: !location.pathname.startsWith("/login") && !document.querySelector("input[type=password]"),
       account: S.account ? text(document.querySelector(S.account)) : null,
       workbook: S.workbook ? text(document.querySelector(S.workbook)) : null,
-      project_id: m ? m[0] : null,
+      project_id: m ? m[1] : null,
       view: "gantt",
-      revision: "rev-" + Date.now(),
       editor_open: !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable),
       rows_expected: CFG.rowsExpected,
     };
+  }
+  if (op === "end") {
+    const s = scroller();
+    return { at_end: s.scrollTop + s.clientHeight >= s.scrollHeight - 1 };
   }
   if (op === "top") { scroller().scrollTop = 0; return {}; }
   if (op === "next") {
@@ -118,7 +124,7 @@ def run_aside(code: str) -> str:
         done = subprocess.run(["aside", "repl", code], capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise BrowserUnavailable(f"aside repl did not run: {type(exc).__name__}") from exc
-    if done.returncode != 0 or "not connected" in (done.stdout + done.stderr):
+    if done.returncode != 0 or "not connected" in done.stderr:
         first = (done.stderr or done.stdout).strip().splitlines()[:1]
         raise BrowserUnavailable(f"aside repl failed (exit {done.returncode}): {first[0][:200] if first else 'no output'}")
     return done.stdout
@@ -146,7 +152,6 @@ class AsideBrowser:
             workbook=r["workbook"],
             project_id=r["project_id"],
             view=r["view"],
-            revision=r["revision"],
             editor_open=bool(r["editor_open"]),
             rows_expected=r["rows_expected"],
         )
@@ -170,6 +175,9 @@ class AsideBrowser:
             )
             for r in self._step("rows")["rows"]
         ]
+
+    def at_end(self) -> bool:
+        return bool(self._step("end")["at_end"])
 
     def settle(self) -> None:
         self._run("await sleep(300);")

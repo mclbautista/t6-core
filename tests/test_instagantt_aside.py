@@ -35,12 +35,12 @@ class AsideBrowserTests(unittest.TestCase):
             result(
                 {
                     "authenticated": True, "account": "qa@example.test", "workbook": "W", "project_id": PID,
-                    "view": "gantt", "revision": "rev-5", "editor_open": False, "rows_expected": 69,
+                    "view": "gantt", "editor_open": False, "rows_expected": 69,
                 }
             )
         )
         state = AsideBrowser(PID, rows_expected=69, run=run).page_state()
-        self.assertEqual((state.account, state.project_id, state.revision, state.rows_expected), ("qa@example.test", PID, "rev-5", 69))
+        self.assertEqual((state.account, state.project_id, state.rows_expected), ("qa@example.test", PID, 69))
         self.assertIn(PID, run.codes[0])
 
     def test_rows_and_scroll(self) -> None:
@@ -54,6 +54,12 @@ class AsideBrowserTests(unittest.TestCase):
         self.assertEqual((rows[0].task_id, rows[0].predecessor_rows, rows[0].due_text), ("abc", (1,), ""))
         self.assertFalse(browser.scroll_next())
         browser.scroll_to_top()
+
+    def test_at_end_is_a_read(self) -> None:
+        run = Runner(result({"at_end": True}), result({"at_end": False}))
+        browser = AsideBrowser(PID, run=run)
+        self.assertTrue(browser.at_end())
+        self.assertFalse(browser.at_end())
 
     def test_no_tab_is_unavailable(self) -> None:
         with self.assertRaises(BrowserUnavailable):
@@ -75,6 +81,11 @@ class AsideBrowserTests(unittest.TestCase):
             with self.assertRaises(BrowserUnavailable) as ctx:
                 aside.run_aside("console.log(1)")
         self.assertIn("not connected", str(ctx.exception))
+
+    def test_not_connected_in_stdout_of_a_good_run_is_not_a_failure(self) -> None:
+        done = subprocess.CompletedProcess(["aside"], 0, 'RESULT {"title": "profile not connected page"}\n', "")
+        with mock.patch("subprocess.run", return_value=done):
+            self.assertIn("RESULT", aside.run_aside("x"))
 
     def test_run_aside_timeout_is_unavailable(self) -> None:
         with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("aside", 130)):

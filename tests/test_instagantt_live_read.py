@@ -57,15 +57,18 @@ class RefusalTests(unittest.TestCase):
         self.assertNotIn("read_rows", fake.calls)
         self.assertNotIn("scroll_next", fake.calls)
 
-    def test_stale_target(self) -> None:
-        self.assertEqual(self.refusal(grid(3), min_revision="rev-2"), "stale_target")
-        self.assertEqual(read(grid(3), min_revision="rev-1").read_revision, "rev-1")
-
-    def test_stale_revision_compares_numbers_not_strings(self) -> None:
-        self.assertEqual(self.refusal(grid(3), min_revision="rev-10"), "stale_target")
+    def test_stale_target_orders_by_read_time(self) -> None:
+        self.assertEqual(self.refusal(grid(3), min_revision="rev-2026-12-01T09:00:01Z-0123456789ab"), "stale_target")
+        same = read(grid(3), min_revision="rev-2026-12-01T09:00:00Z-0123456789ab")
+        self.assertEqual(len(same.tasks), 3)
 
     def test_unorderable_required_revision_is_stale_not_a_crash(self) -> None:
-        self.assertEqual(self.refusal(grid(3), min_revision="latest"), "stale_target")
+        for bad in ("latest", "rev-2", "rev-2026-12-01T09:00:00Z"):
+            self.assertEqual(self.refusal(grid(3), min_revision=bad), "stale_target", bad)
+
+    def test_a_snapshot_revision_can_be_required_back(self) -> None:
+        first = read(grid(3))
+        self.assertEqual(len(read(grid(3), min_revision=first.read_revision).tasks), 3)
 
     def test_grid_incomplete_editor_open(self) -> None:
         self.assertEqual(self.refusal(grid(3).editor_open()), "grid_incomplete")
@@ -84,6 +87,45 @@ class RefusalTests(unittest.TestCase):
 
     def test_grid_incomplete_when_project_changes_during_the_read(self) -> None:
         self.assertEqual(self.refusal(grid(25).edit_after_windows(2)), "grid_incomplete")
+
+    def test_scroll_that_stops_short_names_the_end_of_the_grid(self) -> None:
+        class NoEnd(FakeBrowser):
+            def at_end(self) -> bool:
+                return False
+
+        fake = NoEnd(SCOPE, window=10, step=6)
+        for i in range(1, 26):
+            fake.add_task(f"task{i:016d}", f"Task {i}", "2026-03-02", "2026-03-02")
+        with self.assertRaises(WorkerRefusal) as ctx:
+            read(fake)
+        self.assertIn("end of the grid", str(ctx.exception))
+
+    def test_unchanged_page_reads_fine_while_the_clock_advances_every_call(self) -> None:
+        ticks = iter(range(10_000))
+
+        def clock() -> datetime:
+            return datetime(2026, 12, 1, 9, 0, 0, tzinfo=timezone.utc).replace(second=next(ticks) % 60)
+
+        fake = FakeBrowser(SCOPE, window=10, step=6)
+        for i in range(1, 26):
+            fake.add_task(f"task{i:016d}", f"Task {i}", "2026-03-02", "2026-03-02")
+        snap = read_snapshot(fake, SCOPE, clock=clock)
+        self.assertEqual(len(snap.tasks), 25)
+
+    def test_revision_is_start_time_plus_content_hash(self) -> None:
+        a, b = read(grid(5)), read(grid(5))
+        self.assertEqual(a.read_revision, b.read_revision)
+        self.assertRegex(a.read_revision, r"^rev-2026-12-01T09:00:00Z-[0-9a-f]{12}$")
+        self.assertNotEqual(read(grid(6)).read_revision, a.read_revision)
+        changed = grid(5).set_date_style("iso").reorder([f"task{i:016d}" for i in (2, 1, 3, 4, 5)])
+        self.assertNotEqual(read(changed).read_revision, a.read_revision)
+
+    def test_teammate_edit_between_first_and_last_window_is_refused(self) -> None:
+        fake = grid(25).edit_after_windows(2)
+        with self.assertRaises(WorkerRefusal) as ctx:
+            read(fake)
+        self.assertEqual(ctx.exception.code, "grid_incomplete")
+        self.assertIn("changed during the read", str(ctx.exception))
 
     def test_refusal_is_not_a_snapshot(self) -> None:
         ok = read(grid(3))

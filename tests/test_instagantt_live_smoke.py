@@ -23,6 +23,17 @@ EXPECTED = json.loads((Path(__file__).parent / "fixtures" / "instagantt" / "qa_p
 QA_PROJECT_ID = EXPECTED["project"]
 
 
+class _RecordingBrowser(AsideBrowser):
+    """Records what the page said about the end of the grid, so the test can assert the scroll reached it."""
+
+    ended: list[bool]
+
+    def at_end(self) -> bool:
+        result = super().at_end()
+        self.__dict__.setdefault("ended", []).append(result)
+        return result
+
+
 @unittest.skipUnless(os.environ.get("T6_INSTAGANTT_LIVE_SMOKE") == "1", "set T6_INSTAGANTT_LIVE_SMOKE=1 to run against the QA project")
 class LiveSmokeTests(unittest.TestCase):
     def test_complete_snapshot_matches_the_synthetic_task_list(self) -> None:
@@ -31,7 +42,9 @@ class LiveSmokeTests(unittest.TestCase):
             workbook=os.environ.get("T6_INSTAGANTT_QA_WORKBOOK", "Instagantt Sync Sandbox"),
             project_id=QA_PROJECT_ID,
         )
-        snap = read_snapshot(AsideBrowser(QA_PROJECT_ID, rows_expected=len(EXPECTED["tasks"])), scope)
+        browser = _RecordingBrowser(QA_PROJECT_ID, rows_expected=len(EXPECTED["tasks"]))
+        snap = read_snapshot(browser, scope)
+        self.assertEqual(browser.ended, [True], "the scroll must reach the end of the grid")
         self.assertTrue(snap.usable_for_apply)
         live = {t.task_id: t for t in snap.tasks}
         self.assertEqual(set(live), {t["task_id"] for t in EXPECTED["tasks"]})

@@ -221,7 +221,6 @@ class FakeBrowser:
         self._view = view
         self._rows: list[_FakeRow] = []
         self._pos = 0
-        self._revision = 1
         self._date_style: DateStyle = "day-mon-yy"
         self._late_reads = 0
         self._placeholder_reads = 0
@@ -321,7 +320,7 @@ class FakeBrowser:
         return self
 
     def edit_after_windows(self, windows: int) -> FakeBrowser:
-        """A teammate edit bumps the revision once `windows` windows were read."""
+        """A teammate edit renames the first task once `windows` windows were read."""
         self._bump_after = windows
         return self
 
@@ -346,7 +345,6 @@ class FakeBrowser:
             workbook=self._workbook,
             project_id=self._project_id,
             view=self._view,
-            revision=f"rev-{self._revision}",
             editor_open=self._editor_open,
             rows_expected=len(self._rows) + self._extra_expected if self._expected_known else None,
         )
@@ -364,6 +362,10 @@ class FakeBrowser:
             return False
         self._move_to(self._pos + self._step)
         return True
+
+    def at_end(self) -> bool:
+        self.calls.append("at_end")
+        return self._pos + self._window >= len(self._rows)
 
     def settle(self) -> None:
         self.calls.append("settle")
@@ -391,8 +393,8 @@ class FakeBrowser:
                 )
             )
         self._windows_read += 1
-        if self._bump_after is not None and self._windows_read == self._bump_after:
-            self._revision += 1
+        if self._bump_after is not None and self._windows_read == self._bump_after and self._rows:
+            self._rows[0].title += " (edited)"
         return out
 
     # --- internals -------------------------------------------------------------------------------
