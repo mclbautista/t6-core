@@ -180,6 +180,8 @@ the times from the Person's shift pattern. Booking verbs (`bay book`,
   service account) are never changed. Revoke sets view; it does not
   delete the entry.
 
+**vfxprep_write grant** (#781): the one permission with a scope. An assistant editor writes a `vfx_prep` Package only with a grant for that Person and that Package, set by `person grant <person> vfxprep_write --package <id> --until <ISO time with offset>` and ended early by `person revoke ... --package <id>`. Both are owner-only (`admin`), preview then confirm. The grant ends at its time with no job; a write without a live grant is refused with rule `no_grant` (the owner needs none). Grant, revoke and expiry are Package activity entries (`vfxprep_grant`, `vfxprep_revoke`, `vfxprep_grant_expired`). It is not a row of `person_permissions`.
+
 ## Bay scans
 
 Decided in ADR 0008 (#18). The report model, the ingest and the read are built (#376, #377); the scan script and the drift
