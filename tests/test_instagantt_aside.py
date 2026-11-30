@@ -181,3 +181,58 @@ class AsideWriteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AsideCreateTests(unittest.TestCase):
+    """The create step, with `aside repl` stubbed. Nothing here touches a browser."""
+
+    DUE_PICKER = {"open": True, "task_id": "new1", "field": "due", "start_text": "01/Apr/26", "due_text": "01/Apr/26"}
+
+    def test_the_title_and_operation_are_data_not_code(self) -> None:
+        nasty = 'a"); fetch("https://evil.test'
+        code = aside._create_code(PID, "add-0123456789abcdef", nasty)
+        self.assertIn(json.dumps(nasty), code)
+        self.assertNotIn(f"({nasty}", code)
+        self.assertEqual(code.count(aside._CREATE_STEP), 1)
+        for constant in (aside._CREATE_STEP,):
+            self.assertNotIn("add-0123456789abcdef", constant)
+            self.assertNotIn(PID, constant)
+
+    def test_the_create_step_checks_the_project_and_marks_the_operation_before_it_acts(self) -> None:
+        step = aside._CREATE_STEP
+        self.assertIn("m[1] !== CFG.projectId", step)
+        self.assertLess(step.index("CFG.projectId"), step.index("control.click()"))
+        self.assertLess(step.index("operation_already_submitted"), step.index("control.click()"))
+        self.assertLess(step.index("done[CFG.operationId] = true"), step.index("control.click()"))
+
+    def test_create_then_dates_through_the_edit_picker_steps(self) -> None:
+        run = Runner(
+            result({"task_id": "new1"}),  # create step
+            result({}), result({"rows": [{**ROW, "task_id": "new1"}]}), result({}),  # reveal row, choose_start
+            result(self.DUE_PICKER),  # picker_state: the Due picker is open on the new row
+            result({}),  # confirm_due
+        )
+        AsideBrowser(PID, rows_expected=69, run=run).create_task("add-0123456789abcdef", "QA Smoke Add", "2026-04-01", "2026-04-02", None)
+        self.assertIn(aside._CREATE_STEP, run.codes[0])
+        self.assertIn('"title": "QA Smoke Add"', run.codes[0])
+        self.assertIn(aside._WRITE_STEP, run.codes[3])
+        self.assertIn('"taskId": "new1"', run.codes[3])
+        self.assertIn('"value": "2026-04-02"', run.codes[5])
+
+    def test_the_expected_row_count_follows_a_created_row(self) -> None:
+        run = Runner(result({"task_id": "new1"}), result({}), result({"rows": [{**ROW, "task_id": "new1"}]}), result({}), result({"open": False}))
+        browser = AsideBrowser(PID, rows_expected=69, run=run)
+        browser.create_task("add-0123456789abcdef", "T", "2026-04-01", "2026-04-01", None)  # one-day task: one selection
+        self.assertEqual(browser._rows_expected, 70)
+
+    def test_a_refusal_from_the_page_is_write_not_possible_and_sets_no_dates(self) -> None:
+        run = Runner(result({"refused": "create_control_not_found"}))
+        with self.assertRaises(WriteNotPossible):
+            AsideBrowser(PID, run=run).create_task("add-0123456789abcdef", "T", "2026-04-01", "2026-04-02", None)
+        self.assertEqual(len(run.codes), 1)
+
+    def test_a_placement_after_a_task_is_not_supported_yet_and_touches_nothing(self) -> None:
+        run = Runner()
+        with self.assertRaises(WriteNotPossible):
+            AsideBrowser(PID, run=run).create_task("add-0123456789abcdef", "T", "2026-04-01", "2026-04-02", "abc")
+        self.assertEqual(run.codes, [])

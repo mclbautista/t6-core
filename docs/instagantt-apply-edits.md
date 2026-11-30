@@ -66,3 +66,22 @@ The Aside Browser profile for the QA account was not connected, so nothing here 
 the read selectors (see `qa-project-dom.md` in the #696 notes), the date picker's DOM (`PICKER`), how to tell a Start picker from a Due picker,
 the `In Sync` label, `page.keyboard.press` and `page.reload` in `aside repl`. Each unknown makes the step refuse, never guess.
 Smoke test: `tests/test_instagantt_edit_smoke.py`, skipped unless `T6_INSTAGANTT_LIVE_WRITE_SMOKE=1`.
+
+## Additions stage (#823)
+
+Runs in the same writer lock, after the edits, only when every edit is `verified` or `skipped_already_correct` and the run was not stopped. Otherwise each addition is `not_attempted` `gate_not_met` and nothing is created (also after an invalid approval or an unlisted project, where the reason is left empty because the stage was never reached).
+
+One addition at a time, in plan order, each on a fresh read:
+
+1. An `attempt` line for this operation ID with no later `outcome` line: `uncertain` `uncertain_save`, no submit. This is the crash-after-submit and retry-after-timeout rule: a creation is never repeated on a retry, a title or a date alone. Only reconcile (#824) can resolve it.
+2. Pre-read (login, account, project, complete grid, `In Sync`). The `after_task` placement task must exist (else `blocked` `incomplete_coverage`). No task in the project may have the title, ignoring case and spacing (else `blocked` `expected_absence_failed`). The whole project is checked, not only the placement: this is stricter than the plan's `no_same_title_at_placement` and fails closed.
+3. `attempt` line (stage `additions`, `target_task_id` null, `title`, `proposed`) BEFORE the submit. Not writable: `blocked` `checkpoint_failed`, nothing submitted.
+4. `ScheduleBrowser.create_task(operation_id, title, start, due, after_task_id)` once. `BrowserUnavailable` (a timeout or disconnect): `uncertain` `disconnected`, no read-back. `WriteNotPossible`: still read back, never resubmitted.
+5. `In Sync`, reload, whole-grid read. `verified` only if the old tasks are unchanged (titles, dates, order, links) and exactly one new task ID exists with the planned title, the planned date pair and the planned place. Zero, several or a differently titled new task: `uncertain` `target_not_unique`. Other dates or place: `uncertain` `verification_failed` carrying that `target_id`. A moved old task: `uncertain` `unexpected_cascade`.
+6. The verified outcome is checkpointed. The assigned task ID exists only in that `outcome` line and in the `ApplyResult`. If it cannot be written: `uncertain` `checkpoint_failed` (with `target_id`), and a re-run sees an open attempt and creates nothing.
+
+Any outcome that is not `verified` (blocked included) stops the stage; the additions not yet tried are `not_attempted` with no reason. No rollback and no delete exist: a created task that ends `uncertain` stays on the page for reconcile.
+
+Not covered, by design: a torn or damaged `attempt` line cannot be tied to an operation (the file does not say which). `unresolved_attempts` does not count it; callers that care check `torn_tail` / `damaged_lines`.
+
+Unverified live (all in `t6.instagantt.aside`): the create control, the new row's DOM, how a row is placed after another task (not supported: `WriteNotPossible`), and whether a new task can be dated with the same picker steps as an edit (a task with no dates may take both endpoints from one Start selection). Smoke test `tests/test_instagantt_add_smoke.py`, skipped unless `T6_INSTAGANTT_LIVE_ADD_SMOKE=1`; it leaves one `QA Smoke Add ...` task behind because the worker cannot delete.

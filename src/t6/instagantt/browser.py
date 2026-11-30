@@ -139,3 +139,15 @@ class ScheduleBrowser(Protocol):
     def reload(self) -> None:
         """Reload the page so a read-back shows saved values only. Returns when the page has loaded."""
         ...
+
+    # --- write operation of the additions stage (#823) ---------------------------------------------
+
+    def create_task(self, operation_id: str, title: str, start: str, due: str, after_task_id: str | None) -> None:
+        """Create ONE task with this title and (ISO) dates at the placement: after `after_task_id`, or at the end
+        of the project when it is None. `operation_id` keys the submit: a driver must never submit the same
+        operation ID twice in one page session. Only the title and the date pair are set.
+
+        Returning proves nothing: the task may or may not exist (the worker reads the page back). Raises
+        `WriteNotPossible` when a control is missing, `BrowserUnavailable` when the browser is gone mid-step.
+        The driver does not return or guess the new task's ID."""
+        ...

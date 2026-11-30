@@ -205,6 +205,11 @@ def _shift(value: str, days: int) -> str:
     return (date.fromisoformat(value) + timedelta(days=days)).isoformat()
 
 
+class SimulatedCrash(BaseException):
+    """The worker process dies at this point (a `BaseException`, so no `except Exception` in the worker can absorb it).
+    A test catches it, then builds a new worker over the same `FakeBrowser` and store, as a restart would."""
+
+
 class FakeBrowser:
     """A scriptable virtualized grid behind the `ScheduleBrowser` driver interface. No browser.
 
@@ -242,6 +247,21 @@ class FakeBrowser:
         fake.never_in_sync() / fake.sync_error()
         fake.disconnect_after_submit(landed=True)   # confirm_due commits (or not) then the browser is gone
         fake.disconnect_on_choose()                 # the browser is gone at the first selection
+
+    Creations (the additions stage). `create_task` adds a row with an assigned ID (`new-1`, `new-2`, ...) at the end
+    or after a task, with the given title and dates, and saves nothing else. `creates` lists the creations that landed
+    as (operation_id, assigned task ID); `create_calls` every submit, landed or not. Script faults before the apply::
+
+        fake.create_timeout(landed=True)        # the submit raises BrowserUnavailable; the task exists (or not)
+        fake.lose_create()                      # the submit returns normally and nothing is created
+        fake.crash_before_create()              # the process dies at the submit, before the page acts
+        fake.crash_after_create(landed=True)    # the process dies right after the submit
+        fake.teammate_creates_on_create(title, start, due)   # a second new task shows up with our creation
+        fake.create_misplaced()                 # the new row lands at the end whatever the placement
+        fake.create_with_dates(start, due)      # the page saves other dates than the ones submitted
+        fake.drop_create_on_reload()            # the creation shows in the page but reload brings it back gone
+
+    A task that already has the title is just `add_task` with that title (a duplicate-title pre-existing).
     """
 
     def __init__(self, scope: TargetScope, *, window: int = 10, step: int = 6, view: str = "gantt") -> None:
@@ -286,6 +306,18 @@ class FakeBrowser:
         self._sync_error = False
         self._disconnect_after_submit: bool | None = None  # None: off; else whether the commit lands
         self._disconnect_on_choose = False
+        self._create_timeout: bool | None = None  # None: off; else whether the creation lands
+        self._lose_create = False
+        self._crash_before_create = False
+        self._crash_after_create: bool | None = None
+        self._extra_on_create: tuple[str, str, str] | None = None
+        self._misplace = False
+        self._create_dates: tuple[str, str] | None = None
+        self._drop_create_on_reload = False
+        self._unsaved: set[str] = set()
+        self._created = 0
+        self.creates: list[tuple[str, str]] = []
+        self.create_calls: list[tuple[str, str, str, str, str | None]] = []
         self.writes: list[tuple[str, str, str]] = []
         self.draft_starts: list[tuple[str, str]] = []
         self.calls: list[str] = []
@@ -452,6 +484,38 @@ class FakeBrowser:
         self._disconnect_on_choose = True
         return self
 
+    def create_timeout(self, landed: bool = True) -> FakeBrowser:
+        self._create_timeout = landed
+        return self
+
+    def lose_create(self) -> FakeBrowser:
+        self._lose_create = True
+        return self
+
+    def crash_before_create(self) -> FakeBrowser:
+        self._crash_before_create = True
+        return self
+
+    def crash_after_create(self, landed: bool = True) -> FakeBrowser:
+        self._crash_after_create = landed
+        return self
+
+    def teammate_creates_on_create(self, title: str, start: str, due: str) -> FakeBrowser:
+        self._extra_on_create = (title, start, due)
+        return self
+
+    def create_misplaced(self) -> FakeBrowser:
+        self._misplace = True
+        return self
+
+    def create_with_dates(self, start: str, due: str) -> FakeBrowser:
+        self._create_dates = (start, due)
+        return self
+
+    def drop_create_on_reload(self) -> FakeBrowser:
+        self._drop_create_on_reload = True
+        return self
+
     def clear_faults(self) -> FakeBrowser:
         self._logged_out = self._editor_open = False
         self._late_reads = self._placeholder_reads = 0
@@ -563,6 +627,31 @@ class FakeBrowser:
             self._rename_after_confirm = None
             self._row(tid).title = title
 
+    def create_task(self, operation_id: str, title: str, start: str, due: str, after_task_id: str | None) -> None:
+        self.calls.append("create_task")
+        self.create_calls.append((operation_id, title, start, due, after_task_id))
+        if self._crash_before_create:
+            raise SimulatedCrash("scripted crash at the create submit")
+        if after_task_id is not None:
+            self._find(after_task_id)  # no such row: the step cannot run
+        landed = not self._lose_create
+        for flag in (self._create_timeout, self._crash_after_create):
+            landed = landed and flag is not False
+        if landed:
+            saved_start, saved_due = self._create_dates or (start, due)
+            row = self._insert(title, saved_start, saved_due, None if self._misplace else after_task_id)
+            self.creates.append((operation_id, row.task_id))
+            if self._extra_on_create is not None:
+                extra_title, extra_start, extra_due = self._extra_on_create
+                self._insert(extra_title, extra_start, extra_due, None)
+            if self._drop_create_on_reload:
+                self._unsaved |= {r.task_id for r in self._rows if r.task_id.startswith("new-")}
+            self._sync_polls_left = self._syncing_for
+        if self._create_timeout is not None:
+            raise BrowserUnavailable("scripted timeout after the create submit")
+        if self._crash_after_create is not None:
+            raise SimulatedCrash("scripted crash after the create submit")
+
     def picker_state(self) -> PickerState:
         self.calls.append("picker_state")
         if self._picker is None:
@@ -591,9 +680,12 @@ class FakeBrowser:
         self.calls.append("reload")
         self._picker = None
         self._pos = 0
+        if self._unsaved:
+            self._rows = [r for r in self._rows if r.task_id not in self._unsaved]
+            self._unsaved = set()
         if self._saved_dates is not None:
             for row in self._rows:
-                row.start, row.due = self._saved_dates[row.task_id]
+                row.start, row.due = self._saved_dates.get(row.task_id, (row.start, row.due))
             self._saved_dates = None
 
     # --- internals -------------------------------------------------------------------------------
@@ -603,6 +695,19 @@ class FakeBrowser:
             return self._row(task_id)
         except StopIteration as exc:
             raise WriteNotPossible("no row for this task ID") from exc
+
+    def _insert(self, title: str, start: str, due: str, after_task_id: str | None) -> _FakeRow:
+        """Add a row with the next free assigned ID, at the end or right after `after_task_id`."""
+        taken = {r.task_id for r in self._rows}
+        while f"new-{self._created + 1}" in taken:
+            self._created += 1
+        self._created += 1
+        row = _FakeRow(f"new-{self._created}", title, start, due, None, ())
+        if after_task_id is None:
+            self._rows.append(row)
+        else:
+            self._rows.insert(self._rows.index(self._row(after_task_id)) + 1, row)
+        return row
 
     def _commit(self, task_id: str, start: str, due: str) -> None:
         if self._drop_on_reload:

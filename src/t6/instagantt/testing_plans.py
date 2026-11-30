@@ -54,14 +54,21 @@ def down(task: str, kind: str = "dependency", expected: tuple[str, str] | None =
     return Downstream(task_id=task, kind=kind, expected_live=pair(*expected) if expected else None)  # type: ignore[arg-type]
 
 
-def addition() -> Addition:
+def addition(
+    title: str = "New thing",
+    proposed: tuple[str, str] = ("2026-04-01", "2026-04-02"),
+    *,
+    after: str | None = None,
+    operation_id: str = "add-0123456789abcdef",
+) -> Addition:
+    """An addition at the end of the project, or right after task `after`."""
     return Addition(
-        operation_id="add-0123456789abcdef",
-        title="New thing",
-        proposed=pair("2026-04-01", "2026-04-02"),
-        expected_absence=ExpectedAbsence(title="New thing"),
-        placement=Placement(position="end_of_project"),
-        provenance=prov("new"),
+        operation_id=operation_id,
+        title=title,
+        proposed=pair(*proposed),
+        expected_absence=ExpectedAbsence(title=title),
+        placement=Placement(position="end_of_project") if after is None else Placement(position="after_task", after_task_id=after),
+        provenance=prov(operation_id),
         explanation="test",
     )
 

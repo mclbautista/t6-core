@@ -5,7 +5,8 @@ picker). Each call finds the Instagantt tab again, attaches to it and runs one s
 one `RESULT {json}` line. The driver never opens a tab, never logs in and never reads cookies, tokens or
 request headers. The read steps (`_PAGE_STEP`, `_PICKER_READ_STEP`) only read the DOM and set the grid's
 scroll position. The write step (`_WRITE_STEP`, #822) is a separate constant: it can only choose a Start or
-a Due on one task's row, by task ID, with the date passed as data. There is no run-any-JS method.
+a Due on one task's row, by task ID, with the date passed as data. The create step (`_CREATE_STEP`, #823) is another:
+it can only type one title into the create control. There is no run-any-JS method.
 
 Every selector and DOM fact below is a best guess from the Instagantt skill notes and is NOT yet
 verified on the live QA project (see `_notes/t6-core-696/qa-project-dom.md`). A guess that is wrong must
@@ -35,6 +36,8 @@ SELECTORS: Final = {  # [re-verify] all of them
     "number": '[data-attribute="number"]',
     "predecessors": '[data-attribute="dependencies"]',
     "parent_attr": "data-parent-id",
+    "create": '[class*="create-task" i], [data-attribute="create"]',  # [re-verify live #823] the "Create task..." control
+    "create_input": 'input, textarea, [contenteditable="true"]',
     # [re-verify live #819] account and workbook stay None until the live probe finds where the page
     # shows them (see _notes/t6-core-696/qa-project-dom.md). None makes every read refuse (fail closed).
     "account": None,
@@ -202,6 +205,45 @@ async ([op, CFG]) => {
 }
 """
 
+# The ONLY step that creates a task (#823). Types a title into the "Create task..." control at the end of the project and
+# returns the new row's ID. Title, project and operation ID arrive as data in CFG. It marks the operation as submitted in
+# this page session BEFORE it acts, so a second call for the same operation is refused even after a throw. It sets no
+# dates: `AsideBrowser.create_task` does that with the same picker steps as an edit. [re-verify live #823] all of it.
+_CREATE_STEP: Final = r"""
+async ([CFG]) => {
+  const S = CFG.selectors;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const text = (el) => (el === null || el === undefined ? null : (el.textContent || "").trim());
+  const waitFor = async (fn) => { for (let i = 0; i < 30; i++) { const v = fn(); if (v) return v; await sleep(100); } return null; };
+  const m = location.pathname.match(/^\/(?:p|project|projects)\/([A-Za-z0-9]{20})(?:\/|$)/);
+  if (!m || m[1] !== CFG.projectId) return { refused: "wrong_project" };
+  const done = (window.__t6SubmittedOps = window.__t6SubmittedOps || {});
+  if (done[CFG.operationId]) return { refused: "operation_already_submitted" };
+  const rows = () => [...document.querySelectorAll(S.row)];
+  const known = new Set(rows().map((r) => r.getAttribute("data-id")));
+  const control = document.querySelector(S.create);
+  if (!control) return { refused: "create_control_not_found" };
+  done[CFG.operationId] = true;
+  control.click();
+  const input = await waitFor(() => {
+    const a = document.activeElement;
+    return a && a.matches(S.create_input) ? a : null;
+  });
+  if (!input) return { refused: "create_input_not_found" };
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value");
+  if (!setter || !setter.set) return { refused: "create_input_not_settable" };
+  setter.set.call(input, CFG.title);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  for (const type of ["keydown", "keyup"]) {
+    input.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+  }
+  const fresh = await waitFor(() =>
+    rows().find((r) => !known.has(r.getAttribute("data-id")) && text(r.querySelector(S.title)) === CFG.title) || null
+  );
+  return fresh ? { task_id: fresh.getAttribute("data-id") } : { refused: "new_row_not_found" };
+}
+"""
+
 _TAB_PRELUDE: Final = """
   const tabsList = await listBrowserTabs();
   const onHost = tabsList.filter((t) => {{ try {{ return new URL(t.url).host === {host}; }} catch (e) {{ return false; }} }});
@@ -240,6 +282,12 @@ def _write_code(op: str, project_id: str, task_id: str, value: str) -> str:
     """The write step for one task. `task_id` and `value` go in as JSON data, never spliced into JavaScript."""
     cfg = {"selectors": SELECTORS, "picker": PICKER, "projectId": project_id, "taskId": task_id, "value": value}
     return _repl(project_id, f"return await page.evaluate({_WRITE_STEP}, [{json.dumps(op)}, {json.dumps(cfg)}]);")
+
+
+def _create_code(project_id: str, operation_id: str, title: str) -> str:
+    """The create step. The operation ID and title go in as JSON data, never spliced into JavaScript."""
+    cfg = {"selectors": SELECTORS, "projectId": project_id, "operationId": operation_id, "title": title}
+    return _repl(project_id, f"return await page.evaluate({_CREATE_STEP}, [{json.dumps(cfg)}]);")
 
 
 def run_aside(code: str) -> str:
@@ -337,6 +385,37 @@ class AsideBrowser:
 
     def reload(self) -> None:
         self._run_json(_repl(self._project_id, "await page.reload(); await sleep(1500); return {};"))
+
+    def create_task(self, operation_id: str, title: str, start: str, due: str, after_task_id: str | None) -> None:
+        """Create the task at the end of the project, then give it its dates with the edit picker steps.
+
+        Only the end of the project is supported until the live page shows how a row is inserted after another
+        (`WriteNotPossible`, nothing touched). The page step reports the new row's ID to this method only; it is
+        not returned. If the dates cannot be set the task exists with the title alone: `WriteNotPossible` is raised
+        and the worker's read-back reports that, it never retries."""
+        if after_task_id is not None:
+            raise WriteNotPossible("placement_after_task_not_supported")
+        result = self._run_json(_create_code(self._project_id, operation_id, title))
+        refused = result.get("refused")
+        if refused:
+            raise WriteNotPossible(str(refused))
+        new_id = result.get("task_id")
+        if not isinstance(new_id, str) or not new_id:
+            raise WriteNotPossible("new_row_not_found")
+        if self._rows_expected is not None:
+            self._rows_expected += 1  # the grid now holds one more row
+        self.choose_start(new_id, start)  # an undated task may take both endpoints from this one selection
+        picker = self.picker_state()
+        if picker.open and picker.task_id == new_id and picker.field == "due":
+            self.confirm_due(new_id, due)
+        elif due != start:
+            self.cancel_picker()
+            self.choose_start(new_id, start)
+            picker = self.picker_state()
+            if not (picker.open and picker.task_id == new_id and picker.field == "due"):
+                self.cancel_picker()
+                raise WriteNotPossible("due_picker_not_open")
+            self.confirm_due(new_id, due)
 
     def _reveal(self, task_id: str) -> None:
         """Scroll the grid until this task's row is rendered. Reads only."""

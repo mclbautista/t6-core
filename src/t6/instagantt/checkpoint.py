@@ -14,9 +14,11 @@ Line format (`ApplyCheckpoint/v1`, sorted keys, no credentials, no locators, no 
 An `attempt` line (`kind: "attempt"`, stage-tagged and generic) is written BEFORE the first page step of an
 operation, with the intended values: `stage`, `operation_id`, `run_id`, `plan_id`, `plan_version`, `plan_digest`,
 `target_task_id` (null for a creation), `title` (for a creation), `expected_live` (null for a creation),
-`proposed`, `recorded_at`. The edits stage writes one per edit; #823 reuses it for creations. An attempt with no
-matching outcome line means the operation may or may not have landed: #824 reconciles from it. Readers skip
-kinds they do not know.
+`proposed`, `recorded_at`. The edits stage writes one per edit; the additions stage (#823) writes one per creation
+(`stage: "additions"`, `target_task_id` and `expected_live` null, `title` set) before it submits. An attempt with no
+later outcome line for the same `operation_id` means the operation may or may not have landed (`unresolved_attempts`):
+the additions stage never submits it again and #824 reconciles from it. A created task's ID is only in the outcome line
+(`target_id`). Readers skip kinds they do not know.
 
 A crash can leave a torn last line (no trailing newline). Readers ignore it and report it (`torn_tail`,
 `damaged_lines`) so reconcile can see it; the next `record` starts on a fresh line. An unparseable line
@@ -158,6 +160,24 @@ class CheckpointStore:
 
     def attempts(self, project_id: str) -> list[Attempt]:
         return [Attempt.model_validate(d) for d in self._scan(project_id)[0] if d.get("kind") == "attempt"]
+
+    def unresolved_attempts(self, project_id: str) -> list[Attempt]:
+        """Attempts whose operation has no confirmed outcome line after them, oldest first.
+
+        An operation is open from its `attempt` line until a later `outcome` line for the same operation ID. Open means
+        the page may or may not have been changed: the additions stage never submits that operation again (#823) and
+        reconcile (#824) decides it from a fresh read. A torn or damaged line cannot be attributed to an operation and
+        is not counted here: check `damaged_lines` and `torn_tail` as well.
+        """
+        open_by_op: dict[str, Attempt] = {}
+        for data in self._scan(project_id)[0]:
+            kind = data.get("kind", "outcome")
+            if kind == "attempt":
+                attempt = Attempt.model_validate(data)
+                open_by_op[attempt.operation_id] = attempt
+            elif kind == "outcome":
+                open_by_op.pop(data["operation_id"], None)
+        return list(open_by_op.values())
 
     def confirmed(self, project_id: str, plan_digest: str) -> list[Checkpoint]:
         return [c for c in self.read(project_id) if c.plan_digest == plan_digest]

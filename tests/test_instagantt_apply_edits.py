@@ -275,7 +275,7 @@ class LinkedEditsTests(ApplyTestCase):
 
 
 class MixedPlanTests(ApplyTestCase):
-    def test_mixed_plan_reports_each_status_and_never_runs_conflicts_held_or_additions(self) -> None:
+    def test_mixed_plan_reports_each_status_and_never_runs_conflicts_held_or_gated_additions(self) -> None:
         noop = Noop(item_id="noop-tsk-k2", target_task_id="tsk-k2", live=pair("2026-03-18", "2026-03-18"), provenance=prov("k2"), explanation="same")
         conflict = Conflict(
             item_id="conflict-tsk-b",
@@ -309,17 +309,17 @@ class MixedPlanTests(ApplyTestCase):
                 "edit-tsk-c": ("skipped_already_correct", None),
                 "edit-tsk-e": ("blocked", "stale_expectation"),
                 "edit-tsk-zz": ("blocked", "incomplete_coverage"),
-                "add-0123456789abcdef": ("not_attempted", None),
+                "add-0123456789abcdef": ("not_attempted", "gate_not_met"),
             },
         )
         self.assertEqual([(s.stage, s.status) for s in result.stages], [("edits", "incomplete"), ("additions", "not_attempted")])
         self.assertEqual(self.fake.draft_starts, [("tsk-d", "2026-03-17")])
         self.assertEqual(self.changed(before), {"tsk-d"})  # the conflict, held and noop targets were not touched
 
-    def test_a_plan_with_only_additions_makes_no_edit_and_leaves_additions_not_attempted(self) -> None:
-        result = self.apply(make_plan([], additions=[addition()]))
-        self.assertEqual([(s.stage, s.status) for s in result.stages], [("edits", "complete"), ("additions", "not_attempted")])
-        self.assertNoWrite()
+    def test_a_plan_with_only_additions_makes_no_edit(self) -> None:
+        result = self.apply(make_plan([], additions=[addition()]))  # the additions stage itself is tested in #823's module
+        self.assertEqual([(s.stage, s.status) for s in result.stages], [("edits", "complete"), ("additions", "complete")])
+        self.assertNoWrite()  # no edit opened a picker
 
 
 class PreconditionTests(ApplyTestCase):
