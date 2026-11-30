@@ -220,6 +220,13 @@ carries a stamp is not given a new one (pass `--stamp`), except that at confirm 
 carrying exactly the stamp the preview showed is accepted; a retried confirm with the same key returns the first result. `timeline list` refuses a
 Project that is not registered.
 
+- **Resolve agent API**: how fleet Resolve agents get work (#786). An agent has an
+  identity `agent:<host>` and claims only its host's jobs. A **plan** job reports the
+  Resolve state, and the plan keeps its **fingerprint**; an **apply** job carries that
+  fingerprint and is refused for good when the state the agent re-reads differs. One
+  host at a time holds the **write lease** on a Resolve project (`project_open_elsewhere`).
+  A failure is final; a retry is a new job. Every report records host, Resolve version and
+  restore point.
 - **Resolve worker**: a fleet Resolve agent: a process on a Mac with Resolve
   Studio that holds Resolve scripting access and claims Resolve jobs through
   the t6 API; it never opens the t6 database. Any fleet Resolve agent may write

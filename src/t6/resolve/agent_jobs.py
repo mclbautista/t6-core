@@ -1,0 +1,281 @@
+"""Jobs for the fleet Resolve agents: the server's side of the agent protocol (ADR 0002 rule 10, amendment; spec #771, #786).
+
+Each fleet Mac with Resolve Studio runs an agent with its own service identity `agent:<host>` (secret in `T6_API_SECRETS`).
+The agent never opens the database: it claims its own host's jobs through `/v1/resolve/agent/*` (`claim`, `extend`, `check`,
+`report`, `fail`), which call this module. Nothing here writes Resolve; the agent does, behind a person's confirm.
+
+A verb (a later ticket) queues three kinds of job with the `enqueue_*` methods inside its own transaction:
+
+- `resolve.plan`: read the Resolve project; the report is its state, the plan is built from it, and `fingerprint` of the state is kept.
+- `resolve.apply`: apply exact operations. It carries the plan's fingerprint. Before it writes, the agent sends the state it re-read to
+  `check`; a state whose fingerprint differs refuses the job for good. A report is accepted only after a `check` that passed.
+- `premiere.probe`: read-only on an assistant editor's Premiere Mac; the report is its structure and the XML export's path.
+
+One write lease per Resolve project: a host holds it from the moment it queues an apply job until the job ends (a queued job holds
+it for `QUEUED_HOLD_SECONDS`, a claimed one for as long as its lease runs). Another host asking to write the project is refused with
+`ProjectOpenElsewhere` (rule `project_open_elsewhere`); the host that holds it may queue more. The lease is derived from the job
+table, so there is no table of its own.
+
+Failures are final (ADR 0006, `max_attempts=1`): an expired lease buries the job dead, a refusal ends it dead, and `queue failed` lists
+it. A retry is a new call with a new key; the same key returns the same job. Every report records the host (from the identity), the
+Resolve version and, for an apply, the restore point.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from t6.domain.events import JsonValue
+from t6.registry.sqlite import SqliteProjectRegistry
+from t6.server.queue import Claim
+from t6.worker.internal_queue import InternalJobQueue, JobRecord
+
+IDENTITY_PREFIX = 'agent:'
+PLAN, APPLY, PROBE = 'resolve.plan', 'resolve.apply', 'premiere.probe'
+KINDS = (PLAN, APPLY, PROBE)
+LEASE_SECONDS = 300
+QUEUED_HOLD_SECONDS = 900
+RESTORE_FILES = ('drp', 'drt', 'otio')
+_HOST = re.compile(r'[a-z0-9][a-z0-9-]{0,62}')
+LEASE_EXPIRED = 'The Resolve agent stopped before finishing the job (its lease ran out)'
+STATE_CHANGED = 'The Resolve state changed since the plan (fingerprint does not match)'
+
+
+def agent_identity(host: str) -> str:
+    """The service identity of the agent on `host`: `agent:<host>`, a host name of lower-case letters, digits and hyphens."""
+    if not _HOST.fullmatch(host):
+        raise ValueError('host must be lower-case letters, digits and hyphens')
+    return IDENTITY_PREFIX + host
+
+
+def agent_host(identity: str) -> str | None:
+    """The host of an agent identity, None for any other identity."""
+    host = identity.removeprefix(IDENTITY_PREFIX)
+    return host if identity.startswith(IDENTITY_PREFIX) and _HOST.fullmatch(host) else None
+
+
+def queue_of(host: str) -> str:
+    return 'agent-' + host
+
+
+def fingerprint(state: object) -> str:
+    """A hash of a reported Resolve state: the same state gives the same value whatever its key order."""
+    return 'sha256:' + hashlib.sha256(json.dumps(state, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+
+
+class NotFound(LookupError):
+    """The job does not exist on the caller's host queue."""
+
+
+class Forbidden(PermissionError):
+    """Only an agent identity may act on these jobs."""
+
+
+class Invalid(ValueError):
+    """A report or a request that does not fit the job."""
+
+
+class ClaimLost(RuntimeError):
+    """The caller's lease on the job is gone: expired, replaced, or never held."""
+
+
+class ProjectOpenElsewhere(RuntimeError):
+    """Another host holds the write lease on the Resolve project (rule `project_open_elsewhere`)."""
+
+    def __init__(self, resolve_project: str, holder: str) -> None:
+        super().__init__(f'The Resolve project is open for writing on {holder}')
+        self.resolve_project, self.holder = resolve_project, holder
+
+
+class FingerprintMismatch(RuntimeError):
+    """The state does not match the plan's fingerprint; the apply job has ended refused."""
+
+
+def _text(value: object, what: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise Invalid(what)
+    return value.strip()
+
+
+class ResolveAgentJobs:
+    def __init__(self, registry: SqliteProjectRegistry) -> None:
+        self.registry = registry
+        self.queue = InternalJobQueue(registry, clock=registry._clock, max_attempts=1)  # one try: an expired lease buries the job
+
+    # Queued by verbs, inside their own transaction.
+
+    def _submit(self, db: sqlite3.Connection, kind: str, host: str, key: str, payload: dict[str, JsonValue]) -> int:
+        agent_identity(host)
+        return self.queue.submit(queue_of(host), kind, _text(key, 'key'), {'host': host, **payload}, db=db).job_id
+
+    def enqueue_plan(self, db: sqlite3.Connection, *, host: str, resolve_project: str, key: str) -> int:
+        """Queue a read of the Resolve project on `host`; its job id. The same `key` gives the same job."""
+        return self._submit(db, PLAN, host, key, {'resolve_project': _text(resolve_project, 'resolve_project')})
+
+    def enqueue_apply(self, db: sqlite3.Connection, *, host: str, resolve_project: str, plan_job: int, fingerprint: str,
+                      operations: Sequence[Mapping[str, JsonValue]], turnover: str, key: str) -> int:
+        """Queue the exact `operations` on `host`, from the done plan job `plan_job`, whose state has `fingerprint`; its job id.
+
+        Refused with `ProjectOpenElsewhere` when another host holds the project's write lease, and with `FingerprintMismatch`
+        when `fingerprint` is not the plan's. `turnover` is the folder of the Package where the restore point is written."""
+        project = _text(resolve_project, 'resolve_project')
+        plan = self.queue.get(plan_job, queue=queue_of(host), kind=PLAN, db=db)
+        planned = _done(plan)
+        if planned is None or planned['host'] != host or plan is None or plan.payload['resolve_project'] != project:
+            raise Invalid('plan_job is not a finished plan of this project on this host')
+        if planned['fingerprint'] != fingerprint:
+            raise FingerprintMismatch(STATE_CHANGED)
+        if not operations:
+            raise Invalid('operations')
+        existing = self.queue.find(APPLY, payload={'host': host}, db=db)
+        if not any(job.dedupe_key == key for job in existing):
+            holder = self.lease_holder(db, project)
+            if holder is not None and holder != host:
+                raise ProjectOpenElsewhere(project, holder)
+        return self._submit(db, APPLY, host, key, {'resolve_project': project, 'plan_job': plan_job, 'fingerprint': fingerprint,
+                                                   'operations': [dict(op) for op in operations], 'turnover': _text(turnover, 'turnover')})
+
+    def enqueue_probe(self, db: sqlite3.Connection, *, host: str, turnover: str, key: str) -> int:
+        """Queue a read-only Premiere probe on `host`; the XML export goes into `turnover`."""
+        return self._submit(db, PROBE, host, key, {'turnover': _text(turnover, 'turnover')})
+
+    def lease_holder(self, db: sqlite3.Connection, resolve_project: str) -> str | None:
+        """The host that holds the write lease on the project: a queued apply job (for `QUEUED_HOLD_SECONDS`) or a claimed one with a live lease."""
+        now = self.registry._clock()
+        row = db.execute("SELECT json_extract(payload, '$.host') FROM internal_jobs WHERE kind = ? AND json_extract(payload, '$.resolve_project') = ? "
+                         "AND ((state = 'queued' AND created_at > ?) OR (state = 'claimed' AND lease_until > ?)) ORDER BY id LIMIT 1",
+                         (APPLY, resolve_project, now - QUEUED_HOLD_SECONDS, now)).fetchone()
+        return None if row is None else str(row[0])
+
+    def job(self, job_id: int) -> JobRecord | None:
+        return self.queue.get(job_id)
+
+    # Called by the agent routes.
+
+    def _host(self, actor: str) -> str:
+        host = agent_host(actor)
+        if host is None:
+            raise Forbidden(actor)
+        return host
+
+    def claim(self, actor: str) -> Claim | None:
+        """The oldest job queued for the caller's host, or None. An apply job whose project another host now holds is refused for good."""
+        host = self._host(actor)
+        claim = self.queue.claim(queue_of(host), LEASE_SECONDS, KINDS)
+        with self.registry._transaction() as db:
+            self.queue.bury(queue_of(host), db=db)
+            if claim is not None and claim.kind == APPLY:
+                other = self._other_holder(db, host, claim.job_id, str(claim.payload['resolve_project']))
+                if other is not None:
+                    job = self.queue.get(claim.job_id, db=db)
+                    if job is not None:
+                        self._refuse(db, job, 'project_open_elsewhere', f'The Resolve project is open for writing on {other}')
+                    return None
+        return claim
+
+    def _other_holder(self, db: sqlite3.Connection, host: str, job_id: int, resolve_project: str) -> str | None:
+        now = self.registry._clock()
+        row = db.execute("SELECT json_extract(payload, '$.host') FROM internal_jobs WHERE kind = ? AND id != ? AND json_extract(payload, '$.host') != ? "
+                         "AND json_extract(payload, '$.resolve_project') = ? AND ((state = 'queued' AND created_at > ?) OR (state = 'claimed' AND lease_until > ?)) LIMIT 1",
+                         (APPLY, job_id, host, resolve_project, now - QUEUED_HOLD_SECONDS, now)).fetchone()
+        return None if row is None else str(row[0])
+
+    def _held(self, db: sqlite3.Connection | None, job_id: int, token: object, actor: str) -> JobRecord:
+        host = self._host(actor)
+        job = self.queue.get(job_id, queue=queue_of(host), db=db)
+        if job is None:
+            raise NotFound(job_id)
+        if job.state != 'claimed' or job.lease_token != token or (job.lease_until or 0) <= self.registry._clock():
+            raise ClaimLost(job_id)
+        return job
+
+    def extend(self, job_id: int, token: object, actor: str) -> None:
+        self._held(None, job_id, token, actor)
+        if not self.queue.extend(job_id, str(token), LEASE_SECONDS):
+            raise ClaimLost(job_id)
+
+    def check(self, job_id: int, token: object, state: object, actor: str) -> None:
+        """Before an apply writes: the agent sends the state it re-read. A fingerprint that differs from the plan's ends the job refused
+        (`FingerprintMismatch`); a match is recorded, and only then is a report accepted."""
+        if not isinstance(state, dict):
+            raise Invalid('state')
+        with self.registry._transaction() as db:
+            job = self._held(db, job_id, token, actor)
+            if job.kind != APPLY:
+                raise Invalid('only an apply job is checked')
+            matches = fingerprint(state) == job.payload['fingerprint']
+            if matches:
+                db.execute("UPDATE internal_jobs SET payload = json_set(payload, '$.checked', json('true')) WHERE id = ?", (job_id,))
+            else:
+                self._refuse(db, job, 'fingerprint', STATE_CHANGED)
+        if not matches:  # raised after the transaction, so the refusal is kept
+            raise FingerprintMismatch(STATE_CHANGED)
+
+    def report(self, job_id: int, token: object, data: object, actor: str) -> None:
+        """The agent finished. `data` by kind: plan `{resolve_version, state}`; apply `{resolve_version, restore_point: {drp, drt, otio}, validation: {ok, ...}}`;
+        probe `{premiere_version, structure, xml}`. The job ends with the host from the identity added."""
+        if not isinstance(data, dict):
+            raise Invalid('data')
+        with self.registry._transaction() as db:
+            job = self._held(db, job_id, token, actor)
+            host = str(job.payload['host'])
+            if job.kind == PLAN:
+                if not isinstance(data.get('state'), dict):
+                    raise Invalid('state')
+                result: dict[str, JsonValue] = {'resolve_version': _text(data.get('resolve_version'), 'resolve_version'), 'state': data['state'], 'fingerprint': fingerprint(data['state'])}
+            elif job.kind == APPLY:
+                if not job.payload.get('checked'):
+                    raise Invalid('the re-read state was not checked against the fingerprint')
+                result = {'resolve_version': _text(data.get('resolve_version'), 'resolve_version'), 'restore_point': _restore_point(data.get('restore_point')),
+                          'validation': _validation(data.get('validation'))}
+            else:
+                if not isinstance(data.get('structure'), dict):
+                    raise Invalid('structure')
+                result = {'premiere_version': _text(data.get('premiere_version'), 'premiere_version'), 'structure': data['structure'], 'xml': _text(data.get('xml'), 'xml')}
+            result = {'job_id': job_id, 'host': host, **result}
+            validation = result.get('validation')
+            if isinstance(validation, dict) and validation['ok'] is not True:
+                self.queue.finish(job_id, {'outcome': 'refused', 'rule': 'validation', 'reason': 'Validation failed after the apply', 'result': result}, state='dead', db=db)
+            else:
+                self.queue.finish(job_id, {'outcome': 'done', 'result': result}, state='done', db=db)
+
+    def fail(self, job_id: int, token: object, reason: object, actor: str, data: object = None) -> None:
+        """The agent could not do the job: it ends dead with the reason and is never run again. `data` may carry what was already recorded
+        (`resolve_version`, `restore_point`) so a failed apply still says which restore point to use."""
+        text = _text(reason, 'reason')
+        if data is not None and not isinstance(data, dict):
+            raise Invalid('data')
+        with self.registry._transaction() as db:
+            job = self._held(db, job_id, token, actor)
+            outcome: dict[str, JsonValue] = {'outcome': 'refused', 'rule': 'resolve', 'reason': text[:300], 'host': str(job.payload['host'])}
+            if data:
+                outcome['recorded'] = {key: value for key, value in data.items() if key in ('resolve_version', 'restore_point', 'premiere_version')}
+            self.queue.finish(job_id, outcome, state='dead', db=db)
+
+    def _refuse(self, db: sqlite3.Connection, job: JobRecord, rule: str, reason: str) -> None:
+        self.queue.finish(job.job_id, {'outcome': 'refused', 'rule': rule, 'reason': reason, 'host': str(job.payload['host'])}, state='dead', db=db)
+
+
+def _done(job: JobRecord | None) -> dict[str, Any] | None:
+    """The result of a finished job, or None."""
+    if job is None or job.state != 'done' or not isinstance(job.result, dict):
+        return None
+    value = job.result.get('value')
+    result = value.get('result') if isinstance(value, dict) else None
+    return result if isinstance(result, dict) else None
+
+
+def _restore_point(value: object) -> dict[str, JsonValue]:
+    if not isinstance(value, dict) or set(value) != set(RESTORE_FILES):
+        raise Invalid('restore_point needs drp, drt and otio')
+    return {name: _text(value[name], 'restore_point') for name in RESTORE_FILES}
+
+
+def _validation(value: object) -> dict[str, JsonValue]:
+    if not isinstance(value, dict) or not isinstance(value.get('ok'), bool):
+        raise Invalid('validation needs ok')
+    return dict(value)
