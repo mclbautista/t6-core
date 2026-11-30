@@ -466,6 +466,23 @@ _MIGRATIONS = (
     DROP TABLE drive_catalog_snapshots;
     ALTER TABLE drive_catalog_snapshots_new RENAME TO drive_catalog_snapshots;
     CREATE INDEX drive_catalog_snapshots_by_drive ON drive_catalog_snapshots (drive_id, captured_on)"""),
+    # vfxprep tables (#783): additive, so the previous release still opens the database.
+    (68, False, """CREATE TABLE vfx_shots (
+        id TEXT PRIMARY KEY, package_id TEXT NOT NULL REFERENCES packages(id), code TEXT NOT NULL,
+        category TEXT, task TEXT, record_in TEXT, record_out TEXT, marker_frame INTEGER, graphic_index INTEGER,
+        state TEXT NOT NULL, UNIQUE (package_id, code)
+    );
+    CREATE TABLE vfx_shot_code_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, shot_id TEXT NOT NULL REFERENCES vfx_shots(id),
+        code TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL
+    );
+    CREATE TABLE vfx_plates (
+        timeline_id TEXT PRIMARY KEY REFERENCES timelines(id), shot_id TEXT NOT NULL REFERENCES vfx_shots(id),
+        track_name TEXT NOT NULL, timeline_name TEXT NOT NULL, source_clips TEXT NOT NULL, ocf TEXT,
+        source_in TEXT, source_out TEXT, resolution TEXT, camera TEXT, stable_key TEXT NOT NULL
+    );
+    CREATE INDEX vfx_plates_by_shot ON vfx_plates (shot_id);
+    CREATE INDEX vfx_plates_by_key ON vfx_plates (stable_key)"""),
 )
 
 
@@ -505,6 +522,10 @@ def _migrate(db: sqlite3.Connection) -> None:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER drive_shipment_facts_no_{operation.lower()} BEFORE {operation} ON drive_shipment_facts "
                                "BEGIN SELECT RAISE(ABORT, 'drive shipment facts are append-only'); END")
+            if version == 68:
+                for operation in ("UPDATE", "DELETE"):
+                    db.execute(f"CREATE TRIGGER vfx_shot_code_history_no_{operation.lower()} BEFORE {operation} ON vfx_shot_code_history "
+                               "BEGIN SELECT RAISE(ABORT, 'shot code history is append-only'); END")
             if version == 63:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER crm_edit_history_no_{operation.lower()} BEFORE {operation} ON crm_edit_history "

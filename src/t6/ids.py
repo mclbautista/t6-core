@@ -25,6 +25,7 @@ class EntityKind(str, Enum):
     CHAT_LINK = "h"
     TRANSCRIPT = "x"
     ABANG = "q"
+    VFX_SHOT = "f"
 
 
 @dataclass(frozen=True)
