@@ -117,11 +117,11 @@ class ResolveAgentJobs:
         return self._submit(db, PLAN, host, key, {'resolve_project': _text(resolve_project, 'resolve_project')})
 
     def enqueue_apply(self, db: sqlite3.Connection, *, host: str, resolve_project: str, plan_job: int, fingerprint: str,
-                      operations: Sequence[Mapping[str, JsonValue]], turnover: str, key: str) -> int:
+                      operations: Sequence[Mapping[str, JsonValue]], turnover: str, key: str, verb: str | None = None) -> int:
         """Queue the exact `operations` on `host`, from the done plan job `plan_job`, whose state has `fingerprint`; its job id.
 
         Refused with `ProjectOpenElsewhere` when another host holds the project's write lease, and with `FingerprintMismatch`
-        when `fingerprint` is not the plan's. `turnover` is the folder of the Package where the restore point is written."""
+        when `fingerprint` is not the plan's. `turnover` is the folder of the Package where the restore point is written; `verb` names its backup folder."""
         project = _text(resolve_project, 'resolve_project')
         plan = self.queue.get(plan_job, queue=queue_of(host), kind=PLAN, db=db)
         planned = _done(plan)
@@ -137,7 +137,8 @@ class ResolveAgentJobs:
             if holder is not None and holder != host:
                 raise ProjectOpenElsewhere(project, holder)
         return self._submit(db, APPLY, host, key, {'resolve_project': project, 'plan_job': plan_job, 'fingerprint': fingerprint,
-                                                   'operations': [dict(op) for op in operations], 'turnover': _text(turnover, 'turnover')})
+                                                   'operations': [dict(op) for op in operations], 'turnover': _text(turnover, 'turnover'),
+                                                   **({'verb': _text(verb, 'verb')} if verb is not None else {})})
 
     def enqueue_probe(self, db: sqlite3.Connection, *, host: str, turnover: str, key: str) -> int:
         """Queue a read-only Premiere probe on `host`; the XML export goes into `turnover`."""
