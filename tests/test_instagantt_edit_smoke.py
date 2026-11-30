@@ -128,7 +128,7 @@ class LiveEditSmokeTests(unittest.TestCase):
             workbook=os.environ.get("T6_INSTAGANTT_QA_WORKBOOK", "Instagantt Sync Sandbox"),
             project_id=QA_PROJECT_ID,
         )
-        browser = AsideBrowser(QA_PROJECT_ID, rows_expected=len(EXPECTED["tasks"]))
+        browser = AsideBrowser(QA_PROJECT_ID, profile=os.environ.get("T6_INSTAGANTT_ASIDE_PROFILE"), account=scope.account)
         with tempfile.TemporaryDirectory() as tmp:
             results = run_edit_smoke(browser, scope, Path(tmp))
         self.assertTrue(all(r.outcomes[0].status == "verified" for r in results))

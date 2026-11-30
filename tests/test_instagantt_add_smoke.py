@@ -99,7 +99,7 @@ class LiveAddSmokeTests(unittest.TestCase):
             workbook=os.environ.get("T6_INSTAGANTT_QA_WORKBOOK", "Instagantt Sync Sandbox"),
             project_id=QA_PROJECT_ID,
         )
-        browser = AsideBrowser(QA_PROJECT_ID, rows_expected=len(EXPECTED["tasks"]))
+        browser = AsideBrowser(QA_PROJECT_ID, profile=os.environ.get("T6_INSTAGANTT_ASIDE_PROFILE"), account=scope.account)
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with tempfile.TemporaryDirectory() as tmp:
             result = run_add_smoke(browser, scope, Path(tmp), stamp=stamp)

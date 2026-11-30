@@ -34,14 +34,21 @@ class AsideBrowserTests(unittest.TestCase):
         run = Runner(
             result(
                 {
-                    "authenticated": True, "account": "qa@example.test", "workbook": "W", "project_id": PID,
+                    "authenticated": True, "workbook": "W", "project_id": PID,
                     "view": "gantt", "editor_open": False, "rows_expected": 69,
                 }
             )
         )
-        state = AsideBrowser(PID, rows_expected=69, run=run).page_state()
-        self.assertEqual((state.account, state.project_id, state.rows_expected), ("qa@example.test", PID, 69))
+        state = AsideBrowser(PID, account="label-1", run=run).page_state()
+        self.assertEqual((state.account, state.workbook, state.project_id, state.rows_expected), ("label-1", "W", PID, 69))
         self.assertIn(PID, run.codes[0])
+
+    def test_the_account_is_the_configured_label_and_only_while_signed_in(self) -> None:
+        page = {"workbook": "W", "project_id": PID, "view": "gantt", "editor_open": False, "rows_expected": 1}
+        signed_out = AsideBrowser(PID, account="label-1", run=Runner(result({**page, "authenticated": False}))).page_state()
+        self.assertIsNone(signed_out.account)
+        no_label = AsideBrowser(PID, run=Runner(result({**page, "authenticated": True}))).page_state()
+        self.assertIsNone(no_label.account)  # nothing configured, nothing the page shows: wrong_account downstream
 
     def test_rows_and_scroll(self) -> None:
         row = {
@@ -71,9 +78,40 @@ class AsideBrowserTests(unittest.TestCase):
                 AsideBrowser(PID, run=Runner(out)).scroll_to_top()
 
     def test_page_step_is_read_only(self) -> None:
-        code = aside._repl_code("rows", PID, None)
+        code = aside._repl_code("rows", PID)
         for forbidden in (".click(", ".type(", ".fill(", "keyboard", "mouse", "cookie", "localStorage", "fetch(", "openTab", "goto(", "Authorization"):
             self.assertNotIn(forbidden, code)
+
+    def test_the_profile_goes_on_every_aside_call(self) -> None:
+        uuid = "8d4dbaee-e9c6-403d-b666-e2a807839bfd"
+        self.assertEqual(aside.aside_argv("code", uuid), ["aside", "repl", "--profile", uuid, "code"])
+        self.assertEqual(aside.aside_argv("code", None), ["aside", "repl", "code"])
+        done = subprocess.CompletedProcess(["aside"], 0, 'RESULT {"moved": false}\n', "")
+        with mock.patch("subprocess.run", return_value=done) as run:
+            browser = AsideBrowser(PID, profile=uuid)
+            browser.scroll_next()
+            browser.reload()  # a different step type: write-side helper
+            browser.sync_state()
+        self.assertEqual(run.call_count, 3)
+        for call in run.call_args_list:
+            argv = call.args[0]
+            self.assertEqual(argv[:4], ["aside", "repl", "--profile", uuid])
+            self.assertEqual(len(argv), 5)  # the code is the one remaining argument
+
+    def test_no_profile_means_the_default_aside_profile(self) -> None:
+        done = subprocess.CompletedProcess(["aside"], 0, 'RESULT {"moved": true}\n', "")
+        with mock.patch("subprocess.run", return_value=done) as run:
+            AsideBrowser(PID).scroll_next()
+        self.assertNotIn("--profile", run.call_args.args[0])
+
+    def test_the_read_selectors_name_task_rows_only(self) -> None:
+        # live 2026-12-01: `li[data-id]` alone is 150 elements (sidebar projects, 73 task-list rows, 73 chart bars)
+        row = aside.SELECTORS["row"]
+        self.assertTrue(row.startswith("ul.tasks-list > li[data-id]"))
+        self.assertIn(":not(.priority_heading)", row)  # section rows
+        self.assertIn(":not(.new-task-handler)", row)  # "Add task" rows
+        self.assertEqual(aside.SELECTORS["title"], '[data-attribute="name"] .inner-text')
+        self.assertEqual(aside.SELECTORS["predecessors"], '[data-attribute="dependent_of"]')
 
     def test_run_aside_reports_a_disconnected_profile(self) -> None:
         done = subprocess.CompletedProcess(["aside"], 1, "", 'Aside Browser profile for account u0 is not connected to the daemon.')
@@ -125,10 +163,20 @@ class AsideWriteTests(unittest.TestCase):
     def test_the_write_step_checks_the_page_is_the_configured_project(self) -> None:
         code = aside._write_code("choose_start", PID, "abc", "2026-12-04")
         self.assertIn(f'"projectId": "{PID}"', code)
-        self.assertIn("m[1] !== CFG.projectId", aside._WRITE_STEP)
+        self.assertIn('items[0].getAttribute("data-id") !== CFG.projectId', aside._WRITE_STEP)
         self.assertLess(aside._WRITE_STEP.index("CFG.projectId"), aside._WRITE_STEP.index("cell.click()"))
         with self.assertRaises(WriteNotPossible):
             AsideBrowser(PID, run=Runner(result({}), result({"rows": [ROW]}), result({"refused": "wrong_project"}))).choose_start("abc", "2026-12-04")
+
+    def test_the_picker_constants_are_the_live_react_datepicker(self) -> None:
+        # live 2026-12-01: popper under <body> (not in the row); owner and endpoint come from the `.editing` cell
+        self.assertEqual(aside.PICKER["dialog"], '.react-datepicker[role="dialog"]')
+        self.assertEqual(aside.PICKER["editing"], "ul.tasks-list .cell.editing[data-attribute]")
+        self.assertEqual(aside.PICKER["title"], ".react-datepicker__current-month")
+        self.assertIn("outside-month", aside.PICKER["day_outside"])
+        self.assertIn("who.field !== \"start\"", aside._WRITE_STEP)
+        self.assertIn("who.field !== \"due\"", aside._WRITE_STEP)
+        self.assertNotIn("location.pathname", aside._WRITE_STEP)  # the URL is /r/ and carries no project
 
     def test_day_matches_are_deduped_to_the_outermost_element(self) -> None:
         self.assertIn("o.contains(el)", aside._WRITE_STEP)
@@ -147,7 +195,7 @@ class AsideWriteTests(unittest.TestCase):
             for forbidden in (".click(", ".type(", ".fill(", "keyboard", "dispatchEvent", "submit(", "reload"):
                 self.assertNotIn(forbidden, step)
         for op in ("state", "rows", "end", "top", "next"):
-            self.assertNotIn(aside._WRITE_STEP, aside._repl_code(op, PID, None))
+            self.assertNotIn(aside._WRITE_STEP, aside._repl_code(op, PID))
 
     def test_the_write_step_only_touches_the_start_cell_and_the_picker(self) -> None:
         step = aside._WRITE_STEP
@@ -200,7 +248,7 @@ class AsideCreateTests(unittest.TestCase):
 
     def test_the_create_step_checks_the_project_and_marks_the_operation_before_it_acts(self) -> None:
         step = aside._CREATE_STEP
-        self.assertIn("m[1] !== CFG.projectId", step)
+        self.assertIn('items[0].getAttribute("data-id") !== CFG.projectId', step)
         self.assertLess(step.index("CFG.projectId"), step.index("control.click()"))
         self.assertLess(step.index("operation_already_submitted"), step.index("control.click()"))
         self.assertLess(step.index("done[CFG.operationId] = true"), step.index("control.click()"))
@@ -212,18 +260,12 @@ class AsideCreateTests(unittest.TestCase):
             result(self.DUE_PICKER),  # picker_state: the Due picker is open on the new row
             result({}),  # confirm_due
         )
-        AsideBrowser(PID, rows_expected=69, run=run).create_task("add-0123456789abcdef", "QA Smoke Add", "2026-04-01", "2026-04-02", None)
+        AsideBrowser(PID, run=run).create_task("add-0123456789abcdef", "QA Smoke Add", "2026-04-01", "2026-04-02", None)
         self.assertIn(aside._CREATE_STEP, run.codes[0])
         self.assertIn('"title": "QA Smoke Add"', run.codes[0])
         self.assertIn(aside._WRITE_STEP, run.codes[3])
         self.assertIn('"taskId": "new1"', run.codes[3])
         self.assertIn('"value": "2026-04-02"', run.codes[5])
-
-    def test_the_expected_row_count_follows_a_created_row(self) -> None:
-        run = Runner(result({"task_id": "new1"}), result({}), result({"rows": [{**ROW, "task_id": "new1"}]}), result({}), result({"open": False}))
-        browser = AsideBrowser(PID, rows_expected=69, run=run)
-        browser.create_task("add-0123456789abcdef", "T", "2026-04-01", "2026-04-01", None)  # one-day task: one selection
-        self.assertEqual(browser._rows_expected, 70)
 
     def test_a_refusal_from_the_page_is_write_not_possible_and_sets_no_dates(self) -> None:
         run = Runner(result({"refused": "create_control_not_found"}))

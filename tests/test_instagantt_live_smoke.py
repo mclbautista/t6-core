@@ -2,9 +2,12 @@
 
 Run by the worker host with the Aside Browser profile connected and the QA project open and signed in:
 
-    T6_INSTAGANTT_LIVE_SMOKE=1 T6_INSTAGANTT_QA_ACCOUNT=<account shown on the page> \\
+    T6_INSTAGANTT_LIVE_SMOKE=1 T6_INSTAGANTT_QA_ACCOUNT=<account label> \\
+    T6_INSTAGANTT_ASIDE_PROFILE=<aside browser profile id> \\
     T6_INSTAGANTT_QA_WORKBOOK='Instagantt Sync Sandbox' python -m unittest tests.test_instagantt_live_smoke
 
+The Instagantt page does not show the signed-in account, so the account label is bound to the Aside profile: the
+driver reports T6_INSTAGANTT_QA_ACCOUNT as the account of the page it reads (see `t6.instagantt.aside`).
 It reads only. The project ID is fixed to the QA project from #812; no other project can be targeted.
 """
 
@@ -42,8 +45,9 @@ class LiveSmokeTests(unittest.TestCase):
             workbook=os.environ.get("T6_INSTAGANTT_QA_WORKBOOK", "Instagantt Sync Sandbox"),
             project_id=QA_PROJECT_ID,
         )
-        browser = _RecordingBrowser(QA_PROJECT_ID, rows_expected=len(EXPECTED["tasks"]))
+        browser = _RecordingBrowser(QA_PROJECT_ID, profile=os.environ.get("T6_INSTAGANTT_ASIDE_PROFILE"), account=scope.account)
         snap = read_snapshot(browser, scope)
+        self.assertEqual(snap.coverage.rows_expected, len(EXPECTED["tasks"]), "the page's own row count source")
         self.assertEqual(browser.ended, [True], "the scroll must reach the end of the grid")
         self.assertTrue(snap.usable_for_apply)
         live = {t.task_id: t for t in snap.tasks}
