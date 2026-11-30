@@ -1,3 +1,4 @@
+import json
 import unittest
 from typing import Any
 
@@ -140,3 +141,71 @@ class PackageTests(unittest.TestCase):
         self.assertTrue(self._get(package)['kasado'])
         self.write('reject', {'package': package, 'reason': 'Incorrect'}, 'reject', actor='recipient')
         self.assertFalse(self._get(package)['kasado'])
+
+    def _prepare_with_kinds(self, items: list[tuple[str, str, bool]]) -> str:
+        """Prepare a Package through the verb, then set its checklist kinds as a kinded spec snapshot would carry them."""
+        values = {'deliverable': 'delivery', 'kind': 'Color', 'to': 'Color', 'recipient': 'recipient'}
+        package = self.write('prepare', values, 'prepare')['package_id']
+        checklist = [{'text': text, 'kind': kind, 'blocking': blocking, 'evidence': None, 'automated_by': None, 'checked_by': None, 'checked_at': None} for text, kind, blocking in items]
+        with self.registry._transaction() as db:
+            db.execute('UPDATE packages SET checklist = ? WHERE id = ?', (json.dumps(checklist), package))
+        return str(package)
+
+    def test_an_open_blocking_mise_item_stops_a_pipeline_item(self) -> None:
+        package = self._prepare_with_kinds([('Media linked', 'mise', True), ('Nest plates', 'pipeline', True), ('Send', 'handoff', True)])
+        refused = self.store.write('check', {'package': package, 'item': 'Nest plates'}, actor='sender')
+        assert isinstance(refused, Refused)
+        self.assertEqual(refused.rule, 'mise_open')
+        self.assertIn('Media linked', refused.reason)
+        self.write('check', {'package': package, 'item': 'Media linked'}, 'mise')
+        self.write('check', {'package': package, 'item': 'Nest plates'}, 'pipeline')
+
+    def test_an_open_advisory_mise_item_stops_nothing(self) -> None:
+        package = self._prepare_with_kinds([('Nice to have', 'mise', False), ('Nest plates', 'pipeline', True)])
+        self.write('check', {'package': package, 'item': 'Nest plates'}, 'pipeline')
+        self.write('handoff', {'package': package}, 'handoff')
+
+    def test_an_open_blocking_pipeline_item_stops_the_handoff(self) -> None:
+        package = self._prepare_with_kinds([('Nest plates', 'pipeline', True), ('Send', 'handoff', True)])
+        self.write('check', {'package': package, 'item': 'Send'}, 'send')
+        refused = self.store.write('handoff', {'package': package}, actor='sender')
+        assert isinstance(refused, Refused)
+        self.assertEqual(refused.rule, 'pipeline_open')
+        self.assertIn('Nest plates', refused.reason)
+        self.write('check', {'package': package, 'item': 'Nest plates'}, 'nest')
+        self.write('handoff', {'package': package}, 'handoff')
+
+    def test_an_existing_package_without_kinds_reads_and_gates_as_before(self) -> None:
+        package = self.write('prepare', {'deliverable': 'delivery', 'kind': 'Color', 'to': 'Color', 'recipient': 'recipient'}, 'prepare')['package_id']
+        legacy = [{'text': 'EDL', 'blocking': True, 'checked_by': None, 'checked_at': None}]
+        with self.registry._transaction() as db:
+            db.execute('UPDATE packages SET checklist = ? WHERE id = ?', (json.dumps(legacy), package))
+        self.assertEqual(self._get(package)['checklist'], legacy)
+        refused = self.store.write('handoff', {'package': package}, actor='sender')
+        assert isinstance(refused, Refused)
+        self.assertEqual(refused.rule, 'checklist')
+        self.write('check', {'package': package, 'item': 'EDL'}, 'check')
+        self.write('handoff', {'package': package}, 'handoff')
+
+    def test_a_prepared_package_carries_the_item_fields_and_migration_68_backfills_old_ones(self) -> None:
+        package = self.write('prepare', {'deliverable': 'delivery', 'kind': 'Color', 'to': 'Color', 'recipient': 'recipient'}, 'prepare')['package_id']
+        self.assertEqual({(i['kind'], i['evidence'], i['automated_by']) for i in self._get(package)['checklist']}, {('handoff', None, None)})
+        import sqlite3
+        from contextlib import closing
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from t6.registry import sqlite as migrations
+        from t6.registry.sqlite import SqliteProjectRegistry
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'db'
+            with patch.object(migrations, '_MIGRATIONS', migrations._MIGRATIONS[:-1]):
+                SqliteProjectRegistry(path)
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("PRAGMA foreign_keys = OFF")
+                db.execute("INSERT INTO packages VALUES ('k', 'd', 'delivery', 'a', 'b', 'client', NULL, '{}', ?, 'prepared', NULL, 1)",
+                           (json.dumps([{'text': 'EDL', 'blocking': True, 'checked_by': None, 'checked_at': None}]),))
+            SqliteProjectRegistry(path)
+            with closing(sqlite3.connect(path)) as db:
+                item = json.loads(db.execute("SELECT checklist FROM packages WHERE id = 'k'").fetchone()[0])[0]
+        self.assertEqual((item['text'], item['blocking'], item['kind'], item['evidence'], item['automated_by']), ('EDL', True, 'handoff', None, None))

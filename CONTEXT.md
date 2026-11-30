@@ -371,7 +371,12 @@ Checklist items have a **kind** (ADR 0011, proposed): **mise** (preparation
 before the work), **pipeline** (the work steps) or **handoff** (what holds before
 the Package goes to the next person). A **gate** stops the next stage: open
 blocking mise items stop the pipeline verbs; open blocking pipeline items stop
-the handoff.
+the handoff. The verbs refuse with the rule `mise_open` or `pipeline_open` and
+name the open items; an open advisory item stops nothing. An item has `kind`,
+`evidence` (a link) and `automated_by` (the verb or job that may tick it). An item
+with no kind (every Package prepared before migration 69) reads as handoff, so
+existing `delivery` Packages behave as before; kasado still needs every blocking
+item ticked, of any kind.
 
 - **Bangko**: a Deliverable ready at least the configured margin (default 3 days)
   before its air date.

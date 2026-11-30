@@ -483,6 +483,9 @@ _MIGRATIONS = (
     );
     CREATE INDEX vfx_plates_by_shot ON vfx_plates (shot_id);
     CREATE INDEX vfx_plates_by_key ON vfx_plates (stable_key)"""),
+    # Checklist items carry `kind`, `evidence` and `automated_by` (ADR 0011, t6-core #779). They live in the JSON of `packages.checklist`, so the
+    # column is unchanged and the previous release reads the file (it ignores the new keys). The Python step backfills items with no kind as `handoff`.
+    (69, False, "SELECT 1"),
 )
 
 
@@ -526,6 +529,11 @@ def _migrate(db: sqlite3.Connection) -> None:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER vfx_shot_code_history_no_{operation.lower()} BEFORE {operation} ON vfx_shot_code_history "
                                "BEGIN SELECT RAISE(ABORT, 'shot code history is append-only'); END")
+            if version == 69:
+                for package, checklist in db.execute("SELECT id, checklist FROM packages").fetchall():
+                    items = json.loads(checklist)
+                    if any("kind" not in item for item in items):
+                        db.execute("UPDATE packages SET checklist = ? WHERE id = ?", (json.dumps([{"kind": "handoff", "evidence": None, "automated_by": None, **item} for item in items]), package))
             if version == 63:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER crm_edit_history_no_{operation.lower()} BEFORE {operation} ON crm_edit_history "
