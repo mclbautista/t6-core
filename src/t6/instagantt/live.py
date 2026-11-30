@@ -338,7 +338,10 @@ class ScheduleWorker(Protocol):
         revision is older (see `revision_number`)."""
         ...
 
-    def apply(self, plan: PlanPayload) -> ApplyResult: ...
+    def apply(self, plan: PlanPayload, approval_ref: str) -> ApplyResult:
+        """Apply an approved plan. `approval_ref` is the reference from #816; the worker checks it is still valid
+        for exactly this plan (digest and target) before anything is written."""
+        ...
 
 
 _SNAPSHOT: TypeAdapter[LiveScheduleSnapshot] = TypeAdapter(LiveScheduleSnapshot)

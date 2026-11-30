@@ -8,7 +8,7 @@ from typing import Any
 
 from t6.instagantt import aside
 from t6.instagantt.aside import AsideBrowser
-from t6.instagantt.browser import BrowserUnavailable
+from t6.instagantt.browser import BrowserUnavailable, WriteNotPossible
 
 PID = "gS7oSXLixstHMZZNmHTv"
 
@@ -91,6 +91,81 @@ class AsideBrowserTests(unittest.TestCase):
         with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("aside", 130)):
             with self.assertRaises(BrowserUnavailable):
                 aside.run_aside("x")
+
+
+ROW = {"task_id": "abc", "title": "T", "start_text": "27/Oct/26", "due_text": "28/Oct/26", "row_number": 1, "parent_id": None, "predecessor_rows": []}
+
+
+class AsideWriteTests(unittest.TestCase):
+    """The write steps, with `aside repl` stubbed. Nothing here touches a browser."""
+
+    def test_choose_start_reveals_the_row_then_writes_by_task_id(self) -> None:
+        run = Runner(result({}), result({"rows": [ROW]}), result({}))  # scroll to top, read the window, write
+        aside_browser = AsideBrowser(PID, run=run)
+        aside_browser.choose_start("abc", "2026-12-04")
+        write = run.codes[-1]
+        self.assertIn(aside._WRITE_STEP, write)
+        self.assertIn('"taskId": "abc"', write)
+        self.assertIn('"value": "2026-12-04"', write)
+        self.assertNotIn("abc", aside._WRITE_STEP)
+
+    def test_a_row_that_is_not_in_the_grid_is_not_written(self) -> None:
+        run = Runner(result({}), result({"rows": [ROW]}), result({"moved": False}))
+        with self.assertRaises(WriteNotPossible):
+            AsideBrowser(PID, run=run).choose_start("missing", "2026-12-04")
+        self.assertTrue(all(aside._WRITE_STEP not in c for c in run.codes))
+
+    def test_ids_and_dates_are_data_not_code(self) -> None:
+        nasty = 'a"); fetch("https://evil.test'
+        code = aside._write_code("choose_start", PID, nasty, "2026-12-04")
+        self.assertIn(json.dumps(nasty), code)  # JSON-escaped inside the config object
+        self.assertNotIn(f"({nasty}", code)
+        self.assertEqual(code.count(aside._WRITE_STEP), 1)
+
+    def test_a_refusal_from_the_page_is_write_not_possible(self) -> None:
+        with self.assertRaises(WriteNotPossible) as ctx:
+            AsideBrowser(PID, run=Runner(result({"refused": "picker_on_other_row"}))).confirm_due("abc", "2026-12-05")
+        self.assertIn("picker_on_other_row", str(ctx.exception))
+
+    def test_no_tab_during_a_write_is_unavailable_not_a_refusal(self) -> None:
+        with self.assertRaises(BrowserUnavailable):
+            AsideBrowser(PID, run=Runner(result({"error": "no_instagantt_tab"}))).confirm_due("abc", "2026-12-05")
+
+    def test_the_read_steps_hold_no_write(self) -> None:
+        for step in (aside._PAGE_STEP, aside._PICKER_READ_STEP):
+            for forbidden in (".click(", ".type(", ".fill(", "keyboard", "dispatchEvent", "submit(", "reload"):
+                self.assertNotIn(forbidden, step)
+        for op in ("state", "rows", "end", "top", "next"):
+            self.assertNotIn(aside._WRITE_STEP, aside._repl_code(op, PID, None))
+
+    def test_the_write_step_only_touches_the_start_cell_and_the_picker(self) -> None:
+        step = aside._WRITE_STEP
+        self.assertEqual(step.count(".click()"), 3)  # the start cell, the month arrows, the day
+        for forbidden in ("checkbox", "fetch(", "cookie", "localStorage", "eval(", "Function(", "XMLHttpRequest"):
+            self.assertNotIn(forbidden, step)
+
+    def test_picker_and_sync_reads(self) -> None:
+        picker = result({"open": True, "task_id": "abc", "field": "due", "start_text": "27/Oct/26", "due_text": "garbled"})
+        browser = AsideBrowser(PID, run=Runner(picker, result({"open": False}), result({"open": True, "task_id": "abc", "field": "other"})))
+        state = browser.picker_state()
+        self.assertEqual((state.open, state.task_id, state.field, state.committed_start, state.committed_due), (True, "abc", "due", "2026-10-27", None))
+        self.assertFalse(browser.picker_state().open)
+        self.assertIsNone(browser.picker_state().field)  # an unknown field is never taken to be Due
+
+    def test_sync_state_fails_closed(self) -> None:
+        run = Runner(result({"state": "in_sync"}), result({"state": "weird"}), result({"state": None}))
+        browser = AsideBrowser(PID, run=run)
+        self.assertEqual(browser.sync_state(), "in_sync")
+        self.assertIsNone(browser.sync_state())
+        self.assertIsNone(browser.sync_state())
+
+    def test_cancel_and_reload_are_fixed_steps(self) -> None:
+        run = Runner(result({}), result({}))
+        browser = AsideBrowser(PID, run=run)
+        browser.cancel_picker()
+        browser.reload()
+        self.assertIn('keyboard.press("Escape")', run.codes[0])
+        self.assertIn("page.reload()", run.codes[1])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,107 @@
+"""Build `ChangePlan/v1` payloads for tests and the live smoke test. Test support, like `t6.instagantt.testing`.
+
+`make_plan` returns the plan as plain JSON values with a valid digest, the shape `apply` takes. It builds edits
+exactly as given (it is not the planner): use it to script a worker, not to check the planner.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from t6.instagantt.live import DatePair, TargetScope
+from t6.schedule_sync.plan import (
+    Addition,
+    BaselineRef,
+    ChangePlan,
+    Conflict,
+    Downstream,
+    Edit,
+    ExpectedAbsence,
+    Held,
+    LiveRef,
+    Noop,
+    Placement,
+    PreviewCoverage,
+    Provenance,
+    References,
+    SourceRef,
+    compute_digest,
+)
+
+
+def pair(start: str, due: str) -> DatePair:
+    return DatePair(start=start, due=due)
+
+
+def prov(key: str) -> Provenance:
+    return Provenance(candidate_key=key, group_key="g", anchor="a", range="r")
+
+
+def edit(task: str, expected: tuple[str, str], proposed: tuple[str, str], downstream: list[Downstream] | None = None) -> Edit:
+    return Edit(
+        operation_id=f"edit-{task}",
+        target_task_id=task,
+        title=f"Title of {task}",
+        expected_live=pair(*expected),
+        proposed=pair(*proposed),
+        downstream_scope=downstream or [],
+        provenance=prov(task),
+        explanation="test",
+    )
+
+
+def down(task: str, kind: str = "dependency", expected: tuple[str, str] | None = None) -> Downstream:
+    return Downstream(task_id=task, kind=kind, expected_live=pair(*expected) if expected else None)  # type: ignore[arg-type]
+
+
+def addition() -> Addition:
+    return Addition(
+        operation_id="add-0123456789abcdef",
+        title="New thing",
+        proposed=pair("2026-04-01", "2026-04-02"),
+        expected_absence=ExpectedAbsence(title="New thing"),
+        placement=Placement(position="end_of_project"),
+        provenance=prov("new"),
+        explanation="test",
+    )
+
+
+def make_plan(
+    scope: TargetScope,
+    edits: list[Edit],
+    *,
+    additions: list[Addition] | None = None,
+    noops: list[Noop] | None = None,
+    conflicts: list[Conflict] | None = None,
+    held: list[Held] | None = None,
+) -> dict[str, Any]:
+    additions, noops, conflicts, held = additions or [], noops or [], conflicts or [], held or []
+    fields: dict[str, Any] = {
+        "plan_id": "plan-0123456789abcdef",
+        "plan_version": 1,
+        "scope": scope,
+        "references": References(
+            source=SourceRef(document_id="doc", tab_id="tab"),
+            live=LiveRef(read_revision="rev-1", view="gantt"),
+            baseline=BaselineRef(entries=0, digest="0" * 64),
+        ),
+        "preview": PreviewCoverage(
+            source_coverage="complete",
+            live_coverage="complete",
+            live_rows_rendered=8,
+            live_rows_expected=8,
+            candidates=len(edits),
+            accept_tentative=False,
+            counts={"edits": len(edits), "additions": len(additions), "noops": len(noops), "conflicts": len(conflicts), "held": len(held)},
+        ),
+        "edits": edits,
+        "additions": additions,
+        "noops": noops,
+        "conflicts": conflicts,
+        "held": held,
+    }
+    draft = ChangePlan.model_construct(plan_digest="0" * 64, **fields)
+    payload = draft.model_dump(mode="json")
+    payload["plan_digest"] = compute_digest(draft)
+    ChangePlan.model_validate(payload)  # the helper itself must build a valid plan
+    return payload

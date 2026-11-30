@@ -10,18 +10,31 @@ Contract for any driver:
   moves nothing but the grid's scroll position.
 - A fact it cannot see is `None`, never a guess. The read logic treats an unknown account, workbook or
   project as a refusal.
-- Write operations (#822 and later) are added to this same `ScheduleBrowser` protocol. Each one is a
-  small, named action on a task ID, not a free-text command.
+- Write operations are part of this same `ScheduleBrowser` protocol. Each one is a small, named action on
+  a task ID (`choose_start`, `confirm_due`, `cancel_picker`, `reload`), never a free-text command or a
+  run-any-script hook. A write step either runs or raises `WriteNotPossible`; it never retries and it
+  never decides whether the write worked. `t6.instagantt.apply` reads the page back to decide that.
 """
 
 from __future__ import annotations
 
 import dataclasses
-from typing import Protocol
+from typing import Literal, Protocol
 
 
 class BrowserUnavailable(Exception):
-    """The browser could not be reached (not connected, timed out, bad output). Not a login failure."""
+    """The browser could not be reached (not connected, timed out, bad output). Not a login failure.
+
+    Raised during a write step it means the step may or may not have landed.
+    """
+
+
+class WriteNotPossible(Exception):
+    """A write step could not run: the task row, the picker or a control was not there. The step changed
+    nothing by itself (an open picker may remain; `cancel_picker` discards it)."""
+
+
+SyncState = Literal["in_sync", "syncing", "error"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -60,8 +73,24 @@ class RawRow:
     predecessor_rows: tuple[int, ...] = ()
 
 
+@dataclasses.dataclass(frozen=True)
+class PickerState:
+    """The date picker the page has open right now.
+
+    `field` is the endpoint the open picker sets next. After the first Start selection on a dated task the
+    page opens a Due picker on the same row: that Start is only a draft. `committed_start` and
+    `committed_due` are the task's saved dates under the open picker (None when the driver cannot tell).
+    """
+
+    open: bool
+    task_id: str | None = None
+    field: Literal["start", "due"] | None = None
+    committed_start: str | None = None
+    committed_due: str | None = None
+
+
 class ScheduleBrowser(Protocol):
-    """Read operations. Everything the live read needs from the page."""
+    """Read operations, then write operations. Everything the live read and the edits stage need from the page."""
 
     def page_state(self) -> PageState: ...
 
@@ -82,4 +111,31 @@ class ScheduleBrowser(Protocol):
 
     def settle(self) -> None:
         """Wait briefly for lazily rendered cells (dates render after names)."""
+        ...
+
+    # --- write operations (the edits stage, #822) --------------------------------------------------
+
+    def choose_start(self, task_id: str, start: str) -> None:
+        """Open the Start picker of this task's row and select `start` (ISO date). On a dated task this is
+        only a draft: the page opens a Due picker on the same row and nothing is saved yet."""
+        ...
+
+    def confirm_due(self, task_id: str, due: str) -> None:
+        """Select `due` (ISO date) on the open Due picker of this task's row. This commits the pair."""
+        ...
+
+    def picker_state(self) -> PickerState:
+        """A pure read of the open picker, if any."""
+        ...
+
+    def cancel_picker(self) -> None:
+        """Close any open picker without selecting (Escape). A draft is discarded. Safe to call with none open."""
+        ...
+
+    def sync_state(self) -> SyncState | None:
+        """The page's sync label: `in_sync` ("In Sync"), `syncing` or `error`. None when it cannot be read."""
+        ...
+
+    def reload(self) -> None:
+        """Reload the page so a read-back shows saved values only. Returns when the page has loaded."""
         ...
