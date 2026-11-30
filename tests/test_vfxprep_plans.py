@@ -56,8 +56,23 @@ class NestTests(unittest.TestCase):
     def test_nested_timeline_has_spare_frame_start_timecode_stamp_and_track_suffix(self) -> None:
         create, stamp = nest_operations(state(), [shot()])
         self.assertEqual(create, {'op': 'timeline.create_nested', 'name': 'VFX_010_Cleanup_remove-wire_PL01', 'start_timecode': '01:00:10:00',
-                                  'clips': [{'source': 'A001_C002', 'start_frame': 100, 'end_frame': 149}], 'place': {'track': 1, 'record_frame': START + 240}})
+                                  'resolution': {'width': 4096, 'height': 2160}, 'clips': [{'source': 'A001_C002', 'start_frame': 100, 'end_frame': 149}], 'place': {'track': 1, 'record_frame': START + 240}})
         self.assertEqual((stamp['op'], stamp['timeline'], stamp['frame'], stamp['custom_data']), ('marker.add', create['name'], 0, STAMP))
+
+    def test_resolution_comes_from_the_plate_else_the_pool_and_clips_must_agree(self) -> None:
+        bare = shot(plates=(Plate('PL01', STAMP, (Clip('A001_C002', 100, 148),)),))
+        self.assertEqual(nest_operations(state(), [bare])[0]['resolution'], {'width': 4096, 'height': 2160})
+        two = state()
+        two['pool'].append({'name': 'A001_C003', 'type': 'Video', 'frames': '500', 'resolution': '1920x1080'})
+        mixed = shot(plates=(Plate('PL01', STAMP, (Clip('A001_C002', 100, 148), Clip('A001_C003', 0, 10))),))
+        with self.assertRaises(PlanRefusal) as caught:
+            nest_operations(two, [mixed])
+        self.assertEqual(caught.exception.rule, 'plate_resolution_differs')
+        odd = state()
+        odd['pool'][0]['resolution'] = '4K'
+        with self.assertRaises(PlanRefusal) as caught:
+            nest_operations(odd, [bare])
+        self.assertEqual(caught.exception.rule, 'bad_resolution')
 
     def test_refusals_name_the_uncovered_case(self) -> None:
         cases: list[tuple[str, Any, Any]] = [
@@ -131,6 +146,13 @@ class ValidatorTests(unittest.TestCase):
     def test_clean_placement_passes(self) -> None:
         after, ops = self.applied()
         self.assertTrue(validate_state(after, ops)['ok'])
+
+    def test_reported_resolution_is_checked_when_present(self) -> None:
+        after, ops = self.applied()
+        after['timelines'][1]['resolution'] = '4096x2160'
+        self.assertTrue(validate_state(after, ops)['ok'])
+        after['timelines'][1]['resolution'] = '1920x1080'
+        self.assertFalse(validate_state(after, ops)['ok'])
 
     def test_any_non_zero_offset_or_wrong_duration_fails(self) -> None:
         for left, right, duration in ((1, 0, 48), (0, 1, 48), (0, 0, 49)):
