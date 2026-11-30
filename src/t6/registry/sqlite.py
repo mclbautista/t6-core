@@ -486,6 +486,12 @@ _MIGRATIONS = (
     # Checklist items carry `kind`, `evidence` and `automated_by` (ADR 0011, t6-core #779). They live in the JSON of `packages.checklist`, so the
     # column is unchanged and the previous release reads the file (it ignores the new keys). The Python step backfills items with no kind as `handoff`.
     (69, False, "SELECT 1"),
+    # Write grants for vfxprep (#781).
+    (70, False, """CREATE TABLE vfxprep_grants (
+        person_id TEXT NOT NULL REFERENCES persons(id), package_id TEXT NOT NULL REFERENCES packages(id),
+        granted_by TEXT NOT NULL, granted_at REAL NOT NULL, expires_at REAL NOT NULL, revoked_at REAL,
+        expiry_logged INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (person_id, package_id)
+    )"""),
 )
 
 
@@ -856,6 +862,8 @@ class SqliteProjectRegistry:
         if limit is not None and limit < 1:
             raise ValueError("limit must be positive")
         with self._transaction() as db:
+            from t6.vfxprep_grant import expire_due
+            expire_due(db, self._clock(), project_id)  # a grant ends by the clock; its expiry is logged when the Package is read
             rows = db.execute(
                 "SELECT project_id, subject_id, at, actor, action, summary, audit_id FROM activity "
                 "WHERE project_id = ? AND (? IS NULL OR at >= ?) ORDER BY at DESC, id DESC LIMIT ?",
