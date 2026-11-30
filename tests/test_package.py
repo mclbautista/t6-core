@@ -187,7 +187,7 @@ class PackageTests(unittest.TestCase):
         self.write('check', {'package': package, 'item': 'EDL'}, 'check')
         self.write('handoff', {'package': package}, 'handoff')
 
-    def test_a_prepared_package_carries_the_item_fields_and_migration_68_backfills_old_ones(self) -> None:
+    def test_a_prepared_package_carries_the_item_fields_and_migration_69_backfills_old_ones(self) -> None:
         package = self.write('prepare', {'deliverable': 'delivery', 'kind': 'Color', 'to': 'Color', 'recipient': 'recipient'}, 'prepare')['package_id']
         self.assertEqual({(i['kind'], i['evidence'], i['automated_by']) for i in self._get(package)['checklist']}, {('handoff', None, None)})
         import sqlite3
@@ -199,7 +199,7 @@ class PackageTests(unittest.TestCase):
         from t6.registry.sqlite import SqliteProjectRegistry
         with TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
-            with patch.object(migrations, '_MIGRATIONS', migrations._MIGRATIONS[:-1]):
+            with patch.object(migrations, '_MIGRATIONS', tuple(m for m in migrations._MIGRATIONS if m[0] < 69)):
                 SqliteProjectRegistry(path)
             with closing(sqlite3.connect(path)) as db, db:
                 db.execute("PRAGMA foreign_keys = OFF")
