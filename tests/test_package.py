@@ -70,6 +70,20 @@ class PackageTests(unittest.TestCase):
         self.write('accept', {'package': package}, 'accept', actor='recipient')
         self.assertEqual(self.store.list(missing=True), [])
 
+    def test_notion_spec_edit_changes_only_packages_created_after_it(self) -> None:
+        values = {'deliverable': 'delivery', 'kind': 'Color', 'to': 'Color', 'recipient': 'recipient'}
+        first = self.write('prepare', values, 'first')['package_id']
+        before = self._get(first)
+        self.fake._pages[self.page['id']]['properties'] = package_spec_properties(package_kind='Color', version='2', advisory_items=('Changed',), blocking_items=('LUT',))
+        after = self._get(first)
+        self.assertEqual(after['spec'], before['spec'])
+        self.assertEqual(after['checklist'], before['checklist'])
+        self.assertEqual([item['text'] for item in after['checklist']], ['Reference', 'EDL'])
+        second = self._get(self.write('prepare', values, 'second')['package_id'])
+        self.assertEqual(second['spec']['version'], '2')
+        self.assertEqual([item['text'] for item in second['checklist']], ['Changed', 'LUT'])
+        self.assertEqual(self._get(first)['spec']['version'], '1')
+
     def test_a_package_for_the_client_ends_at_handoff_and_accept_and_reject_say_so(self) -> None:
         self.fake.add_page('specs', package_spec_properties(package_kind='delivery', version='1', blocking_items=('EDL',)))
         values = {'deliverable': 'delivery', 'kind': 'delivery', 'to': 'Client', 'recipient': 'client'}
