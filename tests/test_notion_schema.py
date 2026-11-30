@@ -250,7 +250,7 @@ class SchemaCheckTests(unittest.TestCase):
             report = self.check(fake, {"bays": BAYS, "projects": PROJECTS}, registry)
         self.assertTrue(report["ok"])
         self.assertEqual(report["databases"]["bays"]["status"], "ok")  # type: ignore[index]
-        self.assertEqual(len(report["skipped"]), 10)  # type: ignore[arg-type]
+        self.assertEqual(len(report["skipped"]), 11)  # type: ignore[arg-type]
 
     def test_a_stray_duplicate_of_a_projects_status_option_is_reported(self) -> None:
         fake = fake_with(projects=PROJECTS)

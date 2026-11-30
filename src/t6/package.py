@@ -61,8 +61,8 @@ def delivery_kasado_since(db: Any, deliverable_id: str) -> float | None:
 
 
 class PackageStore:
-    def __init__(self, registry: SqliteProjectRegistry, tokens: PreviewTokens, specs: Any = None) -> None:
-        self.registry, self.tokens, self.specs = registry, tokens, specs
+    def __init__(self, registry: SqliteProjectRegistry, tokens: PreviewTokens, specs: Any = None, profiles: Any = None) -> None:
+        self.registry, self.tokens, self.specs, self.profiles = registry, tokens, specs, profiles
 
     @staticmethod
     def _record(row: Any) -> dict[str, Any]:
@@ -135,6 +135,17 @@ class PackageStore:
                 if len(specs) > 1:
                     return Ambiguous(candidates=[spec.page_id for spec in specs])
                 spec = json.loads(json.dumps(asdict(specs[0])))
+                if values.get('show') is not None:
+                    # A show profile (#784) is snapshotted with the spec: later edits in Notion change only new Packages.
+                    if self.profiles is None:
+                        return Refused(rule='profile', reason='Show profile reader is required')
+                    try:
+                        profiles = self.profiles.find(values['show'])
+                    except ValueError as error:
+                        return Refused(rule='profile', reason=str(error))
+                    if len(profiles) > 1:
+                        return Ambiguous(candidates=[profile['page_id'] for profile in profiles])
+                    spec['show_profile'] = profiles[0]
                 checklist = [{**asdict(item), 'checked_by': None, 'checked_at': None} for item in specs[0].items]
                 snapshot = json.dumps([spec, checklist], sort_keys=True)
                 record: dict[str, Any] = {}

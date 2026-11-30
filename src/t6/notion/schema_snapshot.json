@@ -1841,6 +1841,44 @@
           "id": "YIBX"
         }
       ]
+    },
+    "show_profiles": {
+      "title": "Show Profiles",
+      "properties": [
+        {
+          "name": "Name",
+          "type": "title",
+          "id": "title"
+        },
+        {
+          "name": "Version",
+          "type": "rich_text"
+        },
+        {
+          "name": "Graphics track",
+          "type": "rich_text"
+        },
+        {
+          "name": "Track names",
+          "type": "rich_text"
+        },
+        {
+          "name": "Shot-code pattern",
+          "type": "rich_text"
+        },
+        {
+          "name": "Frame rate",
+          "type": "number"
+        },
+        {
+          "name": "Naming pattern",
+          "type": "rich_text"
+        },
+        {
+          "name": "Category rules",
+          "type": "rich_text"
+        }
+      ]
     }
   }
 }
