@@ -147,6 +147,21 @@ class AsideWriteTests(unittest.TestCase):
         self.assertIn('"value": "2026-12-04"', write)
         self.assertNotIn("abc", aside._WRITE_STEP)
 
+    def test_our_own_draft_start_is_not_a_teammate_edit(self) -> None:
+        # live 2026-12-01: with the Due picker open the row's Start cell can already show the Start we chose
+        saved = {**ROW, "start_text": "07/Dec/26", "due_text": "07/Dec/26"}
+        run = Runner(
+            result({}), result({"rows": [saved]}), result({}),  # reveal, write
+            result({"open": True, "task_id": "abc", "field": "due", "start_text": "08/12/2026", "due_text": "07/Dec/26"}),
+            result({"open": True, "task_id": "abc", "field": "due", "start_text": "09/12/2026", "due_text": "07/Dec/26"}),
+        )
+        browser = AsideBrowser(PID, run=run)
+        browser.choose_start("abc", "2026-12-08")
+        own = browser.picker_state()
+        self.assertEqual((own.committed_start, own.committed_due), ("2026-12-07", "2026-12-07"))  # the saved pair
+        other = browser.picker_state()  # a Start that is neither the saved one nor ours: reported as it is
+        self.assertEqual(other.committed_start, "2026-12-09")
+
     def test_a_row_that_is_not_in_the_grid_is_not_written(self) -> None:
         run = Runner(result({}), result({"rows": [ROW]}), result({"moved": False}))
         with self.assertRaises(WriteNotPossible):

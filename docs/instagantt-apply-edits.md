@@ -62,9 +62,13 @@ readers and reported by `torn_tail()` / `damaged_lines()`; the next record start
 
 ## What the live run still needs
 
-The Aside Browser profile for the QA account was not connected, so nothing here ran live. Unverified in `t6.instagantt.aside`:
-the read selectors (see `qa-project-dom.md` in the #696 notes), the date picker's DOM (`PICKER`), how to tell a Start picker from a Due picker,
-the `In Sync` label, `page.keyboard.press` and `page.reload` in `aside repl`. Each unknown makes the step refuse, never guess.
+Verified live on the QA project (2026-12-01, Aside profile passed with `--profile`; details in `qa-project-dom.md`, "LIVE verified"):
+the read selectors, project ID (selected sidebar project; the URL is only `/r/`), workbook, row numbers, dependency and subtask cells,
+the row count, the `In Sync` label and the picker's DOM (react-datepicker; the open cell has class `editing` and names the row and
+the endpoint). The Instagantt page does not show the signed-in account: the driver reports the Aside profile label as the account.
+The first live edit attempt stopped at `uncertain` / `stale_expectation` before any value changed (the Due picker opened, the saved Start
+read as the draft); the driver now reports the saved pair under our own draft. Still unverified: the picker after a committed Due,
+the sync label in a not-in-sync state, `page.keyboard.press` and `page.reload` in `aside repl`. Each unknown makes the step refuse, never guess.
 Smoke test: `tests/test_instagantt_edit_smoke.py`, skipped unless `T6_INSTAGANTT_LIVE_WRITE_SMOKE=1`.
 
 ## Additions stage (#823)

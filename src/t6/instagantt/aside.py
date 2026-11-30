@@ -386,6 +386,9 @@ class AsideBrowser:
         self._project_id = project_id
         self._account = account
         self._run = run if run is not None else partial(run_aside, profile=profile)
+        # The task whose Start we chose as a draft: (task ID, saved start, saved due, chosen start). While its Due
+        # picker is open the row's Start cell may already show the draft; that is ours, not a teammate's edit.
+        self._draft: tuple[str, str | None, str | None, str] | None = None
 
     def page_state(self) -> PageState:
         r = self._step("state")
@@ -429,26 +432,30 @@ class AsideBrowser:
     # --- writes (#822). Selectors and the picker's DOM are unverified: a step that cannot find its control refuses. ---
 
     def choose_start(self, task_id: str, start: str) -> None:
-        self._reveal(task_id)
+        self._draft = None
+        row = self._reveal(task_id)
+        saved = (self._iso_or_none(row.start_text), self._iso_or_none(row.due_text))
         self._write("choose_start", task_id, start)
+        self._draft = (task_id, saved[0], saved[1], start)
 
     def confirm_due(self, task_id: str, due: str) -> None:
         self._write("confirm_due", task_id, due)
+        self._draft = None
 
     def picker_state(self) -> PickerState:
         r = self._run_json(_picker_read_code("picker", self._project_id))
         if not r.get("open"):
             return PickerState(open=False)
         field = r.get("field") if r.get("field") in ("start", "due") else None
-        return PickerState(
-            open=True,
-            task_id=r.get("task_id"),
-            field=field,
-            committed_start=self._iso_or_none(r.get("start_text")),
-            committed_due=self._iso_or_none(r.get("due_text")),
-        )
+        task_id = r.get("task_id")
+        start, due = self._iso_or_none(r.get("start_text")), self._iso_or_none(r.get("due_text"))
+        draft = self._draft
+        if draft is not None and task_id == draft[0] and field == "due" and start == draft[3]:
+            start = draft[1]  # the row shows our own draft Start: the saved Start is what it was before we chose
+        return PickerState(open=True, task_id=task_id, field=field, committed_start=start, committed_due=due)
 
     def cancel_picker(self) -> None:
+        self._draft = None
         self._run_json(_repl(self._project_id, 'await page.keyboard.press("Escape"); await sleep(200); return {};'))
 
     def sync_state(self) -> SyncState | None:
@@ -456,6 +463,7 @@ class AsideBrowser:
         return state if state in ("in_sync", "syncing", "error") else None
 
     def reload(self) -> None:
+        self._draft = None
         self._run_json(_repl(self._project_id, "await page.reload(); await sleep(1500); return {};"))
 
     def create_task(self, operation_id: str, title: str, start: str, due: str, after_task_id: str | None) -> None:
@@ -487,12 +495,13 @@ class AsideBrowser:
                 raise WriteNotPossible("due_picker_not_open")
             self.confirm_due(new_id, due)
 
-    def _reveal(self, task_id: str) -> None:
-        """Scroll the grid until this task's row is rendered. Reads only."""
+    def _reveal(self, task_id: str) -> RawRow:
+        """Scroll the grid until this task's row is rendered, and return it. Reads only."""
         self.scroll_to_top()
         for _ in range(500):
-            if any(r.task_id == task_id for r in self.read_rows()):
-                return
+            found = next((r for r in self.read_rows() if r.task_id == task_id), None)
+            if found is not None:
+                return found
             if not self.scroll_next():
                 break
         raise WriteNotPossible("the task row is not in the grid")

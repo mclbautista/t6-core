@@ -12,8 +12,8 @@ and the QA project open and signed in:
 The project ID is fixed to the QA project from #812 (`gS7oSXLixstHMZZNmHTv`); the worker is built with that one
 project on its writer allowlist and nothing else can be targeted. It edits two QA tasks, one unlinked and one
 linked, then restores every task it touched (a linked successor is restored by its own edit, because a cascade
-does not undo itself). Status: PENDING. Not yet run live: the Aside Browser profile was not connected, and the
-read selectors and the picker DOM in `t6.instagantt.aside` are unverified.
+does not undo itself). Status: first live run 2026-12-01 stopped at `uncertain` (`stale_expectation`) on the first edit with
+no value changed; the driver was fixed for it and the run has not been repeated. Set T6_INSTAGANTT_ASIDE_PROFILE as in the read smoke.
 """
 
 from __future__ import annotations
