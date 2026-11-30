@@ -466,6 +466,9 @@ _MIGRATIONS = (
     DROP TABLE drive_catalog_snapshots;
     ALTER TABLE drive_catalog_snapshots_new RENAME TO drive_catalog_snapshots;
     CREATE INDEX drive_catalog_snapshots_by_drive ON drive_catalog_snapshots (drive_id, captured_on)"""),
+    # Checklist items carry `kind`, `evidence` and `automated_by` (ADR 0011, t6-core #779). They live in the JSON of `packages.checklist`, so the
+    # column is unchanged and the previous release reads the file (it ignores the new keys). The Python step backfills items with no kind as `handoff`.
+    (68, False, "SELECT 1"),
 )
 
 
@@ -505,6 +508,11 @@ def _migrate(db: sqlite3.Connection) -> None:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER drive_shipment_facts_no_{operation.lower()} BEFORE {operation} ON drive_shipment_facts "
                                "BEGIN SELECT RAISE(ABORT, 'drive shipment facts are append-only'); END")
+            if version == 68:
+                for package, checklist in db.execute("SELECT id, checklist FROM packages").fetchall():
+                    items = json.loads(checklist)
+                    if any("kind" not in item for item in items):
+                        db.execute("UPDATE packages SET checklist = ? WHERE id = ?", (json.dumps([{"kind": "handoff", "evidence": None, "automated_by": None, **item} for item in items]), package))
             if version == 63:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER crm_edit_history_no_{operation.lower()} BEFORE {operation} ON crm_edit_history "

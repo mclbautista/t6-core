@@ -12,8 +12,13 @@ from t6.notion.sync import NotionClient
 
 @dataclass(frozen=True, slots=True)
 class ChecklistItem:
+    """One checklist item (ADR 0011). `kind` defaults to `handoff`: an item with no kind gated the handoff before kinds existed."""
+
     text: str
     blocking: bool = False
+    kind: str = "handoff"
+    evidence: str | None = None
+    automated_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
