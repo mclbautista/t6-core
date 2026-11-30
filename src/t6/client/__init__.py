@@ -159,6 +159,32 @@ class Client:
         """Deliver a gateway tap with its retry key and configured Telegram identity."""
         return cast(dict[str, Any] | Unavailable, self._request('/tap', payload, idempotency_key=idempotency_key))
 
+    def _agent(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        """One call of a Resolve agent route. `APIError.status` is 409 for a lost claim or a fingerprint that does not match, 403 for an identity that is not `agent:<host>`."""
+        answer = self._request('/v1/resolve/agent/' + action, body)
+        if isinstance(answer, Unavailable):
+            raise APIError(answer.reason)
+        return cast(dict[str, Any], answer)
+
+    def agent_claim(self) -> dict[str, Any] | None:
+        """Claim this host's oldest job: `{job_id, kind, payload, dedupe_key, token, attempt}`, or None when there is none. Kinds: `resolve.plan`, `resolve.apply`, `premiere.probe`."""
+        return cast(dict[str, Any] | None, self._agent('claim', {})['job'])
+
+    def agent_extend(self, job_id: int, token: str) -> None:
+        self._agent('extend', {'job_id': job_id, 'token': token})
+
+    def agent_check(self, job_id: int, token: str, state: dict[str, Any]) -> None:
+        """Before an apply writes: send the re-read state. Raises `APIError` with status 409 when its fingerprint is not the plan's; the job has then ended refused."""
+        self._agent('check', {'job_id': job_id, 'token': token, 'state': state})
+
+    def agent_report(self, job_id: int, token: str, data: dict[str, Any]) -> None:
+        """Finish a job: plan `{resolve_version, state}`; apply `{resolve_version, restore_point: {drp, drt, otio}, validation: {ok}}`; probe `{premiere_version, structure, xml}`."""
+        self._agent('report', {'job_id': job_id, 'token': token, 'data': data})
+
+    def agent_fail(self, job_id: int, token: str, reason: str, data: dict[str, Any] | None = None) -> None:
+        """End a job for good with a reason; `data` may name the `resolve_version` and `restore_point` already recorded."""
+        self._agent('fail', {'job_id': job_id, 'token': token, 'reason': reason, **({'data': data} if data else {})})
+
     def admin_media_migrate(self, inputs: MediaMigrateInput) -> Result:
         return self.call('admin/media', 'migrate', inputs)
 
