@@ -96,6 +96,22 @@ class RealCatalogueTests(unittest.TestCase):
         out = camera_specs.camera_specs_csv(CATALOGUE.read_text(encoding='utf-8'))
         self.assertIsNone(re.search(r'@|https?://|\+\d{6,}', out))
 
+    def test_sony_venice_2_7680x4320_xocn_modes_resolve_by_matching_key(self) -> None:
+        keys = [
+            'Sony Venice 2|7680 x 4320|CV X-OCN LT|23.976',
+            'Sony Venice 2|7680 x 4320|CV X-OCN ST|23.976',
+            'Sony Venice 2|7680 x 4320|CV X-OCN XT|23.976',
+        ]
+        for key in keys:
+            with self.subTest(key=key):
+                self.assertIn(key, self.public)
+                row = self.public[key]
+                self.assertGreater(float(row['bitrate_mbps']), 0)
+                self.assertNotIn('bitrate_source', row)
+        lt, st, xt = (float(self.public[k]['bitrate_mbps']) for k in keys)
+        self.assertLess(lt, st)
+        self.assertLess(st, xt)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -251,12 +251,15 @@ RED Komodo,4096 x 2160,RECODE RAW LQ,23.976,391,Calculated: RED KOMODO 6K 17:9 R
 RED Komodo,3840 x 2160,RECODE RAW LQ,23.976,367,Calculated: RED KOMODO 6K 17:9 REDCODE RAW LQ (880 Mbps per RED white paper) scaled by pixel area (3840x2160 / 6144x3240); cross-checked vs 512GB runtime table
 RED Komodo,2048 x 1080,RECODE RAW LQ,23.976,98,Calculated: RED KOMODO 6K 17:9 REDCODE RAW LQ (880 Mbps per RED white paper) scaled by pixel area (2048x1080 / 6144x3240); cross-checked vs 512GB runtime table
 Sony Venice 2,8640 x 5760,CV X-OCN XT,23.976,5345,https://pro.sony/s3/2018/06/01110529/X-OCN-Workflow-Benefits-2023.pdf
+Sony Venice 2,7680 x 4320,CV X-OCN XT,23.976,3563,"Calculated: Sony VENICE 2 (MPC-3628) 7.6K 16:9 scaled by pixel area (7680x4320 / 8640x5760) from 8.6K 3:2 X-OCN XT (5345 Mbps) in X-OCN-Workflow-Benefits-2023.pdf"
 Sony Venice 2,5792 x 4276,CV X-OCN XT,23.976,2676,https://pro.sony/s3/2018/06/01110529/X-OCN-Workflow-Benefits-2023.pdf
 Sony Venice 2,5792 x 3056,CV X-OCN XT,23.976,1919,https://pro.sony/s3/2018/06/01110529/X-OCN-Workflow-Benefits-2023.pdf
 Sony Venice 2,8640 x 5760,CV X-OCN ST,23.976,3658,https://pro.sony/s3/2018/06/01110529/X-OCN-Workflow-Benefits-2023.pdf
+Sony Venice 2,7680 x 4320,CV X-OCN ST,23.976,2439,"Calculated: Sony VENICE 2 (MPC-3628) 7.6K 16:9 scaled by pixel area (7680x4320 / 8640x5760) from 8.6K 3:2 X-OCN ST (3658 Mbps) in X-OCN-Workflow-Benefits-2023.pdf"
 Sony Venice 2,5792 x 4276,CV X-OCN ST,23.976,1832,https://pro.sony/s3/2018/06/01110529/X-OCN-Workflow-Benefits-2023.pdf
 Sony Venice 2,5792 x 3056,CV X-OCN ST,23.976,1313,https://pro.sony/s3/2018/06/01110529/X-OCN-Workflow-Benefits-2023.pdf
 Sony Venice 2,8640 x 5760,CV X-OCN LT,23.976,2155,https://pro.sony/s3/2018/06/01110529/X-OCN-Workflow-Benefits-2023.pdf
+Sony Venice 2,7680 x 4320,CV X-OCN LT,23.976,1437,"Calculated: Sony VENICE 2 (MPC-3628) 7.6K 16:9 scaled by pixel area (7680x4320 / 8640x5760) from 8.6K 3:2 X-OCN LT (2155 Mbps) in X-OCN-Workflow-Benefits-2023.pdf"
 Sony Venice 2,5792 x 4276,CV X-OCN LT,23.976,1079,https://pro.sony/s3/2018/06/01110529/X-OCN-Workflow-Benefits-2023.pdf
 Sony Venice 2,5792 x 3056,CV X-OCN LT,23.976,773,https://pro.sony/s3/2018/06/01110529/X-OCN-Workflow-Benefits-2023.pdf
 Sony Burano,8632 x 4856,CV X-OCN LT,23.976,1855,Sony BURANO MPC-2610 Operating Instructions (via PostBase): ~1855 Mbps at 24p (835 GB/hr)
