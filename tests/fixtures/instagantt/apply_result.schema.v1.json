@@ -225,7 +225,7 @@
     },
     "WatchedEffect": {
       "additionalProperties": false,
-      "description": "A dependency or rollup task seen after a write. `within_scope` is whether the plan authorized it.",
+      "description": "A dependency or rollup task seen after a write. `within_scope` is whether the plan authorized it.\n\n`task_id` is the subject whose start/due are shown; `related_task_id` is what it depends on, as in `Watched`.",
       "properties": {
         "task_id": {
           "minLength": 1,

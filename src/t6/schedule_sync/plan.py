@@ -22,7 +22,7 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, field_validator, model_validator
 
-from t6.instagantt.live import DatePair, TargetScope, WatchedKind, _check_id
+from t6.instagantt.live import DatePair, TargetScope, WatchedKind, check_id
 
 SCHEMA_VERSION: Final = "ChangePlan/v1"
 
@@ -48,10 +48,6 @@ Position = Literal["end_of_project", "after_task"]
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-def _id(value: str) -> str:
-    return _check_id(value)
 
 
 def canonical_digest(data: Mapping[str, Any]) -> str:
@@ -123,7 +119,7 @@ class Downstream(_Model):
     kind: WatchedKind
     expected_live: DatePair | None = None
 
-    _ids = field_validator("task_id")(_id)
+    _ids = field_validator("task_id")(check_id)
 
 
 class Placement(_Model):
@@ -137,7 +133,7 @@ class Placement(_Model):
         if (self.position == "after_task") != (self.after_task_id is not None):
             raise ValueError("after_task needs after_task_id, and end_of_project must not have one")
         if self.after_task_id is not None:
-            _check_id(self.after_task_id)
+            check_id(self.after_task_id)
         return self
 
 
@@ -159,7 +155,7 @@ class Edit(_Model):
     tentative: str | None = None
     explanation: Explanation
 
-    _ids = field_validator("target_task_id")(_id)
+    _ids = field_validator("target_task_id")(check_id)
 
 
 class Addition(_Model):
@@ -187,7 +183,7 @@ class Noop(_Model):
     tentative: str | None = None
     explanation: Explanation
 
-    _ids = field_validator("target_task_id")(_id)
+    _ids = field_validator("target_task_id")(check_id)
 
 
 class Conflict(_Model):
@@ -203,7 +199,7 @@ class Conflict(_Model):
     tentative: str | None = None
     explanation: Explanation
 
-    _ids = field_validator("target_task_id")(_id)
+    _ids = field_validator("target_task_id")(check_id)
 
 
 class Held(_Model):
@@ -211,7 +207,7 @@ class Held(_Model):
 
     item_id: str = Field(min_length=1)
     reason: HeldReason
-    title: str
+    title: str  # not `Title`: a held candidate may carry a title that is too long or multi-line, which is why it is held
     proposed: DatePair
     target_task_id: TaskId | None = None
     provenance: Provenance

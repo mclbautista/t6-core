@@ -147,7 +147,7 @@
     },
     "Watched": {
       "additionalProperties": false,
-      "description": "A dependency or rollup relation needed to judge an authorized change.",
+      "description": "A dependency or rollup relation needed to judge an authorized change.\n\n`task_id` is the subject whose start/due are shown; `related_task_id` is what it depends on (dependency: the\npredecessor; rollup: the child). A subject moves when its related task moves.",
       "properties": {
         "task_id": {
           "minLength": 1,

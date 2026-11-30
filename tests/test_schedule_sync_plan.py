@@ -60,7 +60,7 @@ def live_snapshot(worker: FakeScheduleWorker | None = None) -> LiveScheduleSnaps
     snap = (worker or live_worker()).read(SCOPE)
     # tsk-a2 moving may cascade into tsk-a5 (a dependency); the fake has no links, so add the watched relation.
     return snap.model_copy(
-        update={"watched": [Watched(task_id="tsk-a2", kind="dependency", related_task_id="tsk-a5", start="2026-05-04", due="2026-05-08")]}
+        update={"watched": [Watched(task_id="tsk-a5", kind="dependency", related_task_id="tsk-a2", start="2026-05-04", due="2026-05-08")]}
     )
 
 
@@ -88,6 +88,28 @@ class ThreeWayTests(unittest.TestCase):
                          [("tsk-a5", "dependency", DatePair(start="2026-05-04", due="2026-05-08"))])
         self.assertEqual(edit.provenance.candidate_key, "c-grade")
         self.assertIn("tsk-a2", edit.explanation)
+
+    def test_downstream_is_transitive_and_cycle_safe(self) -> None:
+        # a1 depends on a5, a5 depends on a2 (the edited task), a2 depends on a1 (a cycle), a4 is a rollup parent of a1.
+        watched = [
+            Watched(task_id="tsk-a5", kind="dependency", related_task_id="tsk-a2", start="2026-05-04", due="2026-05-08"),
+            Watched(task_id="tsk-a1", kind="dependency", related_task_id="tsk-a5", start="2026-03-02", due="2026-03-06"),
+            Watched(task_id="tsk-a2", kind="dependency", related_task_id="tsk-a1", start="2026-03-30", due="2026-04-03"),
+            Watched(task_id="tsk-a4", kind="rollup", related_task_id="tsk-a1"),
+        ]
+        edit = plan(live=live_snapshot().model_copy(update={"watched": watched})).edits[0]
+        self.assertEqual(
+            [(d.task_id, d.kind, d.expected_live) for d in edit.downstream_scope],
+            [
+                ("tsk-a1", "dependency", DatePair(start="2026-03-02", due="2026-03-06")),
+                ("tsk-a4", "rollup", None),
+                ("tsk-a5", "dependency", DatePair(start="2026-05-04", due="2026-05-08")),
+            ],
+        )
+
+    def test_a_predecessor_is_not_downstream(self) -> None:
+        only_pred = [Watched(task_id="tsk-a2", kind="dependency", related_task_id="tsk-a1", start="2026-03-30", due="2026-04-03")]
+        self.assertEqual(plan(live=live_snapshot().model_copy(update={"watched": only_pred})).edits[0].downstream_scope, [])
 
     def test_unlinked_edit_has_empty_downstream(self) -> None:
         unlinked = live_snapshot().model_copy(update={"watched": []})

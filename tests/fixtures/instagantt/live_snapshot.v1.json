@@ -49,9 +49,9 @@
   ],
   "watched": [
     {
-      "task_id": "tsk-a1",
+      "task_id": "tsk-a2",
       "kind": "dependency",
-      "related_task_id": "tsk-a2",
+      "related_task_id": "tsk-a1",
       "start": "2026-03-30",
       "due": "2026-04-03"
     },
@@ -59,8 +59,8 @@
       "task_id": "tsk-a3",
       "kind": "rollup",
       "related_task_id": "tsk-a4",
-      "start": null,
-      "due": null
+      "start": "2026-12-28",
+      "due": "2027-01-02"
     }
   ]
 }

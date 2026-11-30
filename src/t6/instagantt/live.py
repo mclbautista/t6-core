@@ -61,7 +61,7 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-def _check_id(value: str) -> str:
+def check_id(value: str) -> str:
     if not value.strip() or value != value.strip():
         raise ValueError("an ID must be a non-empty string without surrounding spaces")
     if _ROW_NUMBER.match(value):
@@ -112,7 +112,7 @@ class Task(_Model):
     due: IsoDate | None = None
     unscheduled: bool = False
 
-    _id = field_validator("task_id")(_check_id)
+    _id = field_validator("task_id")(check_id)
     _dates = field_validator("start", "due")(_check_date)
 
     @model_validator(mode="after")
@@ -129,7 +129,11 @@ class Task(_Model):
 
 
 class Watched(_Model):
-    """A dependency or rollup relation needed to judge an authorized change."""
+    """A dependency or rollup relation needed to judge an authorized change.
+
+    `task_id` is the subject whose start/due are shown; `related_task_id` is what it depends on (dependency: the
+    predecessor; rollup: the child). A subject moves when its related task moves.
+    """
 
     task_id: str = Field(min_length=1)
     kind: WatchedKind
@@ -137,7 +141,7 @@ class Watched(_Model):
     start: IsoDate | None = None
     due: IsoDate | None = None
 
-    _ids = field_validator("task_id", "related_task_id")(_check_id)
+    _ids = field_validator("task_id", "related_task_id")(check_id)
     _dates = field_validator("start", "due")(_check_date)
 
     @model_validator(mode="after")
@@ -190,7 +194,10 @@ class DatePair(_Model):
 
 
 class WatchedEffect(_Model):
-    """A dependency or rollup task seen after a write. `within_scope` is whether the plan authorized it."""
+    """A dependency or rollup task seen after a write. `within_scope` is whether the plan authorized it.
+
+    `task_id` is the subject whose start/due are shown; `related_task_id` is what it depends on, as in `Watched`.
+    """
 
     task_id: str = Field(min_length=1)
     kind: WatchedKind
@@ -199,7 +206,7 @@ class WatchedEffect(_Model):
     due: IsoDate | None = None
     within_scope: bool
 
-    _ids = field_validator("task_id", "related_task_id")(_check_id)
+    _ids = field_validator("task_id", "related_task_id")(check_id)
     _dates = field_validator("start", "due")(_check_date)
 
     @model_validator(mode="after")
@@ -235,7 +242,7 @@ class Outcome(_Model):
     @field_validator("target_id")
     @classmethod
     def _target_is_an_id(cls, value: str | None) -> str | None:
-        return None if value is None else _check_id(value)
+        return None if value is None else check_id(value)
 
     @model_validator(mode="after")
     def _status_needs(self) -> Outcome:

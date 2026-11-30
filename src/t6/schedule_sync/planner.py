@@ -32,7 +32,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from t6.instagantt.live import DatePair, LiveScheduleSnapshot, Task
+from t6.instagantt.live import DatePair, LiveScheduleSnapshot, Task, Watched
 from t6.schedule.contract import Candidate, ScheduleSnapshot
 from t6.schedule_sync.plan import (
     Addition,
@@ -296,16 +296,27 @@ def build_plan(
 
 
 def _downstream(live: LiveScheduleSnapshot, tasks: Mapping[str, Task], target: str) -> list[Downstream]:
-    """Tasks that may cascade when `target` moves: for each watched entry with `task_id == target`, the
-    `related_task_id`. Its current live pair is the precondition."""
-    found: dict[str, Downstream] = {}
+    """Every task that may move when `target` moves, transitively and cycle-safe.
+
+    A watched entry's `task_id` moves when its `related_task_id` moves (both kinds), so the walk goes from a task
+    to the entries that name it as related. Each result carries its current live pair as the precondition.
+    """
+    followers: dict[str, list[Watched]] = {}
     for w in live.watched:
-        if w.task_id != target or w.related_task_id == target:
-            continue
-        related = tasks.get(w.related_task_id)
-        if related is not None:
-            expected = _pair(related)
-        else:
-            expected = DatePair(start=w.start, due=w.due) if w.start is not None and w.due is not None else None
-        found.setdefault(w.related_task_id, Downstream(task_id=w.related_task_id, kind=w.kind, expected_live=expected))
+        followers.setdefault(w.related_task_id, []).append(w)
+    found: dict[str, Downstream] = {}
+    queue = [target]
+    seen = {target}
+    while queue:
+        for w in followers.get(queue.pop(0), []):
+            if w.task_id in seen:
+                continue
+            seen.add(w.task_id)
+            queue.append(w.task_id)
+            subject = tasks.get(w.task_id)
+            if subject is not None:
+                expected = _pair(subject)
+            else:
+                expected = DatePair(start=w.start, due=w.due) if w.start is not None and w.due is not None else None
+            found[w.task_id] = Downstream(task_id=w.task_id, kind=w.kind, expected_live=expected)
     return sorted(found.values(), key=lambda d: d.task_id)
