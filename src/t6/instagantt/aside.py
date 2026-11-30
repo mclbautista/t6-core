@@ -14,10 +14,8 @@ The READ selectors (`SELECTORS`, `_PAGE_STEP`) were verified on the live QA proj
 comes back as None and the read logic fails closed.
 
 The signed-in account is NOT shown anywhere in the Instagantt DOM (no email, name or initials outside the
-profile and workbook modals). The driver therefore reports `account` as the label it was configured with
-(`AsideBrowser(account=...)`, the Aside profile that holds the session) and only when the page is signed in. That
-binds the account to the browser profile; it is not page-verified, and `wrong_account` can only fire when the
-caller asks for a different label.
+profile and workbook modals), so the driver has no account: identity is the configured Aside profile, and the
+workbook and the project ID are checked on the page. `wrong_account` is never produced by this driver.
 """
 
 from __future__ import annotations
@@ -371,8 +369,7 @@ class AsideBrowser:
     """Driver for the Instagantt tab in Aside Browser. `project_id` only helps pick the tab to attach.
 
     `profile` is the Aside browser profile that holds the signed-in session (`aside repl --profile <id>`); it goes
-    on every call. `account` is the label reported as the signed-in account: the page does not show one, so it is
-    bound to the profile, not read from the page (see the module docstring).
+    on every call and is the driver's only notion of identity (see the module docstring).
     """
 
     def __init__(
@@ -380,11 +377,9 @@ class AsideBrowser:
         project_id: str,
         *,
         profile: str | None = None,
-        account: str | None = None,
         run: Callable[[str], str] | None = None,
     ) -> None:
         self._project_id = project_id
-        self._account = account
         self._run = run if run is not None else partial(run_aside, profile=profile)
         # The task whose Start we chose as a draft: (task ID, saved start, saved due, chosen start). While its Due
         # picker is open the row's Start cell may already show the draft; that is ours, not a teammate's edit.
@@ -392,10 +387,8 @@ class AsideBrowser:
 
     def page_state(self) -> PageState:
         r = self._step("state")
-        authenticated = bool(r["authenticated"])
         return PageState(
-            authenticated=authenticated,
-            account=self._account if authenticated else None,
+            authenticated=bool(r["authenticated"]),
             workbook=r["workbook"],
             project_id=r["project_id"],
             view=r["view"],

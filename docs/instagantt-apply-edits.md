@@ -9,7 +9,7 @@ Spec: #696, ticket #822. Code: `t6.instagantt.apply` (logic), `t6.instagantt.wor
 
 Each edit starts from a fresh full read, so an earlier edit's cascade is seen by the next one.
 
-1. Read the grid (account, workbook, project, complete coverage) and require `In Sync`.
+1. Read the grid (workbook, project, complete coverage) and require `In Sync`.
 2. The target and every `downstream_scope` task are in the read.
 3. The target already shows the proposed pair: `skipped_already_correct`, zero writes.
 4. The target shows `expected_live` and each scope task shows its `expected_live`, else `blocked` `stale_expectation`.
@@ -65,7 +65,7 @@ readers and reported by `torn_tail()` / `damaged_lines()`; the next record start
 Verified live on the QA project (2026-12-01, Aside profile passed with `--profile`; details in `qa-project-dom.md`, "LIVE verified"):
 the read selectors, project ID (selected sidebar project; the URL is only `/r/`), workbook, row numbers, dependency and subtask cells,
 the row count, the `In Sync` label and the picker's DOM (react-datepicker; the open cell has class `editing` and names the row and
-the endpoint). The Instagantt page does not show the signed-in account: the driver reports the Aside profile label as the account.
+the endpoint). The Instagantt page does not show the signed-in account, so the Aside driver checks none: identity is the configured Aside profile, and the workbook and project ID are checked on the page. `TargetScope.account` stays as a caller label and `wrong_account` stays in the contract, but the Aside driver never produces it.
 The first live edit attempt stopped at `uncertain` / `stale_expectation` before any value changed (the Due picker opened, the saved Start
 read as the draft); the driver now reports the saved pair under our own draft. Still unverified: the picker after a committed Due,
 the sync label in a not-in-sync state, `page.keyboard.press` and `page.reload` in `aside repl`. Each unknown makes the step refuse, never guess.
@@ -78,7 +78,7 @@ Runs in the same writer lock, after the edits, only when every edit is `verified
 One addition at a time, in plan order, each on a fresh read:
 
 1. An `attempt` line for this operation ID with no later `outcome` line: `uncertain` `uncertain_save`, no submit. This is the crash-after-submit and retry-after-timeout rule: a creation is never repeated on a retry, a title or a date alone. Only reconcile (#824) can resolve it.
-2. Pre-read (login, account, project, complete grid, `In Sync`). The `after_task` placement task must exist (else `blocked` `incomplete_coverage`). No task in the project may have the title, ignoring case and spacing (else `blocked` `expected_absence_failed`). The whole project is checked, not only the placement: this is stricter than the plan's `no_same_title_at_placement` and fails closed.
+2. Pre-read (login, workbook, project, complete grid, `In Sync`). The `after_task` placement task must exist (else `blocked` `incomplete_coverage`). No task in the project may have the title, ignoring case and spacing (else `blocked` `expected_absence_failed`). The whole project is checked, not only the placement: this is stricter than the plan's `no_same_title_at_placement` and fails closed.
 3. `attempt` line (stage `additions`, `target_task_id` null, `title`, `proposed`) BEFORE the submit. Not writable: `blocked` `checkpoint_failed`, nothing submitted.
 4. `ScheduleBrowser.create_task(operation_id, title, start, due, after_task_id)` once. `BrowserUnavailable` (a timeout or disconnect): `uncertain` `disconnected`, no read-back. `WriteNotPossible`: still read back, never resubmitted.
 5. `In Sync`, reload, whole-grid read. `verified` only if the old tasks are unchanged (titles, dates, order, links) and exactly one new task ID exists with the planned title, the planned date pair and the planned place. Zero, several or a differently titled new task: `uncertain` `target_not_unique`. Other dates or place: `uncertain` `verification_failed` carrying that `target_id`. A moved old task: `uncertain` `unexpected_cascade`.

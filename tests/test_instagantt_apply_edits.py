@@ -385,9 +385,8 @@ class PreconditionTests(ApplyTestCase):
         with self.assertRaises(RuntimeError):
             BrowserScheduleWorker(self.fake).apply(make_plan([]), APPROVAL)
 
-    def test_the_wrong_account_project_or_login_blocks_with_a_typed_status(self) -> None:
+    def test_the_wrong_project_or_login_blocks_with_a_typed_status(self) -> None:
         cases = {
-            "wrong_account": project().account("someone@else.test"),
             "wrong_project": project().project("other00000000000000"),
             "auth_expired": project().logged_out(),
         }

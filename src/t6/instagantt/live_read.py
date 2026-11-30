@@ -11,8 +11,11 @@ earlier snapshot is never refused for it; revision is not a value-staleness guar
 caught at apply (#822) by the exact before-values in the plan, not by revision. A change during the read
 is caught by re-reading the top window after the last scroll and comparing it with the first window.
 
-Order of checks: login (`auth_expired`), account (`wrong_account`), workbook and project (`wrong_project`),
-open editor (`grid_incomplete`), required revision (`stale_target`). An account, workbook or project the
+Order of checks: login (`auth_expired`), workbook and project (`wrong_project`). There is no account check: Instagantt
+shows no account, so `scope.account` is a caller label that this read does not compare, and `wrong_account` is not
+produced here (it stays in the contract for compatibility). Identity is the configured browser profile.
+Then:
+open editor (`grid_incomplete`), required revision (`stale_target`). A workbook or project the
 page does not show counts as wrong. Then the grid is read window by window from the top. Windows overlap;
 rows are merged by task ID. A row number is only used to resolve dependency cells, inside one read.
 """
@@ -73,8 +76,6 @@ def _refuse(code: str, detail: str) -> NoReturn:
 def _preflight(state: PageState, scope: TargetScope) -> None:
     if not state.authenticated:
         _refuse("auth_expired", "the page shows the login screen")
-    if state.account != scope.account:
-        _refuse("wrong_account", "the signed-in account is not the one requested or is not shown")
     if state.workbook != scope.workbook:
         _refuse("wrong_project", "the open workbook is not the one requested or is not shown")
     if state.project_id != scope.project_id:

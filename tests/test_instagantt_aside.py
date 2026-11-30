@@ -39,16 +39,14 @@ class AsideBrowserTests(unittest.TestCase):
                 }
             )
         )
-        state = AsideBrowser(PID, account="label-1", run=run).page_state()
-        self.assertEqual((state.account, state.workbook, state.project_id, state.rows_expected), ("label-1", "W", PID, 69))
+        state = AsideBrowser(PID, run=run).page_state()
+        self.assertEqual((state.workbook, state.project_id, state.rows_expected), ("W", PID, 69))
         self.assertIn(PID, run.codes[0])
 
-    def test_the_account_is_the_configured_label_and_only_while_signed_in(self) -> None:
-        page = {"workbook": "W", "project_id": PID, "view": "gantt", "editor_open": False, "rows_expected": 1}
-        signed_out = AsideBrowser(PID, account="label-1", run=Runner(result({**page, "authenticated": False}))).page_state()
-        self.assertIsNone(signed_out.account)
-        no_label = AsideBrowser(PID, run=Runner(result({**page, "authenticated": True}))).page_state()
-        self.assertIsNone(no_label.account)  # nothing configured, nothing the page shows: wrong_account downstream
+    def test_the_driver_has_no_account(self) -> None:
+        # live 2026-12-01: the page shows no account; identity is the Aside profile plus the workbook and project on the page
+        with self.assertRaises(TypeError):
+            AsideBrowser(PID, account="x")  # type: ignore[call-arg]
 
     def test_rows_and_scroll(self) -> None:
         row = {

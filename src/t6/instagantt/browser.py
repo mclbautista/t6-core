@@ -8,7 +8,7 @@ Contract for any driver:
 
 - It reads the page it is on. It never logs in, never opens a project and never clicks. The read side
   moves nothing but the grid's scroll position.
-- A fact it cannot see is `None`, never a guess. The read logic treats an unknown account, workbook or
+- A fact it cannot see is `None`, never a guess. The read logic treats an unknown workbook or
   project as a refusal.
 - Write operations are part of this same `ScheduleBrowser` protocol. Each one is a small, named action on
   a task ID (`choose_start`, `confirm_due`, `cancel_picker`, `reload`), never a free-text command or a
@@ -46,7 +46,6 @@ class PageState:
     """
 
     authenticated: bool
-    account: str | None
     workbook: str | None
     project_id: str | None
     view: str

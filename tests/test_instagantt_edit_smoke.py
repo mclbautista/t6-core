@@ -6,7 +6,8 @@
 T6_INSTAGANTT_LIVE_WRITE_SMOKE=1. Run it by hand on the worker host, with the Aside Browser profile connected
 and the QA project open and signed in:
 
-    T6_INSTAGANTT_LIVE_WRITE_SMOKE=1 T6_INSTAGANTT_QA_ACCOUNT=<account shown on the page> \\
+    T6_INSTAGANTT_LIVE_WRITE_SMOKE=1 \\
+    T6_INSTAGANTT_ASIDE_PROFILE=<aside browser profile id> \\
     T6_INSTAGANTT_QA_WORKBOOK='Instagantt Sync Sandbox' python -m unittest tests.test_instagantt_edit_smoke
 
 The project ID is fixed to the QA project from #812 (`gS7oSXLixstHMZZNmHTv`); the worker is built with that one
@@ -124,11 +125,11 @@ class SmokeLogicOnFakeTests(unittest.TestCase):
 class LiveEditSmokeTests(unittest.TestCase):
     def test_one_unlinked_and_one_linked_edit_then_restore(self) -> None:
         scope = TargetScope(
-            account=os.environ["T6_INSTAGANTT_QA_ACCOUNT"],
+            account="aside-profile",  # a caller label; the Aside driver checks no account
             workbook=os.environ.get("T6_INSTAGANTT_QA_WORKBOOK", "Instagantt Sync Sandbox"),
             project_id=QA_PROJECT_ID,
         )
-        browser = AsideBrowser(QA_PROJECT_ID, profile=os.environ.get("T6_INSTAGANTT_ASIDE_PROFILE"), account=scope.account)
+        browser = AsideBrowser(QA_PROJECT_ID, profile=os.environ.get("T6_INSTAGANTT_ASIDE_PROFILE"))
         with tempfile.TemporaryDirectory() as tmp:
             results = run_edit_smoke(browser, scope, Path(tmp))
         self.assertTrue(all(r.outcomes[0].status == "verified" for r in results))
