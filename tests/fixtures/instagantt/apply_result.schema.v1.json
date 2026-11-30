@@ -195,6 +195,34 @@
       "title": "StageResult",
       "type": "object"
     },
+    "TargetScope": {
+      "additionalProperties": false,
+      "description": "The account, workbook and project a read or apply is for. Opaque strings the caller chose.",
+      "properties": {
+        "account": {
+          "minLength": 1,
+          "title": "Account",
+          "type": "string"
+        },
+        "workbook": {
+          "minLength": 1,
+          "title": "Workbook",
+          "type": "string"
+        },
+        "project_id": {
+          "minLength": 1,
+          "title": "Project Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "account",
+        "workbook",
+        "project_id"
+      ],
+      "title": "TargetScope",
+      "type": "object"
+    },
     "WatchedEffect": {
       "additionalProperties": false,
       "description": "A dependency or rollup task seen after a write. `within_scope` is whether the plan authorized it.",
@@ -210,6 +238,11 @@
             "rollup"
           ],
           "title": "Kind",
+          "type": "string"
+        },
+        "related_task_id": {
+          "minLength": 1,
+          "title": "Related Task Id",
           "type": "string"
         },
         "start": {
@@ -246,6 +279,7 @@
       "required": [
         "task_id",
         "kind",
+        "related_task_id",
         "within_scope"
       ],
       "title": "WatchedEffect",
@@ -270,6 +304,9 @@
       "minimum": 1,
       "title": "Plan Version",
       "type": "integer"
+    },
+    "scope": {
+      "$ref": "#/$defs/TargetScope"
     },
     "plan_digest": {
       "pattern": "^[0-9a-f]{64}$",
@@ -304,6 +341,7 @@
   "required": [
     "plan_id",
     "plan_version",
+    "scope",
     "plan_digest",
     "approval_ref",
     "run_id",

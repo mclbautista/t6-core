@@ -14,6 +14,7 @@ Hold an in-memory project, then script what the next calls do::
     fake.set_dates("t-1", "2026-03-09", "2026-03-13")        # teammate edit before apply (bumps revision)
     fake.edit_during_apply("t-2", "2026-03-02", "2026-03-03")  # lands when the next apply runs: a teammate
                                                              # edit mid-sequence or an unexpected cascade
+    fake.read(scope, min_revision="rev-3")   # raises WorkerRefusal("stale_target") while older than rev-3
     fake.apply_returns(result)        # next apply returns this ApplyResult (an uncertain save is one whose
                                       # outcome has status "uncertain")
     fake.disconnect_after_submit()    # next apply runs its queued edits, then raises WorkerDisconnected
@@ -27,6 +28,7 @@ from __future__ import annotations
 import dataclasses
 from collections import deque
 from datetime import datetime, timezone
+from typing import Literal
 
 from t6.instagantt.live import (
     ApplyResult,
@@ -35,10 +37,12 @@ from t6.instagantt.live import (
     LiveScheduleSnapshot,
     PlanPayload,
     ReadEvidence,
+    RefusalCode,
     TargetScope,
     Task,
     WorkerDisconnected,
     WorkerRefusal,
+    revision_number,
 )
 
 READ_AT = datetime(2026, 1, 5, 9, 0, tzinfo=timezone.utc)
@@ -59,7 +63,7 @@ class FakeScheduleWorker:
         self._view = view
         self._tasks: dict[str, Task] = {}
         self._revision = 1
-        self._read_faults: deque[tuple[str, int | None]] = deque()
+        self._read_faults: deque[tuple[RefusalCode | Literal["partial"], int | None]] = deque()
         self._apply_script: deque[ApplyResult | Exception] = deque()
         self._during_apply: list[_Mutation] = []
         self.reads: list[TargetScope] = []
@@ -122,13 +126,15 @@ class FakeScheduleWorker:
         """Scripted read faults and apply steps not used yet."""
         return len(self._read_faults) + len(self._apply_script)
 
-    def read(self, scope: TargetScope) -> LiveScheduleSnapshot:
+    def read(self, scope: TargetScope, min_revision: str | None = None) -> LiveScheduleSnapshot:
         self.reads.append(scope)
         fault = self._read_faults.popleft() if self._read_faults else None
         if fault is not None and fault[0] != "partial":
-            raise WorkerRefusal(fault[0])  # type: ignore[arg-type]
+            raise WorkerRefusal(fault[0])
         if scope != self._scope:
             raise WorkerRefusal("wrong_project", "the fake holds a different scope")
+        if min_revision is not None and self._revision < revision_number(min_revision):
+            raise WorkerRefusal("stale_target", f"{self.read_revision} is older than {min_revision}")
         tasks = list(self._tasks.values())
         rendered = tasks if fault is None else tasks[: fault[1] or 0]
         status: CoverageStatus = "complete" if len(rendered) == len(tasks) else "partial"

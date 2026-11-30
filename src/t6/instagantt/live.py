@@ -194,12 +194,21 @@ class WatchedEffect(_Model):
 
     task_id: str = Field(min_length=1)
     kind: WatchedKind
+    related_task_id: str = Field(min_length=1)
     start: IsoDate | None = None
     due: IsoDate | None = None
     within_scope: bool
 
-    _id = field_validator("task_id")(_check_id)
+    _ids = field_validator("task_id", "related_task_id")(_check_id)
     _dates = field_validator("start", "due")(_check_date)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> WatchedEffect:
+        if (self.start is None) != (self.due is None):
+            raise ValueError("start and due are both set or both null")
+        if self.start is not None and self.due is not None and self.start > self.due:
+            raise ValueError("start must not be after due")
+        return self
 
 
 class ReadBackEvidence(_Model):
@@ -235,6 +244,10 @@ class Outcome(_Model):
                 raise ValueError(f"{self.status} needs target_id, accepted and read_back_evidence")
         elif self.accepted is not None:
             raise ValueError(f"{self.status} must not carry an accepted date pair")
+        if self.status in ("blocked", "failed", "uncertain") and self.reason is None:
+            raise ValueError(f"{self.status} needs a reason")
+        if self.status == "not_attempted" and self.reason not in (None, "gate_not_met"):
+            raise ValueError("a not_attempted outcome may carry only gate_not_met")
         if self.status == "skipped_already_correct" and self.stage != "edits":
             raise ValueError("only an edit can be skipped as already correct")
         return self
@@ -251,6 +264,7 @@ class ApplyResult(_Model):
     schema_version: Literal["ApplyResult/v1"] = APPLY_SCHEMA_VERSION
     plan_id: str = Field(min_length=1)
     plan_version: int = Field(ge=1)
+    scope: TargetScope
     plan_digest: Digest
     approval_ref: str = Field(min_length=1)
     run_id: str = Field(min_length=1)
@@ -277,6 +291,18 @@ class ApplyResult(_Model):
         return self
 
 
+def revision_number(revision: str) -> int:
+    """Order revisions. A revision is `<label>-<integer>` (for example `rev-12`); a higher integer is newer.
+
+    Compare numbers, never strings (`rev-10` is newer than `rev-9`). A revision with no trailing integer
+    has no order and raises `ValueError`, so a caller cannot silently skip the freshness check.
+    """
+    match = re.search(r"-(\d+)$", revision)
+    if match is None:
+        raise ValueError(f"revision {revision!r} has no trailing integer; it cannot be ordered")
+    return int(match.group(1))
+
+
 class WorkerRefusal(Exception):
     """A typed preflight refusal. `read` raises it instead of returning a snapshot."""
 
@@ -296,7 +322,10 @@ PlanPayload = Mapping[str, Any]
 class ScheduleWorker(Protocol):
     """The service contract. The browser session and credentials stay behind it."""
 
-    def read(self, scope: TargetScope) -> LiveScheduleSnapshot: ...
+    def read(self, scope: TargetScope, min_revision: str | None = None) -> LiveScheduleSnapshot:
+        """Read the project. With `min_revision`, raise `WorkerRefusal("stale_target")` when the read
+        revision is older (see `revision_number`)."""
+        ...
 
     def apply(self, plan: PlanPayload) -> ApplyResult: ...
 
@@ -340,9 +369,13 @@ def apply_result_json_schema() -> dict[str, Any]:
 __all__ = [
     "ApplyResult",
     "Coverage",
+    "CoverageStatus",
     "DatePair",
     "LiveScheduleSnapshot",
     "Outcome",
+    "PlanPayload",
+    "ReadEvidence",
+    "RefusalCode",
     "ScheduleWorker",
     "TargetScope",
     "Task",
@@ -353,4 +386,5 @@ __all__ = [
     "dump_live_snapshot",
     "parse_apply_result",
     "parse_live_snapshot",
+    "revision_number",
 ]

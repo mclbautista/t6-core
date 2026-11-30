@@ -2,6 +2,11 @@
   "schema_version": "ApplyResult/v1",
   "plan_id": "plan-synthetic-1",
   "plan_version": 1,
+  "scope": {
+    "account": "acct-synthetic",
+    "workbook": "wb-synthetic",
+    "project_id": "proj-synthetic-1"
+  },
   "plan_digest": "0000000000000000000000000000000000000000000000000000000000000001",
   "approval_ref": "approval-synthetic-1",
   "run_id": "run-synthetic-1",
@@ -29,6 +34,7 @@
         {
           "task_id": "tsk-a2",
           "kind": "dependency",
+          "related_task_id": "tsk-a1",
           "start": "2026-04-06",
           "due": "2026-04-10",
           "within_scope": true

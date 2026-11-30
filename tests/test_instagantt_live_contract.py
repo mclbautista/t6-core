@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from t6.instagantt.live import (
     ApplyResult,
     LiveScheduleSnapshot,
+    ScheduleWorker,
     TargetScope,
     Task,
     WorkerDisconnected,
@@ -152,6 +153,24 @@ class ApplyResultTests(unittest.TestCase):
         self.rejects(lambda d: d["outcomes"][0].update(command="click Save"))
         self.rejects(lambda d: d.update(command="click Save"))
 
+    def test_scope_is_required(self) -> None:
+        self.rejects(lambda d: d.pop("scope"))
+        self.assertEqual(parse_apply_result(load("apply_result.v1.json")).scope.project_id, "proj-synthetic-1")
+
+    def test_blocked_failed_and_uncertain_need_a_reason(self) -> None:
+        for i in (2, 3, 4):
+            self.rejects(lambda d, i=i: d["outcomes"][i].update(reason=None))
+
+    def test_not_attempted_may_carry_only_the_gate_reason(self) -> None:
+        data = copy.deepcopy(load("apply_result.v1.json"))
+        self.assertEqual(parse_apply_result(data).outcomes[6].reason, "gate_not_met")
+        self.rejects(lambda d: d["outcomes"][5].update(reason="stale_expectation"))
+
+    def test_watched_effect_names_its_related_task_and_dates_pair_up(self) -> None:
+        self.rejects(lambda d: d["outcomes"][0]["watched_effects"][0].pop("related_task_id"))
+        self.rejects(lambda d: d["outcomes"][0]["watched_effects"][0].update(due=None))
+        self.rejects(lambda d: d["outcomes"][0]["watched_effects"][0].update(start="2026-04-11"))
+
     def test_only_an_edit_can_be_skipped(self) -> None:
         self.rejects(lambda d: d["outcomes"][1].update(stage="additions"))
 
@@ -200,6 +219,25 @@ class FakeWorkerTests(unittest.TestCase):
         self.assertNotEqual(before.read_revision, after.read_revision)
         self.assertEqual(after.tasks[0].start, "2026-03-16")
 
+    def test_min_revision_refuses_a_stale_read(self) -> None:
+        self.assertEqual(self.fake.read(self.scope, min_revision="rev-1").read_revision, "rev-1")
+        with self.assertRaises(WorkerRefusal) as ctx:
+            self.fake.read(self.scope, min_revision="rev-2")
+        self.assertEqual(ctx.exception.code, "stale_target")
+        self.fake.set_dates("t-1", "2026-03-16", "2026-03-20")
+        self.assertEqual(self.fake.read(self.scope, min_revision="rev-2").read_revision, "rev-2")
+
+    def test_revision_ordering_is_numeric_not_textual(self) -> None:
+        for _ in range(9):
+            self.fake.set_dates("t-1", "2026-03-16", "2026-03-20")  # rev-10
+        self.assertEqual(self.fake.read(self.scope, min_revision="rev-9").read_revision, "rev-10")
+        with self.assertRaises(WorkerRefusal):
+            self.fake.read(self.scope, min_revision="rev-11")
+
+    def test_unordered_min_revision_is_an_error(self) -> None:
+        with self.assertRaises(ValueError):
+            self.fake.read(self.scope, min_revision="latest")
+
     def _result(self) -> ApplyResult:
         return parse_apply_result(load("apply_result.v1.json"))
 
@@ -224,8 +262,6 @@ class FakeWorkerTests(unittest.TestCase):
         self.assertEqual(self.fake.tasks[0].start, "2026-03-09")
 
     def test_fake_satisfies_the_worker_interface(self) -> None:
-        from t6.instagantt.live import ScheduleWorker
-
         worker: ScheduleWorker = self.fake
         self.assertIsInstance(worker.read(self.scope), LiveScheduleSnapshot)
 
