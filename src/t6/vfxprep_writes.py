@@ -1,0 +1,112 @@
+"""`vfxprep mark`, `nest` and `rename` writes (spec #771, #788): preview, then confirm, behind the grant and the gates.
+
+Every call, preview or confirm, first asks `People.vfxprep_write_refusal` (rule `no_grant`) and `gate_refusal` (ADR 0011: open blocking
+`mise` items stop pipeline verbs). The plan is built from the state a finished `resolve.plan` job reported (`plan_job`), never from names
+alone; the confirm queues one `resolve.apply` job with the plan's fingerprint, so the agent refuses if Resolve changed in between. The
+token covers the inputs, and the plan is a pure function of them, so the preview and the confirm are the same plan.
+A case no rule covers is `Refused(rule=<named rule>)`: the caller asks the person, then calls again.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from t6 import verbflow
+from t6.package import gate_refusal
+from t6.person import People
+from t6.preview import PreviewTokens
+from t6.registry.sqlite import SqliteProjectRegistry
+from t6.resolve.agent_jobs import PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
+from t6.verbs import Outcome, Refused
+from t6.vfxprep_plans import Clip, Plate, PlanRefusal, Shot, marker_operations, nest_operations, rename_operations, stamp_for, validate_operations
+from t6.vfxprep_rules import SheetError, decode_sheet
+
+VERBS = ('mark', 'nest', 'rename')
+
+
+def _shots(raw: Any, package: str, *, plates: bool) -> list[Shot]:
+    """Shots from plain JSON: Shot fields, and for `nest` each shot's `plates` as `{track_name, resolution?, clips: [{source, start_frame, end_frame}]}`.
+    The plate stamp is fixed by package, shot and track."""
+    if not isinstance(raw, list) or not raw:
+        raise ValueError('shots must be a non-empty list')
+    shots = []
+    for item in raw:
+        built = tuple(Plate(p['track_name'], stamp_for(package, item['id'], p['track_name']), tuple(Clip(**c) for c in p['clips']), p.get('resolution'))
+                      for p in item.get('plates', ())) if plates else ()
+        shots.append(Shot(**{**{k: v for k, v in item.items() if k != 'plates'}, 'plates': built}))
+    return shots
+
+
+class VfxprepWrites:
+    def __init__(self, registry: SqliteProjectRegistry, tokens: PreviewTokens, people: People, jobs: ResolveAgentJobs | None = None) -> None:
+        self.registry, self.tokens, self.people = registry, tokens, people
+        self.jobs = jobs or ResolveAgentJobs(registry)
+
+    def write(self, verb: str, values: dict[str, Any], *, actor: str, idempotency_key: str | None = None, confirm: str | None = None) -> Outcome:
+        """`values`: `package`, `host`, `resolve_project`, `plan_job`, `turnover`, and by verb `shots` (mark, nest) or `sheet` (rename, the CSV text)."""
+        if verb not in VERBS:
+            return Refused(rule='verb', reason='Unknown vfxprep write verb')
+        package = values.get('package')
+        if not isinstance(package, str) or any(not isinstance(values.get(k), str) or not values[k].strip() for k in ('host', 'resolve_project', 'turnover')) \
+                or not isinstance(values.get('plan_job'), int):
+            return Refused(rule='input', reason='Package, host, resolve_project, plan_job and turnover are required')
+        request = verbflow.begin(self.tokens, 'vfxprep ' + verb, actor, values, idempotency_key, confirm)
+        if isinstance(request, Refused):
+            return request
+        refusal = self.people.vfxprep_write_refusal(actor, package)
+        if refusal:
+            return refusal
+        with self.registry._transaction() as db:
+            settled = verbflow.settle(db, self.tokens, request, replay_spent=True)
+            if settled:
+                return settled
+            row = db.execute('SELECT kind, checklist FROM packages WHERE id = ?', (package,)).fetchone()
+            if row is None or row[0] != 'vfx_prep':
+                return Refused(rule='package', reason='No vfx_prep Package with that ID')
+            gated = gate_refusal(json.loads(row[1]), 'pipeline')
+            if gated:
+                return gated
+            host = values['host']
+            plan_job = self.jobs.queue.get(values['plan_job'], queue=queue_of(host), kind=PLAN, db=db)
+            planned = _done(plan_job)
+            if plan_job is None or planned is None or plan_job.payload.get('resolve_project') != values['resolve_project']:
+                return Refused(rule='plan_job', reason='plan_job is not a finished plan of this Resolve project on this host')
+            try:
+                operations = self._operations(db, verb, package, values, planned['state'])
+            except PlanRefusal as error:
+                return Refused(rule=error.rule, reason=error.reason)
+            except (ValueError, TypeError, KeyError, SheetError) as error:
+                return Refused(rule='input', reason=f'The inputs do not fit: {error}')
+            if not operations:
+                return Refused(rule='nothing_to_do', reason='Resolve already holds everything this would write')
+            plan = {'verb': verb, 'host': host, 'resolve_project': values['resolve_project'], 'fingerprint': planned['fingerprint'], 'operations': operations}
+            if request.nonce is None:
+                return verbflow.issue(self.tokens, request, plan)[0]
+            try:
+                job = self.jobs.enqueue_apply(db, host=host, resolve_project=values['resolve_project'], plan_job=values['plan_job'],
+                                              fingerprint=planned['fingerprint'], operations=operations, turnover=values['turnover'],
+                                              key=request.key, verb='vfxprep_' + verb)
+            except ProjectOpenElsewhere as error:
+                return Refused(rule='project_open_elsewhere', reason=str(error))
+            except FingerprintMismatch as error:
+                return Refused(rule='fingerprint', reason=str(error))
+            except Invalid as error:
+                return Refused(rule='plan_job', reason=str(error))
+            from t6.registry.sqlite import _audit
+            result = {**plan, 'apply_job': job}
+            _audit(db, package, 'vfxprep_' + verb, actor, self.registry._clock(), None, {'host': host, 'apply_job': job, 'operations': len(operations)},
+                   summary=f'vfxprep {verb}: {len(operations)} operations queued on {host}')
+            return verbflow.finish(db, request, result)
+
+    @staticmethod
+    def _operations(db: Any, verb: str, package: str, values: dict[str, Any], state: dict[str, Any]) -> list[dict[str, Any]]:
+        if verb == 'rename':
+            names = decode_sheet(str(values.get('sheet', '')))
+            plates = [{'stamp': stamp, 'stable_key': key} for stamp, key in db.execute(
+                'SELECT p.timeline_id, p.stable_key FROM vfx_plates p JOIN vfx_shots s ON s.id = p.shot_id WHERE s.package_id = ?', (package,))]
+            operations = rename_operations(state, plates, names)
+        else:
+            shots = _shots(values.get('shots'), package, plates=verb == 'nest')
+            operations = marker_operations(state, shots) if verb == 'mark' else nest_operations(state, shots)
+        validate_operations(operations)
+        return operations
