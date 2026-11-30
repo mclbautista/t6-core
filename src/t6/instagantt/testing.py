@@ -27,9 +27,10 @@ from __future__ import annotations
 
 import dataclasses
 from collections import deque
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal
 
+from t6.instagantt.browser import PageState, RawRow
 from t6.instagantt.live import (
     ApplyResult,
     Coverage,
@@ -165,3 +166,242 @@ class FakeScheduleWorker:
             task_id=m.task_id, title=old.title, start=m.start, due=m.due, unscheduled=m.start is None and m.due is None
         )
         self._revision += 1
+
+
+DateStyle = Literal["iso", "day-mon-yy", "day-month-year", "day-mon-year"]
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def render_date(value: str | None, style: DateStyle) -> str:
+    """How the grid shows a date. None is an empty cell (an unscheduled task)."""
+    if value is None:
+        return ""
+    d = date.fromisoformat(value)
+    return {
+        "iso": value,
+        "day-mon-yy": f"{d.day:02d}/{_MONTHS[d.month - 1]}/{d.year % 100:02d}",
+        "day-month-year": f"{d.day:02d}/{d.month:02d}/{d.year}",
+        "day-mon-year": f"{d.day:02d} {_MONTHS[d.month - 1]} {d.year}",
+    }[style]
+
+
+@dataclasses.dataclass
+class _FakeRow:
+    task_id: str
+    title: str
+    start: str | None
+    due: str | None
+    parent_id: str | None
+    after: tuple[str, ...]
+
+
+class FakeBrowser:
+    """A scriptable virtualized grid behind the `ScheduleBrowser` driver interface. No browser.
+
+    Only `window` rows render at a time and a scroll moves `step` rows, so consecutive windows overlap.
+    Script it, then read through `t6.instagantt.live_read.read_snapshot`::
+
+        fake = FakeBrowser(scope, window=10, step=6)
+        fake.add_task("a1", "Edit lock", "2026-03-02", "2026-03-06").add_task("b2", "Same title")
+        fake.reorder(["b2", "a1"])        # row order and row numbers change; task IDs do not
+        fake.late_dates()                 # date cells render after the name, on a later read
+        fake.transient_placeholder()      # a nameless row on the first read, gone after a settle
+        fake.logged_out()                 # page shows the login screen
+        fake.stuck_after(1)               # the grid stops scrolling after one window (a short chunk)
+
+    Faults are not one-shot: they hold until cleared with `clear_faults()`. `calls` records the driver calls.
+    """
+
+    def __init__(self, scope: TargetScope, *, window: int = 10, step: int = 6, view: str = "gantt") -> None:
+        if not 0 < step < window:
+            raise ValueError("step must be positive and smaller than window so windows overlap")
+        self._scope = scope
+        self._window = window
+        self._step = step
+        self._view = view
+        self._rows: list[_FakeRow] = []
+        self._pos = 0
+        self._revision = 1
+        self._date_style: DateStyle = "day-mon-yy"
+        self._late_reads = 0
+        self._placeholder_reads = 0
+        self._unsettled_dates = 0
+        self._unsettled_placeholder = 0
+        self._logged_out = False
+        self._account: str | None = scope.account
+        self._workbook: str | None = scope.workbook
+        self._project_id: str | None = scope.project_id
+        self._editor_open = False
+        self._expected_known = True
+        self._extra_expected = 0
+        self._stuck_after: int | None = None
+        self._windows_read = 0
+        self._bump_after: int | None = None
+        self.calls: list[str] = []
+
+    # --- project content -------------------------------------------------------------------------
+
+    def add_task(
+        self,
+        task_id: str,
+        title: str,
+        start: str | None = None,
+        due: str | None = None,
+        *,
+        parent: str | None = None,
+        after: tuple[str, ...] = (),
+    ) -> FakeBrowser:
+        """Add a task at the end. `after` are predecessor task IDs; `parent` makes it a subtask."""
+        self._rows.append(_FakeRow(task_id, title, start, due, parent, after))
+        return self
+
+    def half_dated(self, task_id: str, start: str | None, due: str | None) -> FakeBrowser:
+        """Give a task only one of its two dates (the grid can show this; a snapshot cannot)."""
+        row = self._row(task_id)
+        row.start, row.due = start, due
+        return self
+
+    def reorder(self, task_ids: list[str]) -> FakeBrowser:
+        by_id = {r.task_id: r for r in self._rows}
+        if sorted(task_ids) != sorted(by_id):
+            raise ValueError("reorder needs every task ID exactly once")
+        self._rows = [by_id[t] for t in task_ids]
+        return self
+
+    def set_date_style(self, style: DateStyle) -> FakeBrowser:
+        self._date_style = style
+        return self
+
+    # --- faults ----------------------------------------------------------------------------------
+
+    def logged_out(self) -> FakeBrowser:
+        self._logged_out = True
+        return self
+
+    def account(self, account: str | None) -> FakeBrowser:
+        self._account = account
+        return self
+
+    def workbook(self, workbook: str | None) -> FakeBrowser:
+        self._workbook = workbook
+        return self
+
+    def project(self, project_id: str | None) -> FakeBrowser:
+        self._project_id = project_id
+        return self
+
+    def editor_open(self) -> FakeBrowser:
+        self._editor_open = True
+        return self
+
+    def late_dates(self, reads: int = 1) -> FakeBrowser:
+        """At each scroll position the first `reads` reads show names without dates."""
+        self._late_reads = reads
+        self._unsettled_dates = reads
+        return self
+
+    def transient_placeholder(self, reads: int = 1) -> FakeBrowser:
+        """At the top, the first `reads` reads include a nameless loading row. A large number never clears."""
+        self._placeholder_reads = reads
+        self._unsettled_placeholder = reads
+        return self
+
+    def stuck_after(self, windows: int) -> FakeBrowser:
+        """The grid refuses to scroll after `windows` windows."""
+        self._stuck_after = windows
+        return self
+
+    def unknown_row_count(self) -> FakeBrowser:
+        self._expected_known = False
+        return self
+
+    def expect_extra_rows(self, extra: int) -> FakeBrowser:
+        """The page claims more rows than it ever renders."""
+        self._extra_expected = extra
+        return self
+
+    def edit_after_windows(self, windows: int) -> FakeBrowser:
+        """A teammate edit bumps the revision once `windows` windows were read."""
+        self._bump_after = windows
+        return self
+
+    def clear_faults(self) -> FakeBrowser:
+        self._logged_out = self._editor_open = False
+        self._late_reads = self._placeholder_reads = 0
+        self._unsettled_dates = self._unsettled_placeholder = 0
+        self._stuck_after = self._bump_after = None
+        self._expected_known = True
+        self._extra_expected = 0
+        self._account, self._workbook = self._scope.account, self._scope.workbook
+        self._project_id = self._scope.project_id
+        return self
+
+    # --- ScheduleBrowser -------------------------------------------------------------------------
+
+    def page_state(self) -> PageState:
+        self.calls.append("page_state")
+        return PageState(
+            authenticated=not self._logged_out,
+            account=self._account,
+            workbook=self._workbook,
+            project_id=self._project_id,
+            view=self._view,
+            revision=f"rev-{self._revision}",
+            editor_open=self._editor_open,
+            rows_expected=len(self._rows) + self._extra_expected if self._expected_known else None,
+        )
+
+    def scroll_to_top(self) -> None:
+        self.calls.append("scroll_to_top")
+        self._move_to(0)
+        self._windows_read = 0
+
+    def scroll_next(self) -> bool:
+        self.calls.append("scroll_next")
+        if self._pos + self._window >= len(self._rows):
+            return False
+        if self._stuck_after is not None and self._windows_read >= self._stuck_after:
+            return False
+        self._move_to(self._pos + self._step)
+        return True
+
+    def settle(self) -> None:
+        self.calls.append("settle")
+
+    def read_rows(self) -> list[RawRow]:
+        self.calls.append("read_rows")
+        numbers = {r.task_id: i + 1 for i, r in enumerate(self._rows)}
+        late = self._unsettled_dates > 0
+        self._unsettled_dates = max(0, self._unsettled_dates - 1)
+        style = self._date_style
+        out: list[RawRow] = []
+        if self._pos == 0 and self._unsettled_placeholder > 0:
+            self._unsettled_placeholder -= 1
+            out.append(RawRow(None, None, None, None))
+        for r in self._rows[self._pos : self._pos + self._window]:
+            out.append(
+                RawRow(
+                    task_id=r.task_id,
+                    title=r.title,
+                    start_text=None if late else render_date(r.start, style),
+                    due_text=None if late else render_date(r.due, style),
+                    row_number=numbers[r.task_id],
+                    parent_id=r.parent_id,
+                    predecessor_rows=tuple(numbers[a] for a in r.after),
+                )
+            )
+        self._windows_read += 1
+        if self._bump_after is not None and self._windows_read == self._bump_after:
+            self._revision += 1
+        return out
+
+    # --- internals -------------------------------------------------------------------------------
+
+    def _move_to(self, pos: int) -> None:
+        self._pos = pos
+        self._unsettled_dates = self._late_reads
+        if pos == 0:
+            self._unsettled_placeholder = self._placeholder_reads
+
+    def _row(self, task_id: str) -> _FakeRow:
+        return next(r for r in self._rows if r.task_id == task_id)
