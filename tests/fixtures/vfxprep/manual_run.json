@@ -1,0 +1,17 @@
+{
+  "note": "Sanitized from the November 2026 manual run: invented show, shot codes and timecodes.",
+  "rules": [
+    {"category": "CLEANUP", "words": ["wire", "rig", "boom", "logo"], "priority": 20, "colour": "Green"},
+    {"category": "SCREEN", "words": ["screen", "monitor", "phone"], "priority": 20, "colour": "Cyan"},
+    {"category": "COMP", "words": ["comp", "composite", "sky"], "priority": 10, "colour": "Blue"}
+  ],
+  "default": {"category": "MISC", "colour": "Purple"},
+  "shots": [
+    {"code": "A010", "text": "remove wire on left actor", "category": "CLEANUP", "task": "remove-wire-on-left-actor", "track": "PL01", "name": "A010_CLEANUP_remove-wire-on-left-actor_PL01"},
+    {"code": "A020", "text": "replace phone screen", "category": "SCREEN", "task": "replace-phone-screen", "track": "PL01", "name": "A020_SCREEN_replace-phone-screen_PL01"},
+    {"code": "A020", "text": "replace phone screen", "category": "SCREEN", "task": "replace-phone-screen", "track": "EL01", "name": "A020_SCREEN_replace-phone-screen_EL01"},
+    {"code": "B005", "text": "sky comp", "category": "COMP", "task": "sky-comp", "track": "PL01", "name": "B005_COMP_sky-comp_PL01"},
+    {"code": "B030", "text": "", "category": "MISC", "task": "", "track": "PL01", "name": "B030_MISC_PL01"},
+    {"code": "C100", "text": "wire removal and phone screen", "category": "CLEANUP", "task": "wire-removal-and-phone-screen", "track": "PL01", "name": "C100_CLEANUP_wire-removal-and-phone-screen_PL01"}
+  ]
+}
