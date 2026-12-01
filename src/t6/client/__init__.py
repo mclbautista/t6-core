@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, TypeAdapter
-from t6.list_models import ListAddInput, ListMakeInput, ListTickInput
+from t6.list_models import ListAddInput, ListImportInput, ListMakeInput, ListTickInput
 from t6.verbs import (
     Ambiguous, Done, NeedsPerson, Outcome, Preview, Refused,
     AbangRequestInput, AbangCancelInput, AbangAcceptInput,
@@ -495,6 +495,9 @@ class Client:
 
     def list_untick(self, inputs: ListTickInput) -> Result:
         return self.call('list', 'untick', inputs)
+
+    def list_import(self, inputs: ListImportInput) -> Result:
+        return self.call('list', 'import', inputs)
 
     def version_add(self, inputs: VersionAddInput) -> Result:
         return self.call('version', 'add', inputs)
