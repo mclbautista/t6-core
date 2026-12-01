@@ -1,0 +1,243 @@
+"""Ad-hoc lists (spec #739): a Package of kind `list` on one Deliverable, with numbered items and append-only history.
+
+This module owns the tables `lists`, `list_items`, `list_history`, `list_copies`, `list_acks` and `list_drafts` (migration 68).
+The rules that need no database (parsing a body, numbering ranges, the text of a copy) are in `t6.domain.list_rules`; the
+worker that posts and edits the copies is `t6.worker.lists`; the chat commands that call these verbs are in
+`t6.server.list_commands`.
+
+A list is a `packages` row with `kind = 'list'` and its own states, `open` and `closed`, so `PackageStore.list` and the floor
+reads (which read `delivery` Packages only) never see it. Its `revision` goes up on every change, and a copy is up to date
+when its `rendered_revision` equals it.
+
+Item text from `/list` and `/add` is verb input (ADR 0007): it is stored here, in the list's own tables, and nothing else
+from the chat is.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+from collections.abc import Callable
+from typing import Any
+
+from t6.domain.list_rules import ListItemView, ListView, ParsedItem, parse_items, parse_make, split_code
+from t6.ids import EntityKind, T6Id
+from t6.registry.sqlite import SqliteProjectRegistry
+from t6.verbs import Ambiguous, Done, Outcome, Refused
+
+ACK_EMOJI = '👍'
+KIND = 'list'
+
+_Apply = Callable[[Any, float, str], 'Refused | Ambiguous | dict[str, Any]']
+
+
+class Lists:
+    def __init__(self, registry: SqliteProjectRegistry) -> None:
+        self.registry = registry
+
+    # Writes. Each one is idempotent by key, like the other studio verbs, and needs only an active Person.
+
+    def make(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
+        return self._run('make', values, actor, idempotency_key, lambda db, now, key: self._make(db, now, actor, values, key))
+
+    def add(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
+        return self._run('add', values, actor, idempotency_key, lambda db, now, key: self._add(db, now, actor, values, key))
+
+    def tick(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None, ticked: bool = True) -> Outcome:
+        verb = 'tick' if ticked else 'untick'
+        return self._run(verb, values, actor, idempotency_key, lambda db, now, key: self._tick(db, now, actor, values, ticked, key))
+
+    def _run(self, verb: str, values: dict[str, Any], actor: str, idempotency_key: str | None, apply: _Apply) -> Outcome:
+        if idempotency_key is not None and not idempotency_key.strip():
+            return Refused(rule='idempotency_key', reason='A nonblank idempotency key is required')
+        key = idempotency_key or secrets.token_hex(16)
+        fingerprint = json.dumps({'verb': 'list ' + verb, 'actor': actor, **values, 'idempotency_key': key}, sort_keys=True, separators=(',', ':'))
+        with self.registry._transaction() as db:
+            previous = db.execute('SELECT fingerprint, result FROM verb_requests WHERE idempotency_key = ?', (key,)).fetchone()
+            if previous:
+                if previous[0] != fingerprint:
+                    return Refused(rule='idempotency_key', reason='Idempotency key was used for a different request')
+                return Done(result=json.loads(previous[1]))
+            if not db.execute('SELECT 1 FROM persons WHERE id = ? AND active = 1', (actor,)).fetchone():
+                return Refused(rule='person', reason='An active Person is required')
+            outcome = apply(db, self.registry._clock(), key)
+            if isinstance(outcome, (Refused, Ambiguous)):
+                return outcome
+            db.execute('INSERT INTO verb_requests VALUES (?, ?, ?)', (key, fingerprint, json.dumps(outcome)))
+            return Done(result=outcome)
+
+    @staticmethod
+    def _history(db: Any, list_id: str, action: str, actor: str, at: float, number: int | None = None, detail: str | None = None) -> None:
+        db.execute('INSERT INTO list_history (list_id, action, actor, at, item_number, detail) VALUES (?, ?, ?, ?, ?, ?)', (list_id, action, actor, at, number, detail))
+
+    @staticmethod
+    def _ack(db: Any, key: str, values: dict[str, Any]) -> None:
+        """Queue the 👍 on the command message; the worker sends it once."""
+        if type(values.get('chat')) is int and type(values.get('message')) is int:
+            db.execute('INSERT OR IGNORE INTO list_acks (key, chat_id, message_id, emoji) VALUES (?, ?, ?, ?)', (f'list:ack:{key}', values['chat'], values['message'], ACK_EMOJI))
+
+    @staticmethod
+    def _bump(db: Any, list_id: str) -> int:
+        db.execute('UPDATE packages SET revision = revision + 1 WHERE id = ?', (list_id,))
+        return int(db.execute('SELECT revision FROM packages WHERE id = ?', (list_id,)).fetchone()[0])
+
+    @staticmethod
+    def _open_list(db: Any, list_id: object) -> tuple[str, str] | Refused:
+        """`(Deliverable id, state)` of an open list, or the refusal."""
+        row = db.execute("SELECT deliverable_id, state FROM packages WHERE id = ? AND kind = 'list'", (list_id,)).fetchone() if isinstance(list_id, str) else None
+        if row is None:
+            return Refused(rule='list', reason='List not found')
+        if row[1] != 'open':
+            return Refused(rule='state', reason='This list is closed')
+        return str(row[0]), str(row[1])
+
+    @staticmethod
+    def _insert_items(db: Any, list_id: str, items: list[ParsedItem], actor: str, now: float) -> list[int]:
+        number = db.execute('SELECT COALESCE(MAX(number), 0) FROM list_items WHERE list_id = ?', (list_id,)).fetchone()[0]
+        added: list[int] = []
+        for item in items:
+            number += 1
+            db.execute('INSERT INTO list_items (list_id, number, text, added_by, added_at, ticked_by, ticked_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                       (list_id, number, item.text, actor, now, actor if item.ticked else None, now if item.ticked else None))
+            Lists._history(db, list_id, 'add', actor, now, number)
+            if item.ticked:
+                Lists._history(db, list_id, 'tick', actor, now, number)
+            added.append(number)
+        return added
+
+    def _projects(self, db: Any, values: dict[str, Any]) -> list[str] | Refused:
+        if values.get('project'):
+            from t6.chat_link import ChatLinks
+            row = ChatLinks._resolve_project(db, values['project'])
+            return [row[0]] if row else Refused(rule='project', reason='Project not found')
+        if type(values.get('chat')) is int:
+            topic = values.get('topic')
+            projects = [row[0] for row in db.execute(
+                "SELECT project_id FROM chat_links WHERE chat_id = ? AND state = 'active' AND (topic_id IS NULL OR topic_id = ?) "
+                "GROUP BY project_id ORDER BY MIN(rowid)", (values['chat'], topic))]
+            return projects or Refused(rule='chat', reason="This chat isn't linked to a Project")
+        return Refused(rule='input', reason='Name a project, or make the list in a linked chat')
+
+    @staticmethod
+    def _label(code: str, episode: str | None) -> str:
+        return f'{code} · {episode}' if episode else code
+
+    def _make(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
+        parsed = parse_make(values['text'])
+        if not parsed.heading:
+            return Refused(rule='input', reason='Say what the list is: /list CODE name, then one item per line')
+        if values.get('deliverable'):
+            rows = db.execute('SELECT id, code, episode FROM deliverables WHERE id = ?', (values['deliverable'],)).fetchall()
+            if not rows:
+                return Refused(rule='deliverable', reason='Deliverable not found')
+            code, name = split_code(parsed.heading, [rows[0][1]])
+            chosen = rows[0]
+        else:
+            projects = self._projects(db, values)
+            if isinstance(projects, Refused):
+                return projects
+            rows = db.execute(f"SELECT id, code, episode FROM deliverables WHERE project_id IN ({','.join('?' * len(projects))}) ORDER BY rowid", projects).fetchall()
+            if not rows:
+                return Refused(rule='deliverable', reason='This Project has no Deliverables yet')
+            code, name = split_code(parsed.heading, {row[1] for row in rows})
+            matches = [row for row in rows if code is not None and row[1].casefold() == code.casefold()]
+            if len(matches) != 1:
+                shown = matches or rows
+                return Ambiguous(candidates=[{'deliverable': row[0], 'label': self._label(row[1], row[2])} for row in shown])
+            chosen = matches[0]
+        deliverable, deliverable_code = chosen[0], chosen[1]
+        list_id = str(T6Id.mint(EntityKind.PACKAGE))
+        db.execute("INSERT INTO packages VALUES (?, ?, ?, ?, '', '', NULL, '{}', '[]', 'open', NULL, 1)", (list_id, deliverable, KIND, actor))
+        db.execute('INSERT INTO lists (package_id, name, owner, opened_at) VALUES (?, ?, ?, ?)', (list_id, name, actor, now))
+        self._history(db, list_id, 'make', actor, now)
+        self._insert_items(db, list_id, list(parsed.items), actor, now)
+        if type(values.get('chat')) is int:
+            db.execute('INSERT INTO list_copies (list_id, chat_id, topic_id) VALUES (?, ?, ?)', (list_id, values['chat'], values.get('topic')))
+        self._ack(db, key, values)
+        count = db.execute('SELECT COUNT(*) FROM list_items WHERE list_id = ?', (list_id,)).fetchone()[0]
+        return {'list_id': list_id, 'revision': 1, 'changed': list(range(1, count + 1)), 'deliverable_id': deliverable, 'code': deliverable_code}
+
+    def _add(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
+        found = self._open_list(db, values['list_id'])
+        if isinstance(found, Refused):
+            return found
+        items = parse_items(values['text'])
+        if not items:
+            return Refused(rule='input', reason='Nothing to add. Put one item per line after /add')
+        added = self._insert_items(db, values['list_id'], items, actor, now)
+        self._ack(db, key, values)
+        return {'list_id': values['list_id'], 'revision': self._bump(db, values['list_id']), 'changed': added, 'deliverable_id': found[0]}
+
+    def _tick(self, db: Any, now: float, actor: str, values: dict[str, Any], ticked: bool, key: str) -> Refused | Ambiguous | dict[str, Any]:
+        found = self._open_list(db, values['list_id'])
+        if isinstance(found, Refused):
+            return found
+        list_id, numbers = values['list_id'], list(dict.fromkeys(values['numbers']))
+        if not numbers:
+            return Refused(rule='input', reason='Give the item numbers, like /done 3 5 or /done 3-7')
+        rows = {row[0]: row for row in db.execute(f"SELECT number, ticked_at, dropped_at FROM list_items WHERE list_id = ? AND number IN ({','.join('?' * len(numbers))})", [list_id, *numbers])}
+        missing = [number for number in numbers if number not in rows or rows[number][2] is not None]
+        if missing:
+            return Refused(rule='item', reason=('There is no item ' if len(missing) == 1 else 'There are no items ') + ', '.join(str(number) for number in missing))
+        changed = [number for number in numbers if (rows[number][1] is None) == ticked]
+        for number in changed:
+            if ticked:
+                db.execute('UPDATE list_items SET ticked_by = ?, ticked_at = ? WHERE list_id = ? AND number = ?', (actor, now, list_id, number))
+            else:
+                db.execute('UPDATE list_items SET ticked_by = NULL, ticked_at = NULL WHERE list_id = ? AND number = ?', (list_id, number))
+            self._history(db, list_id, 'tick' if ticked else 'untick', actor, now, number)
+        self._ack(db, key, values)
+        revision = self._bump(db, list_id) if changed else int(db.execute('SELECT revision FROM packages WHERE id = ?', (list_id,)).fetchone()[0])
+        return {'list_id': list_id, 'revision': revision, 'changed': changed, 'deliverable_id': found[0]}
+
+    # Reads.
+
+    def view(self, list_id: str) -> tuple[ListView, int] | None:
+        """What a copy shows now, with the revision it shows."""
+        with self.registry._transaction() as db:
+            return self._view(db, list_id)
+
+    @staticmethod
+    def _view(db: Any, list_id: str) -> tuple[ListView, int] | None:
+        row = db.execute("SELECT l.name, d.code, p.state, p.revision FROM packages p JOIN lists l ON l.package_id = p.id JOIN deliverables d ON d.id = p.deliverable_id WHERE p.id = ? AND p.kind = 'list'", (list_id,)).fetchone()
+        if row is None:
+            return None
+        items = tuple(ListItemView(number, text, ticked_at is not None, dropped_at is not None)
+                      for number, text, ticked_at, dropped_at in db.execute('SELECT number, text, ticked_at, dropped_at FROM list_items WHERE list_id = ? ORDER BY number', (list_id,)))
+        return ListView(row[1], row[0], items, closed=row[2] == 'closed'), int(row[3])
+
+    def find_by_copy(self, chat: int, message_id: int) -> str | None:
+        """The list a Telegram message in `chat` is a copy of, or None."""
+        with self.registry._transaction() as db:
+            row = db.execute('SELECT list_id FROM list_copies WHERE chat_id = ? AND message_id = ? ORDER BY id DESC', (chat, message_id)).fetchone()
+        return str(row[0]) if row else None
+
+    def history(self, list_id: str) -> list[dict[str, Any]]:
+        """Every action on the list, oldest first, with the item's text where the action names an item."""
+        with self.registry._transaction() as db:
+            rows = db.execute("SELECT h.id, h.action, h.actor, h.at, h.item_number, h.detail, i.text, i.source FROM list_history h "
+                              "LEFT JOIN list_items i ON i.list_id = h.list_id AND i.number = h.item_number WHERE h.list_id = ? ORDER BY h.id", (list_id,)).fetchall()
+        return [dict(zip(('id', 'action', 'actor', 'at', 'item_number', 'detail', 'item_text', 'source'), row)) for row in rows]
+
+    # Deliverable buttons: a `/list` whose code matches none or several Deliverables waits for a tap.
+
+    def start_draft(self, *, actor: str, chat: int, topic: int | None, request: dict[str, Any], options: list[dict[str, Any]], key: str) -> str:
+        """Keep the `/list` input and the Deliverables to choose from. The same command key gives the same draft."""
+        draft = 'ld' + hashlib.sha256(key.encode()).hexdigest()[:12]
+        with self.registry._transaction() as db:
+            db.execute("INSERT OR IGNORE INTO list_drafts (id, actor, chat_id, topic_id, request, options, state) VALUES (?, ?, ?, ?, ?, ?, 'open')",
+                       (draft, actor, chat, topic, json.dumps(request), json.dumps(options)))
+        return draft
+
+    def take_draft(self, draft: str, option: int, actor: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """The stored request and the chosen option, for the Person who typed the command and only while the draft is open."""
+        with self.registry._transaction() as db:
+            row = db.execute("SELECT request, options FROM list_drafts WHERE id = ? AND actor = ? AND state = 'open'", (draft, actor)).fetchone()
+        if row is None:
+            return None
+        options = json.loads(row[1])
+        return (json.loads(row[0]), options[option]) if 0 <= option < len(options) else None
+
+    def finish_draft(self, draft: str) -> None:
+        with self.registry._transaction() as db:
+            db.execute("UPDATE list_drafts SET state = 'used' WHERE id = ?", (draft,))

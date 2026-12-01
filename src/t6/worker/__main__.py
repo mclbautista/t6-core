@@ -1092,9 +1092,17 @@ def main(
                                                roles=crm_role_holders, project_name=crm_project_name)
                     crm_reminder.schedule()
                     queue_handlers = {**queue_handlers, CRM_REMINDER: crm_reminder.handle}
+            from t6.worker.lists import ListCopies
+
+            list_copies = ListCopies(
+                SqliteProjectRegistry(environ["T6_DATABASE"]),
+                GatewayClient(HttpTransport(environ["T6_GATEWAY_URL"]), environ["T6_GATEWAY_SECRET"]),
+            )
+
             def linked_tick() -> None:
                 try:
                     linked.tick()
+                    list_copies.tick()
                 except (OSError, URLError, GatewayRejected):
                     pass  # Retry on the next worker poll.
             tick = linked_tick

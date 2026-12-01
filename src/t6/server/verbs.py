@@ -1978,6 +1978,10 @@ class VerbAPI:
             return self._dispatch(self.routes['/v1/drive/approve'], drive_values, keeper[0])
         if self.tap_app is None:
             return Response(503, {'error': 'tap service not configured'})
+        from t6.server.list_commands import DESTINATION_PREFIX, LIST_COMMANDS, handle_command, handle_destination_tap
+        if body.get('kind') == 'command' and body.get('command') in LIST_COMMANDS:
+            # Anyone in a linked chat may type a list command; the Person is found and refused there, with one line.
+            return handle_command(self, body, request.header('idempotency-key') or body.get('idempotency_key'))
         with self.people.registry._transaction() as db:
             person = db.execute('SELECT id FROM persons WHERE telegram_id = ? AND active = 1', (telegram_id,)).fetchone()
         if person is None:
@@ -2022,6 +2026,8 @@ class VerbAPI:
                 return Response(200, {'outcome': 'accepted'})
             return self._refused_command(chat, topic, key, f"/{body['command']} {args.strip()}: {response.body.get('reason') or 'refused'}")
         data = body.get('data')
+        if isinstance(data, str) and data.startswith(DESTINATION_PREFIX):
+            return handle_destination_tap(self, data, person[0], request.header('idempotency-key') or body.get('idempotency_key'))
         if isinstance(data, str) and data.startswith('abang-dest:'):
             parts = data.split(':')
             key = request.header('idempotency-key') or body.get('idempotency_key')

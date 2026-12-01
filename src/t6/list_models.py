@@ -1,0 +1,47 @@
+"""Typed inputs and outputs of the `list` verbs (spec #739). Only pydantic models, so `t6.verbs` can import them at load time.
+
+`chat` and `message` on a write name the Telegram command message Sixto reacts 👍 to once the verb is done. A caller that
+is not a chat (the CLI, the panel) leaves them out.
+"""
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+__all__ = [
+    "ListAddInput", "ListMakeInput", "ListOutput", "ListTickInput",
+]
+
+
+class ListMakeInput(BaseModel):
+    text: str
+    """The command body: the first line is `CODE name` (or just a name), the lines under it are the items."""
+    project: str | None = None
+    deliverable: str | None = None
+    chat: int | None = None
+    topic: int | None = None
+    message: int | None = None
+    idempotency_key: str | None = None
+
+
+class ListAddInput(BaseModel):
+    list_id: str
+    text: str
+    chat: int | None = None
+    message: int | None = None
+    idempotency_key: str | None = None
+
+
+class ListTickInput(BaseModel):
+    list_id: str
+    numbers: list[int]
+    chat: int | None = None
+    message: int | None = None
+    idempotency_key: str | None = None
+
+
+class ListOutput(BaseModel):
+    list_id: str
+    revision: int
+    changed: list[int]
+    deliverable_id: str | None = None
+    code: str | None = None

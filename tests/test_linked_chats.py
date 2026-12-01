@@ -60,6 +60,16 @@ class LinkedChatTests(unittest.TestCase):
                 self.assertEqual(db.execute('SELECT message_id, sender_id, person_id, has_file, has_link FROM linked_chat_messages ORDER BY message_id').fetchall(), [(1, 42, 'person', 1, 0), (2, 99, None, 0, 1)])
                 self.assertEqual(db.execute('SELECT telegram_id, person_id, present FROM linked_chat_members ORDER BY telegram_id').fetchall(), [(42, 'person', 1), (99, None, 0)])
                 self.assertNotIn(secret, '\n'.join(db.iterdump()))
+                db.execute("INSERT INTO deliverables (id, project_id, code) VALUES ('t6v_trailer', ?, 'TLR')", (project.project.id,))
+            # A list command's body is verb input (ADR 0007): its items are kept in the list's tables. The chat text around it is not.
+            from t6.lists import Lists
+            from t6.verbs import Done
+            self.assertIsInstance(Lists(registry).make({'text': 'TLR shots\n- shot one', 'chat': -100, 'topic': 7}, actor='person', idempotency_key='list-1'), Done)
+            with closing(sqlite3.connect(path)) as db, db:
+                dump = '\n'.join(db.iterdump())
+                self.assertIn('shot one', dump)
+                self.assertNotIn(secret, dump)
+                self.assertEqual(db.execute('SELECT message_id FROM linked_chat_messages ORDER BY message_id').fetchall(), [(1,), (2,)])
                 db.execute("UPDATE chat_links SET state = 'inactive'")
             worker.tick()
             self.assertEqual(fake.subscriptions, [])

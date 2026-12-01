@@ -466,6 +466,32 @@ _MIGRATIONS = (
     DROP TABLE drive_catalog_snapshots;
     ALTER TABLE drive_catalog_snapshots_new RENAME TO drive_catalog_snapshots;
     CREATE INDEX drive_catalog_snapshots_by_drive ON drive_catalog_snapshots (drive_id, captured_on)"""),
+    # Ad-hoc lists (spec #739): a Package of kind `list`, its items, append-only history, one copy per chat and the Sixto-side queues.
+    (68, False, """CREATE TABLE lists (
+        package_id TEXT PRIMARY KEY REFERENCES packages(id), name TEXT NOT NULL, owner TEXT NOT NULL REFERENCES persons(id),
+        opened_at REAL NOT NULL, closed_at REAL, closed_by TEXT
+    );
+    CREATE TABLE list_items (
+        list_id TEXT NOT NULL REFERENCES packages(id), number INTEGER NOT NULL, text TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'typed', timecode TEXT, added_by TEXT NOT NULL, added_at REAL NOT NULL,
+        ticked_by TEXT, ticked_at REAL, dropped_at REAL, PRIMARY KEY (list_id, number)
+    );
+    CREATE TABLE list_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, list_id TEXT NOT NULL REFERENCES packages(id), action TEXT NOT NULL,
+        actor TEXT NOT NULL, at REAL NOT NULL, item_number INTEGER, detail TEXT
+    );
+    CREATE INDEX list_history_by_list ON list_history (list_id, id);
+    CREATE TABLE list_copies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, list_id TEXT NOT NULL REFERENCES packages(id), chat_id INTEGER NOT NULL,
+        topic_id INTEGER, notify_ref INTEGER, message_id INTEGER, pinned INTEGER NOT NULL DEFAULT 0,
+        rendered_revision INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX list_copies_by_message ON list_copies (chat_id, message_id);
+    CREATE TABLE list_acks (key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, emoji TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE list_drafts (
+        id TEXT PRIMARY KEY, actor TEXT NOT NULL, chat_id INTEGER NOT NULL, topic_id INTEGER, request TEXT NOT NULL,
+        options TEXT NOT NULL, state TEXT NOT NULL, notify_ref INTEGER
+    )"""),
 )
 
 

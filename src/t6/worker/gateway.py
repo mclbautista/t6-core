@@ -1,4 +1,4 @@
-"""Client for the Sixto gateway's `/notify`, `/edit` and `GET /notify/{ref}`, over a `Transport`."""
+"""Client for the Sixto gateway's `/notify`, `/edit`, `/react` and `GET /notify/{ref}`, over a `Transport`."""
 
 from __future__ import annotations
 
@@ -79,3 +79,8 @@ class GatewayClient:
         if topic is not None:
             body['topic'] = topic
         return int(self._call('POST', '/forward', body)['message_ref'])
+
+    def react(self, chat: int, message_id: int, emoji: str, key: str) -> int:
+        """Put one emoji reaction on a message (Telegram's id), for example 👍 on a command. `POST /react` of the gateway."""
+        body = {'chat': chat, 'message_id': message_id, 'emoji': emoji, 'idempotency_key': key}
+        return int(self._call('POST', '/react', body)['message_ref'])

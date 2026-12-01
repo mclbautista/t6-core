@@ -26,6 +26,7 @@ from types import UnionType
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
 from t6.domain import Project, JobOrder, Deliverable, MeetingNote, Contact, Camera, ExternalRef, Machine, Ring
 from t6.bay_scan import BayScanReport
+from t6.list_models import ListAddInput, ListMakeInput, ListOutput, ListTickInput
 from t6.schedule.contract import ScheduleResult
 from t6.vocabulary import DRIVE_ROLES, DriveRole, MediaKind, MediaRole, PersonKind
 from t6.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
@@ -3652,7 +3653,39 @@ def abang_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
         idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 
 
+def _lists_write(inputs: BaseModel, verb: str) -> Outcome:
+    from t6.lists import Lists
+    lists, values = Lists(_registry.get()), inputs.model_dump(exclude={'idempotency_key'})
+    key = getattr(inputs, 'idempotency_key')
+    if verb == 'make':
+        return lists.make(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'add':
+        return lists.add(values, actor=_actor.get(), idempotency_key=key)
+    return lists.tick(values, actor=_actor.get(), idempotency_key=key, ticked=verb == 'tick')
+
+
+def list_make(inputs: ListMakeInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Make a list from a command body. Every `list` verb applies at once, like `crm snooze`: it is typed in a chat, and a preview would stand between the person and the 👍."""
+    return _lists_write(inputs, 'make')
+
+
+def list_add(inputs: ListAddInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'add')
+
+
+def list_tick(inputs: ListTickInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'tick')
+
+
+def list_untick(inputs: ListTickInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'untick')
+
+
 VERBS = (
+    Verb('list', 'make', 'Make an ad-hoc list on a Deliverable', (), ListMakeInput, ListOutput, 'person', 'A known Person makes it and owns it. The first line is the Deliverable code and the name; the lines under it are the items. A code that matches none or several Deliverables is Ambiguous.', list_make),
+    Verb('list', 'add', 'Add items to an open list', (), ListAddInput, ListOutput, 'person', 'One item per line; bullets, numbers and checkboxes are stripped.', list_add),
+    Verb('list', 'tick', 'Tick items of an open list', (), ListTickInput, ListOutput, 'person', 'Item numbers never change. Ticking a ticked item changes nothing.', list_tick),
+    Verb('list', 'untick', 'Untick items of an open list', (), ListTickInput, ListOutput, 'person', 'Item numbers never change.', list_untick),
     Verb('transcript', 'create', 'Create a Transcript', (), TranscriptCreateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm a transcription job.', api_read),
     Verb('transcript', 'speakers', 'Name Transcript speakers', (), TranscriptSpeakersInput, TranscriptCreateOutput, 'staff', 'Preview and confirm speaker names.', api_read),
     Verb('transcript', 'translate', 'Translate a Transcript', (), TranscriptTranslateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm translation.', api_read),
@@ -3848,8 +3881,8 @@ def invoke(entry: Verb, inputs: BaseModel, *, actor: str, people: People,
         person = people.get(actor)
         if not person or not person['active']:
             return Refused(rule='person', reason='An active replier Person is required')
-    refusal = (None if entry.noun in ('approval', 'package', 'abang') and entry.role == 'person' and (person := people.get(actor)) and person['active'] else
-               Refused(rule='person', reason='An active Person is required') if entry.noun in ('approval', 'package', 'abang') and entry.role == 'person' else
+    refusal = (None if entry.noun in ('approval', 'package', 'abang', 'list') and entry.role == 'person' and (person := people.get(actor)) and person['active'] else
+               Refused(rule='person', reason='An active Person is required') if entry.noun in ('approval', 'package', 'abang', 'list') and entry.role == 'person' else
                people.authorize(actor, 'reader' if isinstance(inputs, ConcernNoteInput) and inputs.from_reply is not None else
                                 'drives' if isinstance(inputs, DriveCaptureInput) and inputs.drive is not None else entry.role))
     if refusal:

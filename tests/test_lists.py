@@ -1,0 +1,246 @@
+"""Ad-hoc lists (spec #739, tracer #741), driven from outside: the gateway's pushed commands, the verbs, the worker tick and a fake gateway."""
+import json
+import os
+import tempfile
+import unittest
+from typing import Any
+from unittest.mock import patch
+
+from test_abang import Gateway, MemoryRegistry
+from t6.notion.testing import FakeNotion
+from t6.package import PackageStore, delivery_kasado_since
+from t6.person import People
+from t6.preview import PreviewTokens
+from t6.server import Request, ServerConfig, WebhookApp
+from t6.server.queue import JobQueue
+from t6.server.verbs import VerbAPI
+from t6.verbs import VERBS, Ambiguous, Done, Refused, invoke
+from t6.worker.gateway import GatewayClient
+from t6.worker.lists import ListCopies
+
+MAKER, OTHER, STRANGER = 't6n_' + '1' * 32, 't6n_' + '2' * 32, 9
+CHAT, TOPIC = -100, 7
+
+
+class ListGateway(Gateway):
+    """The test gateway with a Telegram message id for every sent ref: 1000 plus the ref."""
+
+    def send(self, method: str, path: str, headers: Any, body: bytes) -> tuple[int, dict[str, Any]]:
+        if method == 'GET' and path.startswith('/notify/'):
+            self.calls.append((method, path, {}))
+            return 200, {'state': 'sent', 'telegram_message_id': 1000 + int(path.rsplit('/', 1)[1])}
+        return super().send(method, path, headers, body)
+
+    def sent(self, path: str) -> list[dict[str, Any]]:
+        return [call[2] for call in self.calls if call[1] == path]
+
+
+class ListTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.registry = MemoryRegistry()
+        self.addCleanup(self.registry.db.close)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'test'})
+        env.start()
+        self.addCleanup(env.stop)
+        self.registry._clock = lambda: 1000.0
+        with self.registry._transaction() as db:
+            db.execute('DELETE FROM chat_links')
+            db.execute("INSERT INTO persons VALUES (?, 'staff', '[]', '[]', 7, 0, 1)", (MAKER,))
+            db.execute("INSERT INTO persons VALUES (?, 'staff', '[]', '[]', 8, 0, 1)", (OTHER,))
+            db.execute("INSERT INTO projects (id, revision, code, code_form, rotation, created_at) VALUES ('p1', 1, 'ABC123', 'abc123', 'in', 0)")
+            db.execute("INSERT INTO chat_links VALUES ('link', 'p1', ?, ?, 'active')", (CHAT, TOPIC))
+            db.execute("INSERT INTO deliverables (id, project_id, code, episode) VALUES ('t6v_trailer', 'p1', 'TLR', NULL)")
+            db.execute("INSERT INTO deliverables (id, project_id, code, episode) VALUES ('t6v_ep1', 'p1', 'EPS', '1')")
+            db.execute("INSERT INTO deliverables (id, project_id, code, episode) VALUES ('t6v_ep2', 'p1', 'EPS', '2')")
+        self.queue = JobQueue(tmp.name + '/queue')
+        self.api = VerbAPI(People(self.registry, PreviewTokens('test')), self.queue, {'gateway': 'gateway'}, lambda _: FakeNotion().client(),
+                           WebhookApp(self.queue, ServerConfig(), registry=self.registry))
+        self.gateway = ListGateway()
+        self.worker = ListCopies(self.registry, GatewayClient(self.gateway, 'secret'))
+        self.updates = 0
+
+    def command(self, who: int, command: str, args: str, *, reply_to: int | None = None, chat: int = CHAT, topic: int | None = TOPIC, message: int = 500, key: str | None = None) -> Any:
+        self.updates += 1
+        body = {'kind': 'command', 'command': command, 'args': args, 'chat': chat, 'topic': topic, 'message_id': message,
+                'reply_to_message_id': reply_to, 'from': {'id': who}, 'text': f'/{command} {args}'}
+        key = key or f'cmd-{self.updates}'
+        return self.api(Request('POST', '/tap', {'Authorization': 'Bearer gateway', 'X-Telegram-User-Id': str(who), 'Idempotency-Key': key}, json.dumps(body).encode()))
+
+    def replies(self) -> list[str]:
+        return [str(job.payload['text']) for job in self.queue.waiting('main') if job.kind == 'chat.reply']
+
+    def make(self, args: str = 'TLR VFX shots\n- shot a\n2. shot b\n[ ] shot c', who: int = 7) -> int:
+        """Make a list, let the worker post it, and return the Telegram message id of its copy."""
+        self.assertEqual(self.command(who, 'list', args).body['outcome'], 'accepted')
+        self.worker.tick()
+        with self.registry._transaction() as db:
+            return int(db.execute('SELECT message_id FROM list_copies ORDER BY id DESC').fetchone()[0])
+
+    def text(self) -> str:
+        with self.registry._transaction() as db:
+            ref = db.execute('SELECT notify_ref FROM list_copies').fetchone()[0]
+        for call in reversed(self.gateway.calls):
+            if call[1] in ('/notify', '/edit') and (call[2].get('message_ref') == ref or call[2]['idempotency_key'].startswith('list:post')):
+                return str(call[2]['text'])
+        raise AssertionError('no copy sent')
+
+    def history(self) -> list[tuple[Any, ...]]:
+        with self.registry._transaction() as db:
+            return db.execute('SELECT action, actor, at, item_number FROM list_history ORDER BY id').fetchall()
+
+    def test_a_known_person_makes_a_list_that_is_posted_where_it_was_made(self) -> None:
+        copy = self.make()
+        post = self.gateway.sent('/notify')[0]
+        self.assertEqual((post['to'], post['topic']), (CHAT, TOPIC))
+        self.assertEqual(post['text'], '<b>TLR · VFX shots</b> · 0/3\n\n1. ☐ shot a\n2. ☐ shot b\n3. ☐ shot c\n\n'
+                                       '<i>Reply to this list: /add text · /done 3 5 · /undo 3 · /drop 4 · /sync · /history</i>')
+        self.assertGreater(copy, 1000)
+        self.assertEqual(self.gateway.sent('/react'), [{'chat': CHAT, 'message_id': 500, 'emoji': '👍', 'idempotency_key': 'list:ack:cmd-1'}])
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT kind, from_person, state FROM packages').fetchone(), ('list', MAKER, 'open'))
+            self.assertEqual(db.execute('SELECT name, owner FROM lists').fetchone(), ('VFX shots', MAKER))
+            self.assertEqual(db.execute("SELECT deliverable_id FROM packages WHERE kind = 'list'").fetchone()[0], 't6v_trailer')
+        self.worker.tick()
+        self.assertEqual((len(self.gateway.sent('/notify')), len(self.gateway.sent('/react'))), (1, 1))
+
+    def test_ticked_boxes_start_ticked_and_bullets_are_stripped(self) -> None:
+        self.make('TLR VFX shots\n- [x] done already\n• bullet\n3) numbered\n\n[X] also done')
+        self.assertIn('1. ☑ done already\n2. ☐ bullet\n3. ☐ numbered\n4. ☑ also done', self.text())
+        self.assertIn('2/4', self.text())
+
+    def test_replies_tick_and_untick_edit_the_copy_and_react(self) -> None:
+        copy = self.make()
+        self.assertEqual(self.command(8, 'done', '1 3', reply_to=copy, message=501).body['outcome'], 'accepted')
+        self.worker.tick()
+        self.assertEqual(self.gateway.sent('/react')[-1]['message_id'], 501)
+        self.assertIn('1. ☑ shot a\n2. ☐ shot b\n3. ☑ shot c', self.text())
+        self.assertEqual(len(self.gateway.sent('/edit')), 1)
+        self.command(7, 'undo', '3', reply_to=copy, message=502)
+        self.command(7, 'done', '2-3', reply_to=copy, message=503)
+        self.worker.tick()
+        self.assertTrue(self.text().startswith('<b>TLR · VFX shots</b> · 3/3 · ✅ Done\n'))
+        self.assertEqual([call['message_id'] for call in self.gateway.sent('/react')], [500, 501, 502, 503])
+        self.assertEqual(self.history(), [('make', MAKER, 1000.0, None), ('add', MAKER, 1000.0, 1), ('add', MAKER, 1000.0, 2), ('add', MAKER, 1000.0, 3),
+                                          ('tick', OTHER, 1000.0, 1), ('tick', OTHER, 1000.0, 3), ('untick', MAKER, 1000.0, 3), ('tick', MAKER, 1000.0, 2), ('tick', MAKER, 1000.0, 3)])
+        self.assertEqual(len(self.history()), 9)
+
+    def test_ranges_and_repeats_and_missing_numbers(self) -> None:
+        copy = self.make('TLR VFX shots\n' + '\n'.join(f'shot {n}' for n in range(1, 9)))
+        self.command(7, 'done', '3-7', reply_to=copy)
+        self.command(7, 'done', '3-4', reply_to=copy)  # already ticked: no new history
+        self.assertEqual([row[3] for row in self.history() if row[0] == 'tick'], [3, 4, 5, 6, 7])
+        self.command(7, 'done', '2 9 12', reply_to=copy, key='missing')
+        self.assertEqual(self.replies(), ['/done: There are no items 9, 12'])
+        self.assertEqual([row[3] for row in self.history() if row[0] == 'tick'], [3, 4, 5, 6, 7])
+
+    def test_add_keeps_numbers_stable_one_item_per_line(self) -> None:
+        copy = self.make()
+        self.command(8, 'add', '\n- shot d\n[x] shot e', reply_to=copy)
+        self.command(7, 'done', '2', reply_to=copy)
+        self.worker.tick()
+        self.assertIn('1. ☐ shot a\n2. ☑ shot b\n3. ☐ shot c\n4. ☐ shot d\n5. ☑ shot e', self.text())
+        self.assertEqual([row for row in self.history() if row[3] in (4, 5)], [('add', OTHER, 1000.0, 4), ('add', OTHER, 1000.0, 5), ('tick', OTHER, 1000.0, 5)])
+
+    def test_the_same_command_twice_changes_once(self) -> None:
+        copy = self.make()
+        self.command(7, 'done', '1', reply_to=copy, key='same')
+        self.command(7, 'done', '1', reply_to=copy, key='same')
+        self.command(7, 'list', 'TLR again', key='same-list-1')
+        self.command(7, 'list', 'TLR again', key='same-list-1')
+        self.assertEqual([row[0] for row in self.history()].count('tick'), 1)
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM lists').fetchone()[0], 2)
+
+    def test_refusals_are_one_line_and_change_nothing(self) -> None:
+        copy = self.make()
+        self.command(STRANGER, 'list', 'TLR nope', key='r1')
+        self.command(7, 'list', 'TLR nope', chat=-555, topic=None, key='r2')
+        self.command(7, 'list', 'TLR nope', reply_to=copy, key='r3')
+        self.command(7, 'done', '1', key='r4')
+        self.command(7, 'done', '1', reply_to=4242, key='r5')
+        self.command(7, 'done', 'banana', reply_to=copy, key='r6')
+        self.command(7, 'add', '  ', reply_to=copy, key='r7')
+        self.command(7, 'list', '', key='r8')
+        self.assertEqual(self.replies(), [
+            "I don't know you yet. Ask a coordinator to add you before you use lists.",
+            "This chat isn't linked to a Project, so there are no lists here.",
+            'Send /list as a new message, not as a reply.',
+            'Reply to a list with /add, /done or /undo.',
+            'Reply to a list with /add, /done or /undo.',
+            'Usage: reply /done 3 5 or /done 3-7 to a list',
+            'Usage: reply /add to a list, with one item per line',
+            'Usage: /list CODE name, then one item per line',
+        ])
+        self.assertEqual(len(self.history()), 4)
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM lists').fetchone()[0], 1)
+        self.worker.tick()
+        self.assertEqual(len(self.gateway.sent('/react')), 1)
+
+    def test_a_code_that_matches_none_or_several_deliverables_asks_with_buttons(self) -> None:
+        self.assertEqual(self.command(7, 'list', 'EPS Colour\n- one', message=600, key='cmd-eps').body['outcome'], 'accepted')
+        self.assertEqual(self.command(7, 'list', 'Colour\n- one', message=601, key='cmd-none').body['outcome'], 'accepted')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM lists').fetchone()[0], 0)
+            drafts = db.execute('SELECT id FROM list_drafts ORDER BY rowid').fetchall()
+        self.worker.tick()
+        asked = [call for call in self.gateway.sent('/notify')]
+        self.assertEqual([[row[0]['text'] for row in call['buttons']] for call in asked], [['EPS · 1', 'EPS · 2'], ['TLR', 'EPS · 1', 'EPS · 2']])
+        def tap(who: int, draft: str, n: int, key: str) -> Any:
+            return self.api(Request('POST', '/tap', {'Authorization': 'Bearer gateway', 'X-Telegram-User-Id': str(who), 'Idempotency-Key': key},
+                                    json.dumps({'kind': 'tap', 'data': f'list-dest:{draft}:{n}', 'from': {'id': who}}).encode()))
+
+        self.assertEqual(tap(8, drafts[0][0], 1, 'tap-other').body['outcome'], 'rejected')
+        self.assertEqual(tap(7, drafts[0][0], 1, 'tap-1').body['outcome'], 'accepted')
+        self.assertEqual(tap(7, drafts[0][0], 1, 'tap-2').body['outcome'], 'rejected')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT p.deliverable_id, l.name FROM packages p JOIN lists l ON l.package_id = p.id").fetchall(), [('t6v_ep2', 'Colour')])
+        self.worker.tick()
+        self.assertEqual(self.gateway.sent('/react')[-1]['message_id'], 600)
+
+    def test_the_verbs_refuse_what_a_person_may_not_do(self) -> None:
+        entry = next(v for v in VERBS if (v.noun, v.verb) == ('list', 'make'))
+        outcome = invoke(entry, entry.input_model(text='TLR x', project='p1'), actor='nobody', people=self.api.people, open_notion=lambda _: None)
+        self.assertEqual(outcome.model_dump()['rule'], 'person')
+        def make(**values: Any) -> Any:
+            return invoke(entry, entry.input_model(**values), actor=MAKER, people=self.api.people, open_notion=lambda _: None)
+
+        self.assertIsInstance(make(text='TLR x\n- one', project='p1'), Done)
+        self.assertIsInstance(make(text='Colour', project='ABC123'), Ambiguous)
+        self.assertIsInstance(make(text='TLR x'), Refused)
+        tick = next(v for v in VERBS if (v.noun, v.verb) == ('list', 'tick'))
+        with self.registry._transaction() as db:
+            list_id = db.execute('SELECT id FROM packages').fetchone()[0]
+        done = invoke(tick, tick.input_model(list_id=list_id, numbers=[1]), actor=OTHER, people=self.api.people, open_notion=lambda _: None)
+        self.assertIsInstance(done, Done, done)
+        self.assertEqual(done.result['changed'], [1])  # type: ignore[union-attr]
+        with self.registry._transaction() as db:
+            db.execute("UPDATE packages SET state = 'closed'")
+        again = invoke(tick, tick.input_model(list_id=list_id, numbers=[1]), actor=OTHER, people=self.api.people, open_notion=lambda _: None)
+        self.assertEqual(again.model_dump()['reason'], 'This list is closed')
+
+    def test_floor_reads_and_package_reads_ignore_lists(self) -> None:
+        copy = self.make('TLR VFX shots\n- a')
+        self.command(7, 'done', '1', reply_to=copy)
+        with self.registry._transaction() as db:
+            list_id = db.execute('SELECT id FROM packages').fetchone()[0]
+            self.assertIsNone(delivery_kasado_since(db, 't6v_trailer'))
+        store = PackageStore(self.registry, PreviewTokens('test'))
+        self.assertEqual(store.list(), [])
+        self.assertIsNone(store.get(list_id))
+        outcome = store.write('check', {'package': list_id, 'item': 'a'}, actor=MAKER, idempotency_key='k')
+        self.assertEqual(outcome.model_dump()['rule'], 'package')
+
+    def test_only_command_input_is_stored_from_a_chat(self) -> None:
+        self.make('TLR VFX shots\n- shot a')
+        with self.registry._transaction() as db:
+            dump = '\n'.join(db.iterdump())
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM linked_chat_messages').fetchone()[0], 0)
+        self.assertIn('shot a', dump)  # the item is the command's input, kept in the list's own table
+        self.assertNotIn('/list', dump)  # the message around it is not
+
+
+if __name__ == '__main__':
+    unittest.main()
