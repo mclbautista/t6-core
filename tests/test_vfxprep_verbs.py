@@ -6,8 +6,6 @@ import json
 import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
 
@@ -34,8 +32,7 @@ class VfxPrepWriteVerbTests(base.WritesTests):
             return getattr(Client(), 'vfxprep_' + verb)(inputs)
 
     def mark_inputs(self, plan: int, **extra: Any) -> VfxPrepMarkInput:
-        return VfxPrepMarkInput(package=base.PACKAGE, host=base.HOST, resolve_project=base.REF, plan_job=plan, turnover='/Turnover/Ep1',
-                                shots=[base.SHOT_INPUT], **extra)
+        return VfxPrepMarkInput(package=base.PACKAGE, host=base.HOST, resolve_project=base.REF, plan_job=plan, turnover='/Turnover/Ep1', **extra)
 
     def grant(self, person: str = 'editor') -> None:
         with self.registry._transaction() as db:
@@ -112,17 +109,18 @@ class VfxPrepWriteVerbTests(base.WritesTests):
         assert isinstance(project, Registered)
         return project.project.id
 
-    def test_the_cli_reads_shots_from_a_json_file(self) -> None:
+    def test_the_cli_takes_no_shots_flag_and_marks_the_stored_shots(self) -> None:
         plan = self.plan_job()
-        with TemporaryDirectory() as directory:
-            shots = Path(directory) / 'shots.json'
-            shots.write_text(json.dumps([base.SHOT_INPUT]))
+        env = {'T6_PREVIEW_SIGNING_KEY': 'signing', 'T6_PERSON_ID': 'editor'}
+        args = ['vfxprep', 'mark', '--package', base.PACKAGE, '--host', base.HOST, '--resolve-project', base.REF, '--plan-job', str(plan),
+                '--turnover', '/Turnover/Ep1', '--idempotency-key', 'k']
+        with patch.dict(os.environ, env, clear=True), patch('t6.cli._open_registry', return_value=self.registry), \
+             client_patch(lambda _t: None), redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                main([*args, '--shots', 'shots.json'])
             out = io.StringIO()
-            env = {'T6_PREVIEW_SIGNING_KEY': 'signing', 'T6_PERSON_ID': 'editor'}
-            with patch.dict(os.environ, env, clear=True), patch('t6.cli._open_registry', return_value=self.registry), \
-                 client_patch(lambda _t: None), redirect_stdout(out), redirect_stderr(io.StringIO()):
-                main(['vfxprep', 'mark', '--package', base.PACKAGE, '--host', base.HOST, '--resolve-project', base.REF, '--plan-job', str(plan),
-                      '--turnover', '/Turnover/Ep1', '--shots', str(shots), '--idempotency-key', 'k'])
+            with redirect_stdout(out):
+                main(args)
         self.assertEqual(json.loads(out.getvalue())['rule'], 'no_grant')
 
 

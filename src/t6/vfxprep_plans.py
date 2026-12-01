@@ -60,6 +60,8 @@ class Plate:
     stamp: str
     clips: tuple[Clip, ...]
     resolution: str | None = None
+    track: int | None = None
+    """The video track index the plate sits on (V<n>); None takes the studio default for its name (`video_track`)."""
 
 
 @dataclass(frozen=True)
@@ -262,7 +264,7 @@ def _pool_clip(state: _STATE, source: str) -> dict[str, Any]:
 
 def nest_operations(state: _STATE, shots: Sequence[Shot]) -> list[Operation]:
     """Per plate: `timeline.create_nested` (`resolution` from the plate, else the clips' pool resolution, which must agree; clips at source frames plus one spare frame at the end, start timecode = record-in, placed whole on
-    its track at the record-in frame) and a `marker.add` of the `t6t_` stamp on the nested timeline's first frame. The name always ends with the
+    its track at the record-in frame, over its own source clips) and a `marker.add` of the `t6t_` stamp on the nested timeline's first frame. The name always ends with the
     track name. A plate already nested (its stamp is on a timeline of that name) adds nothing; anything else in the way stops the plan."""
     main = _main(state)
     operations: list[Operation] = []
@@ -275,7 +277,7 @@ def nest_operations(state: _STATE, shots: Sequence[Shot]) -> list[Operation]:
                 T6Id.parse(plate.stamp, EntityKind.TIMELINE)
             except ValueError as error:
                 raise PlanRefusal('bad_stamp', f'{shot.code} {plate.track_name}: the stamp is not a t6t_ Timeline ID') from error
-            track = video_track(plate.track_name)
+            track = plate.track if plate.track is not None else video_track(plate.track_name)
             name = validate_name(shot_name(shot.code, category, shot.task, plate.track_name))
             if not name.endswith('_' + slug(plate.track_name)):
                 raise PlanRefusal('bad_name', f'{name}: the track name is not appended')
@@ -309,7 +311,10 @@ def nest_operations(state: _STATE, shots: Sequence[Shot]) -> list[Operation]:
                 raise PlanRefusal('plate_resolution_differs', f'{shot.code} {plate.track_name}: its clips have different resolutions ({", ".join(sorted(resolutions))})')
             resolution = parse_resolution(plate.resolution or resolutions.pop())
             length = sum(c['end_frame'] - c['start_frame'] for c in clips) - SPARE
+            sources = {clip.source for clip in plate.clips}
             for item in main['tracks'].get(str(track), []):
+                if item['name'] in sources:
+                    continue  # the plate's own source clips: the nested timeline takes their place
                 if item['start'] < shot.marker_frame + length and shot.marker_frame < item['end']:
                     raise PlanRefusal('placement_overlap', f'{name}: V{track} already holds {item["name"]!r} at that record frame')
             operations.append({'op': 'timeline.create_nested', 'name': name, 'start_timecode': shot.record_in, 'resolution': resolution, 'clips': clips,

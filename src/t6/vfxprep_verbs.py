@@ -198,11 +198,11 @@ class VfxPrepResolveWriteInput(BaseModel):
 
 
 class VfxPrepMarkInput(VfxPrepResolveWriteInput):
-    shots: list[dict[str, Any]]  # a JSON file on the CLI (`--shots FILE`): the Shot fields
+    """No shot list: `mark` puts one marker per shot `vfxprep read` stored."""
 
 
 class VfxPrepNestInput(VfxPrepResolveWriteInput):
-    shots: list[dict[str, Any]]  # as `mark`, each shot also carrying `plates`
+    """No shot list: `nest` builds one plate per profile track under each stored shot's marker range, from the plan job's Resolve state."""
 
 
 class VfxPrepRenameInput(VfxPrepResolveWriteInput):
@@ -497,9 +497,9 @@ def entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
         # The writes (#788, #790) stay together. Preview, then confirm; never MCP tools. Role `staff`: the store decides the grant (`no_grant`) and,
         # for restore, the owner (`owner_only`).
         verb('vfxprep', 'mark', 'Add the shot markers to a Resolve timeline', (), VfxPrepMarkInput, VfxPrepWriteOutput, 'staff',
-             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. Queues one apply job.', vfxprep_mark),
+             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. One marker per stored shot. Queues one apply job.', vfxprep_mark),
         verb('vfxprep', 'nest', 'Nest the plates of the shots in Resolve', (), VfxPrepNestInput, VfxPrepWriteOutput, 'staff',
-             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. Queues one apply job.', vfxprep_nest),
+             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. One plate per profile track under each stored shot. Queues one apply job.', vfxprep_nest),
         verb('vfxprep', 'rename', 'Rename the plates from the vendor sheet', (), VfxPrepRenameInput, VfxPrepWriteOutput, 'staff',
              'Owner or a live vfxprep_write grant on the Package; matched by stable key; stopped by open mise items.', vfxprep_rename),
         verb('vfxprep', 'check', 'Tick a checklist item of a vfx_prep Package', (), VfxPrepCheckInput, VfxPrepCheckOutput, 'staff',

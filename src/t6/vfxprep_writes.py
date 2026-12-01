@@ -18,7 +18,8 @@ from t6.preview import PreviewTokens
 from t6.registry.sqlite import SqliteProjectRegistry
 from t6.resolve.agent_jobs import APPLY, PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
 from t6.verbs import Outcome, Refused
-from t6.vfxprep_plans import Clip, Plate, PlanRefusal, Shot, marker_operations, nest_operations, rename_operations, stamp_for, validate_operations
+from t6.vfxprep_plans import PlanRefusal, marker_operations, nest_operations, rename_operations, validate_operations
+from t6.vfxprep_stored import stored_shots
 from t6.vfxprep_rules import SheetError, decode_sheet
 from t6.vfxprep_undo import restore_operations, undo_operations
 
@@ -28,27 +29,15 @@ RECOVERY = ('undo', 'restore')
 UNDOABLE = ('vfxprep_mark', 'vfxprep_nest', 'vfxprep_rename')
 
 
-def _shots(raw: Any, package: str, *, plates: bool) -> list[Shot]:
-    """Shots from plain JSON: Shot fields, and for `nest` each shot's `plates` as `{track_name, resolution?, clips: [{source, start_frame, end_frame}]}`.
-    The plate stamp is fixed by package, shot and track."""
-    if not isinstance(raw, list) or not raw:
-        raise ValueError('shots must be a non-empty list')
-    shots = []
-    for item in raw:
-        built = tuple(Plate(p['track_name'], stamp_for(package, item['id'], p['track_name']), tuple(Clip(**c) for c in p['clips']), p.get('resolution'))
-                      for p in item.get('plates', ())) if plates else ()
-        shots.append(Shot(**{**{k: v for k, v in item.items() if k != 'plates'}, 'plates': built}))
-    return shots
-
-
 class VfxprepWrites:
     def __init__(self, registry: SqliteProjectRegistry, tokens: PreviewTokens, people: People, jobs: ResolveAgentJobs | None = None) -> None:
         self.registry, self.tokens, self.people = registry, tokens, people
         self.jobs = jobs or ResolveAgentJobs(registry)
 
     def write(self, verb: str, values: dict[str, Any], *, actor: str, idempotency_key: str | None = None, confirm: str | None = None) -> Outcome:
-        """`values`: `package`, `host`, `resolve_project`, `plan_job`, `turnover`, and by verb `shots` (mark, nest), `sheet` (rename, the CSV text)
-        or `apply_job` (undo: the job to reverse; restore: the job whose restore point to import). `plan_job` is a fresh plan of the current state."""
+        """`values`: `package`, `host`, `resolve_project`, `plan_job`, `turnover`, and by verb `sheet` (rename, the CSV text) or `apply_job` (undo:
+        the job to reverse; restore: the job whose restore point to import). `plan_job` is a fresh plan of the current state. `mark` and `nest` take
+        no shot list: they use the shots `vfxprep read` stored."""
         if verb not in VERBS:
             return Refused(rule='verb', reason='Unknown vfxprep write verb')
         package = values.get('package')
@@ -92,7 +81,7 @@ class VfxprepWrites:
             try:
                 job = self.jobs.enqueue_apply(db, host=host, resolve_project=values['resolve_project'], plan_job=values['plan_job'],
                                               fingerprint=planned['fingerprint'], operations=operations, turnover=values['turnover'],
-                                              key=request.key, verb='vfxprep_' + verb)
+                                              key=request.key, verb='vfxprep_' + verb, package=package)
             except ProjectOpenElsewhere as error:
                 return Refused(rule=error.rule, reason=str(error))
             except FingerprintMismatch as error:
@@ -142,7 +131,7 @@ class VfxprepWrites:
                 'SELECT p.timeline_id, p.stable_key FROM vfx_plates p JOIN vfx_shots s ON s.id = p.shot_id WHERE s.package_id = ?', (package,))]
             operations = rename_operations(state, plates, names)
         else:
-            shots = _shots(values.get('shots'), package, plates=verb == 'nest')
+            shots = stored_shots(db, package, state, plates=verb == 'nest')
             operations = marker_operations(state, shots) if verb == 'mark' else nest_operations(state, shots)
         validate_operations(operations)
         return operations

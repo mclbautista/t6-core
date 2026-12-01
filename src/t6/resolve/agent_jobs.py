@@ -32,6 +32,7 @@ from typing import Any
 from t6.domain.events import JsonValue
 from t6.registry.sqlite import SqliteProjectRegistry
 from t6.server.queue import Claim
+from t6.vfxprep_record import record_applied
 from t6.worker.internal_queue import InternalJobQueue, JobRecord
 
 IDENTITY_PREFIX = 'agent:'
@@ -127,11 +128,11 @@ class ResolveAgentJobs:
         return self._submit(db, PLAN, host, key, {'resolve_project': _text(resolve_project, 'resolve_project')})
 
     def enqueue_apply(self, db: sqlite3.Connection, *, host: str, resolve_project: str, plan_job: int, fingerprint: str,
-                      operations: Sequence[Mapping[str, JsonValue]], turnover: str, key: str, verb: str | None = None) -> int:
+                      operations: Sequence[Mapping[str, JsonValue]], turnover: str, key: str, verb: str | None = None, package: str | None = None) -> int:
         """Queue the exact `operations` on `host`, from the done plan job `plan_job`, whose state has `fingerprint`; its job id.
 
         Refused with `ProjectOpenElsewhere` (another host) or `ProjectBusy` (this host) when a write job is live on the project, and with `FingerprintMismatch`
-        when `fingerprint` is not the plan's. `turnover` is the folder of the Package where the restore point is written; `verb` names its backup folder."""
+        when `fingerprint` is not the plan's. `turnover` is the folder of the Package where the restore point is written; `verb` names its backup folder. `package` names the vfxprep Package the job writes for: a validated report is then recorded (`t6.vfxprep_record`)."""
         project = _text(resolve_project, 'resolve_project')
         plan = self.queue.get(plan_job, queue=queue_of(host), kind=PLAN, db=db)
         planned = _done(plan)
@@ -148,7 +149,8 @@ class ResolveAgentJobs:
                 raise (ProjectBusy if holder == host else ProjectOpenElsewhere)(project, holder)
         return self._submit(db, APPLY, host, key, {'resolve_project': project, 'plan_job': plan_job, 'fingerprint': fingerprint,
                                                    'operations': [dict(op) for op in operations], 'turnover': _text(turnover, 'turnover'),
-                                                   **({'verb': _text(verb, 'verb')} if verb is not None else {})})
+                                                   **({'verb': _text(verb, 'verb')} if verb is not None else {}),
+                                                   **({'package': _text(package, 'package')} if package is not None else {})})
 
     def enqueue_probe(self, db: sqlite3.Connection, *, host: str, turnover: str, key: str) -> int:
         """Queue a read-only Premiere probe on `host`; the XML export goes into `turnover`."""
@@ -253,6 +255,14 @@ class ResolveAgentJobs:
                 self.queue.finish(job_id, {'outcome': 'refused', 'rule': 'validation', 'reason': 'Validation failed after the apply', 'result': result}, state='dead', db=db)
             else:
                 self.queue.finish(job_id, {'outcome': 'done', 'result': result}, state='done', db=db)
+                if job.kind == APPLY:
+                    self._record(db, job, host)
+
+    def _record(self, db: sqlite3.Connection, job: JobRecord, host: str) -> None:
+        """A validated vfxprep apply is recorded in the same transaction (plates, shot states, names); other jobs have nothing to record."""
+        planned = _done(self.queue.get(int(str(job.payload['plan_job'])), db=db))
+        state = planned.get('state') if planned else None
+        record_applied(db, job.payload, str(state.get('main')) if isinstance(state, dict) else None, agent_identity(host), self.registry._clock())
 
     def fail(self, job_id: int, token: object, reason: object, actor: str, data: object = None) -> None:
         """The agent could not do the job: it ends dead with the reason and is never run again. `data` may carry what was already recorded
