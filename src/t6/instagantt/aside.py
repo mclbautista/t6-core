@@ -353,6 +353,28 @@ def aside_argv(code: str, profile: str | None) -> list[str]:
     return ["aside", "repl", *(["--profile", profile] if profile else []), code]
 
 
+# Runs after `page.reload()`: waits (up to 30 s) until the page shows the workbook, exactly one selected project and the
+# task rows with their date cells. [verified live 2026-12-01: for several seconds after a reload these are missing]
+_WAIT_LOADED: Final = r"""
+async (S) => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ready = () => {
+    const wb = document.querySelector(S.workbook);
+    const rows = [...document.querySelectorAll(S.row)];
+    return !!wb && (wb.textContent || "").trim() !== "" && document.querySelectorAll(S.project_item).length === 1 &&
+      rows.length > 0 && rows.every((r) => r.querySelector('[data-attribute="start"]') && r.querySelector('[data-attribute="due"]'));
+  };
+  for (let i = 0; i < 150; i++) { if (ready()) { await sleep(500); return ready() ? {} : { refused: "reload_not_settled" }; } await sleep(200); }
+  return { refused: "reload_not_settled" };
+}
+"""
+
+
+def _reload_code(project_id: str) -> str:
+    """Reload the page, then wait for it to show the workbook, the selected project and the rows (waitUntilLoaded)."""
+    return _repl(project_id, f"await page.reload(); /* waitUntilLoaded */ return await page.evaluate({_WAIT_LOADED}, {json.dumps(SELECTORS)});")
+
+
 def run_aside(code: str, profile: str | None = None) -> str:
     """Run one `aside repl` call and return its stdout. Any failure to reach the browser is `BrowserUnavailable`."""
     try:
@@ -459,7 +481,8 @@ class AsideBrowser:
 
     def reload(self) -> None:
         self._draft = None
-        self._run_json(_repl(self._project_id, "await page.reload(); await sleep(1500); return {};"))
+        if self._run_json(_reload_code(self._project_id)).get("refused"):
+            raise BrowserUnavailable("the page did not finish loading after a reload")
 
     def supports_placement(self, after_task_id: str | None) -> bool:
         return after_task_id is None  # a row after another task is not supported until the live page shows how

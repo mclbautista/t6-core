@@ -262,6 +262,16 @@ class AsideWriteTests(unittest.TestCase):
         self.assertIn('keyboard.press("Escape")', run.codes[0])
         self.assertIn("page.reload()", run.codes[1])
 
+    def test_reload_waits_until_the_page_shows_workbook_project_and_rows(self) -> None:
+        # live 2026-12-01: right after page.reload() the workbook, the selected project and the row numbers are
+        # missing for several seconds; a read in that window is refused (wrong_project / grid_incomplete)
+        run = Runner(result({}))
+        AsideBrowser(PID, run=run).reload()
+        code = run.codes[0]
+        for needed in (aside.SELECTORS["workbook"], "project_item", "waitUntilLoaded", "reload_not_settled"):
+            self.assertIn(needed, code)
+        self.assertLess(code.index("page.reload()"), code.index("waitUntilLoaded"))
+
 
 if __name__ == "__main__":
     unittest.main()
