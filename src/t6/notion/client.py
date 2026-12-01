@@ -10,6 +10,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 import math
+import secrets
 import time
 from types import TracebackType
 from typing import Any
@@ -224,6 +225,32 @@ class AsyncNotionClient:
             created.extend(data.get("results", []))
         return created
 
+    # Files
+
+    async def upload_file(self, filename: str, content: bytes, content_type: str) -> JSON:
+        """Upload a file with Notion's File Upload API (single part) and return the finished file upload.
+
+        Two writes: create the upload, then send the bytes. Its `id` goes into a `file` block as
+        `{"type": "file_upload", "file_upload": {"id": ...}}`; Notion drops an upload that no block uses within an hour,
+        so attach it at once. Never retried on a 5xx or a timeout (a write); a repeated call just makes another upload.
+        A single-part upload takes at most 20 MiB. Credentials in `content` are NOT withheld here: the caller does that.
+        """
+        created = await self._call(
+            "POST", "/file_uploads", {"mode": "single_part", "filename": filename, "content_type": content_type}, read=False
+        )
+        boundary = secrets.token_hex(16)
+        safe_name = filename.replace('"', "").replace("\r", "").replace("\n", "")
+        body = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{safe_name}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n"
+        ).encode() + content + f"\r\n--{boundary}--\r\n".encode()
+        return await self._call(
+            "POST",
+            f"/file_uploads/{created['id']}/send",
+            read=False,
+            raw=(body, f"multipart/form-data; boundary={boundary}"),
+        )
+
     # Data sources
 
     async def retrieve_data_source(self, data_source_id: str) -> JSON:
@@ -302,11 +329,13 @@ class AsyncNotionClient:
 
     # Transport
 
-    async def _call(self, method: str, path: str, body: JSON | None = None, *, read: bool) -> JSON:
+    async def _call(
+        self, method: str, path: str, body: JSON | None = None, *, read: bool, raw: tuple[bytes, str] | None = None
+    ) -> JSON:
         retry = 0
         while True:
             try:
-                return await self._send(method, path, body)
+                return await self._send(method, path, body, raw)
             except NotionError as error:
                 retry += 1
                 if not self._should_retry(error, read=read, retry=retry):
@@ -322,11 +351,14 @@ class AsyncNotionClient:
         transient = error.code == "timeout" or (error.status is not None and error.status >= 500)
         return read and transient
 
-    async def _send(self, method: str, path: str, body: JSON | None) -> JSON:
+    async def _send(self, method: str, path: str, body: JSON | None, raw: tuple[bytes, str] | None = None) -> JSON:
         if self._pacer is not None:
             await self._pacer.wait_async()
         try:
-            response = await self._http.request(method, path, json=body)
+            if raw is None:
+                response = await self._http.request(method, path, json=body)
+            else:  # the body and its Content-Type (a multipart boundary) as given; the client's JSON default must not win
+                response = await self._http.request(method, path, content=raw[0], headers={"Content-Type": raw[1]})
         except httpx.TimeoutException as error:
             raise NotionError(None, "timeout", str(error) or type(error).__name__) from error
         except httpx.TransportError as error:

@@ -36,6 +36,8 @@ import re
 import time
 import uuid
 from collections.abc import Callable
+from email import message_from_bytes
+from email.message import Message
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import unquote
@@ -56,6 +58,7 @@ _PAGE_PROPERTY = re.compile(r"^/v1/pages/(?P<id>[^/]+)/properties/(?P<prop_id>.+
 _DATA_SOURCE = re.compile(r"^/v1/data_sources/(?P<id>[^/]+)$")
 _CHILDREN = re.compile(r"^/v1/blocks/(?P<id>[^/]+)/children$")
 _QUERY = re.compile(r"^/v1/data_sources/(?P<id>[^/]+)/query$")
+_FILE_UPLOAD_SEND = re.compile(r"^/v1/file_uploads/(?P<id>[^/]+)/send$")
 
 
 @dataclass
@@ -74,6 +77,7 @@ class FakeNotion:
         self._pages: dict[str, JSON] = {}
         self._data_sources: dict[str, JSON] = {}
         self._children: dict[str, list[JSON]] = {}
+        self._file_uploads: dict[str, JSON] = {}
         self._failures: list[_Failure] = []
         self._clock: Callable[[], float] = time.time if clock is None else clock
         self.requests: list[httpx.Request] = []
@@ -252,6 +256,16 @@ class FakeNotion:
             failures[0].after = after
         self._failures.extend(failures)
 
+    def lose_response_next(self, *, times: int = 1, after: int = 0) -> None:
+        """Let the next `times` requests succeed in Notion, then time out on the way back, so the caller cannot know it worked.
+
+        `after` lets that many requests through first, as in `fail_next`.
+        """
+        failures = [_Failure(None, "lost_response", None) for _ in range(times)]
+        if failures:
+            failures[0].after = after
+        self._failures.extend(failures)
+
     def time_out_next(self, *, times: int = 1) -> None:
         """Make the next `times` requests time out before Notion answers."""
         self._failures.extend(_Failure(None, "timeout", None) for _ in range(times))
@@ -288,15 +302,20 @@ class FakeNotion:
             self._failures[0].after -= 1
         elif self._failures:
             failure = self._failures.pop(0)
+            if failure.code == "lost_response":  # Notion did the work, but the answer never arrived
+                self._route(request)
+                raise httpx.ReadTimeout("fake timeout after the write", request=request)
             if failure.status is None:
                 raise httpx.ReadTimeout("fake timeout", request=request)
             headers = {}
             if failure.retry_after is not None:
                 headers["Retry-After"] = f"{failure.retry_after:g}"
             return _error(failure.status, failure.code, "injected failure", headers)
+        return self._route(request)
 
+    def _route(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        body: JSON = json.loads(request.content) if request.content else {}
+        body: JSON = json.loads(request.content) if request.content and request.headers.get("content-type", "").startswith("application/json") else {}
         if request.method == "GET" and path.startswith("/v1/users/"):
             return self._get(self._users, path.removeprefix("/v1/users/"))
         if request.method == "GET" and (match := _PAGE_PROPERTY.match(path)):
@@ -311,6 +330,10 @@ class FakeNotion:
             return self._update_page(self._page_key(match["id"]), body)
         if request.method == "POST" and path == "/v1/pages":
             return self._create_page(body)
+        if request.method == "POST" and path == "/v1/file_uploads":
+            return self._create_file_upload(body)
+        if request.method == "POST" and (match := _FILE_UPLOAD_SEND.match(path)):
+            return self._send_file_upload(match["id"], request)
         if request.method == "GET" and (match := _CHILDREN.match(path)):
             return self._list_children(self._page_key(match["id"]), request.url.params)
         if request.method == "PATCH" and (match := _CHILDREN.match(path)):
@@ -450,13 +473,58 @@ class FakeNotion:
         return httpx.Response(200, json=self._serialize_page(page))
 
     def block_children(self, block_id: str) -> list[JSON]:
-        """The child blocks of a page or block, in order, as stored."""
-        return self._children.get(block_id, [])
+        """The child blocks of a page or block, in order, as stored. A synced copy shows its original's children, as in Notion."""
+        return self._children.get(self._content_id(block_id), [])
+
+    def _find_block(self, block_id: str) -> JSON | None:
+        return next((block for blocks in self._children.values() for block in blocks if block["id"] == block_id), None)
+
+    def _content_id(self, block_id: str) -> str:
+        """The block whose children `block_id` shows: itself, or the original of a synced copy."""
+        block = self._find_block(block_id)
+        if block is not None and block.get("type") == "synced_block":
+            origin = (block["synced_block"].get("synced_from") or {}).get("block_id")
+            if origin:
+                return str(origin)
+        return block_id
+
+    def file_content(self, file_block: JSON) -> bytes:
+        """The bytes behind a stored `file` block (the block as read back from the fake)."""
+        return bytes(self._file_uploads[file_block["file"]["file_upload_id"]]["content"])
+
+    def file_upload_count(self) -> int:
+        return len(self._file_uploads)
+
+    def _create_file_upload(self, body: JSON) -> httpx.Response:
+        if body.get("mode", "single_part") != "single_part" or not isinstance(body.get("filename"), str) or not body["filename"]:
+            return _error(400, "validation_error", "file upload needs a filename and the single_part mode.")
+        upload_id = str(uuid.uuid4())
+        upload = {"object": "file_upload", "id": upload_id, "status": "pending", "filename": body["filename"],
+                  "content_type": body.get("content_type"), "upload_url": f"https://api.notion.com/v1/file_uploads/{upload_id}/send"}
+        self._file_uploads[upload_id] = {**upload, "content": None}
+        return httpx.Response(200, json=upload)
+
+    def _send_file_upload(self, upload_id: str, request: httpx.Request) -> httpx.Response:
+        stored = self._file_uploads.get(upload_id)
+        if stored is None:
+            return _error(404, "object_not_found", f"Could not find file upload {upload_id}.")
+        if stored["status"] != "pending":
+            return _error(400, "validation_error", "file upload is not pending.")
+        content_type = request.headers.get("content-type", "")
+        if not content_type.startswith("multipart/form-data; boundary="):
+            return _error(400, "validation_error", "file upload must be multipart/form-data.")
+        message = message_from_bytes(b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + request.content)
+        payload = message.get_payload()
+        assert isinstance(payload, list)
+        parts = {str(part.get_param("name", header="content-disposition")): part for part in payload if isinstance(part, Message)}
+        if "file" not in parts:
+            return _error(400, "validation_error", "file part is required.")
+        stored["content"] = parts["file"].get_payload(decode=True)
+        stored["status"] = "uploaded"
+        return httpx.Response(200, json={key: value for key, value in stored.items() if key != "content"})
 
     def _is_block_parent(self, block_id: str) -> bool:
-        return block_id in self._pages or any(
-            block["id"] == block_id for blocks in self._children.values() for block in blocks
-        )
+        return block_id in self._pages or self._find_block(block_id) is not None
 
     def _append_children(self, parent_id: str, body: JSON) -> httpx.Response:
         if not self._is_block_parent(parent_id):
@@ -464,8 +532,36 @@ class FakeNotion:
         children = body.get("children")
         if not isinstance(children, list) or not 1 <= len(children) <= 100:
             return _error(400, "validation_error", "children must hold 1 to 100 blocks.")
+        parent = self._find_block(parent_id)
+        if parent is not None and self._content_id(parent_id) != parent_id:
+            return _error(400, "validation_error", "a synced copy takes no children; append to its original.")
+        if parent is not None and str(parent.get("type", "")).startswith("heading_") and not parent[parent["type"]].get("is_toggleable"):
+            return _error(400, "validation_error", "only a toggle heading takes children.")
+        invalid = next((error for child in children if (error := self._check_block(child)) is not None), None)
+        if invalid is not None:
+            return invalid
         created = [self._store_block(parent_id, child) for child in children]
         return httpx.Response(200, json={"object": "list", "results": created, "has_more": False, "next_cursor": None})
+
+    def _check_block(self, block: JSON) -> httpx.Response | None:
+        """Notion's checks on the blocks a ledger writes: file uploads must be uploaded, a synced copy must name an original."""
+        kind = block.get("type", "")
+        content = block.get(kind) or {}
+        if kind == "file":
+            reference = content.get("file_upload") or {}
+            upload = self._file_uploads.get(reference.get("id", ""))
+            if content.get("type") != "file_upload" or upload is None or upload["status"] != "uploaded":
+                return _error(400, "validation_error", "a file block needs a file upload that has been sent.")
+        if kind == "synced_block" and content.get("synced_from"):
+            origin = self._find_block(str((content["synced_from"] or {}).get("block_id", "")))
+            if origin is None or origin.get("type") != "synced_block" or origin["synced_block"].get("synced_from"):
+                return _error(400, "validation_error", "synced_from must be an original synced block.")
+            if content.get("children"):
+                return _error(400, "validation_error", "a synced copy takes no children.")
+        for child in content.get("children") or []:
+            if (error := self._check_block(child)) is not None:
+                return error
+        return None
 
     def _store_block(self, parent_id: str, block: JSON) -> JSON:
         nested = (block.get(block.get("type", "")) or {}).get("children", [])
@@ -482,6 +578,12 @@ class FakeNotion:
                 part["plain_text"] = part["text"]["content"]  # as Notion returns it
         if nested:
             del stored[stored["type"]]["children"]
+        if stored.get("type") == "synced_block":
+            stored["synced_block"].setdefault("synced_from", None)
+        if stored.get("type") == "file":  # read back as Notion shows an attached upload: a hosted file
+            upload = self._file_uploads[stored["file"]["file_upload"]["id"]]
+            stored["file"] = {"type": "file", "name": stored["file"].get("name") or upload["filename"], "file_upload_id": upload["id"],
+                              "file": {"url": f"https://prod-files.notion.test/{upload['id']}/{upload['filename']}"}}
         self._children.setdefault(parent_id, []).append(stored)
         for child in nested:
             self._store_block(stored["id"], child)
@@ -490,7 +592,7 @@ class FakeNotion:
     def _list_children(self, parent_id: str, params: httpx.QueryParams) -> httpx.Response:
         if not self._is_block_parent(parent_id):
             return _error(404, "object_not_found", f"Could not find block {parent_id}.")
-        blocks = self._children.get(parent_id, [])
+        blocks = self._children.get(self._content_id(parent_id), [])
         size = max(1, min(100, int(params.get("page_size", 100))))
         start = int(params.get("start_cursor") or 0)
         more = start + size < len(blocks)
@@ -498,7 +600,10 @@ class FakeNotion:
             200,
             json={
                 "object": "list",
-                "results": copy.deepcopy(blocks[start : start + size]),
+                "results": [
+                    {**copy.deepcopy(block), "has_children": bool(self._children.get(self._content_id(block["id"])))}
+                    for block in blocks[start : start + size]
+                ],
                 "has_more": more,
                 "next_cursor": str(start + size) if more else None,
             },

@@ -82,6 +82,9 @@ class NotionClient:
     def append_block_children(self, block_id: str, children: list[JSON]) -> list[JSON]:
         return self._runner.run(self._async.append_block_children(block_id, children))
 
+    def upload_file(self, filename: str, content: bytes, content_type: str) -> JSON:
+        return self._runner.run(self._async.upload_file(filename, content, content_type))
+
     def retrieve_data_source(self, data_source_id: str) -> JSON:
         return self._runner.run(self._async.retrieve_data_source(data_source_id))
 

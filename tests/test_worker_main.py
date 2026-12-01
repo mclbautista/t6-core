@@ -112,6 +112,22 @@ class LoopTests(ServerTestCase):
             self.assertIn("privacy_registry.rebuild", configured_handlers(full, settings, transport).get("main", {}))
             self.assertNotIn("privacy_registry.rebuild", configured_handlers(base, settings, transport).get("main", {}))
 
+    def test_the_ledger_job_of_a_closed_list_is_handled_only_with_the_t6_database_and_a_notion_token(self) -> None:
+        import contextlib
+        import io
+        import tempfile
+        from pathlib import Path
+
+        settings = WorkerSettings("http://server.invalid:8081", WORKER_SECRET, "main")
+        with tempfile.TemporaryDirectory() as folder:
+            base = {"T6_API_URL": "http://api.invalid", "T6_DATABASE": str(Path(folder) / "t6.sqlite")}
+            self.assertIn("list.ledger", configured_handlers({**base, "T6_NOTION_TOKEN": "token"}, settings, InProcess(self.app))["main"])
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                built = configured_handlers(base, settings, InProcess(self.app)).get("main", {})
+            self.assertNotIn("list.ledger", built)
+            self.assertIn("list.ledger", errors.getvalue())
+
     def test_the_main_worker_with_the_t6_database_handles_share_views(self) -> None:
         import tempfile
         from pathlib import Path

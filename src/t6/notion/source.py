@@ -214,6 +214,11 @@ class NotionSource:
         with self.open_write_client() as client:
             return client.append_block_children(block_id, children)
 
+    def upload_file(self, filename: str, content: bytes, content_type: str) -> JSON:
+        """Upload a file through a live `NotionClient` and return the file upload; its `id` goes in a `file` block."""
+        with self.open_write_client() as client:
+            return client.upload_file(filename, content, content_type)
+
 
 def as_source(source: NotionSource | NotionClient) -> NotionSource:
     """Return `source` as a `NotionSource`, wrapping an already-open `NotionClient` directly."""
