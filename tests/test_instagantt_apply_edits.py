@@ -20,6 +20,7 @@ from t6.instagantt.live import (
     Outcome,
     TargetScope,
     WatchedEffect,
+    WatchedKind,
     dump_apply_result,
     parse_apply_result,
 )
@@ -67,7 +68,7 @@ def edit(task: str, expected: tuple[str, str], proposed: tuple[str, str], downst
     return plans.edit(task, expected, proposed, downstream)
 
 
-def down(task: str, kind: str = "dependency", expected: tuple[str, str] | None = None) -> Downstream:
+def down(task: str, kind: WatchedKind = "dependency", expected: tuple[str, str] | None = None) -> Downstream:
     return plans.down(task, kind, expected)
 
 
