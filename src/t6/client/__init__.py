@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, TypeAdapter
 from t6.vfxprep_verbs import (VfxPrepActivityInput, VfxPrepCheckInput, VfxPrepExportInput, VfxPrepListInput, VfxPrepMarkInput, VfxPrepNestInput, VfxPrepPackageInput,
-                              VfxPrepPrepareInput, VfxPrepRecoveryInput, VfxPrepRenameInput)
+                              VfxPrepPrepareInput, VfxPrepReadInput, VfxPrepRecoveryInput, VfxPrepRenameInput)
 from t6.verbs import (
     Ambiguous, Done, NeedsPerson, Outcome, Preview, Refused,
     AbangRequestInput, AbangCancelInput, AbangAcceptInput,
@@ -757,3 +757,5 @@ class Client:
 
     def vfxprep_restore(self, inputs: VfxPrepRecoveryInput) -> Result:
         return self.call('vfxprep', 'restore', inputs)
+    def vfxprep_read(self, inputs: VfxPrepReadInput) -> Result:
+        return self.call('vfxprep', 'read', inputs)

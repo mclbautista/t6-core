@@ -182,6 +182,8 @@ the times from the Person's shift pattern. Booking verbs (`bay book`,
 
 **vfx_prep Package** (#785): the Package of kind `vfx_prep`, one open per Deliverable (a cut). `vfxprep prepare` (owner only) makes it from the Package Spec of that kind and snapshots the show profile into it; `vfxprep list|get|status|shots|activity` read it. Checklist item lines in the Spec may start `mise:`, `pipeline:` or `handoff:`.
 
+**vfxprep read** (#787): reads the graphics on the show profile's graphics track from a copy of the saved Premiere project file (the source of record), cross-checks them against the exported XML and the latest `premiere.probe` report, and writes `vfx_shots`. A source that disagrees stops that shot (named source and difference). A shot code found in the previous cut's Package keeps its `t6f_` (the row moves to the new Package); the diff lists added, removed, moved, retimed and text changed. Needs the `vfxprep_write` grant.
+
 **vfxprep_write grant** (#781): the one permission with a scope. An assistant editor writes a `vfx_prep` Package only with a grant for that Person and that Package, set by `person grant <person> vfxprep_write --package <id> --until <ISO time with offset>` and ended early by `person revoke ... --package <id>`. Both are owner-only (`admin`), preview then confirm. The grant ends at its time with no job; a write without a live grant is refused with rule `no_grant` (the owner needs none). Grant, revoke and expiry are Package activity entries (`vfxprep_grant`, `vfxprep_revoke`, `vfxprep_grant_expired`). It is not a row of `person_permissions`.
 
 ## Bay scans
