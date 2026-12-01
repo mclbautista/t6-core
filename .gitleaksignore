@@ -1,0 +1,2 @@
+# False positive: a vfxprep stable key (timeline|track|timecode) in a test fixture, not a secret (#828).
+188affaa4d3b89a357c186a5cf164e4e5b7f173a:tests/test_vfxprep_rules.py:generic-api-key:207

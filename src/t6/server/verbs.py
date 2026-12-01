@@ -26,6 +26,7 @@ from pydantic import ValidationError
 
 from t6.frameio.project_folders import LocalFrameioQueue, QueueFrameioWriter
 from t6.person import AUTO_ACTOR, BAY_SCANNER, PERMISSIONS, SERVICES, People
+from t6.resolve.agent_jobs import agent_host
 from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_reply
 from t6.server.app import Request, Response, WebhookApp
 from t6.server.queue import MAIN_QUEUE
@@ -48,7 +49,7 @@ class VerbAPI:
         import math
         if not math.isfinite(transcribe_rate) or transcribe_rate < 0:
             raise ValueError('Transcription rate must be finite and non-negative')
-        if any(not secret or not (identity.startswith('t6n_') or identity in SERVICES)
+        if any(not secret or not (identity.startswith('t6n_') or identity in SERVICES or agent_host(identity))
                for secret, identity in secrets.items()):
             raise ValueError('Each API secret must bind to a Person or named service')
         self.people, self.queue, self.secrets, self.open_notion = people, queue, dict(secrets), open_notion
@@ -204,7 +205,7 @@ class VerbAPI:
                                             'privacy_registry': privacy_status}
             auth = request.header('authorization')
             supplied = auth[7:] if auth.lower().startswith('bearer ') else ''
-            if supplied and any(hmac.compare_digest(secret, supplied) for secret in self.secrets):
+            if supplied and any(hmac.compare_digest(secret, supplied) for secret, identity in self.secrets.items() if agent_host(identity) is None):
                 report.update(self._data_gaps())  # page ids are for a caller that holds a secret
             return Response(200, report)
         auth = request.header('authorization')
@@ -214,6 +215,8 @@ class VerbAPI:
         if actor is None:
             return Response(401, {'error': 'unauthorized'})
         seen['identity'] = actor
+        if agent_host(actor) is not None and not path.startswith('/v1/resolve/agent/'):
+            return Response(403)  # a Resolve agent identity opens its own routes and nothing else
         if path.startswith('/v1/transcribe/'):
             return self._transcribe_route(path, request, actor)
         if path.startswith('/v1/resolve/'):
@@ -663,6 +666,8 @@ class VerbAPI:
         from t6.resolve.stamp_jobs import ClaimLost, Forbidden, Invalid, NotFound, ResolveStampJobs
         if request.method != 'POST':
             return Response(405)
+        if path.startswith('/v1/resolve/agent/'):
+            return self._agent_route(path.removeprefix('/v1/resolve/agent/'), request, actor)
         jobs = ResolveStampJobs(self.people.registry)
         try:
             body = json.loads(request.body)
@@ -692,6 +697,48 @@ class VerbAPI:
         except ClaimLost:
             return Response(409, {'error': 'claim lost'})
         except (Invalid, ValueError, KeyError, TypeError):
+            return Response(400, {'error': 'invalid request'})
+
+    def _agent_route(self, action: str, request: Request, actor: str) -> Response:
+        """The fleet Resolve agents' jobs (#786): claim, extend, check, report, fail. Only an `agent:<host>` identity is let in, and it
+        sees its own host's jobs only."""
+        from t6.resolve import agent_jobs as agent
+        if agent.agent_host(actor) is None:
+            return Response(403)
+        jobs = agent.ResolveAgentJobs(self.people.registry)
+        try:
+            body = json.loads(request.body)
+            if not isinstance(body, dict):
+                raise ValueError('Expected an object')
+            if action == 'claim':
+                claim = jobs.claim(actor)
+                job = None if claim is None else {'job_id': claim.job_id, 'kind': claim.kind, 'payload': dict(claim.payload), 'dedupe_key': claim.dedupe_key, 'token': claim.token, 'attempt': claim.attempt}
+                return Response(200, {'job': cast(JsonValue, job)})
+            if action not in ('extend', 'check', 'report', 'fail'):
+                return Response(404)
+            job_id = body.get('job_id')
+            if not isinstance(job_id, int):
+                return Response(400, {'error': 'job_id required'})
+            if action == 'extend':
+                jobs.extend(job_id, body.get('token'), actor)
+            elif action == 'check':
+                jobs.check(job_id, body.get('token'), body.get('state'), actor)
+            elif action == 'report':
+                jobs.report(job_id, body.get('token'), body.get('data'), actor)
+            else:
+                jobs.fail(job_id, body.get('token'), body.get('reason'), actor, body.get('data'))
+            return Response(200, {'accepted': True})
+        except agent.Forbidden:
+            return Response(403)
+        except agent.NotFound:
+            return Response(404)
+        except agent.ClaimLost:
+            return Response(409, {'error': 'claim lost'})
+        except agent.FingerprintMismatch as error:
+            return Response(409, {'error': 'fingerprint_mismatch', 'reason': str(error)})
+        except agent.Invalid as error:
+            return Response(400, {'error': 'invalid request', 'reason': str(error)})
+        except (ValueError, KeyError, TypeError):
             return Response(400, {'error': 'invalid request'})
 
     def _contact_page(self, person_id: str) -> str | None:

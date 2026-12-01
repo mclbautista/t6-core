@@ -466,6 +466,37 @@ _MIGRATIONS = (
     DROP TABLE drive_catalog_snapshots;
     ALTER TABLE drive_catalog_snapshots_new RENAME TO drive_catalog_snapshots;
     CREATE INDEX drive_catalog_snapshots_by_drive ON drive_catalog_snapshots (drive_id, captured_on)"""),
+    # vfxprep tables (#783): additive, so the previous release still opens the database.
+    (68, False, """CREATE TABLE vfx_shots (
+        id TEXT PRIMARY KEY, package_id TEXT NOT NULL REFERENCES packages(id), code TEXT NOT NULL,
+        category TEXT, task TEXT, record_in TEXT, record_out TEXT, marker_frame INTEGER, graphic_index INTEGER,
+        state TEXT NOT NULL, UNIQUE (package_id, code)
+    );
+    CREATE TABLE vfx_shot_code_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, shot_id TEXT NOT NULL REFERENCES vfx_shots(id),
+        code TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL
+    );
+    CREATE TABLE vfx_plates (
+        timeline_id TEXT PRIMARY KEY REFERENCES timelines(id), shot_id TEXT NOT NULL REFERENCES vfx_shots(id),
+        track_name TEXT NOT NULL, timeline_name TEXT NOT NULL, source_clips TEXT NOT NULL, ocf TEXT,
+        source_in TEXT, source_out TEXT, resolution TEXT, camera TEXT, stable_key TEXT NOT NULL
+    );
+    CREATE INDEX vfx_plates_by_shot ON vfx_plates (shot_id);
+    CREATE INDEX vfx_plates_by_key ON vfx_plates (stable_key)"""),
+    # Checklist items carry `kind`, `evidence` and `automated_by` (ADR 0011, t6-core #779). They live in the JSON of `packages.checklist`, so the
+    # column is unchanged and the previous release reads the file (it ignores the new keys). The Python step backfills items with no kind as `handoff`.
+    (69, False, "SELECT 1"),
+    # Write grants for vfxprep (#781).
+    (70, False, """CREATE TABLE vfxprep_grants (
+        person_id TEXT NOT NULL REFERENCES persons(id), package_id TEXT NOT NULL REFERENCES packages(id),
+        granted_by TEXT NOT NULL, granted_at REAL NOT NULL, expires_at REAL NOT NULL, revoked_at REAL,
+        expiry_logged INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (person_id, package_id)
+    )"""),
+    # The Google Sheet t6 made for a vfx_prep Package (#789). t6 writes only a sheet recorded here, never a show's own tracker.
+    (71, False, """CREATE TABLE vfxprep_sheets (
+        package_id TEXT PRIMARY KEY REFERENCES packages(id), spreadsheet_id TEXT NOT NULL, url TEXT NOT NULL,
+        created_by TEXT NOT NULL, created_at REAL NOT NULL, exported_at REAL
+    )"""),
 )
 
 
@@ -505,6 +536,15 @@ def _migrate(db: sqlite3.Connection) -> None:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER drive_shipment_facts_no_{operation.lower()} BEFORE {operation} ON drive_shipment_facts "
                                "BEGIN SELECT RAISE(ABORT, 'drive shipment facts are append-only'); END")
+            if version == 68:
+                for operation in ("UPDATE", "DELETE"):
+                    db.execute(f"CREATE TRIGGER vfx_shot_code_history_no_{operation.lower()} BEFORE {operation} ON vfx_shot_code_history "
+                               "BEGIN SELECT RAISE(ABORT, 'shot code history is append-only'); END")
+            if version == 69:
+                for package, checklist in db.execute("SELECT id, checklist FROM packages").fetchall():
+                    items = json.loads(checklist)
+                    if any("kind" not in item for item in items):
+                        db.execute("UPDATE packages SET checklist = ? WHERE id = ?", (json.dumps([{"kind": "handoff", "evidence": None, "automated_by": None, **item} for item in items]), package))
             if version == 63:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER crm_edit_history_no_{operation.lower()} BEFORE {operation} ON crm_edit_history "
@@ -827,6 +867,8 @@ class SqliteProjectRegistry:
         if limit is not None and limit < 1:
             raise ValueError("limit must be positive")
         with self._transaction() as db:
+            from t6.vfxprep_grant import expire_due
+            expire_due(db, self._clock(), project_id)  # a grant ends by the clock; its expiry is logged when the Package is read
             rows = db.execute(
                 "SELECT project_id, subject_id, at, actor, action, summary, audit_id FROM activity "
                 "WHERE project_id = ? AND (? IS NULL OR at >= ?) ORDER BY at DESC, id DESC LIMIT ?",

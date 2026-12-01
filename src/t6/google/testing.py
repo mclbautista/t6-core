@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -228,3 +228,59 @@ class FakeHttp:
         if key not in self._answers:
             return 404, b'{"error": {"code": 404, "message": "no recorded answer"}}'
         return self._answers[key]
+
+
+class FakeSheets:
+    """A fake of `t6.google.sheets.Sheets` for tests: Spreadsheets in memory, no network and no credential.
+
+    `create` mints `fake-sheet-N`; `foreign` stands for a show's own tracker (`add_foreign`), which t6 must never write."""
+
+    def __init__(self) -> None:
+        from t6.google.sheets import SheetsError
+        self._error = SheetsError
+        self.sheets: dict[str, dict[str, list[list[str]]]] = {}
+        self.titles: dict[str, str] = {}
+        self.shared: list[tuple[str, str, str]] = []
+        self.calls: list[tuple[str, str]] = []
+        self.foreign: set[str] = set()
+        self._failures = 0
+
+    def fail_next(self, count: int = 1) -> None:
+        self._failures = count
+
+    def add_foreign(self, spreadsheet: str, tab: str, rows: list[list[str]]) -> None:
+        self.foreign.add(spreadsheet)
+        self.sheets[spreadsheet] = {tab: [list(r) for r in rows]}
+
+    def _call(self, name: str, spreadsheet: str = '') -> None:
+        self.calls.append((name, spreadsheet))
+        if self._failures > 0:
+            self._failures -= 1
+            raise self._error('sheets unavailable')
+
+    def create(self, title: str, tabs: Sequence[str]) -> tuple[str, str]:
+        self._call('create')
+        spreadsheet = f'fake-sheet-{len(self.sheets) + 1}'
+        self.sheets[spreadsheet] = {tab: [] for tab in tabs}
+        self.titles[spreadsheet] = title
+        return spreadsheet, f'https://sheets.example.test/{spreadsheet}'
+
+    def replace_tab(self, spreadsheet: str, tab: str, rows: Sequence[Sequence[str]]) -> None:
+        self._call('replace_tab', spreadsheet)
+        if spreadsheet not in self.sheets:
+            raise self._error('no such spreadsheet')
+        self.sheets[spreadsheet][tab] = [list(row) for row in rows]
+
+    def read_tab(self, spreadsheet: str, tab: str) -> list[list[str]]:
+        self._call('read_tab', spreadsheet)
+        if spreadsheet not in self.sheets or tab not in self.sheets[spreadsheet]:
+            raise self._error('no such tab')
+        return [list(row) for row in self.sheets[spreadsheet][tab]]
+
+    def share(self, spreadsheet: str, email: str, role: str = 'writer') -> None:
+        self._call('share', spreadsheet)
+        self.shared.append((spreadsheet, email, role))
+
+    def edit(self, spreadsheet: str, tab: str, row: int, cells: list[str]) -> None:
+        """A person edits a row of a tab (row 0 is the header)."""
+        self.sheets[spreadsheet][tab][row] = cells

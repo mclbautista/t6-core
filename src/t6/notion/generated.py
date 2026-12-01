@@ -325,6 +325,21 @@ class PackageSpecsRow(NotionModel):
     blocking_items: str | None = notion("Blocking items", "rich_text", id="YIBX")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShowProfilesRow(NotionModel):
+    """Notion database Show Profiles."""
+
+    DATABASE: ClassVar[str] = "show_profiles"
+    name: str | None = notion("Name", "title", id="title")
+    version: str | None = notion("Version", "rich_text")
+    graphics_track: str | None = notion("Graphics track", "rich_text")
+    track_names: str | None = notion("Track names", "rich_text")
+    shot_code_pattern: str | None = notion("Shot-code pattern", "rich_text")
+    frame_rate: float | int | None = notion("Frame rate", "number")
+    naming_pattern: str | None = notion("Naming pattern", "rich_text")
+    category_rules: str | None = notion("Category rules", "rich_text")
+
+
 MODELS: dict[str, type[NotionModel]] = {
     "projects": ProjectsRow,
     "contacts": ContactsRow,
@@ -338,5 +353,6 @@ MODELS: dict[str, type[NotionModel]] = {
     "wiki": WikiRow,
     "meeting_notes": MeetingNotesRow,
     "package_specs": PackageSpecsRow,
+    "show_profiles": ShowProfilesRow,
 }
 """Every generated model, by snapshot database key."""

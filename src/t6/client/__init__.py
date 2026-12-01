@@ -13,6 +13,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, TypeAdapter
+from t6.vfxprep_verbs import (VfxPrepActivityInput, VfxPrepCheckInput, VfxPrepExportInput, VfxPrepListInput, VfxPrepMarkInput, VfxPrepNestInput, VfxPrepPackageInput,
+                              VfxPrepPrepareInput, VfxPrepReadInput, VfxPrepRecoveryInput, VfxPrepRenameInput)
 from t6.verbs import (
     Ambiguous, Done, NeedsPerson, Outcome, Preview, Refused,
     AbangRequestInput, AbangCancelInput, AbangAcceptInput,
@@ -158,6 +160,32 @@ class Client:
     def tap(self, payload: dict[str, Any], *, idempotency_key: str) -> dict[str, Any] | Unavailable:
         """Deliver a gateway tap with its retry key and configured Telegram identity."""
         return cast(dict[str, Any] | Unavailable, self._request('/tap', payload, idempotency_key=idempotency_key))
+
+    def _agent(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        """One call of a Resolve agent route. `APIError.status` is 409 for a lost claim or a fingerprint that does not match, 403 for an identity that is not `agent:<host>`."""
+        answer = self._request('/v1/resolve/agent/' + action, body)
+        if isinstance(answer, Unavailable):
+            raise APIError(answer.reason)
+        return cast(dict[str, Any], answer)
+
+    def agent_claim(self) -> dict[str, Any] | None:
+        """Claim this host's oldest job: `{job_id, kind, payload, dedupe_key, token, attempt}`, or None when there is none. Kinds: `resolve.plan`, `resolve.apply`, `premiere.probe`."""
+        return cast(dict[str, Any] | None, self._agent('claim', {})['job'])
+
+    def agent_extend(self, job_id: int, token: str) -> None:
+        self._agent('extend', {'job_id': job_id, 'token': token})
+
+    def agent_check(self, job_id: int, token: str, state: dict[str, Any]) -> None:
+        """Before an apply writes: send the re-read state. Raises `APIError` with status 409 when its fingerprint is not the plan's; the job has then ended refused."""
+        self._agent('check', {'job_id': job_id, 'token': token, 'state': state})
+
+    def agent_report(self, job_id: int, token: str, data: dict[str, Any]) -> None:
+        """Finish a job: plan `{resolve_version, state}`; apply `{resolve_version, restore_point: {drp, drt, otio}, validation: {ok}}`; probe `{premiere_version, structure, xml}`."""
+        self._agent('report', {'job_id': job_id, 'token': token, 'data': data})
+
+    def agent_fail(self, job_id: int, token: str, reason: str, data: dict[str, Any] | None = None) -> None:
+        """End a job for good with a reason; `data` may name the `resolve_version` and `restore_point` already recorded."""
+        self._agent('fail', {'job_id': job_id, 'token': token, 'reason': reason, **({'data': data} if data else {})})
 
     def admin_media_migrate(self, inputs: MediaMigrateInput) -> Result:
         return self.call('admin/media', 'migrate', inputs)
@@ -686,3 +714,48 @@ class Client:
 
     def departments(self, inputs: DepartmentsInput) -> Result:
         return self.call('departments', '', inputs)
+
+    # -- vfxprep (spec #771). One block, so a merge with another vfxprep ticket adds lines beside it. ---------------------------
+
+    def vfxprep_prepare(self, inputs: VfxPrepPrepareInput) -> Result:
+        return self.call('vfxprep', 'prepare', inputs)
+
+    def vfxprep_list(self, inputs: VfxPrepListInput) -> Result:
+        return self.call('vfxprep', 'list', inputs)
+
+    def vfxprep_get(self, inputs: VfxPrepPackageInput) -> Result:
+        return self.call('vfxprep', 'get', inputs)
+
+    def vfxprep_status(self, inputs: VfxPrepPackageInput) -> Result:
+        return self.call('vfxprep', 'status', inputs)
+
+    def vfxprep_shots(self, inputs: VfxPrepPackageInput) -> Result:
+        return self.call('vfxprep', 'shots', inputs)
+
+    def vfxprep_activity(self, inputs: VfxPrepActivityInput) -> Result:
+        return self.call('vfxprep', 'activity', inputs)
+
+    def vfxprep_export(self, inputs: VfxPrepExportInput) -> Result:
+        return self.call('vfxprep', 'export', inputs)
+
+    def vfxprep_sheet(self, inputs: VfxPrepPackageInput) -> Result:
+        return self.call('vfxprep', 'sheet', inputs)
+    def vfxprep_mark(self, inputs: VfxPrepMarkInput) -> Result:
+        return self.call('vfxprep', 'mark', inputs)
+
+    def vfxprep_nest(self, inputs: VfxPrepNestInput) -> Result:
+        return self.call('vfxprep', 'nest', inputs)
+
+    def vfxprep_rename(self, inputs: VfxPrepRenameInput) -> Result:
+        return self.call('vfxprep', 'rename', inputs)
+
+    def vfxprep_check(self, inputs: VfxPrepCheckInput) -> Result:
+        return self.call('vfxprep', 'check', inputs)
+
+    def vfxprep_undo(self, inputs: VfxPrepRecoveryInput) -> Result:
+        return self.call('vfxprep', 'undo', inputs)
+
+    def vfxprep_restore(self, inputs: VfxPrepRecoveryInput) -> Result:
+        return self.call('vfxprep', 'restore', inputs)
+    def vfxprep_read(self, inputs: VfxPrepReadInput) -> Result:
+        return self.call('vfxprep', 'read', inputs)

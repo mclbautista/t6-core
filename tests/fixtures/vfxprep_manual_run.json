@@ -1,0 +1,15 @@
+{
+  "about": "Sanitized rows from the 2026-11 manual VFX prep run. Show code SHW, no client or camera data. category is what the run's rules gave; expected_name is the per-shot timeline name.",
+  "rows": [
+    {"shot_id": "SHW_0360", "task": "VEINS", "category": "Body & creature", "colour": "Red", "track": "PL01", "expected_name": "SHW_0360_Body-creature_VEINS_PL01"},
+    {"shot_id": "SHW_0370", "task": "Squirting blood on the arM | Wire clean up", "category": "Body & creature", "colour": "Red", "matches": ["Body & creature", "Cleanup"], "track": "PL01", "expected_name": "SHW_0370_Body-creature_Squirting-blood-on-the-arM-Wire-clean-up_PL01"},
+    {"shot_id": "SHW_0381", "task": "ADD BLOOD SPLATTER", "category": "Body & creature", "colour": "Red", "track": "PL01", "expected_name": "SHW_0381_Body-creature_ADD-BLOOD-SPLATTER_PL01"},
+    {"shot_id": "SHW_0390", "task": "", "category": null, "colour": "Yellow", "track": "PL01", "expected_name": "SHW_0390_Untagged_PL01"},
+    {"shot_id": "SHW_0610", "task": "LEG Replacement", "category": "Replacement", "colour": "Blue", "track": "PL01", "expected_name": "SHW_0610_Replacement_LEG-Replacement_PL01"},
+    {"shot_id": "SHW_0610", "task": "LEG Replacement", "category": "Replacement", "colour": "Blue", "track": "EL01", "expected_name": "SHW_0610_Replacement_LEG-Replacement_EL01"},
+    {"shot_id": "SHW_0620", "task": "", "category": null, "colour": "Yellow", "track": "EL01", "expected_name": "SHW_0620_Untagged_EL01"},
+    {"shot_id": "SHW_0790", "task": "vfx: BG Replacement", "category": "Replacement", "colour": "Blue", "track": "PL01", "expected_name": "SHW_0790_Replacement_vfx-BG-Replacement_PL01"},
+    {"shot_id": "SHW_0810", "task": "VFX: Tracker marks clean up", "category": "Cleanup", "colour": "Green", "track": "PL01", "expected_name": "SHW_0810_Cleanup_VFX-Tracker-marks-clean-up_PL01"},
+    {"shot_id": "SHW_2260", "task": "stabilize camera", "category": "Stabilize", "colour": "Mint", "track": "PL01", "expected_name": "SHW_2260_Stabilize_stabilize-camera_PL01"}
+  ]
+}
