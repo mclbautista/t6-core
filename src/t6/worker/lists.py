@@ -4,8 +4,9 @@
 send has a key from the copy, an edit a key from the copy and the revision it shows, a reaction a key from the command.
 A gateway refusal of one item is left for the next tick and does not stop the others.
 
-Later tickets add their steps here or beside it: "Moved ↓" (#747),
-the closed notice (#744). Each one reads the same `list_copies` rows, and every text comes from `render_copy`.
+A closed list (#744) is edited once to "Closed · see Notion" by `_edit` (its revision went up when it closed) and unpinned by
+`_unpin`; its copies stay `live` so a reply to one still finds the list and is refused. Later tickets add their steps here or
+beside it: "Moved ↓" (#747). Each one reads the same `list_copies` rows, and every text comes from `render_copy`.
 """
 from __future__ import annotations
 
@@ -113,7 +114,7 @@ class ListCopies:
     def _pin(self) -> None:
         """Pin each posted copy once. A refusal from Telegram (no pin rights, message gone) is final: it is marked -1 and not tried again."""
         with self.registry._transaction() as db:
-            copies = db.execute("SELECT id, notify_ref FROM list_copies WHERE state = 'live' AND pinned = 0 AND message_id IS NOT NULL ORDER BY id").fetchall()
+            copies = db.execute("SELECT c.id, c.notify_ref FROM list_copies c JOIN packages p ON p.id = c.list_id WHERE c.state = 'live' AND c.pinned = 0 AND c.message_id IS NOT NULL AND p.state = 'open' ORDER BY c.id").fetchall()
         for copy, ref in copies:
             try:
                 self.gateway.pin(ref, f'list:pin:{copy}')
@@ -127,9 +128,10 @@ class ListCopies:
                 db.execute('UPDATE list_copies SET pinned = ? WHERE id = ?', (pinned, copy))
 
     def _unpin(self) -> None:
-        """Unpin a copy that is no longer synced."""
+        """Unpin a copy that is no longer synced, and every copy of a closed list."""
         with self.registry._transaction() as db:
-            copies = db.execute("SELECT id, notify_ref FROM list_copies WHERE state = 'unsynced' AND pinned = 1 ORDER BY id").fetchall()
+            copies = db.execute("SELECT c.id, c.notify_ref FROM list_copies c JOIN packages p ON p.id = c.list_id "
+                                "WHERE c.pinned = 1 AND (c.state = 'unsynced' OR p.state = 'closed') ORDER BY c.id").fetchall()
         for copy, ref in copies:
             try:
                 self.gateway.unpin(ref, f'list:unpin:{copy}')

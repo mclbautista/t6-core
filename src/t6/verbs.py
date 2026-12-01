@@ -26,7 +26,7 @@ from types import UnionType
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
 from t6.domain import Project, JobOrder, Deliverable, MeetingNote, Contact, Camera, ExternalRef, Machine, Ring
 from t6.bay_scan import BayScanReport
-from t6.list_models import ListAddInput, ListMakeInput, ListOutput, ListTickInput
+from t6.list_models import ListAddInput, ListCloseInput, ListCopyInput, ListMakeInput, ListOutput, ListOwnerInput, ListTickInput
 from t6.schedule.contract import ScheduleResult
 from t6.vocabulary import DRIVE_ROLES, DriveRole, MediaKind, MediaRole, PersonKind
 from t6.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
@@ -3661,6 +3661,14 @@ def _lists_write(inputs: BaseModel, verb: str) -> Outcome:
         return lists.make(values, actor=_actor.get(), idempotency_key=key)
     if verb == 'add':
         return lists.add(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'drop':
+        return lists.drop(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'owner':
+        return lists.owner(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'close':
+        return lists.close(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'copy':
+        return lists.copy(values, actor=_actor.get(), idempotency_key=key)
     return lists.tick(values, actor=_actor.get(), idempotency_key=key, ticked=verb == 'tick')
 
 
@@ -3681,11 +3689,31 @@ def list_untick(inputs: ListTickInput, open_notion: Callable[..., Any]) -> Outco
     return _lists_write(inputs, 'untick')
 
 
+def list_drop(inputs: ListTickInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'drop')
+
+
+def list_owner(inputs: ListOwnerInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'owner')
+
+
+def list_close(inputs: ListCloseInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'close')
+
+
+def list_copy(inputs: ListCopyInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'copy')
+
+
 VERBS = (
     Verb('list', 'make', 'Make an ad-hoc list on a Deliverable', (), ListMakeInput, ListOutput, 'person', 'A known Person makes it and owns it. The first line is the Deliverable code and the name; the lines under it are the items. A code that matches none or several Deliverables is Ambiguous.', list_make),
     Verb('list', 'add', 'Add items to an open list', (), ListAddInput, ListOutput, 'person', 'One item per line; bullets, numbers and checkboxes are stripped.', list_add),
     Verb('list', 'tick', 'Tick items of an open list', (), ListTickInput, ListOutput, 'person', 'Item numbers never change. Ticking a ticked item changes nothing.', list_tick),
     Verb('list', 'untick', 'Untick items of an open list', (), ListTickInput, ListOutput, 'person', 'Item numbers never change.', list_untick),
+    Verb('list', 'drop', 'Drop items of an open list: kept in history, no longer counted', (), ListTickInput, ListOutput, 'person', 'Owner only. Item numbers never change.', list_drop),
+    Verb('list', 'owner', 'Hand an open list to another Person', (), ListOwnerInput, ListOutput, 'person', 'Owner only. The new owner must be an active Person.', list_owner),
+    Verb('list', 'close', 'Close a list for good', (), ListCloseInput, ListOutput, 'person', 'Owner only. Final: every copy is edited to "Closed · see Notion" and unpinned. No reopen.', list_close),
+    Verb('list', 'copy', 'Make a new open list from the unticked items of a closed list', (), ListCopyInput, ListOutput, 'person', 'Owner only. The new list is linked back to the closed one.', list_copy),
     Verb('transcript', 'create', 'Create a Transcript', (), TranscriptCreateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm a transcription job.', api_read),
     Verb('transcript', 'speakers', 'Name Transcript speakers', (), TranscriptSpeakersInput, TranscriptCreateOutput, 'staff', 'Preview and confirm speaker names.', api_read),
     Verb('transcript', 'translate', 'Translate a Transcript', (), TranscriptTranslateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm translation.', api_read),

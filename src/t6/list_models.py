@@ -8,7 +8,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 __all__ = [
-    "ListAddInput", "ListMakeInput", "ListOutput", "ListTickInput",
+    "ListAddInput", "ListCloseInput", "ListCopyInput", "ListMakeInput", "ListOutput", "ListOwnerInput", "ListTickInput",
 ]
 
 
@@ -35,6 +35,31 @@ class ListTickInput(BaseModel):
     list_id: str
     numbers: list[int]
     chat: int | None = None
+    message: int | None = None
+    idempotency_key: str | None = None
+
+
+class ListOwnerInput(BaseModel):
+    list_id: str
+    owner: str
+    """The Person (t6n_ ID) who becomes the owner."""
+    chat: int | None = None
+    message: int | None = None
+    idempotency_key: str | None = None
+
+
+class ListCloseInput(BaseModel):
+    list_id: str
+    chat: int | None = None
+    message: int | None = None
+    idempotency_key: str | None = None
+
+
+class ListCopyInput(BaseModel):
+    list_id: str
+    """A closed list. The new list gets its unticked items."""
+    chat: int | None = None
+    topic: int | None = None
     message: int | None = None
     idempotency_key: str | None = None
 
