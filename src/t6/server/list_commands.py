@@ -51,6 +51,8 @@ _USAGE = {
     'copy': 'Usage: reply /copy to a closed list',
     'up': 'Usage: reply /up to a list',
     'tl': 'Usage: reply /tl to a list',
+    'tlsync': 'Usage: reply /tlsync to a list',
+    'tloff': 'Usage: reply /tloff to a list',
 }
 
 
@@ -127,6 +129,9 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
         started = Lists(registry).start_tl(actor=person[0], chat=chat, topic=topic if type(topic) is int else None, list_id=list_id, key=key,
                                            message=context['message'])
         return refuse(f'/tl: {started.reason}') if isinstance(started, Refused) else Response(200, {'outcome': 'accepted'})
+    if command in ('tlsync', 'tloff'):
+        route = api.routes['/v1/list/sync' if command == 'tlsync' else '/v1/list/detach']
+        return _answer(api._dispatch(route, {**context, 'list_id': list_id, 'topic': topic if type(topic) is int else None}, person[0]), refuse, command)
     numbers = parse_numbers(text)
     if numbers is None:
         return refuse(_USAGE[command])

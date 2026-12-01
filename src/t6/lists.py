@@ -21,7 +21,7 @@ from collections.abc import Callable
 from typing import Any
 
 from t6.domain.list_index import ListRow, day_start
-from t6.domain.list_rules import ListItemView, ListView, MarkerOrigin, ParsedItem, marker_item, parse_items, parse_make, split_code
+from t6.domain.list_rules import ListItemView, ListView, MarkerOrigin, ParsedItem, marker_item, match_markers, parse_items, parse_make, split_code
 from t6.ids import EntityKind, T6Id
 from t6.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Ambiguous, Done, Outcome, Refused
@@ -95,6 +95,15 @@ class Lists:
     def import_markers(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
         """`list import`: the markers of one color of the timeline a `/tl` read (`read`) came back with become items."""
         return self._run('import', values, actor, idempotency_key, lambda db, now, key: self._import(db, now, actor, values))
+
+    def sync(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
+        """`list sync` (`/tlsync`): queue a read of every Timeline attached to the list. The items change when the Resolve worker has
+        answered (`finish_sync`), not here."""
+        return self._run('sync', values, actor, idempotency_key, lambda db, now, key: self._sync_start(db, actor, values, key))
+
+    def detach(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
+        """`list detach` (`/tloff`): the Timelines stop being synced and every item stays."""
+        return self._run('detach', values, actor, idempotency_key, lambda db, now, key: self._detach(db, now, actor, values, key))
 
     def _run(self, verb: str, values: dict[str, Any], actor: str, idempotency_key: str | None, apply: _Apply) -> Outcome:
         if idempotency_key is not None and not idempotency_key.strip():
@@ -320,7 +329,7 @@ class Lists:
         if isinstance(found, Refused):
             return found
         old = values['list_id']
-        items = db.execute('SELECT text, source, timecode FROM list_items WHERE list_id = ? AND ticked_at IS NULL AND dropped_at IS NULL ORDER BY number', (old,)).fetchall()
+        items = db.execute('SELECT text, source, timecode FROM list_items WHERE list_id = ? AND ticked_at IS NULL AND dropped_at IS NULL AND marker_removed_at IS NULL ORDER BY number', (old,)).fetchall()
         if not items:
             return Refused(rule='items', reason='Nothing to copy: every item is ticked or dropped')
         name = db.execute('SELECT name FROM lists WHERE package_id = ?', (old,)).fetchone()[0]
@@ -351,7 +360,7 @@ class Lists:
         if not chosen:
             return Refused(rule='color', reason=f'The timeline has no {color} markers')
         # A marker that is already an item (same timeline, name and frame) is not added twice; a dropped item is gone, so it can come back.
-        have = {(row[0], row[1], row[2]) for row in db.execute('SELECT source_timeline, marker_name, marker_frame FROM list_items WHERE list_id = ? AND source_timeline IS NOT NULL AND dropped_at IS NULL', (values['list_id'],))}
+        have = {(row[0], row[1], row[2]) for row in db.execute('SELECT source_timeline, marker_name, marker_frame FROM list_items WHERE list_id = ? AND source_timeline IS NOT NULL AND dropped_at IS NULL AND timeline_detached_at IS NULL', (values['list_id'],))}
         new = [marker for marker in chosen if (read[2], marker['name'], marker['frame']) not in have]
         items = [marker_item(MarkerOrigin(read[2], m['frame'], m['color'], m['name'], m['note'], m['duration'], m['timecode'] or None)) for m in new]
         added = self._insert_items(db, values['list_id'], items, actor, now)
@@ -360,6 +369,130 @@ class Lists:
         db.execute("UPDATE list_tl_reads SET state = 'imported', summary = ? WHERE id = ?", (summary, values['read']))
         revision = self._bump(db, values['list_id']) if added else int(db.execute('SELECT revision FROM packages WHERE id = ?', (values['list_id'],)).fetchone()[0])
         return {'list_id': values['list_id'], 'revision': revision, 'changed': added, 'deliverable_id': found[0]}
+
+    # `/tlsync` and `/tloff` (#752). A Timeline is attached to a list while some item has its stamp in `source_timeline` and has not
+    # been detached. A sync reads again on demand only; it matches by marker name, then frame, never by the item text.
+
+    _ATTACHED = 'list_id = ? AND source_timeline IS NOT NULL AND timeline_detached_at IS NULL'
+
+    def _attached(self, db: Any, list_id: str) -> list[str]:
+        return [row[0] for row in db.execute(f'SELECT DISTINCT source_timeline FROM list_items WHERE {self._ATTACHED} ORDER BY source_timeline', (list_id,))]
+
+    def _sync_start(self, db: Any, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
+        from t6.resolve.stamp_jobs import ResolveStampJobs
+        found = self._open_list(db, values['list_id'])
+        if isinstance(found, Refused):
+            return found
+        stamps = self._attached(db, values['list_id'])
+        if not stamps:
+            return Refused(rule='timeline', reason='This list has no Timeline attached. Reply /tl to it to import one.')
+        project = db.execute('SELECT project_id FROM deliverables WHERE id = ?', (found[0],)).fetchone()[0]
+        sync = 'ls' + hashlib.sha256(key.encode()).hexdigest()[:12]
+        jobs: dict[str, int | None] = {}
+        labels: dict[str, str] = {}
+        for stamp in stamps:
+            row = db.execute("SELECT t.label, m.ref FROM timelines t LEFT JOIN media_locations m ON m.id = t.resolve_media_id AND m.active = 1 "
+                             "WHERE t.id = ? AND t.stamp_state = 'stamped'", (stamp,)).fetchone()
+            labels[stamp] = str(row[0]) if row else stamp
+            jobs[stamp] = ResolveStampJobs(self.registry).enqueue_markers(db, project=project, resolve_project=row[1], stamp=stamp, read=sync) if row and row[1] else None
+        if all(job is None for job in jobs.values()):
+            return Refused(rule='timeline', reason='The attached Timeline is not stamped any more, so it cannot be read.')
+        chat = values.get('chat') if type(values.get('chat')) is int else None
+        db.execute("INSERT INTO list_tl_syncs (id, list_id, actor, chat_id, topic_id, state, jobs, labels) VALUES (?, ?, ?, ?, ?, 'reading', ?, ?)",
+                   (sync, values['list_id'], actor, chat, values.get('topic') if type(values.get('topic')) is int else None, json.dumps(jobs), json.dumps(labels)))
+        self._ack(db, key, values)
+        revision = int(db.execute('SELECT revision FROM packages WHERE id = ?', (values['list_id'],)).fetchone()[0])
+        return {'list_id': values['list_id'], 'revision': revision, 'changed': [], 'deliverable_id': found[0]}
+
+    def _detach(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
+        found = self._open_list(db, values['list_id'])
+        if isinstance(found, Refused):
+            return found
+        stamps = self._attached(db, values['list_id'])
+        if not stamps:
+            return Refused(rule='timeline', reason='This list has no Timeline attached.')
+        db.execute(f'UPDATE list_items SET timeline_detached_at = ? WHERE {self._ATTACHED}', (now, values['list_id']))
+        self._history(db, values['list_id'], 'detach', actor, now, None, 'timeline ' + ', '.join(stamps))
+        self._ack(db, key, values)
+        return {'list_id': values['list_id'], 'revision': self._bump(db, values['list_id']), 'changed': [], 'deliverable_id': found[0]}
+
+    def finish_sync(self, sync: str, reads: dict[str, list[dict[str, Any]] | str]) -> None:
+        """Apply the answers of the Resolve worker to the list a `/tlsync` was made for, once. `reads` has, per Timeline stamp, its
+        markers as read now, or the reason it could not be read. The change is written as the Person who typed `/tlsync`. A list that was
+        closed meanwhile is left as it is."""
+        with self.registry._transaction() as db:
+            row = db.execute("SELECT list_id, actor, chat_id, labels FROM list_tl_syncs WHERE id = ? AND state = 'reading'", (sync,)).fetchone()
+            if row is None:
+                return
+            list_id, actor, chat, labels = row[0], row[1], row[2], json.loads(row[3])
+            now = self.registry._clock()
+            lines: list[str] = []
+            touched = False
+            if isinstance(self._open_list(db, list_id), Refused):
+                lines.append('This list is closed, so nothing changed.')
+            else:
+                for stamp, read in reads.items():
+                    label = labels.get(stamp, stamp)
+                    if isinstance(read, str):
+                        lines.append(f'Could not read {label}: {read}')
+                        continue
+                    added, removed, moved, back = self._sync_one(db, list_id, stamp, read, actor, now)
+                    counts = [f'{len(numbers)} {word}' for numbers, word in ((added, 'added'), (removed, 'removed'), (moved, 'changed'), (back, 'back')) if numbers]
+                    lines.append(f"Synced {label}: {', '.join(counts)}." if counts else f'{label} is up to date.')
+                    touched = touched or bool(counts)
+                if any(not isinstance(read, str) for read in reads.values()):
+                    self._history(db, list_id, 'sync', actor, now, None, ' '.join(lines))
+                if touched:
+                    self._bump(db, list_id)
+            db.execute('UPDATE list_tl_syncs SET state = ?, summary = ? WHERE id = ?', ('applied' if chat is not None else 'closed', '\n'.join(lines), sync))
+
+    def _sync_one(self, db: Any, list_id: str, stamp: str, markers: list[dict[str, Any]], actor: str, now: float) -> tuple[list[int], list[int], list[int], list[int]]:
+        """Match one Timeline's items to its markers as read now. Returns the item numbers added, removed (struck through), changed
+        (moved or renamed) and brought back (a struck item whose marker is on the timeline again). A dropped item takes its marker
+        and is left alone, so a sync never brings a dropped item back. A new marker is added only in a color the Timeline already
+        has on the list."""
+        rows = db.execute('SELECT number, text, marker_frame, marker_color, marker_name, marker_note, marker_duration, timecode, marker_removed_at, dropped_at '
+                          'FROM list_items WHERE list_id = ? AND source_timeline = ? AND timeline_detached_at IS NULL ORDER BY number', (list_id, stamp)).fetchall()
+        if not rows:
+            return [], [], [], []
+        by_number = {row[0]: row for row in rows}
+        pairs = match_markers([(row[0], row[4] or '', row[2], row[8] is not None) for row in rows], [(m['name'], m['frame']) for m in markers])
+        colors = {str(row[3]).casefold() for row in rows}
+        removed, moved, back = [], [], []
+        for number, (_, text, frame, color, name, note, duration, timecode, removed_at, dropped_at) in by_number.items():
+            if number not in pairs:
+                if removed_at is None and dropped_at is None:
+                    db.execute('UPDATE list_items SET marker_removed_at = ? WHERE list_id = ? AND number = ?', (now, list_id, number))
+                    self._history(db, list_id, 'marker_removed', actor, now, number)
+                    removed.append(number)
+                continue
+            marker = markers[pairs[number]]
+            if dropped_at is not None:
+                continue
+            if removed_at is not None:
+                db.execute('UPDATE list_items SET marker_removed_at = NULL WHERE list_id = ? AND number = ?', (list_id, number))
+                self._history(db, list_id, 'marker_back', actor, now, number)
+                back.append(number)
+            origin = MarkerOrigin(stamp, marker['frame'], marker['color'], marker['name'], marker['note'], marker['duration'], marker['timecode'] or None)
+            if (origin.frame, origin.color, origin.name, origin.note, origin.duration, origin.timecode) == (frame, color, name or '', note or '', duration, timecode):
+                continue
+            # The line is rewritten only while it is still the one the import made; a text someone changed is theirs.
+            was = marker_item(MarkerOrigin(stamp, frame, color, name or '', note or '', duration or 0, timecode)).text
+            shown = marker_item(origin).text if text == was else text
+            db.execute('UPDATE list_items SET text = ?, timecode = ?, marker_frame = ?, marker_color = ?, marker_name = ?, marker_note = ?, marker_duration = ? '
+                       'WHERE list_id = ? AND number = ?', (shown, origin.timecode, origin.frame, origin.color, origin.name, origin.note, origin.duration, list_id, number))
+            if origin.frame != frame:
+                self._history(db, list_id, 'marker_moved', actor, now, number, f'{timecode or f"frame {frame}"} → {origin.timecode or f"frame {origin.frame}"}')
+            if origin.name != (name or ''):
+                self._history(db, list_id, 'marker_renamed', actor, now, number, f'{name or ""} → {origin.name}')
+            if origin.frame != frame or origin.name != (name or ''):
+                moved.append(number)
+            elif shown != text:
+                self._bump(db, list_id)  # a note or color read again, shown in the line: no history row, but every copy must be edited
+        taken = set(pairs.values())
+        fresh = [marker_item(MarkerOrigin(stamp, m['frame'], m['color'], m['name'], m['note'], m['duration'], m['timecode'] or None))
+                 for index, m in enumerate(markers) if index not in taken and m['color'].casefold() in colors]
+        return self._insert_items(db, list_id, fresh, actor, now), removed, moved, back
 
     # `/tl`: pick a stamped Timeline of the Project, read its markers (a Resolve worker job that only reads), pick a color.
 
@@ -415,18 +548,18 @@ class Lists:
         row = db.execute("SELECT l.name, d.code, p.state, p.revision FROM packages p JOIN lists l ON l.package_id = p.id JOIN deliverables d ON d.id = p.deliverable_id WHERE p.id = ? AND p.kind = 'list'", (list_id,)).fetchone()
         if row is None:
             return None
-        items = tuple(ListItemView(number, text, ticked_at is not None, dropped_at is not None)
-                      for number, text, ticked_at, dropped_at in db.execute('SELECT number, text, ticked_at, dropped_at FROM list_items WHERE list_id = ? ORDER BY number', (list_id,)))
+        items = tuple(ListItemView(number, text, ticked_at is not None, dropped_at is not None, removed=removed_at is not None)
+                      for number, text, ticked_at, dropped_at, removed_at in db.execute('SELECT number, text, ticked_at, dropped_at, marker_removed_at FROM list_items WHERE list_id = ? ORDER BY number', (list_id,)))
         return ListView(row[1], row[0], items, closed=row[2] == 'closed'), int(row[3])
 
     def item(self, list_id: str, number: int) -> dict[str, Any] | None:
         """One item as the panel shows it: the list's code, name and state, the item's text and whether it is ticked or dropped. None when there is no such item."""
         with self.registry._transaction() as db:
-            row = db.execute("SELECT d.code, l.name, p.state, i.text, i.ticked_at, i.dropped_at FROM list_items i JOIN packages p ON p.id = i.list_id JOIN lists l ON l.package_id = p.id "
+            row = db.execute("SELECT d.code, l.name, p.state, i.text, i.ticked_at, i.dropped_at, i.marker_removed_at FROM list_items i JOIN packages p ON p.id = i.list_id JOIN lists l ON l.package_id = p.id "
                              "JOIN deliverables d ON d.id = p.deliverable_id WHERE i.list_id = ? AND i.number = ?", (list_id, number)).fetchone()
         if row is None:
             return None
-        return {'code': row[0], 'name': row[1], 'closed': row[2] == 'closed', 'number': number, 'text': row[3], 'ticked': row[4] is not None, 'dropped': row[5] is not None}
+        return {'code': row[0], 'name': row[1], 'closed': row[2] == 'closed', 'number': number, 'text': row[3], 'ticked': row[4] is not None, 'dropped': row[5] is not None, 'removed': row[6] is not None}
 
     def index_rows(self, now: float, *, projects: list[str] | None = None, person: str | None = None) -> list[ListRow]:
         """Every open list of `projects`, or every open list `person` owns or ticked an item in, as the `/lists` index shows it."""
@@ -441,8 +574,8 @@ class Lists:
         with self.registry._transaction() as db:
             rows = db.execute(
                 "SELECT p.id, d.code, d.episode, l.name, l.opened_at, "
-                "(SELECT COUNT(*) FROM list_items i WHERE i.list_id = p.id AND i.dropped_at IS NULL AND i.ticked_at IS NOT NULL), "
-                "(SELECT COUNT(*) FROM list_items i WHERE i.list_id = p.id AND i.dropped_at IS NULL), "
+                "(SELECT COUNT(*) FROM list_items i WHERE i.list_id = p.id AND i.dropped_at IS NULL AND i.marker_removed_at IS NULL AND i.ticked_at IS NOT NULL), "
+                "(SELECT COUNT(*) FROM list_items i WHERE i.list_id = p.id AND i.dropped_at IS NULL AND i.marker_removed_at IS NULL), "
                 "(SELECT MAX(h.at) FROM list_history h WHERE h.list_id = p.id), "
                 "(SELECT COUNT(*) FROM list_history h WHERE h.list_id = p.id AND h.action = 'tick' AND h.at >= ?), "
                 "(SELECT COUNT(*) FROM list_history h WHERE h.list_id = p.id AND h.action = 'untick' AND h.at >= ?), "

@@ -8,7 +8,7 @@ to this module and never to a caller.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from html import escape, unescape
 
@@ -26,6 +26,7 @@ __all__ = [
     "item_text",
     "is_done",
     "marker_item",
+    "match_markers",
     "parse_items",
     "parse_make",
     "parse_numbers",
@@ -93,6 +94,8 @@ class ListItemView:
     dropped: bool = False
     link: str | None = None
     """The panel link of this item (`t6.domain.panel_links.panel_url`), or None when the panel is off. Set by the caller; the renderer only shows it."""
+    removed: bool = False
+    """The marker this item came from is gone from the timeline (`/tlsync`, #752): shown struck through, kept with its tick."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,8 +162,8 @@ def parse_numbers(text: str) -> list[int] | None:
 
 
 def progress(view: ListView) -> tuple[int, int]:
-    """Ticked and counted items. A dropped item is not counted."""
-    live = [item for item in view.items if not item.dropped]
+    """Ticked and counted items. A dropped item and an item whose marker was removed are not counted: neither is work to do."""
+    live = [item for item in view.items if not item.dropped and not item.removed]
     return sum(item.ticked for item in live), len(live)
 
 
@@ -188,6 +191,8 @@ def render_moved(view: ListView, url: str | None) -> str:
 def item_text(item: ListItemView) -> str:
     """The HTML of one item's text: a link to the panel when the item has one."""
     text = escape(item.text, quote=False)
+    if item.removed:
+        text = f"<s>{text}</s>"
     return f'<a href="{escape(item.link)}">{text}</a>' if item.link else text
 
 
@@ -217,8 +222,8 @@ def render_copy(view: ListView, limit: int = DEFAULT_LIMIT) -> str:
     full = build([line(item) for item in live])
     if visible_length(full) <= limit:
         return full
-    done = [item for item in live if item.ticked]
-    open_items = [item for item in live if not item.ticked]
+    done = [item for item in live if item.ticked and not item.removed]
+    open_items = [item for item in live if not (item.ticked and not item.removed)]
     fold = [f"{len(done)} done, see /history"] if done else []
     folded = build(fold + [line(item) for item in open_items])
     if visible_length(folded) <= limit:
@@ -232,6 +237,38 @@ def render_copy(view: ListView, limit: int = DEFAULT_LIMIT) -> str:
         shown.append(line(item))
     hidden = len(open_items) - len(shown)
     return build(fold + shown + ([f"+{hidden} more"] if hidden else []))
+
+
+def match_markers(items: Sequence[tuple[int, str, int, bool]], markers: Sequence[tuple[str, int]]) -> dict[int, int]:
+    """Pair the items of one timeline with the markers read from it again (`/tlsync`, #752). `items` are `(number, marker name,
+    marker frame, removed)` as they were read last; `markers` are `(name, frame)` as read now. Returns item number -> index in
+    `markers`; an item with no pair is not in the result, a marker nobody took is new.
+
+    Order of trust: the same name and frame; then the same non-empty name (a moved marker: the nearest frame wins when a name is
+    shared); then the same frame (a renamed marker). Items still on the timeline are paired before removed ones, so a marker that
+    comes back goes to its struck item only when no live item wants it. Never matches on the item text."""
+    order = sorted(items, key=lambda item: (item[3], item[0]))
+    free = set(range(len(markers)))
+    pairs: dict[int, int] = {}
+
+    def take(number: int, index: int) -> None:
+        pairs[number] = index
+        free.discard(index)
+
+    exact = {marker: index for index, marker in enumerate(markers)}
+    for number, name, frame, _ in order:
+        index = exact.get((name, frame))
+        if index in free:
+            take(number, index)
+    for number, name, frame, _ in order:
+        same = [index for index in free if markers[index][0] == name]
+        if number not in pairs and name.strip() and same:
+            take(number, min(same, key=lambda index: (abs(markers[index][1] - frame), index)))
+    for number, _, frame, _ in order:
+        same = [index for index in sorted(free) if markers[index][1] == frame]
+        if number not in pairs and same:
+            take(number, same[0])
+    return pairs
 
 
 def marker_item(origin: MarkerOrigin) -> ParsedItem:

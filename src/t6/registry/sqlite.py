@@ -527,6 +527,14 @@ _MIGRATIONS = (
         created_at REAL NOT NULL, expires_at REAL NOT NULL, replaced_at REAL
     );
     CREATE INDEX list_tokens_by_copy ON list_tokens (copy_id, revision)"""),
+    # `/tlsync` and `/tloff` (#752, spec #739): a removed marker is struck through (`marker_removed_at`), a detached item is no longer synced
+    # (`timeline_detached_at`), and one row per `/tlsync` says which Resolve reads it waits for. 
+    (76, False, """ALTER TABLE list_items ADD COLUMN marker_removed_at REAL;
+    ALTER TABLE list_items ADD COLUMN timeline_detached_at REAL;
+    CREATE TABLE list_tl_syncs (
+        id TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES packages(id), actor TEXT NOT NULL, chat_id INTEGER, topic_id INTEGER,
+        state TEXT NOT NULL, jobs TEXT NOT NULL, labels TEXT NOT NULL, summary TEXT, notify_ref INTEGER
+    )"""),
 )
 
 
