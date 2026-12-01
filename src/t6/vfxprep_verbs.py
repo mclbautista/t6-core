@@ -256,7 +256,6 @@ def vfxprep_prepare(inputs: VfxPrepPrepareInput, open_notion: Callable[..., Any]
     from t6.notion.show_profiles import ShowProfileReader
     from t6.verbs import Refused, _actor, _notion_source, _verb_notion_source
     from t6.vfxprep_rules.profile import ProfileError
-    import os
     store = _store()
     try:
         token = os.environ.get(TOKEN_VARIABLE)
@@ -465,7 +464,6 @@ class VfxPrepReadOutput(BaseModel):
 
 
 def vfxprep_read(inputs: VfxPrepReadInput, open_notion: Callable[..., Any]) -> 'Outcome':
-    import os
     from t6.verbs import Refused, _actor, _people
     from t6.vfxprep_read import VfxprepRead
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):

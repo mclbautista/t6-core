@@ -9,6 +9,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from t6.registry.sqlite import _audit
+
 PERMISSION = 'vfxprep_write'
 """Not a row of `person_permissions`: it has a scope and an expiry, so it lives in `vfxprep_grants`."""
 EXPIRY_ACTOR = 'system'
@@ -34,7 +36,6 @@ def is_live(db: Any, person: str, package: str, now: float) -> bool:
 
 def expire_due(db: Any, now: float, package: str | None = None) -> None:
     """Write the expiry of every ended-by-time grant not yet logged, at its own expiry time."""
-    from t6.registry.sqlite import _audit
     rows = db.execute('SELECT person_id, package_id, expires_at FROM vfxprep_grants '
                       'WHERE revoked_at IS NULL AND expiry_logged = 0 AND expires_at <= ? AND (? IS NULL OR package_id = ?) ORDER BY expires_at',
                       (now, package, package)).fetchall()
@@ -45,7 +46,6 @@ def expire_due(db: Any, now: float, package: str | None = None) -> None:
 
 
 def grant(db: Any, person: str, package: str, until: float, actor: str, now: float) -> dict[str, Any]:
-    from t6.registry.sqlite import _audit
     expire_due(db, now, package)
     before = db.execute('SELECT expires_at FROM vfxprep_grants WHERE person_id = ? AND package_id = ? AND revoked_at IS NULL AND expires_at > ?',
                         (person, package, now)).fetchone()
@@ -60,7 +60,6 @@ def grant(db: Any, person: str, package: str, until: float, actor: str, now: flo
 
 def revoke(db: Any, person: str, package: str, actor: str, now: float) -> bool:
     """End a live grant now. False when there is none."""
-    from t6.registry.sqlite import _audit
     expire_due(db, now, package)
     if not is_live(db, person, package, now):
         return False
