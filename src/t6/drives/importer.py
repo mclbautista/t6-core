@@ -349,7 +349,7 @@ def _import_drive_rows(
     unresolved: set[tuple[str, int]] = set()
     imported = 0
     for row in rows:
-        if row.text(_SERIAL_COLUMN) == "TOTAL" and row.text("QUANTITY"):
+        if _summary_row(row):
             review.append(row.review("summary row", row.evidence()))
             continue
         serial, label = _serial(row), row.text(_LABEL)
@@ -403,6 +403,8 @@ def _reload_drive_rows(rows: list[_Row], store: DriveStore, logged_by: Ref, revi
     imported = 0
     timeline: dict[str, list[CustodyEvent]] = pending if pending is not None else defaultdict(list)
     for row in rows:
+        if _summary_row(row):
+            continue  # a totals line, not a physical Drive
         problems: list[str] = []
         try:
             drive, assignment, events = _per_project_facts(row, None, logged_by, problems)
@@ -439,6 +441,11 @@ def _reload_drive_rows(rows: list[_Row], store: DriveStore, logged_by: Ref, revi
 
 def _unreadable(row: _Row, problems: list[str]) -> ReviewItem:
     return row.review("unreadable", f"{'; '.join(problems)}\n{row.evidence()}")
+
+
+def _summary_row(row: _Row) -> bool:
+    """A totals line: "TOTAL" in the serial cell, with or without a quantity beside it."""
+    return (row.text(_SERIAL_COLUMN) or "").strip().upper() == "TOTAL"
 
 
 def _serial(row: _Row) -> str | None:
@@ -743,7 +750,7 @@ def reload_tracker_inventory(source: SheetSource, store: DriveStore, logged_by: 
     read = 0
     for row in rows:
         serial = _serial(row)
-        if not serial:
+        if not serial or _summary_row(row):
             continue  # group headings and totals do not identify physical Drives
         read += 1
         held = store.find_by_serial(serial)
