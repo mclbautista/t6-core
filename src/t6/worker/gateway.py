@@ -84,3 +84,16 @@ class GatewayClient:
         """Put one emoji reaction on a message (Telegram's id), for example 👍 on a command. `POST /react` of the gateway."""
         body = {'chat': chat, 'message_id': message_id, 'emoji': emoji, 'idempotency_key': key}
         return int(self._call('POST', '/react', body)['message_ref'])
+
+    def pin(self, message_ref: int, key: str) -> int:
+        """Pin a message the gateway sent (its `/notify` reference) in its chat. `POST /pin`; the gateway reports a Telegram refusal as 4xx with the reason."""
+        return int(self._call('POST', '/pin', {'message_ref': message_ref, 'idempotency_key': key}).get('message_ref', message_ref))
+
+    def unpin(self, message_ref: int, key: str) -> int:
+        """Unpin a message the gateway sent. `POST /unpin`, same shape as `pin`."""
+        return int(self._call('POST', '/unpin', {'message_ref': message_ref, 'idempotency_key': key}).get('message_ref', message_ref))
+
+    def delete(self, message_ref: int, after_seconds: int, key: str) -> int:
+        """Delete a message the gateway sent after a delay (0 is at once); the gateway keeps the schedule over a restart. `POST /delete`."""
+        body = {'message_ref': message_ref, 'after_seconds': after_seconds, 'idempotency_key': key}
+        return int(self._call('POST', '/delete', body).get('message_ref', message_ref))

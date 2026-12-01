@@ -4,18 +4,27 @@
 send has a key from the copy, an edit a key from the copy and the revision it shows, a reaction a key from the command.
 A gateway refusal of one item is left for the next tick and does not stop the others.
 
-Later tickets add their steps here or beside it: the copies in every linked chat, pin and unpin (#743), "Moved ↓" (#747),
+Later tickets add their steps here or beside it: "Moved ↓" (#747),
 the closed notice (#744). Each one reads the same `list_copies` rows, and every text comes from `render_copy`.
 """
 from __future__ import annotations
 
 import json
+from html import escape
 
-from t6.domain.list_rules import render_copy
+from t6.domain.list_rules import FOOTER, render_copy
 from t6.lists import Lists
 from t6.registry.sqlite import SqliteProjectRegistry
 from t6.worker.gateway import GatewayClient, GatewayRejected
 from t6.worker.linked_chats import LinkedChats
+
+
+UNSYNCED = 'No longer synced: this chat is no longer linked to the Project.'
+
+
+def _final(refused: GatewayRejected) -> bool:
+    """A Telegram or gateway refusal that trying again will not change (a 4xx, other than the gateway asking us to slow down)."""
+    return 400 <= refused.status < 500 and refused.status != 429
 
 
 class ListCopies:
@@ -24,7 +33,7 @@ class ListCopies:
         self.lists = Lists(registry)
 
     def tick(self) -> None:
-        for step in (self._drafts, self._post, self._message_ids, self._edit, self._acks):
+        for step in (self._drafts, self._spread, self._unsync, self._post, self._message_ids, self._pin, self._edit, self._unpin, self._acks):
             step()
 
     def _drafts(self) -> None:
@@ -41,9 +50,41 @@ class ListCopies:
                 db.execute('UPDATE list_drafts SET notify_ref = ? WHERE id = ?', (ref, draft))
                 LinkedChats._track(db, ref, chat, topic)
 
+    def _spread(self) -> None:
+        """Give every open list a copy in each chat and topic with an active link to its Project (a new link gets the open lists).
+
+        A whole-chat link is one copy in General, or the copy the list was made in anywhere in that chat. A chat linked to
+        several Projects gets each list where that list's Project is linked.
+        """
+        with self.registry._transaction() as db:
+            lists = db.execute("SELECT p.id, d.project_id FROM packages p JOIN deliverables d ON d.id = p.deliverable_id WHERE p.kind = 'list' AND p.state = 'open' ORDER BY p.rowid").fetchall()
+            for list_id, project in lists:
+                for chat, topic in db.execute("SELECT chat_id, topic_id FROM chat_links WHERE project_id = ? AND state = 'active' ORDER BY rowid", (project,)).fetchall():
+                    covered = db.execute("SELECT 1 FROM list_copies WHERE list_id = ? AND chat_id = ? AND state = 'live' AND (? IS NULL OR topic_id = ?)", (list_id, chat, topic, topic)).fetchone()
+                    if covered is None:
+                        db.execute('INSERT INTO list_copies (list_id, chat_id, topic_id) VALUES (?, ?, ?)', (list_id, chat, topic))
+
+    def _unsync(self) -> None:
+        """Tell a copy once that it is no longer synced when its chat is no longer linked to the Project, then stop editing it."""
+        with self.registry._transaction() as db:
+            copies = db.execute(
+                "SELECT c.id, c.list_id, c.notify_ref FROM list_copies c JOIN packages p ON p.id = c.list_id JOIN deliverables d ON d.id = p.deliverable_id "
+                "WHERE c.state = 'live' AND p.state = 'open' AND NOT EXISTS (SELECT 1 FROM chat_links k WHERE k.project_id = d.project_id AND k.state = 'active' "
+                "AND k.chat_id = c.chat_id AND (k.topic_id IS NULL OR k.topic_id = c.topic_id)) ORDER BY c.id").fetchall()
+        for copy, list_id, ref in copies:
+            view = self.lists.view(list_id)
+            if ref is not None and view is not None:
+                text = render_copy(view[0]).removesuffix(f'<i>{escape(FOOTER, quote=False)}</i>') + f'<i>{UNSYNCED}</i>'
+                try:
+                    self.gateway.edit(ref, text, [], f'list:unsync:{copy}')
+                except GatewayRejected:
+                    continue
+            with self.registry._transaction() as db:
+                db.execute("UPDATE list_copies SET state = 'unsynced' WHERE id = ?", (copy,))
+
     def _post(self) -> None:
         with self.registry._transaction() as db:
-            copies = db.execute('SELECT id, list_id, chat_id, topic_id FROM list_copies WHERE notify_ref IS NULL ORDER BY id').fetchall()
+            copies = db.execute("SELECT id, list_id, chat_id, topic_id FROM list_copies WHERE notify_ref IS NULL AND state = 'live' ORDER BY id").fetchall()
         for copy, list_id, chat, topic in copies:
             view = self.lists.view(list_id)
             if view is None:
@@ -59,7 +100,7 @@ class ListCopies:
     def _message_ids(self) -> None:
         """Learn the Telegram message id of each posted copy, so a reply to it finds its list."""
         with self.registry._transaction() as db:
-            copies = db.execute('SELECT id, notify_ref FROM list_copies WHERE notify_ref IS NOT NULL AND message_id IS NULL').fetchall()
+            copies = db.execute("SELECT id, notify_ref FROM list_copies WHERE notify_ref IS NOT NULL AND message_id IS NULL AND state = 'live'").fetchall()
         for copy, ref in copies:
             try:
                 state, message_id = self.gateway.state(ref)
@@ -69,11 +110,40 @@ class ListCopies:
                 with self.registry._transaction() as db:
                     db.execute('UPDATE list_copies SET message_id = ? WHERE id = ?', (message_id, copy))
 
+    def _pin(self) -> None:
+        """Pin each posted copy once. A refusal from Telegram (no pin rights, message gone) is final: it is marked -1 and not tried again."""
+        with self.registry._transaction() as db:
+            copies = db.execute("SELECT id, notify_ref FROM list_copies WHERE state = 'live' AND pinned = 0 AND message_id IS NOT NULL ORDER BY id").fetchall()
+        for copy, ref in copies:
+            try:
+                self.gateway.pin(ref, f'list:pin:{copy}')
+            except GatewayRejected as refused:
+                if not _final(refused):
+                    continue
+                pinned = -1
+            else:
+                pinned = 1
+            with self.registry._transaction() as db:
+                db.execute('UPDATE list_copies SET pinned = ? WHERE id = ?', (pinned, copy))
+
+    def _unpin(self) -> None:
+        """Unpin a copy that is no longer synced."""
+        with self.registry._transaction() as db:
+            copies = db.execute("SELECT id, notify_ref FROM list_copies WHERE state = 'unsynced' AND pinned = 1 ORDER BY id").fetchall()
+        for copy, ref in copies:
+            try:
+                self.gateway.unpin(ref, f'list:unpin:{copy}')
+            except GatewayRejected as refused:
+                if not _final(refused):
+                    continue
+            with self.registry._transaction() as db:
+                db.execute('UPDATE list_copies SET pinned = 0 WHERE id = ?', (copy,))
+
     def _edit(self) -> None:
         """Make every posted copy show its list as it is now."""
         with self.registry._transaction() as db:
-            copies = db.execute('SELECT c.id, c.list_id, c.notify_ref FROM list_copies c JOIN packages p ON p.id = c.list_id '
-                                'WHERE c.notify_ref IS NOT NULL AND c.rendered_revision < p.revision ORDER BY c.id').fetchall()
+            copies = db.execute("SELECT c.id, c.list_id, c.notify_ref FROM list_copies c JOIN packages p ON p.id = c.list_id "
+                                "WHERE c.notify_ref IS NOT NULL AND c.state = 'live' AND c.rendered_revision < p.revision ORDER BY c.id").fetchall()
         for copy, list_id, ref in copies:
             view = self.lists.view(list_id)
             if view is None:
