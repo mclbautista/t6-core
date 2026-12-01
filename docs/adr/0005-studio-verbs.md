@@ -41,3 +41,21 @@ retaining the existing server avoids adding one solely for this contract.
   rules; keeping it does not remove those responsibilities.
 - Adding a verb includes its models and registry entry, keeping command
   discovery and the API contract aligned.
+
+## Exception, 2026-12-01: the `list` write verbs apply at once
+
+The write verbs of ad-hoc lists (spec #739) are exceptions to "every write is previewed": `list make`, `list add`, `list tick`,
+`list untick`, `list drop`, `list owner`, `list close`, `list copy`, `list up`, `list import`, `list sync` and `list detach` return
+Done (or Refused or Ambiguous) at once, with no Preview and no token. They are typed as a chat reply (`/add`, `/done 3`) or tapped
+in the panel, and a chat reply has no second step: a preview would stand between the person and the 👍. The write is small, and the
+append-only history makes it visible and undoable by a later verb (`list untick`).
+
+The guard that replaces the preview:
+
+- The caller must be an active Person (role `person`, like `approval`, `package` and `abang`). Anyone in a linked chat may tick or
+  add; `list drop`, `list owner`, `list close` and `list copy` are the owner's only, and a closed list is final.
+- Every call is idempotent by key (`verb_requests`, as for the other studio verbs). The chat command key or the panel `request_id` is
+  the key, so a retried command or tap changes nothing the second time. A key reused for a different request is Refused.
+- Every change writes a row to `list_history`, which is only appended to. Item numbers never change.
+
+Reads of lists (`list history`, `list lists`) are ordinary read verbs. No other noun may skip the preview without a new note here.
