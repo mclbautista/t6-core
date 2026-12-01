@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 from t6.notion.generated import PackageSpecsRow
 from t6.notion.reads import is_live
@@ -17,6 +18,15 @@ class ChecklistItem:
     kind: str | None = None  # mise, pipeline or handoff (ADR 0011); None for an item that has no kind
     evidence: str | None = None
     automated_by: str | None = None
+
+
+_KIND_PREFIX = re.compile(r"(mise|pipeline|handoff):\s*(\S.*)", re.IGNORECASE)
+
+
+def _item(line: str, blocking: bool) -> ChecklistItem:
+    """One spec line; an optional `mise: `, `pipeline: ` or `handoff: ` prefix (any case) sets the kind and is not part of the text."""
+    found = _KIND_PREFIX.fullmatch(line.strip())
+    return ChecklistItem(found[2], blocking, found[1].lower()) if found else ChecklistItem(line.strip(), blocking)
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,7 +66,7 @@ class PackageSpecReader:
             if not row.version or not row.version.strip():
                 raise ValueError(f"Package Spec {page['id']} has no version")
             items = tuple(
-                ChecklistItem(line.strip(), blocking)
+                _item(line, blocking)
                 for text, blocking in ((row.advisory_items, False), (row.blocking_items, True))
                 for line in (text or "").splitlines()
                 if line.strip()

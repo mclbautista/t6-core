@@ -221,6 +221,7 @@ carrying exactly the stamp the preview showed is accepted; a retried confirm wit
 Project that is not registered.
 
 - **vfxprep write grant**: permission `vfxprep_write`, held by one Person on one `vfx_prep` Package until a set time (spec #771, #781). Only the owner (`admin`) sets it with `person grant` and ends it with `person revoke`, previewed then confirmed. Every vfxprep write is refused with rule `no_grant` unless the owner writes or the Person holds a live grant on that Package. It ends at its expiry with no job; grant, revoke and expiry are Package activity.
+- **vfxprep reads**: `vfxprep list`, `get`, `activity`, `status` and `shots` read a `vfx_prep` Package, its checklist and gates, and its shots with their plates (spec #771, #785); they are read-only MCP tools. `vfxprep prepare` makes the Package, for the owner only.
 
 - **Resolve worker**: a fleet Resolve agent: a process on a Mac with Resolve
   Studio that holds Resolve scripting access and claims Resolve jobs through

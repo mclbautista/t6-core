@@ -26,7 +26,8 @@ from t6.verbs import (
     MachineEditInput, MachineListInput, MachineSyncInput,
     SwingAssignInput, SwingUnassignInput, SwingReturnInput, SwingOverdueInput,
     BayBookInput, BayListInput, BayDriftInput, BayScanListInput, BayScanReportInput, BookingMoveInput, BookingExtendInput, BookingCancelInput, BookingGetInput, BookingListInput,
-    DeliverableDeliverInput, PackagePrepareInput, PackageCheckInput, PackageHandoffInput, PackageAcceptInput, PackageRejectInput, PackageListInput, PackageGetInput, QueueDismissInput, QueueFailedInput,
+    DeliverableDeliverInput, PackagePrepareInput, PackageCheckInput, PackageHandoffInput, PackageAcceptInput, PackageRejectInput, PackageListInput, PackageGetInput,
+    VfxprepPrepareInput, VfxprepListInput, VfxprepGetInput, VfxprepActivityInput, VfxprepStatusInput, VfxprepShotsInput, QueueDismissInput, QueueFailedInput,
     ApprovalRequestInput, ApprovalGrantInput, ApprovalDenyInput,
     ConcernScanInput, ConcernObserveInput, ConcernCountsInput, ConcernListInput, ConcernChangesInput, ConcernForMessageInput, ConcernRecordMessageInput, ConcernGetInput, ConcernRaiseInput, ConcernNoteInput, ConcernResolveInput, ConcernReopenInput,
     JoListInput, JoFindInput, JoDraftInput, DeliverableListInput, DeliverableCandidatesInput, FloorReadInput, DeliverableGetInput, DeliverableDefineInput, DeliverableEditInput, DeliverableRebindInput, DeliverableMissInput, DeliverableDelayInput, MilestoneRecordInput, MeetingNotesListInput, MeetingNotesCreateInput, MeetingNotesAppendInput, MeetingNotesTrashInput, MeetingNotesMarkSentInput, ProjectListInput, StudioNoticesInput, ExternalLinkFindInput, PersonListInput, ProjectGetInput, ProjectNotesInput, ProjectNotesHistoryInput, ProjectFlagsInput, StandingCcInput, TextWithholdInput, ActivityInput, CameraEnrichInput, CameraGetInput, DepartmentsInput,
@@ -614,6 +615,24 @@ class Client:
 
     def package_get(self, inputs: PackageGetInput) -> Result:
         return self.call("package", "get", inputs)
+
+    def vfxprep_prepare(self, inputs: VfxprepPrepareInput) -> Result:
+        return self.call("vfxprep", "prepare", inputs)
+
+    def vfxprep_list(self, inputs: VfxprepListInput) -> Result:
+        return self.call("vfxprep", "list", inputs)
+
+    def vfxprep_get(self, inputs: VfxprepGetInput) -> Result:
+        return self.call("vfxprep", "get", inputs)
+
+    def vfxprep_activity(self, inputs: VfxprepActivityInput) -> Result:
+        return self.call("vfxprep", "activity", inputs)
+
+    def vfxprep_status(self, inputs: VfxprepStatusInput) -> Result:
+        return self.call("vfxprep", "status", inputs)
+
+    def vfxprep_shots(self, inputs: VfxprepShotsInput) -> Result:
+        return self.call("vfxprep", "shots", inputs)
 
     def concern_for_message(self, inputs: ConcernForMessageInput) -> Result:
         return self.call('concern', 'for-message', inputs)

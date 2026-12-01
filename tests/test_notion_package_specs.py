@@ -34,6 +34,18 @@ class PackageSpecReaderTests(unittest.TestCase):
         self.assertTrue(all(request.method == "POST" and request.url.path.endswith("/query")
                             for request in self.fake.requests))
 
+    def test_a_kind_prefix_sets_the_item_kind_and_leaves_the_text(self) -> None:
+        self.fake.add_page("specs", package_spec_properties(
+            package_kind="vfx_prep", version="1", advisory_items=("MISE: Notes", "plain line", "mise:"),
+            blocking_items=("mise: Project file copied", "Pipeline:  Plates nested", "handoff: Sheet sent", "other: Not a kind"),
+        ))
+        spec, = self.reader.find("vfx_prep")
+        self.assertEqual(spec.items, (
+            ChecklistItem("Notes", False, "mise"), ChecklistItem("plain line"), ChecklistItem("mise:"),
+            ChecklistItem("Project file copied", True, "mise"), ChecklistItem("Plates nested", True, "pipeline"),
+            ChecklistItem("Sheet sent", True, "handoff"), ChecklistItem("other: Not a kind", True),
+        ))
+
     def test_archived_and_duplicate_rows(self) -> None:
         self.fake.add_page("specs", package_spec_properties(package_kind="Color", version="3"))
         archived = self.fake.add_page("specs", package_spec_properties(package_kind="Color", version="4"))

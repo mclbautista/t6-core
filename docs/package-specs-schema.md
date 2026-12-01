@@ -19,6 +19,12 @@ The properties are:
 | Advisory items | Text (rich text) | One checklist item per line. |
 | Blocking items | Text (rich text) | One checklist item per line; leave blank for a new spec. |
 
+An item line may start with `mise: `, `pipeline: ` or `handoff: ` (any case) to set
+the item's kind (ADR 0011); the prefix is removed from the item text. A line with no
+prefix has no kind, and a line whose text after the prefix is empty is kept whole.
+Open blocking `mise` items stop the pipeline verbs, and open blocking `pipeline`
+items stop the handoff.
+
 Blank lines are ignored and surrounding whitespace on item lines is removed.
 Items cannot contain line breaks; advisory items are returned before blocking
 items, in their respective line order. A blank Blocking items property means

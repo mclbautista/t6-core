@@ -1212,6 +1212,164 @@ def package_list(inputs: PackageListInput, open_notion: Callable[..., Any]) -> O
     return Done(result={'packages': PackageStore(_people().registry, _people().tokens).list(inputs.missing)})
 
 
+class VfxprepPrepareInput(BaseModel):
+    deliverable: str
+    to: str
+    recipient: str
+    data_sources: Path
+    note: str | None = None
+    idempotency_key: str | None = None
+    confirm: str | None = None
+
+
+class VfxprepListInput(BaseModel):
+    deliverable: str | None = None
+
+
+class VfxprepGetInput(BaseModel):
+    package: str
+
+
+class VfxprepActivityInput(VfxprepGetInput):
+    pass
+
+
+class VfxprepStatusInput(VfxprepGetInput):
+    pass
+
+
+class VfxprepShotsInput(VfxprepGetInput):
+    pass
+
+
+class VfxChecklistItem(BaseModel):
+    text: str
+    kind: str | None = None
+    blocking: bool
+    evidence: str | None = None
+    automated_by: str | None = None
+    checked_by: str | None = None
+    checked_at: float | None = None
+
+
+class VfxprepSummary(BaseModel):
+    id: str
+    deliverable_id: str
+    project_id: str
+    state: str
+    from_person: str
+    to: str
+    recipient: str
+    spec_version: str | None = None
+    kasado: bool
+
+
+class VfxprepPackage(VfxprepSummary):
+    note: str | None = None
+    reason: str | None = None
+    revision: int
+    spec_page_id: str | None = None
+    profile: dict[str, Any]
+    checklist: list[VfxChecklistItem]
+
+
+class VfxprepListOutput(BaseModel):
+    packages: list[VfxprepSummary]
+
+
+class VfxprepGetOutput(BaseModel):
+    package: VfxprepPackage
+
+
+class VfxprepActivityEntry(BaseModel):
+    at: float
+    actor: str
+    action: str
+    summary: str
+
+
+class VfxprepActivityOutput(BaseModel):
+    entries: list[VfxprepActivityEntry]
+
+
+class VfxprepGrant(BaseModel):
+    person_id: str
+    expires_at: float
+
+
+class VfxprepStatusOutput(BaseModel):
+    package: str
+    state: str
+    kasado: bool
+    open_blocking: dict[str, list[str]]
+    pipeline_stopped: bool
+    handoff_stopped: bool
+    shots: dict[str, int]
+    plates: int
+    grants: list[VfxprepGrant]
+
+
+class VfxprepPlate(BaseModel):
+    timeline_id: str
+    track_name: str
+    timeline_name: str
+    ocf: str | None = None
+    source_in: str | None = None
+    source_out: str | None = None
+    resolution: str | None = None
+    camera: str | None = None
+    stable_key: str
+
+
+class VfxprepShot(BaseModel):
+    id: str
+    shot_code: str
+    category: str
+    task: str
+    record_in: str
+    record_out: str
+    marker_frame: int
+    graphic_index: int | None = None
+    state: str
+    plates: list[VfxprepPlate]
+
+
+class VfxprepShotsOutput(BaseModel):
+    shots: list[VfxprepShot]
+
+
+def vfxprep_prepare(inputs: VfxprepPrepareInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Prepare a `vfx_prep` Package: `package prepare` with the kind fixed. The owner only, because the Package does not exist yet for a grant to name."""
+    return package_write(PackagePrepareInput(kind='vfx_prep', **inputs.model_dump()), open_notion)
+
+
+def _vfxprep_summary(record: dict[str, Any]) -> dict[str, Any]:
+    return {'id': record['id'], 'deliverable_id': record['deliverable_id'], 'project_id': record['project_id'], 'state': record['state'],
+            'from_person': record['from_person'], 'to': record['to'], 'recipient': record['recipient'], 'spec_version': record['spec'].get('version'), 'kasado': record['kasado']}
+
+
+def vfxprep_read(inputs: VfxprepListInput | VfxprepGetInput, open_notion: Callable[..., Any]) -> Outcome:
+    from t6.vfxprep import VfxprepReads
+    reads = VfxprepReads(_people().registry)
+    if isinstance(inputs, VfxprepListInput):
+        return Done(result={'packages': [_vfxprep_summary(record) for record in reads.packages(inputs.deliverable)]})
+    found: Any
+    result: Any
+    if isinstance(inputs, VfxprepActivityInput):
+        found = reads.activity(inputs.package)
+        result = {'entries': found}
+    elif isinstance(inputs, VfxprepStatusInput):
+        found = result = reads.status(inputs.package)
+    elif isinstance(inputs, VfxprepShotsInput):
+        found = reads.shots(inputs.package)
+        result = {'shots': found}
+    else:
+        found = reads.get(inputs.package)
+        result = {'package': {**_vfxprep_summary(found), 'note': found['note'], 'reason': found['reason'], 'revision': found['revision'], 'spec_page_id': found['spec'].get('page_id'),
+                              'profile': found['spec'].get('profile', {}), 'checklist': found['checklist']}} if found else None
+    return Done(result=result) if found is not None else Refused(rule='package', reason='vfx_prep Package not found')
+
+
 class QueueFailedInput(BaseModel):
     pass
 
@@ -3810,6 +3968,12 @@ VERBS = (
     Verb('package', 'prepare', 'Prepare a Package', (), PackagePrepareInput, PackageOutput, 'person', 'Copy the Package Spec.', package_write),
     Verb('package', 'check', 'Check a Package item', (), PackageCheckInput, PackageOutput, 'person', 'Record who checked the item and when.', package_write),
     Verb('package', 'handoff', 'Hand off a Package', (), PackageHandoffInput, PackageOutput, 'person', 'Blocking items must be checked.', package_write),
+    Verb('vfxprep', 'prepare', 'Prepare a vfx_prep Package', (), VfxprepPrepareInput, PackageOutput, 'admin', 'Preview then confirm. Copies the vfx_prep Package Spec and pins the show profile; the owner only.', vfxprep_prepare),
+    Verb('vfxprep', 'list', 'List vfx_prep Packages', (), VfxprepListInput, VfxprepListOutput, 'reader', 'Every vfx_prep Package, or those of one Deliverable.', vfxprep_read, read_only=True),
+    Verb('vfxprep', 'get', 'Get a vfx_prep Package', (), VfxprepGetInput, VfxprepGetOutput, 'reader', 'The Package with its checklist (kinds, evidence, who ticked) and the show profile pinned at prepare.', vfxprep_read, read_only=True),
+    Verb('vfxprep', 'activity', 'Read a vfx_prep Package\'s activity', (), VfxprepActivityInput, VfxprepActivityOutput, 'reader', 'Newest first: the Package\'s own entries, including write grants, revokes and expiries.', vfxprep_read, read_only=True),
+    Verb('vfxprep', 'status', 'Read where a vfx_prep Package stands', (), VfxprepStatusInput, VfxprepStatusOutput, 'reader', 'Open blocking items by kind, whether the pipeline and the handoff are stopped by a gate, shots by state, plates and live write grants.', vfxprep_read, read_only=True),
+    Verb('vfxprep', 'shots', 'List the shots of a vfx_prep Package', (), VfxprepShotsInput, VfxprepShotsOutput, 'reader', 'Each shot with its plates, by record-in.', vfxprep_read, read_only=True),
     Verb('package', 'accept', 'Accept a Package', (), PackageAcceptInput, PackageOutput, 'person', 'The recipient accepts. A Package for the client ends at handoff and is refused.', package_write),
     Verb('package', 'reject', 'Reject a Package', (), PackageRejectInput, PackageOutput, 'person', 'The recipient gives a reason. A Package for the client ends at handoff and is refused.', package_write),
     Verb("concern", "for-message", "Find Concerns carried by a brief", (), ConcernForMessageInput, ConcernForMessageOutput, "reader", "Return Concern IDs for a brief message.", concern_for_message, read_only=True),
