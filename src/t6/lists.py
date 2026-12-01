@@ -47,6 +47,18 @@ class Lists:
         verb = 'tick' if ticked else 'untick'
         return self._run(verb, values, actor, idempotency_key, lambda db, now, key: self._tick(db, now, actor, values, ticked, key))
 
+    def drop(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
+        return self._run('drop', values, actor, idempotency_key, lambda db, now, key: self._drop(db, now, actor, values, key))
+
+    def owner(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
+        return self._run('owner', values, actor, idempotency_key, lambda db, now, key: self._owner(db, now, actor, values, key))
+
+    def close(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
+        return self._run('close', values, actor, idempotency_key, lambda db, now, key: self._close(db, now, actor, values, key))
+
+    def copy(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
+        return self._run('copy', values, actor, idempotency_key, lambda db, now, key: self._copy(db, now, actor, values, key))
+
     def _run(self, verb: str, values: dict[str, Any], actor: str, idempotency_key: str | None, apply: _Apply) -> Outcome:
         if idempotency_key is not None and not idempotency_key.strip():
             return Refused(rule='idempotency_key', reason='A nonblank idempotency key is required')
@@ -189,6 +201,98 @@ class Lists:
         self._ack(db, key, values)
         revision = self._bump(db, list_id) if changed else int(db.execute('SELECT revision FROM packages WHERE id = ?', (list_id,)).fetchone()[0])
         return {'list_id': list_id, 'revision': revision, 'changed': changed, 'deliverable_id': found[0]}
+
+    # Owner verbs (#744). Only the owner may run them; anyone else gets the one-line refusal.
+
+    @staticmethod
+    def _owned(db: Any, list_id: object, actor: str, *, closed: bool) -> tuple[str, str] | Refused:
+        """`(Deliverable id, state)` of a list the actor owns and that is open (or, with `closed`, closed), or the refusal."""
+        row = db.execute("SELECT p.deliverable_id, p.state, l.owner FROM packages p JOIN lists l ON l.package_id = p.id WHERE p.id = ? AND p.kind = 'list'",
+                         (list_id,)).fetchone() if isinstance(list_id, str) else None
+        if row is None:
+            return Refused(rule='list', reason='List not found')
+        if row[2] != actor:
+            return Refused(rule='owner', reason='Only the owner of this list can do that')
+        if closed and row[1] != 'closed':
+            return Refused(rule='state', reason='This list is still open. Close it first, then /copy it')
+        if not closed and row[1] != 'open':
+            return Refused(rule='state', reason='This list is closed')
+        return str(row[0]), str(row[1])
+
+    def _drop(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
+        found = self._owned(db, values['list_id'], actor, closed=False)
+        if isinstance(found, Refused):
+            return found
+        list_id, numbers = values['list_id'], list(dict.fromkeys(values['numbers']))
+        if not numbers:
+            return Refused(rule='input', reason='Give the item numbers, like /drop 4 or /drop 3-7')
+        rows = {row[0]: row[1] for row in db.execute(f"SELECT number, dropped_at FROM list_items WHERE list_id = ? AND number IN ({','.join('?' * len(numbers))})", [list_id, *numbers])}
+        missing = [number for number in numbers if number not in rows or rows[number] is not None]
+        if missing:
+            return Refused(rule='item', reason=('There is no item ' if len(missing) == 1 else 'There are no items ') + ', '.join(str(number) for number in missing))
+        for number in numbers:
+            db.execute('UPDATE list_items SET dropped_at = ? WHERE list_id = ? AND number = ?', (now, list_id, number))
+            self._history(db, list_id, 'drop', actor, now, number)
+        self._ack(db, key, values)
+        return {'list_id': list_id, 'revision': self._bump(db, list_id), 'changed': numbers, 'deliverable_id': found[0]}
+
+    def _owner(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
+        found = self._owned(db, values['list_id'], actor, closed=False)
+        if isinstance(found, Refused):
+            return found
+        list_id, new = values['list_id'], values['owner']
+        if not db.execute('SELECT 1 FROM persons WHERE id = ? AND active = 1', (new,)).fetchone():
+            return Refused(rule='owner', reason='The new owner must be a known Person')
+        if new != actor:
+            db.execute('UPDATE lists SET owner = ? WHERE package_id = ?', (new, list_id))
+            self._history(db, list_id, 'owner', actor, now, None, new)
+        self._ack(db, key, values)
+        revision = int(db.execute('SELECT revision FROM packages WHERE id = ?', (list_id,)).fetchone()[0])
+        return {'list_id': list_id, 'revision': revision, 'changed': [], 'deliverable_id': found[0]}
+
+    def _close(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
+        found = self._owned(db, values['list_id'], actor, closed=False)
+        if isinstance(found, Refused):
+            return found
+        list_id = values['list_id']
+        db.execute("UPDATE packages SET state = 'closed' WHERE id = ?", (list_id,))
+        db.execute('UPDATE lists SET closed_at = ?, closed_by = ? WHERE package_id = ?', (now, actor, list_id))
+        self._history(db, list_id, 'close', actor, now)
+        revision = self._bump(db, list_id)
+        self._on_close(db, list_id, actor, now)
+        self._ack(db, key, values)
+        return {'list_id': list_id, 'revision': revision, 'changed': [], 'deliverable_id': found[0]}
+
+    @staticmethod
+    def _on_close(db: Any, list_id: str, actor: str, now: float) -> None:
+        """The close hook: runs once, inside the transaction that closes the list, after the `close` history row is written.
+
+        #745 (the Notion ledger) plugs in here: submit its internal job with `InternalJobQueue.submit(..., db=db)` so the
+        job exists exactly when the list is closed. Nothing else belongs here. The worker closes the copies on its own
+        (edit to "Closed · see Notion", unpin) from `packages.state`.
+        """
+
+    def _copy(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
+        found = self._owned(db, values['list_id'], actor, closed=True)
+        if isinstance(found, Refused):
+            return found
+        old = values['list_id']
+        items = db.execute('SELECT text, source, timecode FROM list_items WHERE list_id = ? AND ticked_at IS NULL AND dropped_at IS NULL ORDER BY number', (old,)).fetchall()
+        if not items:
+            return Refused(rule='items', reason='Nothing to copy: every item is ticked or dropped')
+        name = db.execute('SELECT name FROM lists WHERE package_id = ?', (old,)).fetchone()[0]
+        new = str(T6Id.mint(EntityKind.PACKAGE))
+        db.execute("INSERT INTO packages VALUES (?, ?, ?, ?, '', '', NULL, '{}', '[]', 'open', NULL, 1)", (new, found[0], KIND, actor))
+        db.execute('INSERT INTO lists (package_id, name, owner, opened_at, copied_from) VALUES (?, ?, ?, ?, ?)', (new, name, actor, now, old))
+        self._history(db, new, 'make', actor, now, None, f'copy of {old}')
+        for number, (text, source, timecode) in enumerate(items, 1):
+            db.execute('INSERT INTO list_items (list_id, number, text, source, timecode, added_by, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)', (new, number, text, source, timecode, actor, now))
+            self._history(db, new, 'add', actor, now, number)
+        self._history(db, old, 'copy', actor, now, None, new)
+        if type(values.get('chat')) is int:
+            db.execute('INSERT INTO list_copies (list_id, chat_id, topic_id) VALUES (?, ?, ?)', (new, values['chat'], values.get('topic')))
+        self._ack(db, key, values)
+        return {'list_id': new, 'revision': 1, 'changed': list(range(1, len(items) + 1)), 'deliverable_id': found[0]}
 
     # Reads.
 

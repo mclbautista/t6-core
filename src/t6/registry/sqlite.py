@@ -494,6 +494,8 @@ _MIGRATIONS = (
     )"""),
     # A list copy is `live` while its chat is linked to the list's Project and `unsynced` after the unlink (#743); `pinned` is 1 pinned, -1 refused by Telegram.
     (69, False, """ALTER TABLE list_copies ADD COLUMN state TEXT NOT NULL DEFAULT 'live'"""),
+    # A list made by /copy points back to the closed list it came from (t6-core #744).
+    (70, False, """ALTER TABLE lists ADD COLUMN copied_from TEXT REFERENCES packages(id)"""),
 )
 
 

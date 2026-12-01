@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import patch
 
 from test_abang import Gateway, MemoryRegistry
+from t6.lists import Lists
 from t6.notion.testing import FakeNotion
 from t6.package import PackageStore, delivery_kasado_since
 from t6.person import People
@@ -169,8 +170,8 @@ class ListTests(unittest.TestCase):
             "I don't know you yet. Ask a coordinator to add you before you use lists.",
             "This chat isn't linked to a Project, so there are no lists here.",
             'Send /list as a new message, not as a reply.',
-            'Reply to a list with /add, /done or /undo.',
-            'Reply to a list with /add, /done or /undo.',
+            'Reply to a list with /add, /done, /undo, /drop, /owner, /close or /copy.',
+            'Reply to a list with /add, /done, /undo, /drop, /owner, /close or /copy.',
             'Usage: reply /done 3 5 or /done 3-7 to a list',
             'Usage: reply /add to a list, with one item per line',
             'Usage: /list CODE name, then one item per line',
@@ -403,6 +404,152 @@ class ListTests(unittest.TestCase):
         self.assertEqual(self.gateway.calls, [('POST', '/pin', {'message_ref': 5, 'idempotency_key': 'k1'}),
                                               ('POST', '/unpin', {'message_ref': 5, 'idempotency_key': 'k2'}),
                                               ('POST', '/delete', {'message_ref': 5, 'after_seconds': 600, 'idempotency_key': 'k3'})])
+
+    # Owner commands, final close and /copy (#744).
+
+    def history_rows(self, list_id: str | None = None) -> list[tuple[Any, ...]]:
+        with self.registry._transaction() as db:
+            return db.execute("SELECT action, actor, item_number, detail FROM list_history WHERE (? IS NULL OR list_id = ?) AND action NOT IN ('make', 'add', 'tick', 'untick') ORDER BY id",
+                              (list_id, list_id)).fetchall()
+
+    def test_the_owner_drops_items_and_anyone_else_gets_one_line(self) -> None:
+        copy = self.make()
+        self.command(8, 'drop', '2', reply_to=copy, message=510)
+        self.assertEqual(self.replies(), ['/drop: Only the owner of this list can do that'])
+        self.assertEqual(self.history_rows(), [])
+        self.assertEqual(self.command(7, 'drop', '2', reply_to=copy, message=511).body['outcome'], 'accepted')
+        self.worker.tick()
+        self.assertEqual(self.gateway.sent('/react')[-1]['message_id'], 511)
+        self.assertEqual(self.text().split('\n')[0], '<b>TLR · VFX shots</b> · 0/2')
+        self.assertNotIn('shot b', self.text())
+        self.assertIn('3. ☐ shot c', self.text())
+        self.assertEqual(self.history_rows(), [('drop', MAKER, 2, None)])
+        self.assertEqual([row['item_text'] for row in Lists(self.registry).history(self.list_id()) if row['action'] == 'drop'], ['shot b'])
+        self.command(7, 'drop', '2', reply_to=copy, message=512, key='again')
+        self.assertEqual(self.replies()[-1], '/drop: There is no item 2')
+        self.command(7, 'done', '2', reply_to=copy, message=513, key='dropped')
+        self.assertEqual(self.replies()[-1], '/done: There is no item 2')
+
+    def list_id(self) -> str:
+        with self.registry._transaction() as db:
+            return str(db.execute("SELECT id FROM packages WHERE kind = 'list' ORDER BY rowid LIMIT 1").fetchone()[0])
+
+    def test_the_owner_hands_the_list_over_and_the_old_owner_loses_the_commands(self) -> None:
+        copy = self.make()
+        self.command(8, 'owner', OTHER, reply_to=copy, message=520)
+        self.assertEqual(self.replies(), ['/owner: Only the owner of this list can do that'])
+        self.command(7, 'owner', 't6n_' + '9' * 32, reply_to=copy, message=521, key='nobody')
+        self.assertEqual(self.replies()[-1], '/owner: The new owner must be a known Person')
+        self.assertEqual(self.command(7, 'owner', OTHER, reply_to=copy, message=522).body['outcome'], 'accepted')
+        self.worker.tick()
+        self.assertEqual(self.gateway.sent('/react')[-1]['message_id'], 522)
+        self.assertEqual(self.history_rows(), [('owner', MAKER, None, OTHER)])
+        self.command(7, 'close', '', reply_to=copy, message=523, key='old')
+        self.assertEqual(self.replies()[-1], '/close: Only the owner of this list can do that')
+        self.assertEqual(self.command(8, 'drop', '1', reply_to=copy, message=524).body['outcome'], 'accepted')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT owner FROM lists').fetchone()[0], OTHER)
+
+    def test_an_at_name_is_looked_up_like_abang_does(self) -> None:
+        copy = self.make()
+        with patch.object(VerbAPI, '_vendor_person', lambda _self, mention: OTHER if mention == '@sam' else None):
+            self.command(7, 'owner', '@nobody', reply_to=copy, message=530)
+            self.assertEqual(self.replies(), ['/owner: No Person matches that mention.'])
+            self.assertEqual(self.command(7, 'owner', '@sam', reply_to=copy, message=531).body['outcome'], 'accepted')
+        self.assertEqual(self.history_rows(), [('owner', MAKER, None, OTHER)])
+
+    def test_close_edits_and_unpins_every_copy_once_and_later_replies_get_no_reaction(self) -> None:
+        self.link('whole', -200, None)
+        self.make()
+        self.worker.tick()
+        copy, other = self.copy_in(CHAT), self.copy_in(-200)
+        self.command(8, 'close', '', reply_to=copy, message=540)
+        self.assertEqual(self.replies(), ['/close: Only the owner of this list can do that'])
+        self.assertEqual(len(self.gateway.sent('/unpin')), 0)
+        self.assertEqual(self.command(7, 'close', '', reply_to=other, chat=-200, topic=None, message=541).body['outcome'], 'accepted')
+        self.worker.tick()
+        closed = [edit for edit in self.gateway.sent('/edit') if 'Closed' in edit['text']]
+        self.assertEqual(len(closed), 2)
+        self.assertEqual(closed[0]['text'], '<b>TLR · VFX shots</b> · 0/3\n\n<i>Closed · see Notion</i>')
+        self.assertEqual(sorted(unpin['idempotency_key'] for unpin in self.gateway.sent('/unpin')), ['list:unpin:1', 'list:unpin:2'])
+        self.assertEqual(self.gateway.sent('/react')[-1]['message_id'], 541)
+        self.assertEqual(self.history_rows(), [('close', MAKER, None, None)])
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT closed_by FROM lists').fetchone()[0], MAKER)
+            self.assertIsNotNone(db.execute('SELECT closed_at FROM lists').fetchone()[0])
+        reacts, edits = len(self.gateway.sent('/react')), len(self.gateway.sent('/edit'))
+        for command, args in (('done', '1'), ('add', 'more'), ('drop', '1'), ('owner', OTHER), ('close', '')):
+            self.command(7, command, args, reply_to=copy, message=600, key=f'late-{command}')
+            self.assertEqual(self.replies()[-1], f'/{command}: This list is closed')
+        self.worker.tick()
+        self.worker.tick()
+        self.assertEqual((len(self.gateway.sent('/react')), len(self.gateway.sent('/edit')), len(self.gateway.sent('/unpin')), len(self.gateway.sent('/pin'))), (reacts, edits, 2, 2))
+        self.assertEqual(len(self.history_rows()), 1)
+
+    def test_closing_before_the_copy_is_pinned_never_pins_it(self) -> None:
+        self.assertEqual(self.command(7, 'list', 'TLR x\n- a').body['outcome'], 'accepted')
+        self.worker.tick()
+        with self.registry._transaction() as db:
+            db.execute('UPDATE list_copies SET pinned = 0')
+            db.execute("UPDATE packages SET state = 'closed', revision = revision + 1")
+        self.worker.tick()
+        self.assertEqual(len(self.gateway.sent('/pin')), 1)
+        self.assertEqual(len(self.gateway.sent('/unpin')), 0)
+        self.assertIn('Closed', self.gateway.sent('/edit')[-1]['text'])
+
+    def test_copy_makes_a_new_open_list_with_only_the_unticked_items_linked_back(self) -> None:
+        copy = self.make('TLR VFX shots\n- [x] a\n- b\n- c\n- d\n- e')
+        self.command(7, 'drop', '5', reply_to=copy, message=550)
+        self.command(7, 'copy', '', reply_to=copy, message=551, key='early')
+        self.assertEqual(self.replies()[-1], '/copy: This list is still open. Close it first, then /copy it')
+        self.command(7, 'close', '', reply_to=copy, message=552)
+        self.command(8, 'copy', '', reply_to=copy, message=553, key='intruder')
+        self.assertEqual(self.replies()[-1], '/copy: Only the owner of this list can do that')
+        self.assertEqual(self.command(7, 'copy', '', reply_to=copy, message=554, key='copy-once').body['outcome'], 'accepted')
+        self.command(7, 'copy', '', reply_to=copy, message=554, key='copy-once')  # the same push twice
+        self.worker.tick()
+        with self.registry._transaction() as db:
+            rows = db.execute("SELECT p.id, p.state, l.copied_from, l.owner, l.name, p.deliverable_id FROM packages p JOIN lists l ON l.package_id = p.id ORDER BY p.rowid").fetchall()
+            items = db.execute('SELECT number, text FROM list_items WHERE list_id = ? ORDER BY number', (rows[1][0],)).fetchall()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][1:3], ('closed', None))
+        self.assertEqual(rows[1][1:], ('open', rows[0][0], MAKER, 'VFX shots', 't6v_trailer'))
+        self.assertEqual(items, [(1, 'b'), (2, 'c'), (3, 'd')])
+        new = self.gateway.sent('/notify')[-1]
+        self.assertEqual((new['to'], new['topic']), (CHAT, TOPIC))
+        self.assertEqual(new['text'].split('\n\n')[1], '1. ☐ b\n2. ☐ c\n3. ☐ d')
+        self.assertEqual(self.gateway.sent('/react')[-1]['message_id'], 554)
+        self.assertEqual(self.history_rows(rows[0][0])[-1], ('copy', MAKER, None, rows[1][0]))
+        self.assertEqual(self.history_rows(rows[0][0])[:2], [('drop', MAKER, 5, None), ('close', MAKER, None, None)])
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT action, detail FROM list_history WHERE list_id = ? AND action = 'make'", (rows[1][0],)).fetchall(), [('make', f'copy of {rows[0][0]}')])
+        # The new list is an ordinary open list: its copy is the reply target now.
+        with self.registry._transaction() as db:
+            new_copy = int(db.execute('SELECT message_id FROM list_copies WHERE list_id = ?', (rows[1][0],)).fetchone()[0])
+        self.assertEqual(self.command(8, 'done', '1', reply_to=new_copy, message=555).body['outcome'], 'accepted')
+
+    def test_nothing_to_copy_when_every_item_is_ticked_or_dropped(self) -> None:
+        copy = self.make('TLR x\n- [x] a\n- b')
+        self.command(7, 'drop', '2', reply_to=copy, message=560)
+        self.command(7, 'close', '', reply_to=copy, message=561)
+        self.command(7, 'copy', '', reply_to=copy, message=562, key='empty')
+        self.assertEqual(self.replies()[-1], '/copy: Nothing to copy: every item is ticked or dropped')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM lists').fetchone()[0], 1)
+
+    def test_owner_verbs_through_the_studio_verbs(self) -> None:
+        names = {(v.noun, v.verb) for v in VERBS}
+        self.assertTrue({('list', 'drop'), ('list', 'owner'), ('list', 'close'), ('list', 'copy')} <= names)
+        self.make()
+        list_id = self.list_id()
+
+        def run(verb: str, actor: str, **values: Any) -> Any:
+            entry = next(v for v in VERBS if (v.noun, v.verb) == ('list', verb))
+            return invoke(entry, entry.input_model(list_id=list_id, **values), actor=actor, people=self.api.people, open_notion=lambda _: None)
+
+        self.assertEqual(run('close', OTHER).model_dump()['rule'], 'owner')
+        self.assertIsInstance(run('close', MAKER), Done)
+        self.assertEqual(run('close', MAKER).model_dump()['reason'], 'This list is closed')
 
 
 if __name__ == '__main__':

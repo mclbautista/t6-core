@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from html import escape, unescape
 
 __all__ = [
+    "CLOSED",
     "DEFAULT_LIMIT",
     "FOOTER",
     "ListItemView",
@@ -32,6 +33,9 @@ __all__ = [
 
 FOOTER = "Reply to this list: /add text · /done 3 5 · /undo 3 · /drop 4 · /sync · /history"
 """The command line under every open copy (spec #739, story 16)."""
+
+CLOSED = "Closed · see Notion"
+"""The line a closed copy shows instead of its items (spec #739, #744)."""
 
 DEFAULT_LIMIT = 1_000
 """Visible characters a copy may show before it folds (spec #739). A setting (`T6_LIST_LIMIT`) may change it."""
@@ -165,6 +169,8 @@ def render_copy(view: ListView, limit: int = DEFAULT_LIMIT) -> str:
     name = view.name if len(view.name) <= MAX_NAME else view.name[: MAX_NAME - 1] + "…"
     title = escape(f"{view.code} · {name}", quote=False)
     header = f"<b>{title}</b> · {ticked}/{total}" + (" · ✅ Done" if is_done(view) else "")
+    if view.closed:
+        return f"<b>{title}</b> · {ticked}/{total}\n\n<i>{CLOSED}</i>"
     footer = f"<i>{escape(FOOTER, quote=False)}</i>"
     live = [item for item in view.items if not item.dropped]
 

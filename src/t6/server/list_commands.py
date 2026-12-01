@@ -31,6 +31,10 @@ _USAGE = {
     'add': 'Usage: reply /add to a list, with one item per line',
     'done': 'Usage: reply /done 3 5 or /done 3-7 to a list',
     'undo': 'Usage: reply /undo 3 to a list',
+    'drop': 'Usage: reply /drop 4 to a list',
+    'owner': 'Usage: reply /owner @name to a list',
+    'close': 'Usage: reply /close to a list',
+    'copy': 'Usage: reply /copy to a closed list',
 }
 
 
@@ -71,15 +75,27 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
         return _answer(response, refuse, command)
     list_id = Lists(registry).find_by_copy(chat, reply_to) if type(reply_to) is int else None
     if list_id is None:
-        return refuse('Reply to a list with /add, /done or /undo.')
+        return refuse('Reply to a list with /add, /done, /undo, /drop, /owner, /close or /copy.')
     if command == 'add':
         if not text.strip():
             return refuse(_USAGE['add'])
         return _answer(api._dispatch(api.routes['/v1/list/add'], {**context, 'list_id': list_id, 'text': text}, person[0]), refuse, command)
+    if command == 'close':
+        return _answer(api._dispatch(api.routes['/v1/list/close'], {**context, 'list_id': list_id}, person[0]), refuse, command)
+    if command == 'copy':
+        return _answer(api._dispatch(api.routes['/v1/list/copy'], {**context, 'list_id': list_id, 'topic': topic if type(topic) is int else None}, person[0]), refuse, command)
+    if command == 'owner':
+        mention = text.strip().split(maxsplit=1)[0] if text.strip() else ''
+        if not mention:
+            return refuse(_USAGE['owner'])
+        new_owner = api._vendor_person(mention)
+        if new_owner is None:
+            return refuse('/owner: No Person matches that mention.')
+        return _answer(api._dispatch(api.routes['/v1/list/owner'], {**context, 'list_id': list_id, 'owner': new_owner}, person[0]), refuse, command)
     numbers = parse_numbers(text)
     if numbers is None:
         return refuse(_USAGE[command])
-    verb = 'tick' if command == 'done' else 'untick'
+    verb = {'done': 'tick', 'undo': 'untick', 'drop': 'drop'}[command]
     return _answer(api._dispatch(api.routes[f'/v1/list/{verb}'], {**context, 'list_id': list_id, 'numbers': numbers}, person[0]), refuse, command)
 
 
