@@ -76,6 +76,11 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
     list_id = Lists(registry).find_by_copy(chat, reply_to) if type(reply_to) is int else None
     if list_id is None:
         return refuse('Reply to a list with /add, /done, /undo, /drop, /owner, /close or /copy.')
+    if command != 'copy':
+        with registry._transaction() as db:
+            closed = db.execute("SELECT 1 FROM packages WHERE id = ? AND state = 'closed'", (list_id,)).fetchone()
+        if closed:
+            return Response(200, {'outcome': 'rejected'})  # A closed list is final: a reply gets no 👍 and no line.
     if command == 'add':
         if not text.strip():
             return refuse(_USAGE['add'])

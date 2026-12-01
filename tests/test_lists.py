@@ -477,10 +477,10 @@ class ListTests(unittest.TestCase):
         with self.registry._transaction() as db:
             self.assertEqual(db.execute('SELECT closed_by FROM lists').fetchone()[0], MAKER)
             self.assertIsNotNone(db.execute('SELECT closed_at FROM lists').fetchone()[0])
-        reacts, edits = len(self.gateway.sent('/react')), len(self.gateway.sent('/edit'))
+        reacts, edits, replies = len(self.gateway.sent('/react')), len(self.gateway.sent('/edit')), len(self.replies())
         for command, args in (('done', '1'), ('add', 'more'), ('drop', '1'), ('owner', OTHER), ('close', '')):
-            self.command(7, command, args, reply_to=copy, message=600, key=f'late-{command}')
-            self.assertEqual(self.replies()[-1], f'/{command}: This list is closed')
+            self.assertEqual(self.command(7, command, args, reply_to=copy, message=600, key=f'late-{command}').body['outcome'], 'rejected')
+        self.assertEqual(len(self.replies()), replies)  # silence: no refusal line either
         self.worker.tick()
         self.worker.tick()
         self.assertEqual((len(self.gateway.sent('/react')), len(self.gateway.sent('/edit')), len(self.gateway.sent('/unpin')), len(self.gateway.sent('/pin'))), (reacts, edits, 2, 2))
