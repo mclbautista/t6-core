@@ -9,6 +9,7 @@ from typing import Any
 from t6.deliverable import write_milestone
 from t6.drives.sqlite import SqliteDriveStore
 from t6.ids import EntityKind, T6Id
+from t6.notion.show_profiles import ShowProfile, studio_profile
 from t6.preview import PreviewTokens
 from t6.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Ambiguous, Done, Outcome, Refused
@@ -61,8 +62,8 @@ def delivery_kasado_since(db: Any, deliverable_id: str) -> float | None:
 
 
 class PackageStore:
-    def __init__(self, registry: SqliteProjectRegistry, tokens: PreviewTokens, specs: Any = None) -> None:
-        self.registry, self.tokens, self.specs = registry, tokens, specs
+    def __init__(self, registry: SqliteProjectRegistry, tokens: PreviewTokens, specs: Any = None, profiles: Any = None) -> None:
+        self.registry, self.tokens, self.specs, self.profiles = registry, tokens, specs, profiles
 
     @staticmethod
     def _record(row: Any) -> dict[str, Any]:
@@ -72,6 +73,11 @@ class PackageStore:
         record['missing'] = [item['text'] for item in record['checklist'] if item['checked_at'] is None]
         record['kasado'] = is_kasado(record['state'], record['checklist'])
         return record
+
+    def _show_profiles(self, db: Any, project: str) -> tuple[ShowProfile, ...]:
+        """The show's profile pages (#784); none, or no reader or Notion page for the Project, means the studio SOP."""
+        page = db.execute("SELECT page_id FROM bindings WHERE project_id = ? AND system = 'notion' AND active = 1 AND available = 1", (project,)).fetchone()
+        return self.profiles.find(page[0]) if self.profiles is not None and page else ()
 
     def get(self, package: str) -> dict[str, Any] | None:
         with self.registry._transaction() as db:
@@ -135,6 +141,14 @@ class PackageStore:
                 if len(specs) > 1:
                     return Ambiguous(candidates=[spec.page_id for spec in specs])
                 spec = json.loads(json.dumps(asdict(specs[0])))
+                if values['kind'] == 'vfx_prep':
+                    try:
+                        profiles = self._show_profiles(db, project)
+                    except ValueError as error:
+                        return Refused(rule='profile', reason=str(error))
+                    if len(profiles) > 1:
+                        return Ambiguous(candidates=[str(p.page_id) for p in profiles])
+                    spec['profile'] = json.loads(json.dumps(asdict(profiles[0] if profiles else studio_profile())))
                 checklist = [{**asdict(item), 'checked_by': None, 'checked_at': None} for item in specs[0].items]
                 snapshot = json.dumps([spec, checklist], sort_keys=True)
                 record: dict[str, Any] = {}

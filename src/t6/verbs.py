@@ -1196,7 +1196,11 @@ def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHando
             if _notion_source.get() is None and not token:
                 return Refused(rule='credentials', reason=f'set {TOKEN_VARIABLE}')
             notion = _verb_notion_source(open_notion, token or '')
-            store.specs = PackageSpecReader(notion, _read_data_sources(inputs.data_sources)['package_specs'])
+            sources = _read_data_sources(inputs.data_sources)
+            store.specs = PackageSpecReader(notion, sources['package_specs'])
+            if 'show_profiles' in sources:  # optional: without it a vfx_prep Package pins the studio SOP defaults (#784)
+                from t6.notion.show_profiles import ShowProfileReader
+                store.profiles = ShowProfileReader(notion, sources['show_profiles'])
             return store.write(verb, values, actor=_actor.get(), idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
         return store.write(verb, values, actor=_actor.get(), idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
     except (OSError, ValueError, KeyError, NotionError) as error:

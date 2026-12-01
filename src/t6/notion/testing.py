@@ -823,3 +823,30 @@ def package_spec_properties(
         "Advisory items": rich_text("\n".join(advisory_items)),
         "Blocking items": rich_text("\n".join(blocking_items)),
     }
+
+
+def show_profile_properties(
+    *,
+    version: str,
+    project: str,
+    graphics_track: str | None = None,
+    track_names: str | None = None,
+    shot_code_pattern: str | None = None,
+    frame_rate: str | None = None,
+    naming_pattern: str | None = None,
+    category_rules: str | None = None,
+    default_category: str | None = None,
+) -> JSON:
+    """Properties for a Show Profiles row using the documented schema."""
+    return {
+        "Name": title("Show profile"),
+        "Project": relation(project),
+        "Version": rich_text(version),
+        "Graphics track": rich_text(graphics_track),
+        "Track names": rich_text(track_names),
+        "Shot code pattern": rich_text(shot_code_pattern),
+        "Frame rate": rich_text(frame_rate),
+        "Naming pattern": rich_text(naming_pattern),
+        "Category rules": rich_text(category_rules),
+        "Default category": rich_text(default_category),
+    }

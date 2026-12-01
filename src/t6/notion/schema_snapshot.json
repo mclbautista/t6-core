@@ -1841,6 +1841,61 @@
           "id": "YIBX"
         }
       ]
+    },
+    "show_profiles": {
+      "title": "Show Profiles",
+      "properties": [
+        {
+          "name": "Name",
+          "type": "title",
+          "id": "title"
+        },
+        {
+          "name": "Project",
+          "type": "relation",
+          "id": "spPj"
+        },
+        {
+          "name": "Version",
+          "type": "rich_text",
+          "id": "spVr"
+        },
+        {
+          "name": "Graphics track",
+          "type": "rich_text",
+          "id": "spGt"
+        },
+        {
+          "name": "Track names",
+          "type": "rich_text",
+          "id": "spTn"
+        },
+        {
+          "name": "Shot code pattern",
+          "type": "rich_text",
+          "id": "spSc"
+        },
+        {
+          "name": "Frame rate",
+          "type": "rich_text",
+          "id": "spFr"
+        },
+        {
+          "name": "Naming pattern",
+          "type": "rich_text",
+          "id": "spNp"
+        },
+        {
+          "name": "Category rules",
+          "type": "rich_text",
+          "id": "spCr"
+        },
+        {
+          "name": "Default category",
+          "type": "rich_text",
+          "id": "spDc"
+        }
+      ]
     }
   }
 }

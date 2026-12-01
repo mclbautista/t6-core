@@ -325,6 +325,23 @@ class PackageSpecsRow(NotionModel):
     blocking_items: str | None = notion("Blocking items", "rich_text", id="YIBX")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShowProfilesRow(NotionModel):
+    """Notion database Show Profiles."""
+
+    DATABASE: ClassVar[str] = "show_profiles"
+    name: str | None = notion("Name", "title", id="title")
+    project: tuple[str, ...] = notion("Project", "relation", id="spPj", default=())
+    version: str | None = notion("Version", "rich_text", id="spVr")
+    graphics_track: str | None = notion("Graphics track", "rich_text", id="spGt")
+    track_names: str | None = notion("Track names", "rich_text", id="spTn")
+    shot_code_pattern: str | None = notion("Shot code pattern", "rich_text", id="spSc")
+    frame_rate: str | None = notion("Frame rate", "rich_text", id="spFr")
+    naming_pattern: str | None = notion("Naming pattern", "rich_text", id="spNp")
+    category_rules: str | None = notion("Category rules", "rich_text", id="spCr")
+    default_category: str | None = notion("Default category", "rich_text", id="spDc")
+
+
 MODELS: dict[str, type[NotionModel]] = {
     "projects": ProjectsRow,
     "contacts": ContactsRow,
@@ -338,5 +355,6 @@ MODELS: dict[str, type[NotionModel]] = {
     "wiki": WikiRow,
     "meeting_notes": MeetingNotesRow,
     "package_specs": PackageSpecsRow,
+    "show_profiles": ShowProfilesRow,
 }
 """Every generated model, by snapshot database key."""
