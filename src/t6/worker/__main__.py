@@ -1147,7 +1147,13 @@ def main(
                 _positive_seconds(environ, "T6_LIST_LINK_TTL_SECONDS", 7 * 24 * 3600.0),
             )
 
-            list_history = ListHistoryDMs(list_copies.registry, list_copies.gateway)
+            history_notion = None
+            if environ.get("T6_NOTION_TOKEN"):
+                from t6.notion import NotionClient, NotionSource
+
+                history_token = environ["T6_NOTION_TOKEN"]
+                history_notion = NotionSource(lambda: NotionClient(history_token))
+            list_history = ListHistoryDMs(list_copies.registry, list_copies.gateway, history_notion)
 
             from t6.worker.list_index import ListMenus
 

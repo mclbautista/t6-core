@@ -116,7 +116,7 @@ class LedgerTests(test_lists.ListTests):
         self.assertEqual([(text_of(item), item['to_do']['checked']) for item in items],
                          [('shot a · Jam, 25 Nov', True), ('shot b', False), ('shot c · Jam, 25 Nov', True)])
         self.assertEqual((attached['type'], attached['file']['name']), ('file', 'history-tlr-vfx-shots.csv'))
-        self.assertEqual(self.notion.file_content(attached), ListHistory(self.registry).csv(list_id).content)  # type: ignore[union-attr]
+        self.assertEqual(self.notion.file_content(attached), ListHistory(self.registry, self.notion.client()).csv(list_id).content)  # type: ignore[union-attr]
         self.assertEqual(self.notion.file_upload_count(), 1)
 
     def test_a_list_closed_with_every_item_ticked_is_not_closed_early_and_a_dropped_item_is_left_out(self) -> None:
@@ -131,6 +131,37 @@ class LedgerTests(test_lists.ListTests):
         header, *items, _ = self.content(original)
         self.assertEqual(text_of(header).split('\n')[3], '2 of 2 done')
         self.assertEqual([text_of(item) for item in items], ['shot a · Jam, 24 Nov', 'timeline shot · Jam, 24 Nov · 01:00:05:12'])
+
+    def test_an_imported_timeline_item_shows_its_timecode_once(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        self.attach(self.reader(), copy)
+        self.command(7, 'close', '', reply_to=copy)
+        self.assertTrue(self.run_job())
+        (original,) = self.originals()
+        _, *items, _ = self.content(original)
+        self.assertEqual([text_of(item) for item in items], ['shot a', '01:00:02:00 · Fix flicker', '01:00:05:00 · Roto edge', '01:00:10:00 · Fix flicker'])
+
+    def test_a_list_made_by_copy_says_in_its_ledger_which_list_it_continues(self) -> None:
+        copy = self.make('TLR VFX shots\n- shot a\n- shot b')
+        self.command(7, 'done', '1', reply_to=copy)
+        self.now = epoch(27)
+        self.command(7, 'close', '', reply_to=copy)
+        self.assertTrue(self.run_job())
+        self.now = epoch(28)
+        self.command(7, 'copy', '', reply_to=copy, key='copy-ledger')
+        self.worker.tick()
+        with self.registry._transaction() as db:
+            new = str(db.execute("SELECT id FROM packages WHERE kind = 'list' ORDER BY rowid DESC LIMIT 1").fetchone()[0])
+            new_copy = int(db.execute('SELECT message_id FROM list_copies WHERE list_id = ?', (new,)).fetchone()[0])
+        self.assertIn('<i>Continues VFX shots, closed 27 Nov</i>', self.gateway.sent('/notify')[-1]['text'])
+        self.now = epoch(29)
+        self.command(7, 'close', '', reply_to=new_copy, key='close-new')
+        self.assertTrue(self.run_job())
+        originals = self.originals()
+        header = text_of(self.content(originals[1])[0]).split('\n')
+        self.assertEqual(header[3], 'Continues VFX shots, closed 27 Nov 2026')
+        self.assertEqual(header[-1], f'T6 list {new}')
 
     def test_the_copy_on_the_project_page_sits_under_a_lists_heading_and_shows_the_original(self) -> None:
         self.close_list()

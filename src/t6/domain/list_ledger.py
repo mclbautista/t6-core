@@ -36,6 +36,9 @@ class LedgerList:
     items: tuple[LedgerItem, ...]
     deliverable_id: str = ""
     project_id: str = ""
+    continues_name: str | None = None
+    continues_closed_at: float | None = None
+    """For a list made by `/copy`: the name and the close time of the list it continues. The header says so (spec #739, story 57)."""
 
     @property
     def done(self) -> int:
@@ -60,10 +63,16 @@ def day_and_year(at: float) -> str:
 def header_lines(ledger: LedgerList) -> list[str]:
     """The header paragraph, one string per line. The first line is the list name; the last names the list's T6 ID, which is how a retry finds the ledger again."""
     status = f"{ledger.done} of {len(ledger.items)} done" + (" · closed early" if ledger.closed_early else "")
+    continues = (
+        [f"Continues {ledger.continues_name}, closed {day_and_year(ledger.continues_closed_at)}"]
+        if ledger.continues_name is not None and ledger.continues_closed_at is not None
+        else []
+    )
     return [
         ledger.name,
         f"Deliverable: {ledger.deliverable} · Owner: {ledger.owner}",
         f"Opened {day_and_year(ledger.opened_at)} · Closed {day_and_year(ledger.closed_at)} by {ledger.closed_by}",
+        *continues,
         status,
         marker(ledger.list_id),
     ]
@@ -74,10 +83,10 @@ def marker(list_id: str) -> str:
 
 
 def item_line(item: LedgerItem) -> str:
-    """`text · Jam, 24 Nov · 01:00:05:12`: who ticked it and when (only when ticked), then its timecode (only when it has one)."""
+    """`text · Jam, 24 Nov · 01:00:05:12`: who ticked it and when (only when ticked), then its timecode (only when it has one and the text does not already show it: an imported marker's text starts with it)."""
     parts = [item.text]
     if item.ticked_at is not None:
         parts.append(f"{item.ticked_by}, {day(item.ticked_at)}")
-    if item.timecode:
+    if item.timecode and item.timecode not in item.text:
         parts.append(item.timecode)
     return " · ".join(parts)

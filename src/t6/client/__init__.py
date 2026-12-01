@@ -13,7 +13,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, TypeAdapter
-from t6.list_models import ListAddInput, ListCloseInput, ListCopyInput, ListImportInput, ListMakeInput, ListOwnerInput, ListTickInput, ListTimelineInput, ListUpInput
+from t6.list_models import (
+    ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListImportInput, ListListsInput, ListMakeInput, ListOwnerInput, ListTickInput, ListTimelineInput, ListUpInput,
+)
 from t6.verbs import (
     Ambiguous, Done, NeedsPerson, Outcome, Preview, Refused,
     AbangRequestInput, AbangCancelInput, AbangAcceptInput,
@@ -507,6 +509,7 @@ class Client:
 
     def list_copy(self, inputs: ListCopyInput) -> Result:
         return self.call('list', 'copy', inputs)
+
     def list_up(self, inputs: ListUpInput) -> Result:
         return self.call('list', 'up', inputs)
 
@@ -515,6 +518,15 @@ class Client:
 
     def list_sync(self, inputs: ListTimelineInput) -> Result:
         return self.call('list', 'sync', inputs)
+
+    def list_resync(self, inputs: ListTimelineInput) -> Result:
+        return self.call('list', 'resync', inputs)
+
+    def list_history(self, inputs: ListHistoryInput) -> Result:
+        return self.call('list', 'history', inputs)
+
+    def list_lists(self, inputs: ListListsInput) -> Result:
+        return self.call('list', 'lists', inputs)
 
     def list_detach(self, inputs: ListTimelineInput) -> Result:
         return self.call('list', 'detach', inputs)

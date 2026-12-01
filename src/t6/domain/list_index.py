@@ -1,4 +1,4 @@
-"""The `/lists` index (spec #739, story 37-43): which open lists to show, and one line per list. No database, no t6 imports.
+"""The `/lists` index (spec #739, story 37-43): which open lists to show, and one line per list. No database; it imports only `t6.domain`.
 
 A line reads `TLR · VFX shots · 12/22 · +3 today`, or `... · last Mon 23 Nov` when nobody ticked an item today. A list that
 nobody touched for `idle_days` or more has `⏸ ` in front. #750 turns each line into a panel link: `render_line` is the one
@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from html import escape
+
+from t6.domain.studio_time import MANILA
 
 DEFAULT_SIZE = 15
 """Most lists one `/lists` message shows."""
@@ -19,8 +21,6 @@ DEFAULT_DELETE_MINUTES = 10
 """Minutes before the `/lists` message deletes itself."""
 IDLE_MARK = '⏸'
 
-MANILA = timezone(timedelta(hours=8))
-"""Asia/Manila has no daylight saving, so a fixed offset is exact."""
 _DAYS = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
 _MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
 

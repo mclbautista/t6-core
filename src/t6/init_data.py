@@ -6,7 +6,7 @@ that public key. The check is the one tried on 2026-11-25:
     data_check_string = f"{bot_id}:WebAppData\\n" + "\\n".join(f"{k}={v}" for k, v in sorted(fields) if k not in ("hash", "signature"))
     Ed25519.verify(public_key, b64url_decode(signature), data_check_string)
 
-`cryptography` (extra `server`) is imported when a check runs, as `t6.google.http` does.
+`cryptography` (extra `server`) is imported lazily, when a check runs.
 """
 from __future__ import annotations
 

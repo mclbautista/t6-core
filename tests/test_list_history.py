@@ -113,6 +113,27 @@ class ListHistoryTests(test_lists.ListTests):
         self.assertIn("I don't know you yet", self.replies()[0])
         self.assertIn('Reply to a list', self.replies()[1])
 
+    def test_the_person_column_shows_contact_names_and_falls_back_to_the_id(self) -> None:
+        from t6.notion.testing import FakeNotion, title
+        copy = self.prepare()
+        self.command(8, 'done', '1', reply_to=copy)
+        notion = FakeNotion()
+        notion.add_snapshot_data_source('contacts', 'contacts')
+        page = notion.add_page('contacts', {'Name': title('Cyril')})['id']
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO bindings (system, page_id, project_id, bound_at, active) VALUES ('notion', ?, ?, 0, 1)", (page.replace('-', ''), MAKER))
+            list_id = db.execute('SELECT list_id FROM list_copies').fetchone()[0]
+        for source, expected in ((notion.client(), ('Cyril', OTHER)), (None, (MAKER, OTHER))):
+            built = ListHistory(self.registry, source).csv(list_id)
+            assert built is not None
+            people = {row[1] for row in csv.reader(io.StringIO(built.content.decode('utf-8-sig')))} - {'person'}
+            self.assertEqual(people, set(expected))
+        # The DM worker with Notion sends the names.
+        self.dms = ListHistoryDMs(self.registry, GatewayClient(self.gateway, 'secret'), notion.client())
+        self.command(8, 'history', '', reply_to=copy, key='named')
+        self.dms.tick()
+        self.assertEqual({row[1] for row in self.rows(self.gateway.documents[-1])[1:]}, {'Cyril', OTHER})
+
     def test_the_csv_function_is_reusable_for_the_ledger(self) -> None:
         self.prepare()
         with self.registry._transaction() as db:

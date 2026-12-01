@@ -9,6 +9,8 @@ from __future__ import annotations
 import html
 
 from t6.list_history import ListHistory
+from t6.notion.source import NotionSource
+from t6.notion.sync import NotionClient
 from t6.registry.sqlite import SqliteProjectRegistry
 from t6.worker.gateway import GatewayClient, GatewayRejected
 from t6.worker.linked_chats import LinkedChats
@@ -19,9 +21,10 @@ FAILED = 'The history could not be sent. Try /history again later.'
 
 
 class ListHistoryDMs:
-    def __init__(self, registry: SqliteProjectRegistry, gateway: GatewayClient) -> None:
+    def __init__(self, registry: SqliteProjectRegistry, gateway: GatewayClient, notion: NotionSource | NotionClient | None = None) -> None:
+        """`notion` (with `T6_NOTION_TOKEN`) puts names, not Person ids, in the person column; without it the file keeps the ids."""
         self.registry, self.gateway = registry, gateway
-        self.history = ListHistory(registry)
+        self.history = ListHistory(registry, notion)
 
     def tick(self) -> None:
         self._send()

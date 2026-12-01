@@ -26,7 +26,10 @@ from types import UnionType
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
 from t6.domain import Project, JobOrder, Deliverable, MeetingNote, Contact, Camera, ExternalRef, Machine, Ring
 from t6.bay_scan import BayScanReport
-from t6.list_models import ListAddInput, ListCloseInput, ListCopyInput, ListImportInput, ListMakeInput, ListOutput, ListOwnerInput, ListTickInput, ListTimelineInput, ListUpInput
+from t6.list_models import (
+    ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListHistoryOutput, ListImportInput, ListListsInput, ListListsOutput, ListMakeInput, ListOutput, ListOwnerInput,
+    ListTickInput, ListTimelineInput, ListUpInput,
+)
 from t6.schedule.contract import ScheduleResult
 from t6.vocabulary import DRIVE_ROLES, DriveRole, MediaKind, MediaRole, PersonKind
 from t6.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
@@ -3673,6 +3676,8 @@ def _lists_write(inputs: BaseModel, verb: str) -> Outcome:
         return lists.wake(values['list_id'], values['chat'], values.get('topic'), _actor.get(), idempotency_key=key, message=values.get('message'))
     if verb == 'import':
         return lists.import_markers(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'resync':
+        return lists.resync(values, actor=_actor.get(), idempotency_key=key)
     if verb == 'sync':
         return lists.sync(values, actor=_actor.get(), idempotency_key=key)
     if verb == 'detach':
@@ -3711,6 +3716,8 @@ def list_close(inputs: ListCloseInput, open_notion: Callable[..., Any]) -> Outco
 
 def list_copy(inputs: ListCopyInput, open_notion: Callable[..., Any]) -> Outcome:
     return _lists_write(inputs, 'copy')
+
+
 def list_up(inputs: ListUpInput, open_notion: Callable[..., Any]) -> Outcome:
     return _lists_write(inputs, 'up')
 
@@ -3723,6 +3730,28 @@ def list_import(inputs: ListImportInput, open_notion: Callable[..., Any]) -> Out
 def list_sync(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
     """Ask for a new read of the Timelines attached to a list (`/tlsync`). The items change when the Resolve worker has answered."""
     return _lists_write(inputs, 'sync')
+
+
+def list_resync(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Edit every live copy of a list again now (`/sync`) and, with a Timeline attached, read it like `/tlsync`."""
+    return _lists_write(inputs, 'resync')
+
+
+def list_history(inputs: ListHistoryInput, open_notion: Callable[..., Any]) -> Outcome:
+    from t6.lists import Lists
+    lists = Lists(_registry.get())
+    if lists.view(inputs.list_id) is None:
+        return Refused(rule='list', reason='List not found')
+    return Done(result={'list_id': inputs.list_id, 'rows': lists.history(inputs.list_id)})
+
+
+def list_lists(inputs: ListListsInput, open_notion: Callable[..., Any]) -> Outcome:
+    from dataclasses import asdict
+    from t6.lists import Lists
+    found = Lists(_registry.get()).index(inputs.project, inputs.word, limit=inputs.limit)
+    if isinstance(found, Refused):
+        return found
+    return Done(result={'project': inputs.project, 'lists': [asdict(row) for row in found]})
 
 
 def list_detach(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
@@ -3742,6 +3771,9 @@ VERBS = (
     Verb('list', 'copy', 'Make a new open list from the unticked items of a closed list', (), ListCopyInput, ListOutput, 'person', 'Owner only. The new list is linked back to the closed one.', list_copy),
     Verb('list', 'import', 'Import the markers of one color of a Timeline as items', (), ListImportInput, ListOutput, 'person', 'Only the Person who ran /tl, once per read. Each marker becomes an item named by the marker name (or its note) with its timecode; a marker already on the list is skipped.', list_import),
     Verb('list', 'sync', 'Re-read the Timelines attached to a list', (), ListTimelineInput, ListOutput, 'person', 'Reads only when asked; writes nothing to Resolve. New markers are added, removed markers are struck through and keep their ticks, a moved marker with the same name stays the same item. The list changes when the Resolve worker has answered.', list_sync),
+    Verb('list', 'resync', 'Edit every copy of a list again now', (), ListTimelineInput, ListOutput, 'person', 'Repairs a copy whose edit was missed: the list gets a new revision and every live copy is edited. With a Timeline attached it is read again like sync. History row sync.', list_resync),
+    Verb('list', 'history', 'Read the history of a list', (), ListHistoryInput, ListHistoryOutput, 'reader', 'Every action on the list, oldest first, with the item text where the action names an item.', list_history, read_only=True),
+    Verb('list', 'lists', 'Read the open lists of a Project', (), ListListsInput, ListListsOutput, 'reader', 'Most recently touched first, with ticked and total counts; word filters by list name or Deliverable.', list_lists, read_only=True),
     Verb('list', 'detach', 'Detach the Timelines of a list and keep the items', (), ListTimelineInput, ListOutput, 'person', 'The items stay as they are and are no longer synced.', list_detach),
     Verb('transcript', 'create', 'Create a Transcript', (), TranscriptCreateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm a transcription job.', api_read),
     Verb('transcript', 'speakers', 'Name Transcript speakers', (), TranscriptSpeakersInput, TranscriptCreateOutput, 'staff', 'Preview and confirm speaker names.', api_read),

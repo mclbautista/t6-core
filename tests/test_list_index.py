@@ -5,7 +5,8 @@ from datetime import datetime
 from typing import Any
 
 import test_lists
-from t6.domain.list_index import MANILA, ListRow, render_line, render_lines
+from t6.domain.list_index import ListRow, render_line, render_lines
+from t6.domain.studio_time import MANILA
 from t6.server import Request
 from t6.worker.__main__ import ConfigError, list_index_settings
 from t6.worker.gateway import GatewayClient

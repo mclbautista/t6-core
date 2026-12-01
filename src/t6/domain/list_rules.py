@@ -12,6 +12,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from html import escape, unescape
 
+from t6.domain.list_ledger import day
+
 __all__ = [
     "CLOSED",
     "DEFAULT_LIMIT",
@@ -23,6 +25,7 @@ __all__ = [
     "ParsedItem",
     "ParsedMake",
     "color_counts",
+    "continues_text",
     "item_text",
     "is_done",
     "marker_item",
@@ -106,6 +109,14 @@ class ListView:
     name: str
     items: tuple[ListItemView, ...]
     closed: bool = False
+    continues: str | None = None
+    """For a list made by `/copy`: the line that names the list it continues (`continues_text`), shown under the header."""
+
+
+def continues_text(name: str, closed_at: float) -> str:
+    """`Continues VFX shots, closed 24 Nov`: what a list made by `/copy` says about the closed list it came from (spec #739, story 57)."""
+    short = name if len(name) <= MAX_NAME else name[: MAX_NAME - 1] + "…"
+    return f"Continues {short}, closed {day(closed_at)}"
 
 
 def parse_items(body: str | Iterable[str]) -> list[ParsedItem]:
@@ -216,8 +227,10 @@ def render_copy(view: ListView, limit: int = DEFAULT_LIMIT) -> str:
     def line(item: ListItemView) -> str:
         return f"{item.number}. {'☑' if item.ticked else '☐'} {item_text(item)}"
 
+    under_header = [f"<i>{escape(view.continues, quote=False)}</i>"] if view.continues else []
+
     def build(body: list[str]) -> str:
-        return "\n".join([header, "", *body, "", footer])
+        return "\n".join([header, *under_header, "", *body, "", footer])
 
     full = build([line(item) for item in live])
     if visible_length(full) <= limit:

@@ -8,7 +8,8 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 __all__ = [
-    "ListAddInput", "ListCloseInput", "ListCopyInput", "ListImportInput", "ListMakeInput", "ListOutput", "ListOwnerInput", "ListTickInput", "ListTimelineInput", "ListUpInput",
+    "ListAddInput", "ListCloseInput", "ListCopyInput", "ListHistoryInput", "ListHistoryOutput", "ListHistoryRow", "ListImportInput", "ListIndexRow", "ListListsInput", "ListListsOutput",
+    "ListMakeInput", "ListOutput", "ListOwnerInput", "ListTickInput", "ListTimelineInput", "ListUpInput",
 ]
 
 
@@ -101,3 +102,53 @@ class ListOutput(BaseModel):
     """`list up`: the new copy's row id."""
     moved: list[int] = []
     """`list up`: the copies in that chat and topic that now say "Moved ↓"."""
+
+
+class ListHistoryInput(BaseModel):
+    list_id: str
+
+
+class ListHistoryRow(BaseModel):
+    id: int
+    action: str
+    actor: str
+    """The Person (t6n_ ID) who did it."""
+    at: float
+    """Unix seconds."""
+    item_number: int | None = None
+    detail: str | None = None
+    item_text: str | None = None
+    source: str | None = None
+    """`typed` or `timeline`, for a row about an item."""
+
+
+class ListHistoryOutput(BaseModel):
+    list_id: str
+    rows: list[ListHistoryRow]
+    """Every action on the list, oldest first."""
+
+
+class ListListsInput(BaseModel):
+    project: str
+    """The Project's T6 ID or code."""
+    word: str = ''
+    """Part of the list name, or of the Deliverable code or episode, case ignored."""
+    limit: int | None = None
+
+
+class ListIndexRow(BaseModel):
+    list_id: str
+    code: str
+    episode: str | None = None
+    name: str
+    ticked: int
+    total: int
+    touched_at: float
+    ticks_today: int
+    last_tick_at: float | None = None
+
+
+class ListListsOutput(BaseModel):
+    project: str
+    lists: list[ListIndexRow]
+    """The open lists, most recently touched first."""

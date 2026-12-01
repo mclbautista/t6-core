@@ -176,8 +176,8 @@ class ListTests(unittest.TestCase):
             "I don't know you yet. Ask a coordinator to add you before you use lists.",
             "This chat isn't linked to a Project, so there are no lists here.",
             'Send /list as a new message, not as a reply.',
-            'Reply to a list with /add, /done, /undo, /drop, /owner, /close or /copy.',
-            'Reply to a list with /add, /done, /undo, /drop, /owner, /close or /copy.',
+            'Reply to a list with /add /done /undo /drop /owner /close /copy /up /sync /history /tl /tlsync /tloff.',
+            'Reply to a list with /add /done /undo /drop /owner /close /copy /up /sync /history /tl /tlsync /tloff.',
             'Usage: reply /done 3 5 or /done 3-7 to a list',
             'Usage: reply /add to a list, with one item per line',
             'Usage: /list CODE name, then one item per line',
@@ -327,7 +327,7 @@ class ListTests(unittest.TestCase):
         self.command(7, 'tl', '', reply_to=copy, key='tl-none')
         self.assertEqual(self.replies(), ['/tl: This Project has no stamped Timelines. Link one with `timeline link` first.'])
         self.command(7, 'tl', '', key='tl-bare')
-        self.assertEqual(self.replies()[-1], 'Reply to a list with /add, /done, /undo, /drop, /owner, /close or /copy.')
+        self.assertEqual(self.replies()[-1], 'Reply to a list with /add /done /undo /drop /owner /close /copy /up /sync /history /tl /tlsync /tloff.')
         self.stamped()
         self.command(7, 'tl', '', reply_to=copy, key='tl-ok')
         self.worker.tick()
@@ -472,7 +472,7 @@ class ListTests(unittest.TestCase):
         self.command(8, 'tloff', '', reply_to=copy, key='o-1')
         self.assertEqual(self.replies(), ['/tlsync: This list has no Timeline attached. Reply /tl to it to import one.', '/tloff: This list has no Timeline attached.'])
         self.command(8, 'tlsync', '', key='s-2')
-        self.assertEqual(self.replies()[-1], 'Reply to a list with /add, /done, /undo, /drop, /owner, /close or /copy.')
+        self.assertEqual(self.replies()[-1], 'Reply to a list with /add /done /undo /drop /owner /close /copy /up /sync /history /tl /tlsync /tloff.')
         self.stamped()
         reader = self.reader()
         self.attach(reader, copy)
@@ -538,6 +538,83 @@ class ListTests(unittest.TestCase):
 
     def test_tlsync_is_in_the_verb_catalogue(self) -> None:
         self.assertTrue({('list', 'sync'), ('list', 'detach')} <= {(verb.noun, verb.verb) for verb in VERBS})
+
+    def test_sync_edits_every_live_copy_again_reacts_and_writes_a_history_row(self) -> None:
+        copy = self.make()
+        edits = len(self.gateway.sent('/edit'))
+        with self.registry._transaction() as db:
+            before = db.execute("SELECT revision FROM packages WHERE kind = 'list'").fetchone()[0]
+        self.assertEqual(self.command(8, 'sync', '', reply_to=copy, message=560, key='sync-a').body['outcome'], 'accepted')
+        self.command(8, 'sync', '', reply_to=copy, message=560, key='sync-a')  # the same push twice
+        self.worker.tick()
+        self.assertEqual(len(self.gateway.sent('/edit')), edits + 1)
+        self.assertEqual(self.gateway.sent('/react')[-1]['message_id'], 560)
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT revision FROM packages WHERE kind = 'list'").fetchone()[0], before + 1)
+            self.assertEqual(db.execute("SELECT action, actor FROM list_history WHERE action = 'sync'").fetchall(), [('sync', OTHER)])
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM list_tl_syncs').fetchone()[0], 0)  # no Timeline, no read
+        self.command(8, 'sync', '', key='nolist')
+        self.assertIn('Reply to a list with', self.replies()[-1])
+
+    def test_sync_with_a_timeline_also_reads_it_like_tlsync(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.attach(reader, copy)
+        reader.add(REF, STAMP, 'Ep1 v3', [self.mk(72, 'Cyan', 'Fix flicker'), self.mk(300, 'Cyan', 'New shot')])
+        self.assertEqual(self.command(8, 'sync', '', reply_to=copy, key='sync-tl').body['outcome'], 'accepted')
+        self.worker.tick()
+        self.resolve_worker(reader).run_once()
+        self.worker.tick()
+        self.worker.tick()
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'].split(':')[0], 'Synced Ep1 v3')
+        self.assertIn((5, '01:00:12:12 · New shot', 0, 0, 300), self.items())
+
+    def test_copy_carries_the_timeline_so_tlsync_and_tloff_work_on_it_and_the_header_says_what_it_continues(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.attach(reader, copy)
+        self.registry._clock = lambda: 2000.0
+        self.command(7, 'close', '', reply_to=copy, message=570)
+        self.command(7, 'copy', '', reply_to=copy, message=571, key='copy-tl')
+        self.worker.tick()
+        with self.registry._transaction() as db:
+            old, new = [row[0] for row in db.execute("SELECT id FROM packages WHERE kind = 'list' ORDER BY rowid")]
+            rows = db.execute('SELECT number, text, source, timecode, source_timeline, marker_frame, marker_color, marker_name, marker_note, marker_duration '
+                              'FROM list_items WHERE list_id = ? ORDER BY number', (new,)).fetchall()
+        self.assertEqual([row[4:7] for row in rows[1:]], [(STAMP, 48, 'Cyan'), (STAMP, 120, 'Cyan'), (STAMP, 240, 'Cyan')])
+        self.assertEqual((rows[1][2], rows[1][3]), ('timeline', '01:00:02:00'))
+        with self.registry._transaction() as db:
+            new_copy = int(db.execute('SELECT message_id FROM list_copies WHERE list_id = ?', (new,)).fetchone()[0])
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'].splitlines()[:2], ['<b>TLR · VFX shots</b> · 0/4', '<i>Continues VFX shots, closed 1 Jan</i>'])
+        reader.add(REF, STAMP, 'Ep1 v3', [self.mk(48, 'Cyan', 'Fix flicker'), self.mk(300, 'Cyan', 'New shot')])
+        self.sync(reader, new_copy, key='sync-copy')
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Synced Ep1 v3: 1 added, 2 removed.')
+        self.assertEqual(self.command(7, 'tloff', '', reply_to=new_copy, key='off-copy').body['outcome'], 'accepted')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM list_items WHERE list_id = ? AND timeline_detached_at IS NOT NULL', (new,)).fetchone()[0], 4)
+
+    def test_the_read_verbs_history_and_lists(self) -> None:
+        self.assertTrue({('list', 'history'), ('list', 'lists'), ('list', 'resync')} <= {(v.noun, v.verb) for v in VERBS})
+        self.assertTrue(all(v.read_only for v in VERBS if (v.noun, v.verb) in {('list', 'history'), ('list', 'lists')}))
+        copy = self.make()
+        self.command(8, 'done', '1', reply_to=copy)
+        list_id = self.list_id()
+
+        def run(verb: str, **values: Any) -> Any:
+            entry = next(v for v in VERBS if (v.noun, v.verb) == ('list', verb))
+            return invoke(entry, entry.input_model(**values), actor=OTHER, people=self.api.people, open_notion=lambda _: None)
+
+        done = run('history', list_id=list_id)
+        self.assertIsInstance(done, Done)
+        self.assertEqual([(row['action'], row['item_number'], row['item_text']) for row in done.result['rows']],
+                         [('make', None, None), ('add', 1, 'shot a'), ('add', 2, 'shot b'), ('add', 3, 'shot c'), ('tick', 1, 'shot a')])
+        self.assertEqual(run('history', list_id='t6p_none').model_dump()['rule'], 'list')
+        found = run('lists', project='p1')
+        self.assertEqual([(row['code'], row['name'], row['ticked'], row['total']) for row in found.result['lists']], [('TLR', 'VFX shots', 1, 3)])
+        self.assertEqual(run('lists', project='p1', word='nothing').result['lists'], [])
+        self.assertEqual(run('lists', project='ZZZ999').model_dump()['rule'], 'project')
 
     def test_only_command_input_is_stored_from_a_chat(self) -> None:
         self.make('TLR VFX shots\n- shot a')

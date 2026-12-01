@@ -10,14 +10,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 from typing import Any
-from uuid import UUID
 
 from t6.domain.events import JsonValue
 from t6.domain.list_ledger import LedgerItem, LedgerList
 from t6.list_history import ListHistory
+from t6.list_names import PersonNames, notion_page
 from t6.lists import Lists
 from t6.notion.list_ledger import LedgerFile, ListLedgerWriter
-from t6.notion.reads import ContactReader
 from t6.notion.source import NotionSource, as_source
 from t6.notion.sync import NotionClient
 from t6.registry.sqlite import SqliteProjectRegistry
@@ -40,38 +39,26 @@ class ListLedger:
         ledger = self._lists.ledger(list_id)
         if ledger is None:
             raise Refused('That list is not closed')  # nothing is written while a list is open
-        history = ListHistory(self._registry).csv(list_id)
-        assert history is not None
         deliverable_page, project_page = self._page(ledger.deliverable_id), self._page(ledger.project_id)
         if deliverable_page is None or project_page is None:
             missing = 'Deliverable' if deliverable_page is None else 'Project'
             raise ValueError(f'The {missing} has no Notion page yet')  # a later try may find it bound
+        history = ListHistory(self._registry, self._notion, strict=True).csv(list_id)
+        assert history is not None
         written = ListLedgerWriter(self._notion).write(self._named(ledger), LedgerFile(history.filename, history.content),
                                                        deliverable_page=deliverable_page, project_page=project_page)
         return {'list_id': list_id, 'original': written.original_id, 'copy': written.copy_id,
                 'created_original': written.created_original, 'appended': written.appended, 'created_copy': written.created_copy}
 
     def _page(self, entity: str) -> str | None:
-        with self._registry._transaction() as db:
-            row = db.execute("SELECT page_id FROM bindings WHERE system = 'notion' AND project_id = ? AND active = 1", (entity,)).fetchone()
-        if row is None:
-            return None
-        page = str(row[0])
-        try:
-            return str(UUID(page)) if len(page) == 32 else page
-        except ValueError:
-            return page
+        return notion_page(self._registry, entity)
 
     def _named(self, ledger: LedgerList) -> LedgerList:
         """The ledger with Person names for Person ids. A Person with no Contacts page keeps the id."""
         people = {ledger.owner, ledger.closed_by, *(item.ticked_by for item in ledger.items if item.ticked_by)}
-        contacts = ContactReader(self._notion, '')
-        names: dict[str, str] = {}
-        for person in sorted(people):
-            page = self._page(person)
-            names[person] = (contacts.get(page).name if page is not None else '') or person
-        items = tuple(replace(item, ticked_by=names[item.ticked_by]) if item.ticked_by else item for item in ledger.items)
-        return replace(ledger, owner=names[ledger.owner], closed_by=names[ledger.closed_by], items=items)
+        names = PersonNames(self._registry, self._notion).lookup(people, strict=True)
+        items = tuple(replace(item, ticked_by=names.get(item.ticked_by, item.ticked_by)) if item.ticked_by else item for item in ledger.items)
+        return replace(ledger, owner=names.get(ledger.owner, ledger.owner), closed_by=names.get(ledger.closed_by, ledger.closed_by), items=items)
 
 
 def list_ledger_handler(registry: SqliteProjectRegistry, notion: NotionSource | NotionClient) -> Any:
