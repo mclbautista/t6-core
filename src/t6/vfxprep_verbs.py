@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from t6.verbs import Outcome
     from t6.vfxprep import VfxPrepStore
     from t6.vfxprep_export import VfxprepExport
+    from t6.vfxprep_writes import VfxprepWrites
 
 # -- models ------------------------------------------------------------------------------------------------------------------
 
@@ -182,6 +183,56 @@ class VfxPrepActivityOutput(BaseModel):
     entries: list[ActivityEntryView]
 
 
+# -- writes (#788, #790): mark, nest, rename, check, undo, restore ----------------------------------------------------------------
+
+
+class VfxPrepResolveWriteInput(BaseModel):
+    """The inputs every Resolve-bound write shares: the Package, where Resolve runs, and a finished `resolve.plan` job of its current state."""
+    package: str
+    host: str
+    resolve_project: str
+    plan_job: int
+    turnover: str
+    idempotency_key: str | None = None
+    confirm: str | None = None
+
+
+class VfxPrepMarkInput(VfxPrepResolveWriteInput):
+    shots: list[dict[str, Any]]  # a JSON file on the CLI (`--shots FILE`): the Shot fields
+
+
+class VfxPrepNestInput(VfxPrepResolveWriteInput):
+    shots: list[dict[str, Any]]  # as `mark`, each shot also carrying `plates`
+
+
+class VfxPrepRenameInput(VfxPrepResolveWriteInput):
+    sheet: str  # the CSV text of the vendor sheet
+
+
+class VfxPrepRecoveryInput(VfxPrepResolveWriteInput):
+    apply_job: int  # undo: the apply job to reverse; restore: the apply job whose restore point to import
+
+
+class VfxPrepCheckInput(BaseModel):
+    package: str
+    item: str
+    idempotency_key: str | None = None
+    confirm: str | None = None
+
+
+class VfxPrepWriteOutput(BaseModel):
+    verb: str
+    host: str
+    resolve_project: str
+    fingerprint: str
+    operations: list[dict[str, Any]]
+    apply_job: int
+
+
+class VfxPrepCheckOutput(BaseModel):
+    package_id: str
+
+
 # -- handlers ----------------------------------------------------------------------------------------------------------------
 
 
@@ -332,6 +383,43 @@ def export_entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
         verb('vfxprep', 'sheet', 'Read the rename tab of the Package Sheet', (), VfxPrepPackageInput, VfxPrepSheetOutput, 'reader',
              'Names by stable key, what changed, and the rename sheet CSV for vfxprep rename. Writes nothing.', vfxprep_sheet, read_only=True),
     )
+def _writes() -> 'VfxprepWrites':
+    from t6.verbs import _people
+    from t6.vfxprep_writes import VfxprepWrites
+    people = _people()
+    return VfxprepWrites(people.registry, people.tokens, people)
+
+
+def _write(verb: str, inputs: VfxPrepResolveWriteInput) -> 'Outcome':
+    from t6.verbs import _actor
+    return _writes().write(verb, inputs.model_dump(exclude={'idempotency_key', 'confirm'}), actor=_actor.get(),
+                           idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
+
+
+def vfxprep_mark(inputs: VfxPrepMarkInput, open_notion: Callable[..., Any]) -> 'Outcome':
+    return _write('mark', inputs)
+
+
+def vfxprep_nest(inputs: VfxPrepNestInput, open_notion: Callable[..., Any]) -> 'Outcome':
+    return _write('nest', inputs)
+
+
+def vfxprep_rename(inputs: VfxPrepRenameInput, open_notion: Callable[..., Any]) -> 'Outcome':
+    return _write('rename', inputs)
+
+
+def vfxprep_undo(inputs: VfxPrepRecoveryInput, open_notion: Callable[..., Any]) -> 'Outcome':
+    return _write('undo', inputs)
+
+
+def vfxprep_restore(inputs: VfxPrepRecoveryInput, open_notion: Callable[..., Any]) -> 'Outcome':
+    return _write('restore', inputs)
+
+
+def vfxprep_check(inputs: VfxPrepCheckInput, open_notion: Callable[..., Any]) -> 'Outcome':
+    from t6.verbs import _actor
+    return _writes().check(inputs.model_dump(exclude={'idempotency_key', 'confirm'}), actor=_actor.get(),
+                           idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 
 
 # -- catalogue ---------------------------------------------------------------------------------------------------------------
@@ -353,4 +441,18 @@ def entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
         verb('vfxprep', 'activity', 'Read the activity of a vfx_prep Package', (), VfxPrepActivityInput, VfxPrepActivityOutput, 'reader',
              'Newest first; includes grants, revokes and expiries.', vfxprep_activity, read_only=True),
         *export_entries(verb),
+        # The writes (#788, #790) stay together. Preview, then confirm; never MCP tools. Role `staff`: the store decides the grant (`no_grant`) and,
+        # for restore, the owner (`owner_only`).
+        verb('vfxprep', 'mark', 'Add the shot markers to a Resolve timeline', (), VfxPrepMarkInput, VfxPrepWriteOutput, 'staff',
+             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. Queues one apply job.', vfxprep_mark),
+        verb('vfxprep', 'nest', 'Nest the plates of the shots in Resolve', (), VfxPrepNestInput, VfxPrepWriteOutput, 'staff',
+             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. Queues one apply job.', vfxprep_nest),
+        verb('vfxprep', 'rename', 'Rename the plates from the vendor sheet', (), VfxPrepRenameInput, VfxPrepWriteOutput, 'staff',
+             'Owner or a live vfxprep_write grant on the Package; matched by stable key; stopped by open mise items.', vfxprep_rename),
+        verb('vfxprep', 'check', 'Tick a checklist item of a vfx_prep Package', (), VfxPrepCheckInput, VfxPrepCheckOutput, 'staff',
+             'Package rules: a pipeline item waits for the mise items. No Resolve job, so no grant.', vfxprep_check),
+        verb('vfxprep', 'undo', 'Reverse a finished vfxprep write', (), VfxPrepRecoveryInput, VfxPrepWriteOutput, 'staff',
+             'Owner or a live grant; not stopped by the gates. Reverses only what the apply job changed.', vfxprep_undo),
+        verb('vfxprep', 'restore', 'Restore a Resolve project from the backup of an apply job', (), VfxPrepRecoveryInput, VfxPrepWriteOutput, 'staff',
+             'Owner only (owner_only); a grant does not reach it.', vfxprep_restore),
     )
