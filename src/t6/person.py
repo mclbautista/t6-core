@@ -115,6 +115,13 @@ class People:
                     return None
             return Refused(rule='no_grant', reason=f'{actor} has no live {vfxprep_grant.PERMISSION} grant on {package}')
 
+    def vfxprep_owner_refusal(self, actor: str) -> Refused | None:
+        """The `owner_only` rule: `vfxprep restore` is the owner's (`admin`) alone; a grant does not reach it."""
+        with self.registry._transaction() as db:
+            if actor not in SERVICES and actor not in INTERNAL_ACTORS and self._authorize(db, actor, 'admin') is None:
+                return None
+        return Refused(rule='owner_only', reason='Only the owner may restore a Resolve project from a backup')
+
     def allows_telegram(self, telegram_id: int | None, rule: Any) -> bool:
         """Resolve an active Telegram user and evaluate an action's allowed-tapper rule."""
         with self.registry._transaction() as db:

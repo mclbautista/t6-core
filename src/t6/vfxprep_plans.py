@@ -6,8 +6,8 @@ the timeline's first frame), a marker by its customData, a clip by its pool entr
 `PlanRefusal` with a named rule, so the verb stops and asks instead of guessing.
 
 The operations are the agent's fixed vocabulary (resolve-automation `operations.py`): `marker.add`,
-`timeline.set_start_timecode`, `timeline.create_nested`. `timeline.rename` is NOT in that vocabulary yet; its shape here is
-`{"op": "timeline.rename", "timeline": <current name>, "name": <new name>}` and the agent needs it (reported in the ticket).
+`timeline.set_start_timecode`, `timeline.create_nested`. `timeline.rename` is `{"op": "timeline.rename", "timeline": <current name>, "name": <new name>}`; `timeline.create_nested` carries the required
+`"resolution": {"width", "height"}` (resolve-automation dc0b431), and the agent's state has `"resolution": "WxH"` per timeline.
 
 State shape (agent `read_state`): `{project, main, timelines: [{name, start_frame, start_timecode, markers: {offset: {name,
 note, customData, ...}}, tracks: {index: [{name, start, end, duration, left_offset, right_offset}]}}], pool: [{name, type,
@@ -33,6 +33,7 @@ TRACKS = {'PL': 1, 'EL': 2}
 TMP_PREFIX = 't6tmp-'
 _NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,119}')
 _TIMECODE = re.compile(r'\d\d:\d\d:\d\d[:;]\d\d')
+_RESOLUTION = re.compile(r'([1-9]\d{0,5})x([1-9]\d{0,5})')
 _STATE = Mapping[str, Any]
 Operation = dict[str, Any]
 
@@ -106,6 +107,26 @@ def validate_timecode(timecode: object) -> str:
     return timecode
 
 
+def parse_resolution(value: object) -> dict[str, int]:
+    """A pool `"WxH"` string as the agent's `{"width": int, "height": int}`; raises PlanRefusal (`bad_resolution`)."""
+    match = _RESOLUTION.fullmatch(value) if isinstance(value, str) else None
+    if not match:
+        raise PlanRefusal('bad_resolution', f'{value!r} is not a resolution WxH')
+    return {'width': int(match.group(1)), 'height': int(match.group(2))}
+
+
+def _is_tag(custom_data: object) -> bool:
+    if not isinstance(custom_data, str):
+        return False
+    if custom_data.startswith('t6t_'):
+        return True
+    try:
+        parsed = json.loads(custom_data)
+    except ValueError:
+        return False
+    return isinstance(parsed, dict) and 't6' in parsed
+
+
 def validate_operations(operations: Sequence[Mapping[str, Any]]) -> None:
     """Check names and start timecodes in the operations before they are sent."""
     for op in operations:
@@ -113,13 +134,27 @@ def validate_operations(operations: Sequence[Mapping[str, Any]]) -> None:
         if kind == 'timeline.create_nested':
             validate_name(op.get('name'))
             validate_timecode(op.get('start_timecode'))
+            resolution = op.get('resolution')
+            if not isinstance(resolution, Mapping) or set(resolution) != {'width', 'height'} \
+                    or any(not isinstance(v, int) or isinstance(v, bool) or v < 1 for v in resolution.values()):
+                raise PlanRefusal('bad_resolution', f'{resolution!r} is not {{"width": int, "height": int}}')
         elif kind == 'timeline.set_start_timecode':
             validate_timecode(op.get('timecode'))
         elif kind == 'timeline.rename':
             validate_name(op.get('name'))
-        elif kind == 'marker.add':
+        elif kind in ('marker.add', 'marker.delete'):
             if not isinstance(op.get('frame'), int) or op['frame'] < 0:
                 raise PlanRefusal('bad_frame', f'marker frame {op.get("frame")!r} is not an offset of 0 or more')
+            if kind == 'marker.delete' and not _is_tag(op.get('custom_data')):
+                raise PlanRefusal('not_t6_marker', 'A marker is deleted only by its T6 tag')
+        elif kind == 'timeline.delete':
+            if not isinstance(op.get('stamp'), str) or not op['stamp'].startswith('t6t_'):
+                raise PlanRefusal('bad_stamp', 'A timeline is deleted only by its t6t_ stamp')
+        elif kind == 'timeline.import':
+            if not isinstance(op.get('file'), str) or not op['file'].strip() or not isinstance(op.get('names'), list) or not op['names']:
+                raise PlanRefusal('bad_import', 'An import needs a file and the timeline names')
+        elif kind not in ('marker.add',):
+            raise PlanRefusal('unknown_op', f'{kind!r} is not an operation of the Resolve agent')
 
 
 def _timeline(state: _STATE, name: str) -> dict[str, Any] | None:
@@ -140,10 +175,30 @@ def validate_state(state: _STATE, operations: Sequence[Mapping[str, Any]], main_
             timeline = _timeline(state, op['timeline'])
             checks.append({'op': n, 'check': 'start timecode', 'ok': timeline is not None and timeline['start_timecode'] == op['timecode']})
         elif kind == 'timeline.rename':
-            checks.append({'op': n, 'check': 'renamed', 'ok': _timeline(state, op['name']) is not None and _timeline(state, op['timeline']) is None})
+            later = [o for o in operations[n + 1:] if o['op'] == 'timeline.import' and op['timeline'] in o['names']
+                     or o['op'] in ('timeline.rename', 'timeline.create_nested') and op['timeline'] in (o.get('name'),)]
+            checks.append({'op': n, 'check': 'renamed', 'ok': _timeline(state, op['name']) is not None and (bool(later) or _timeline(state, op['timeline']) is None)})
+        elif kind == 'marker.delete':
+            held = ((_timeline(state, op['timeline']) or {'markers': {}})['markers']).get(str(op['frame']))
+            checks.append({'op': n, 'check': 'marker deleted', 'ok': held is None or held.get('customData', '') != op['custom_data']})
+        elif kind == 'timeline.delete':
+            gone = _timeline(state, op['timeline']) is None
+            place = op.get('place')
+            items = [] if not place else [i for i in ((_timeline(state, state['main']) or {'tracks': {}})['tracks']).get(str(place['track']), [])
+                                          if i['name'] == op['timeline'] and i['start'] == place['record_frame']]
+            checks.append({'op': n, 'check': 'timeline deleted', 'ok': gone and not items})
+        elif kind == 'timeline.import':
+            for want in op['expect']:
+                timeline = _timeline(state, want['name'])
+                checks.append({'op': n, 'check': f'imported {want["name"]}', 'ok': timeline is not None and timeline['start_timecode'] == want['start_timecode']
+                               and sorted(int(k) for k in timeline['markers']) == want['markers']})
+            checks.append({'op': n, 'check': 'main timeline', 'ok': state.get('main') == op['main']})
         else:
             timeline = _timeline(state, op['name'])
             checks.append({'op': n, 'check': 'nested name and start timecode', 'ok': timeline is not None and timeline['start_timecode'] == op['start_timecode']})
+            if timeline is not None and 'resolution' in timeline:  # the agent reports it per timeline as "WxH"
+                resolution = op['resolution']
+                checks.append({'op': n, 'check': 'nested resolution', 'ok': timeline['resolution'] == f'{resolution["width"]}x{resolution["height"]}'})
             items = [i for i in ((_timeline(state, state['main']) or {'tracks': {}})['tracks']).get(str(op['place']['track']), [])
                      if i['name'] == op['name'] and i['start'] == op['place']['record_frame']]
             item = items[0] if len(items) == 1 else None
@@ -206,7 +261,7 @@ def _pool_clip(state: _STATE, source: str) -> dict[str, Any]:
 
 
 def nest_operations(state: _STATE, shots: Sequence[Shot]) -> list[Operation]:
-    """Per plate: `timeline.create_nested` (clips at source frames plus one spare frame at the end, start timecode = record-in, placed whole on
+    """Per plate: `timeline.create_nested` (`resolution` from the plate, else the clips' pool resolution, which must agree; clips at source frames plus one spare frame at the end, start timecode = record-in, placed whole on
     its track at the record-in frame) and a `marker.add` of the `t6t_` stamp on the nested timeline's first frame. The name always ends with the
     track name. A plate already nested (its stamp is on a timeline of that name) adds nothing; anything else in the way stops the plan."""
     main = _main(state)
@@ -249,11 +304,15 @@ def nest_operations(state: _STATE, shots: Sequence[Shot]) -> list[Operation]:
                 if frames is not None and end > frames:
                     raise PlanRefusal('no_spare_frame', f'{clip.source}: no source frame left after {clip.end_frame} for the spare frame ({frames} frames)')
                 clips.append({'source': clip.source, 'start_frame': clip.start_frame, 'end_frame': end})
+            resolutions = {str(_pool_clip(state, c.source).get('resolution')) for c in plate.clips}
+            if len(resolutions) > 1:
+                raise PlanRefusal('plate_resolution_differs', f'{shot.code} {plate.track_name}: its clips have different resolutions ({", ".join(sorted(resolutions))})')
+            resolution = parse_resolution(plate.resolution or resolutions.pop())
             length = sum(c['end_frame'] - c['start_frame'] for c in clips) - SPARE
             for item in main['tracks'].get(str(track), []):
                 if item['start'] < shot.marker_frame + length and shot.marker_frame < item['end']:
                     raise PlanRefusal('placement_overlap', f'{name}: V{track} already holds {item["name"]!r} at that record frame')
-            operations.append({'op': 'timeline.create_nested', 'name': name, 'start_timecode': shot.record_in, 'clips': clips,
+            operations.append({'op': 'timeline.create_nested', 'name': name, 'start_timecode': shot.record_in, 'resolution': resolution, 'clips': clips,
                                'place': {'track': track, 'record_frame': shot.marker_frame}})
             operations.append({'op': 'marker.add', 'timeline': name, 'frame': STAMP_FRAME, 'color': 'Blue', 'name': 'T6', 'note': 'T6 Timeline stamp',
                                'duration': 1, 'custom_data': plate.stamp})
