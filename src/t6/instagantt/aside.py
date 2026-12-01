@@ -382,7 +382,7 @@ class AsideBrowser:
         self._project_id = project_id
         self._run = run if run is not None else partial(run_aside, profile=profile)
         # The task whose Start we chose as a draft: (task ID, saved start, saved due, chosen start). While its Due
-        # picker is open the row's Start cell may already show the draft; that is ours, not a teammate's edit.
+        # picker is open the editing Due cell shows the page's own selection (see picker_state), not the saved Due.
         self._draft: tuple[str, str | None, str | None, str] | None = None
 
     def page_state(self) -> PageState:
@@ -443,8 +443,10 @@ class AsideBrowser:
         task_id = r.get("task_id")
         start, due = self._iso_or_none(r.get("start_text")), self._iso_or_none(r.get("due_text"))
         draft = self._draft
-        if draft is not None and task_id == draft[0] and field == "due" and start == draft[3]:
-            start = draft[1]  # the row shows our own draft Start: the saved Start is what it was before we chose
+        if draft is not None and task_id == draft[0] and field == "due" and due in (draft[2], draft[3]):
+            # Live: the Start cell keeps the SAVED Start, but the editing Due cell shows the picker's selection, which
+            # the page moves to our draft Start when the saved Due would fall before it. The saved Due is the cached one.
+            due = draft[2]
         return PickerState(open=True, task_id=task_id, field=field, committed_start=start, committed_due=due)
 
     def cancel_picker(self) -> None:

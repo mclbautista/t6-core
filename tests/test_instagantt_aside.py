@@ -154,20 +154,34 @@ class AsideWriteTests(unittest.TestCase):
         self.assertIn('"value": "2026-12-04"', write)
         self.assertNotIn("abc", aside._WRITE_STEP)
 
-    def test_our_own_draft_start_is_not_a_teammate_edit(self) -> None:
-        # live 2026-12-01: with the Due picker open the row's Start cell can already show the Start we chose
+    def test_the_page_own_draft_due_is_not_a_teammate_edit(self) -> None:
+        # live 2026-12-01 (diagnostic on a one-day task): with the Due picker open the Start cell still shows the SAVED
+        # Start, and the editing Due cell shows the picker's selection, which the page set to our draft Start.
         saved = {**ROW, "start_text": "07/Dec/26", "due_text": "07/Dec/26"}
+        due_picker = {"open": True, "task_id": "abc", "field": "due"}
         run = Runner(
             result({}), result({"rows": [saved]}), result({}),  # reveal, write
-            result({"open": True, "task_id": "abc", "field": "due", "start_text": "08/12/2026", "due_text": "07/Dec/26"}),
-            result({"open": True, "task_id": "abc", "field": "due", "start_text": "09/12/2026", "due_text": "07/Dec/26"}),
+            result({**due_picker, "start_text": "07/Dec/26", "due_text": "08/12/2026"}),  # the page's own adjustment
+            result({**due_picker, "start_text": "09/Dec/26", "due_text": "08/12/2026"}),  # a teammate moved the Start
+            result({**due_picker, "start_text": "07/Dec/26", "due_text": "15/12/2026"}),  # a Due that is neither
         )
         browser = AsideBrowser(PID, run=run)
         browser.choose_start("abc", "2026-12-08")
         own = browser.picker_state()
         self.assertEqual((own.committed_start, own.committed_due), ("2026-12-07", "2026-12-07"))  # the saved pair
-        other = browser.picker_state()  # a Start that is neither the saved one nor ours: reported as it is
-        self.assertEqual(other.committed_start, "2026-12-09")
+        self.assertEqual(browser.picker_state().committed_start, "2026-12-09")  # a changed Start is reported as it is
+        self.assertEqual(browser.picker_state().committed_due, "2026-12-15")  # an unexplained Due is reported as it is
+
+    def test_a_multi_day_task_keeps_its_saved_due_under_the_picker(self) -> None:
+        saved = {**ROW, "start_text": "08/Dec/26", "due_text": "12/Dec/26"}
+        run = Runner(
+            result({}), result({"rows": [saved]}), result({}),
+            result({"open": True, "task_id": "abc", "field": "due", "start_text": "08/Dec/26", "due_text": "12/12/2026"}),
+        )
+        browser = AsideBrowser(PID, run=run)
+        browser.choose_start("abc", "2026-12-09")
+        state = browser.picker_state()
+        self.assertEqual((state.committed_start, state.committed_due), ("2026-12-08", "2026-12-12"))
 
     def test_a_row_that_is_not_in_the_grid_is_not_written(self) -> None:
         run = Runner(result({}), result({"rows": [ROW]}), result({"moved": False}))
