@@ -1,6 +1,6 @@
 """Ad-hoc lists (spec #739): a Package of kind `list` on one Deliverable, with numbered items and append-only history.
 
-This module owns the tables `lists`, `list_items`, `list_history`, `list_copies`, `list_acks` and `list_drafts` (migration 68).
+This module owns the tables `lists`, `list_items`, `list_history`, `list_copies`, `list_acks` and `list_drafts` (migration 72).
 The rules that need no database (parsing a body, numbering ranges, the text of a copy) are in `t6.domain.list_rules`; the
 rows every verb writes the same way (the idempotent run, history, the 👍, revisions, items) are in `t6.list_store`; the
 Timeline half (`/tl`, `/tlsync`, `/tloff`) is `t6.list_timelines`; the worker that posts and edits the copies is

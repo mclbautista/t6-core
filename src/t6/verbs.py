@@ -603,6 +603,8 @@ class PersonClassifyInput(BaseModel):
 class PersonPermissionInput(BaseModel):
     person_id: str
     permission: str
+    package: str | None = None
+    until: str | None = None
     idempotency_key: str | None = None
     confirm: str | None = None
 
@@ -639,7 +641,9 @@ def person_permission(people: People, verb: str, inputs: PersonPermissionInput, 
     """Run a permission write as the authenticated Person."""
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
-    return people.write(verb, inputs.model_dump(exclude={'confirm', 'idempotency_key'}),
+    # `package` and `until` exist for the vfxprep_write grant only; left out when unset, so every other permission sends the values it always sent.
+    values = {k: v for k, v in inputs.model_dump(exclude={'confirm', 'idempotency_key'}).items() if not (k in ('package', 'until') and v is None)}
+    return people.write(verb, values,
                         actor=actor, idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 
 
@@ -3759,7 +3763,7 @@ def list_detach(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> O
     return _lists_write(inputs, 'detach')
 
 
-VERBS = (
+VERBS: tuple[Verb, ...] = (
     Verb('list', 'make', 'Make an ad-hoc list on a Deliverable', (), ListMakeInput, ListOutput, 'person', 'A known Person makes it and owns it. The first line is the Deliverable code and the name; the lines under it are the items. A code that matches none or several Deliverables is Ambiguous.', list_make),
     Verb('list', 'add', 'Add items to an open list', (), ListAddInput, ListOutput, 'person', 'One item per line; bullets, numbers and checkboxes are stripped.', list_add),
     Verb('list', 'tick', 'Tick items of an open list', (), ListTickInput, ListOutput, 'person', 'Item numbers never change. Ticking a ticked item changes nothing.', list_tick),
@@ -3899,8 +3903,8 @@ VERBS = (
     Verb("person", "set-telegram", "Set a Person Telegram ID", (), PersonTelegramInput, PersonWriteOutput, "operator", "An active Person uniquely holds a Telegram ID.", person_write),
     Verb("person", "shift", "Set a Person shift", (), PersonShiftInput, PersonWriteOutput, "operator", "Set a day or night shift.", person_write),
     Verb("person", "classify", "Classify a Person", (), PersonClassifyInput, PersonWriteOutput, "operator", "Set the reviewed Person kind.", person_write),
-    Verb("person", "grant", "Grant a permission", (), PersonPermissionInput, PersonWriteOutput, "operator", "Only an operator or admin may grant permissions.", person_write),
-    Verb("person", "revoke", "Revoke a permission", (), PersonPermissionInput, PersonWriteOutput, "operator", "Only an operator or admin may revoke permissions.", person_write),
+    Verb("person", "grant", "Grant a permission", (), PersonPermissionInput, PersonWriteOutput, "operator", "Only an operator or admin may grant permissions; vfxprep_write (one Package, until a time) is the admin's alone.", person_write),
+    Verb("person", "revoke", "Revoke a permission", (), PersonPermissionInput, PersonWriteOutput, "operator", "Only an operator or admin may revoke permissions; vfxprep_write is the admin's alone.", person_write),
     Verb("person", "assign", "Assign a Project role", (), PersonProjectRoleInput, PersonWriteOutput, "coordinator", "Assign a Person to a Project role.", person_assign),
     Verb("person", "unassign", "Remove a Project role", (), PersonProjectRoleInput, PersonWriteOutput, "coordinator", "Remove a Person from a Project role.", person_unassign),
     Verb("person", "get", "Get a Person", (), PersonGetInput, PersonGetOutput, "reader", "Read a Person.", person_get, read_only=True),
@@ -3959,6 +3963,11 @@ VERBS = (
     Verb("departments", "", "Print the studio Departments, read live, in display order, with option IDs", (),
          DepartmentsInput, DepartmentsOutput, "reader", "Notion Department options are the truth; use studio display order.", departments, read_only=True),
 )
+
+# The `vfxprep` group lives in t6.vfxprep_verbs (spec #771); its models and handlers do not import this module at load time.
+from t6 import vfxprep_verbs  # noqa: E402
+
+VERBS = (*VERBS, *vfxprep_verbs.entries(Verb))
 
 
 def invoke(entry: Verb, inputs: BaseModel, *, actor: str, people: People,
@@ -4501,6 +4510,8 @@ def add_parsers(commands: Any) -> None:
         if entry.verb in ('grant', 'revoke') and entry.noun == 'person':
             parser.add_argument('person_id')
             parser.add_argument('permission')
+            parser.add_argument('--package')
+            parser.add_argument('--until')
             parser.add_argument('--idempotency-key')
             parser.add_argument('--confirm')
             parser.set_defaults(registered_verb=entry)

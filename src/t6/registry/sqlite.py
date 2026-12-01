@@ -466,8 +466,39 @@ _MIGRATIONS = (
     DROP TABLE drive_catalog_snapshots;
     ALTER TABLE drive_catalog_snapshots_new RENAME TO drive_catalog_snapshots;
     CREATE INDEX drive_catalog_snapshots_by_drive ON drive_catalog_snapshots (drive_id, captured_on)"""),
+    # vfxprep tables (#783): additive, so the previous release still opens the database.
+    (68, False, """CREATE TABLE vfx_shots (
+        id TEXT PRIMARY KEY, package_id TEXT NOT NULL REFERENCES packages(id), code TEXT NOT NULL,
+        category TEXT, task TEXT, record_in TEXT, record_out TEXT, marker_frame INTEGER, graphic_index INTEGER,
+        state TEXT NOT NULL, UNIQUE (package_id, code)
+    );
+    CREATE TABLE vfx_shot_code_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, shot_id TEXT NOT NULL REFERENCES vfx_shots(id),
+        code TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL
+    );
+    CREATE TABLE vfx_plates (
+        timeline_id TEXT PRIMARY KEY REFERENCES timelines(id), shot_id TEXT NOT NULL REFERENCES vfx_shots(id),
+        track_name TEXT NOT NULL, timeline_name TEXT NOT NULL, source_clips TEXT NOT NULL, ocf TEXT,
+        source_in TEXT, source_out TEXT, resolution TEXT, camera TEXT, stable_key TEXT NOT NULL
+    );
+    CREATE INDEX vfx_plates_by_shot ON vfx_plates (shot_id);
+    CREATE INDEX vfx_plates_by_key ON vfx_plates (stable_key)"""),
+    # Checklist items carry `kind`, `evidence` and `automated_by` (ADR 0011, t6-core #779). They live in the JSON of `packages.checklist`, so the
+    # column is unchanged and the previous release reads the file (it ignores the new keys). The Python step backfills items with no kind as `handoff`.
+    (69, False, "SELECT 1"),
+    # Write grants for vfxprep (#781).
+    (70, False, """CREATE TABLE vfxprep_grants (
+        person_id TEXT NOT NULL REFERENCES persons(id), package_id TEXT NOT NULL REFERENCES packages(id),
+        granted_by TEXT NOT NULL, granted_at REAL NOT NULL, expires_at REAL NOT NULL, revoked_at REAL,
+        expiry_logged INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (person_id, package_id)
+    )"""),
+    # The Google Sheet t6 made for a vfx_prep Package (#789). t6 writes only a sheet recorded here, never a show's own tracker.
+    (71, False, """CREATE TABLE vfxprep_sheets (
+        package_id TEXT PRIMARY KEY REFERENCES packages(id), spreadsheet_id TEXT NOT NULL, url TEXT NOT NULL,
+        created_by TEXT NOT NULL, created_at REAL NOT NULL, exported_at REAL
+    )"""),
     # Ad-hoc lists (spec #739): a Package of kind `list`, its items, append-only history, one copy per chat and the Sixto-side queues.
-    (68, False, """CREATE TABLE lists (
+    (72, False, """CREATE TABLE lists (
         package_id TEXT PRIMARY KEY REFERENCES packages(id), name TEXT NOT NULL, owner TEXT NOT NULL REFERENCES persons(id),
         opened_at REAL NOT NULL, closed_at REAL, closed_by TEXT
     );
@@ -493,22 +524,22 @@ _MIGRATIONS = (
         options TEXT NOT NULL, state TEXT NOT NULL, notify_ref INTEGER
     )"""),
     # A list copy is `live` while its chat is linked to the list's Project and `unsynced` after the unlink (#743); `pinned` is 1 pinned, -1 refused by Telegram.
-    (69, False, """ALTER TABLE list_copies ADD COLUMN state TEXT NOT NULL DEFAULT 'live'"""),
+    (73, False, """ALTER TABLE list_copies ADD COLUMN state TEXT NOT NULL DEFAULT 'live'"""),
     # A list made by /copy points back to the closed list it came from (t6-core #744).
-    (70, False, """ALTER TABLE lists ADD COLUMN copied_from TEXT REFERENCES packages(id)"""),
+    (74, False, """ALTER TABLE lists ADD COLUMN copied_from TEXT REFERENCES packages(id)"""),
     # `/up` (#747): the old copy in the chat becomes `moved`, `moved_to` is the copy that replaced it, `moved_done` is 1 once it says "Moved ↓".
-    (71, False, """ALTER TABLE list_copies ADD COLUMN moved_to INTEGER; ALTER TABLE list_copies ADD COLUMN moved_done INTEGER NOT NULL DEFAULT 0"""),
+    (75, False, """ALTER TABLE list_copies ADD COLUMN moved_to INTEGER; ALTER TABLE list_copies ADD COLUMN moved_done INTEGER NOT NULL DEFAULT 0"""),
     # `/lists` messages (#748): `pick` waits for a Project button, `show` is ready to post or edit, `done` is posted. `deleting` = 1 once the gateway holds the delete.
-    (72, False, """CREATE TABLE list_menus (
+    (76, False, """CREATE TABLE list_menus (
         id TEXT PRIMARY KEY, actor TEXT NOT NULL, chat_id INTEGER NOT NULL, topic_id INTEGER, word TEXT NOT NULL,
         scope TEXT NOT NULL, projects TEXT NOT NULL, state TEXT NOT NULL, notify_ref INTEGER, deleting INTEGER NOT NULL DEFAULT 0
     )"""),
-    (73, False, """CREATE TABLE list_history_sends (
+    (77, False, """CREATE TABLE list_history_sends (
         key TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES packages(id), telegram_id INTEGER NOT NULL, chat_id INTEGER NOT NULL,
         topic_id INTEGER, state TEXT NOT NULL DEFAULT 'queued', document_ref INTEGER, hint_ref INTEGER
     )"""),
     # `/tl` (#751, spec #739): the marker an item came from, and one row per `/tl` conversation (pick a timeline, read it, pick a color).
-    (74, False, """ALTER TABLE list_items ADD COLUMN source_timeline TEXT;
+    (78, False, """ALTER TABLE list_items ADD COLUMN source_timeline TEXT;
     ALTER TABLE list_items ADD COLUMN marker_frame INTEGER;
     ALTER TABLE list_items ADD COLUMN marker_color TEXT;
     ALTER TABLE list_items ADD COLUMN marker_name TEXT;
@@ -521,7 +552,7 @@ _MIGRATIONS = (
         notify_ref INTEGER, color_ref INTEGER
     )"""),
     # Panel links (spec #739, #749): a token maps to where to act. `kind` is `item` (one item of a copy) or, for #750, `lists` (a /lists line that wakes a list in a chat).
-    (75, False, """CREATE TABLE list_tokens (
+    (79, False, """CREATE TABLE list_tokens (
         token TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'item', copy_id INTEGER, chat_id INTEGER NOT NULL, topic_id INTEGER,
         list_id TEXT NOT NULL REFERENCES packages(id), item_number INTEGER, revision INTEGER NOT NULL DEFAULT 0,
         created_at REAL NOT NULL, expires_at REAL NOT NULL, replaced_at REAL
@@ -529,7 +560,7 @@ _MIGRATIONS = (
     CREATE INDEX list_tokens_by_copy ON list_tokens (copy_id, revision)"""),
     # `/tlsync` and `/tloff` (#752, spec #739): a removed marker is struck through (`marker_removed_at`), a detached item is no longer synced
     # (`timeline_detached_at`), and one row per `/tlsync` says which Resolve reads it waits for. 
-    (76, False, """ALTER TABLE list_items ADD COLUMN marker_removed_at REAL;
+    (80, False, """ALTER TABLE list_items ADD COLUMN marker_removed_at REAL;
     ALTER TABLE list_items ADD COLUMN timeline_detached_at REAL;
     CREATE TABLE list_tl_syncs (
         id TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES packages(id), actor TEXT NOT NULL, chat_id INTEGER, topic_id INTEGER,
@@ -574,6 +605,15 @@ def _migrate(db: sqlite3.Connection) -> None:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER drive_shipment_facts_no_{operation.lower()} BEFORE {operation} ON drive_shipment_facts "
                                "BEGIN SELECT RAISE(ABORT, 'drive shipment facts are append-only'); END")
+            if version == 68:
+                for operation in ("UPDATE", "DELETE"):
+                    db.execute(f"CREATE TRIGGER vfx_shot_code_history_no_{operation.lower()} BEFORE {operation} ON vfx_shot_code_history "
+                               "BEGIN SELECT RAISE(ABORT, 'shot code history is append-only'); END")
+            if version == 69:
+                for package, checklist in db.execute("SELECT id, checklist FROM packages").fetchall():
+                    items = json.loads(checklist)
+                    if any("kind" not in item for item in items):
+                        db.execute("UPDATE packages SET checklist = ? WHERE id = ?", (json.dumps([{"kind": "handoff", "evidence": None, "automated_by": None, **item} for item in items]), package))
             if version == 63:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER crm_edit_history_no_{operation.lower()} BEFORE {operation} ON crm_edit_history "
@@ -896,6 +936,8 @@ class SqliteProjectRegistry:
         if limit is not None and limit < 1:
             raise ValueError("limit must be positive")
         with self._transaction() as db:
+            from t6.vfxprep_grant import expire_due
+            expire_due(db, self._clock(), project_id)  # a grant ends by the clock; its expiry is logged when the Package is read
             rows = db.execute(
                 "SELECT project_id, subject_id, at, actor, action, summary, audit_id FROM activity "
                 "WHERE project_id = ? AND (? IS NULL OR at >= ?) ORDER BY at DESC, id DESC LIMIT ?",

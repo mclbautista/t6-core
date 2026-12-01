@@ -28,3 +28,10 @@ unique version whenever the checklist or its blocking flags change, so a
 prepared Package can record which requirements it used. The reader does not
 write to Notion or increment versions. General and client-specific rows are
 selected independently; there is no automatic fallback or merge.
+
+## Item kinds
+
+Every item has a kind (ADR 0011): `mise`, `pipeline` or `handoff`. Write the kind
+and a colon at the start of the line, for example `mise: Media linked`. A line
+with no kind prefix is a `handoff` item, as before. The prefix is not part of
+the item text.

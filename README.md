@@ -1905,6 +1905,32 @@ with `pip install 't6[resolve]'`.
 The table layout in `t6.resolve.schema` was checked read-only against the live
 server (PostgreSQL 13.4, server app 20) on 2026-11-16.
 
+### Resolve agent API
+
+The agent protocol of spec #771 (#786). Each fleet Mac with Resolve Studio (and an assistant editor's Premiere Mac) has its own
+service identity `agent:<host>` (host: lower-case letters, digits, hyphens) and its own secret, mapped in `T6_API_SECRETS`, for example
+`{"<secret>": "agent:edit-a"}`. An agent identity reaches `POST /v1/resolve/agent/{claim,extend,check,report,fail}` and nothing else
+(403 anywhere else); the `resolve` identity and every other identity get 403 there. The typed client has `agent_claim`, `agent_extend`,
+`agent_check`, `agent_report` and `agent_fail`. Reaching the routes over the LAN (port 8081) is t6-netops#192.
+
+- **Claim for host.** `claim` returns the oldest job queued for the caller's host (queue `agent-<host>`), or `null`. Kinds: `resolve.plan`,
+  `resolve.apply`, `premiere.probe`. A claim lasts 300 s; `extend` renews it.
+- **Plan and apply.** A plan job's report is `{resolve_version, state}`; the API keeps the state and its `fingerprint` (SHA-256 of the
+  canonical JSON). Verbs queue an apply job from a finished plan with `ResolveAgentJobs.enqueue_apply(db, host, resolve_project, plan_job,
+  fingerprint, operations, turnover, key)`, refused when `fingerprint` is not the plan's. Before it writes, the agent re-reads Resolve and
+  sends that state to `check`: a state with another fingerprint ends the job refused for good (409 `fingerprint_mismatch`, nothing written).
+  `report` is accepted only after a passed `check`: `{resolve_version, restore_point: {drp, drt, otio}, validation: {ok}}`; `ok: false`
+  ends the job dead with the restore point kept. `turnover` is the Package's turnover folder, where the restore point is written.
+- **One write job per Resolve project.** A project is held from the moment an apply job is queued (15 minutes when nobody claims it) until
+  the job ends, and while a claimed job's lease runs. A second apply is refused: from another host with `ProjectOpenElsewhere` (rule
+  `project_open_elsewhere`), from the holding host with `ProjectBusy` (rule `project_busy`); the same key still returns the same job. Plan and
+  probe jobs need no lease. No table: the lease is read from the job table.
+- **Failures are final** (ADR 0006): `fail` (reason, and the `resolve_version` and `restore_point` already recorded), an expired claim
+  or a refused check ends the job `dead`; `t6 queue failed` lists it and `t6 queue dismiss` clears it. A retry is a new call with a new key;
+  the same key returns the same job.
+- **Every report records the host** (from the identity, never from the body), the Resolve version and, for an apply, the restore point.
+- **Premiere probe.** `premiere.probe` is read-only: report `{premiere_version, structure, xml}`, the XML export's path in `turnover`.
+
 ### Resolve worker
 
 `python -m t6.worker` with `T6_WORKER_QUEUE=resolve` runs `resolve.stamp` jobs on
@@ -2281,6 +2307,39 @@ items prevent handoff. The recipient uses `package accept <package-id>` or
 and `package reject` refuse it. These writes use the usual
 preview, confirmation token, and idempotency key. `package get <package-id>`
 shows the snapshot, checklist, and derived `kasado` readiness.
+
+### vfxprep: prepare and the reads
+
+`t6 vfxprep prepare --deliverable <id> --show <show> --data-sources <file>` makes the `vfx_prep` Package of a cut
+(spec #771). It is the owner's verb (`admin`), preview then confirm with an idempotency key; it has no Package yet, so the
+`vfxprep_write` grant does not apply to it. The checklist comes from the Package Spec of kind `vfx_prep` (`package_specs`
+data source; a line starting `mise:`, `pipeline:` or `handoff:` sets the item kind, see `docs/package-specs-schema.md`),
+and the show profile (`show_profiles` data source, studio defaults when the show has no page) is snapshotted into
+`spec.show_profile`. `--to` (default `VFX`), `--recipient` (default the caller), `--client-spec` and `--note` are optional.
+A Deliverable holds one open `vfx_prep` Package; a second is refused with rule `exists` until the first is rejected.
+
+Reads, open to staff and exposed as MCP tools (`vfxprep__list`, `__get`, `__status`, `__shots`, `__activity`), each with a typed
+reply: `vfxprep list [--deliverable <id>] [--state <state>]`; `vfxprep get --package <id>` (checklist with kinds, spec and show
+profile snapshots, live grants); `vfxprep status --package <id>` (open blocking items per kind, the `pipeline` and `handoff` gates
+with their rule and items, shot and plate counts); `vfxprep shots --package <id>` (shots in record order, each with its plates);
+`vfxprep activity --package <id> [--limit n]` (newest first, with grants and expiries). A read logs a due grant expiry first.
+The verbs live in `t6.vfxprep_verbs`; the store is `t6.vfxprep`.
+
+### vfxprep: export and the Google Sheet
+
+`t6 vfxprep export --package <id> [--sheet false] [--share-with <email> ...]` (spec #771, #789) returns the full CSV (every shot and
+plate column, with the stable key) and the rename sheet CSV, and makes or refreshes the Google Sheet of the Package. Preview then
+confirm with an idempotency key. It needs the owner or a live `vfxprep_write` grant (`no_grant`). The Sheet has a `rename` tab (the
+timeline name split at `_` into one cell per part, the stable key as the last cell) and a fixed `tracker` tab (shot code, category,
+task, plates, record in/out, OCF, source in/out, timeline name; one row per plate). t6 makes that Spreadsheet itself and records its id
+(`vfxprep_sheets`); it writes only a Spreadsheet it recorded, never a show's own tracker, and no input names a Spreadsheet to write.
+A second export replaces both tabs (the preview says `replaces_edits`). `--share-with` gives people edit access to the Sheet.
+The Google credential is the service account key file (`GOOGLE_APPLICATION_CREDENTIALS`); without it, export refuses with rule `config`
+unless `--sheet false`. The adapter is `t6.google.sheets`; tests use `t6.google.testing.FakeSheets`.
+
+`t6 vfxprep sheet --package <id>` (read-only, MCP tool `vfxprep__sheet`) reads the `rename` tab back by stable key: each row with
+its current name and whether it changed, unknown and missing keys, and `csv`, the rename sheet CSV that `vfxprep rename` takes.
+It reads the Spreadsheet t6 made, so edits survive until the next export.
 
 ### Failed jobs
 

@@ -2,7 +2,7 @@
 
 `ListHistory.csv` is the one place the file is built; #745 (the Notion ledger at close) calls it to attach the same bytes.
 The person column shows Contacts names (`t6.list_names`) when Notion is configured, and the Person id otherwise.
-`request` is what the chat command does: it keeps one row in `list_history_sends` (migration 73) and the worker step
+`request` is what the chat command does: it keeps one row in `list_history_sends` (migration 77) and the worker step
 `t6.worker.list_history` sends the file and, when the asker never started Sixto, says so in the group. Nothing from the
 chat is kept except the asker's Telegram ID, which is where the DM goes.
 """

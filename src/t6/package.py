@@ -20,6 +20,21 @@ def blocking_cleared(checklist: list[dict[str, Any]]) -> bool:
     return all(item['checked_at'] is not None for item in checklist if item['blocking'])
 
 
+def open_blocking(checklist: list[dict[str, Any]], kind: str) -> list[str]:
+    """Texts of the open blocking items of one kind (ADR 0011). An item with no kind reads as `handoff`."""
+    return [item['text'] for item in checklist if item['blocking'] and item['checked_at'] is None and item.get('kind', 'handoff') == kind]
+
+
+def gate_refusal(checklist: list[dict[str, Any]], step: str) -> Refused | None:
+    """The ADR 0011 gates. `step` is `pipeline` (a pipeline verb) or `handoff`. Open blocking `mise` items stop pipeline
+    verbs; open blocking `pipeline` items stop the handoff. An open advisory item never stops anything. Pipeline verbs call this."""
+    gate, rule = ('mise', 'mise_open') if step == 'pipeline' else ('pipeline', 'pipeline_open')
+    items = open_blocking(checklist, gate)
+    if items:
+        return Refused(rule=rule, reason=f'Open blocking {gate} items: ' + ', '.join(items))
+    return None
+
+
 def is_kasado(state: str, checklist: list[dict[str, Any]]) -> bool:
     """The one definition of kasado (#178): the blocking items are cleared and the Package was not rejected."""
     return state != 'rejected' and blocking_cleared(checklist)
@@ -46,8 +61,8 @@ def delivery_kasado_since(db: Any, deliverable_id: str) -> float | None:
 
 
 class PackageStore:
-    def __init__(self, registry: SqliteProjectRegistry, tokens: PreviewTokens, specs: Any = None) -> None:
-        self.registry, self.tokens, self.specs = registry, tokens, specs
+    def __init__(self, registry: SqliteProjectRegistry, tokens: PreviewTokens, specs: Any = None, profiles: Any = None) -> None:
+        self.registry, self.tokens, self.specs, self.profiles = registry, tokens, specs, profiles
 
     @staticmethod
     def _record(row: Any) -> dict[str, Any]:
@@ -120,6 +135,17 @@ class PackageStore:
                 if len(specs) > 1:
                     return Ambiguous(candidates=[spec.page_id for spec in specs])
                 spec = json.loads(json.dumps(asdict(specs[0])))
+                if values.get('show') is not None:
+                    # A show profile (#784) is snapshotted with the spec: later edits in Notion change only new Packages.
+                    if self.profiles is None:
+                        return Refused(rule='profile', reason='Show profile reader is required')
+                    try:
+                        profiles = self.profiles.find(values['show'])
+                    except ValueError as error:
+                        return Refused(rule='profile', reason=str(error))
+                    if len(profiles) > 1:
+                        return Ambiguous(candidates=[profile['page_id'] for profile in profiles])
+                    spec['show_profile'] = profiles[0]
                 checklist = [{**asdict(item), 'checked_by': None, 'checked_at': None} for item in specs[0].items]
                 snapshot = json.dumps([spec, checklist], sort_keys=True)
                 record: dict[str, Any] = {}
@@ -144,9 +170,13 @@ class PackageStore:
                         return Refused(rule='item', reason='Checklist item must identify one item')
                     if matches[0]['checked_at'] is not None:
                         return Refused(rule='item', reason='Checklist item is already checked')
+                    if matches[0].get('kind') == 'pipeline' and (gate := gate_refusal(record['checklist'], 'pipeline')):
+                        return gate
                 elif verb == 'handoff':
                     if record['state'] != 'prepared':
                         return Refused(rule='state', reason='Package is not prepared')
+                    if gate := gate_refusal(record['checklist'], 'handoff'):
+                        return gate
                     blocking = [i['text'] for i in record['checklist'] if i['blocking'] and i['checked_at'] is None]
                     if blocking:
                         return Refused(rule='checklist', reason='Missing blocking items: ' + ', '.join(blocking))

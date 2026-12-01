@@ -68,7 +68,7 @@ class MCPTests(unittest.TestCase):
         'drive__capture__list', 'drive__capture__result', 'drive__catalog-at', 'drive__catalog-diff', 'drive__catalog-snapshots', 'drive__exceptions', 'drive__find', 'drive__get', 'drive__inbox', 'drive__list', 'drive__matches', 'drive__overdue', 'drive__project-movements', 'drive__project-weekly', 'drive__projects', 'drive__reload__report', 'drive__shipment', 'drive__shipments', 'external-link__find', 'jo__find', 'jo__get', 'jo__list', 'lead__list', 'list__history', 'list__lists', 'machine__list', 'media__list', 'meeting-notes__list', 'movement__list', 'package__get',
         'package__list', 'person__find', 'person__get', 'person__list', 'project__activity', 'project__crm-links', 'project__flags',
         'project__get', 'project__links', 'project__list', 'project__notes', 'project__notes-history', 'project__resolve', 'queue__failed', 'standing-cc', 'studio__notices', 'swing__overdue', 'text__withhold', 'timeline__list', 'transcript__get',
-        'version__find', 'version__get']
+        'version__find', 'version__get', 'vfxprep__activity', 'vfxprep__get', 'vfxprep__list', 'vfxprep__sheet', 'vfxprep__shots', 'vfxprep__status']
 
     def test_tool_list_is_the_written_list_of_read_tools_and_has_no_writes(self) -> None:
         tools = MCPServer(None).tools()

@@ -1,0 +1,423 @@
+{
+ "project": "gS7oSXLixstHMZZNmHTv",
+ "note": "Synthetic QA tasks from #812. Null dates on a non-unscheduled task are not compared.",
+ "unscheduled": [
+  "M6mTnRqT5sODt2cRC4Gy"
+ ],
+ "tasks": [
+  {
+   "task_id": "YCuv1KWfuoeZm7E6Izzv",
+   "title": "QA Order Zulu",
+   "start": "2026-12-01",
+   "due": "2026-12-01"
+  },
+  {
+   "task_id": "S2XKW5huCLFCXb8lp4Vf",
+   "title": "QA Order Alpha",
+   "start": "2026-12-02",
+   "due": "2026-12-02"
+  },
+  {
+   "task_id": "zeLkuchzSAzJX4PA4bLt",
+   "title": "QA Order Tango",
+   "start": "2026-12-03",
+   "due": "2026-12-03"
+  },
+  {
+   "task_id": "7LJpXEAGDuNd9PJwf5LD",
+   "title": "QA Order Bravo",
+   "start": "2026-12-04",
+   "due": "2026-12-04"
+  },
+  {
+   "task_id": "JLKesuY5h0iW5B3cYDwS",
+   "title": "QA Duplicate Title",
+   "start": "2026-12-05",
+   "due": "2026-12-05"
+  },
+  {
+   "task_id": "vcmsA8b2ZU2kw45hYTko",
+   "title": "QA Duplicate Title",
+   "start": "2026-12-10",
+   "due": "2026-12-10"
+  },
+  {
+   "task_id": "VWChg21muQ5VM20UkPnR",
+   "title": "QA Linked A",
+   "start": "2026-12-03",
+   "due": "2026-12-04"
+  },
+  {
+   "task_id": "2wDA1BeWdMVPlywmwokR",
+   "title": "QA Linked B",
+   "start": "2026-12-05",
+   "due": "2026-12-06"
+  },
+  {
+   "task_id": "pGXeMszWPnVe8EzoFR2K",
+   "title": "QA Unlinked Task",
+   "start": "2026-12-07",
+   "due": "2026-12-07"
+  },
+  {
+   "task_id": "FSSnWDRAzNE4D6rHxqOf",
+   "title": "QA Multi-Day Task",
+   "start": "2026-12-08",
+   "due": "2026-12-12"
+  },
+  {
+   "task_id": "M6mTnRqT5sODt2cRC4Gy",
+   "title": "QA Unscheduled Task",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "mFdpKPb0AV0JgDO7iBZn",
+   "title": "QA Rollup Parent",
+   "start": "2026-12-14",
+   "due": "2026-12-18"
+  },
+  {
+   "task_id": "g7Ctlnes1U68ZsnLNK5U",
+   "title": "QA Rollup Child 1",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "zC0NpjbfFvaeWzKqzKi4",
+   "title": "QA Rollup Child 2",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "BblYFSnb65ETe6z1nzxi",
+   "title": "QA Grid Row 01",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "JhKJjfENyeB21KJ3ySYz",
+   "title": "QA Grid Row 02",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "338c87AUJkeu1iMbj8dD",
+   "title": "QA Grid Row 03",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "Qf8ybYwHTLYWTkGp73UB",
+   "title": "QA Grid Row 04",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "yB54feqLiGrWHTgbkI7Q",
+   "title": "QA Grid Row 05",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "9HmCfN6N5y6TGRzA0D6g",
+   "title": "QA Grid Row 06",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "Jjy2eA9Lt3lI1Lu4UBhJ",
+   "title": "QA Grid Row 07",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "u3MXa9ndxxB4CuSib2Sv",
+   "title": "QA Grid Row 08",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "ElrOA6n8ZR0BZaQW4qWZ",
+   "title": "QA Grid Row 09",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "SacFb3V8MZt6gqEmJv04",
+   "title": "QA Grid Row 10",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "YmFjp7ka5TEBXd6KCHIb",
+   "title": "QA Grid Row 11",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "XCWdQPrnQDhLjKTvO7d9",
+   "title": "QA Grid Row 12",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "VQAzvpj08I3tFbr7THgl",
+   "title": "QA Grid Row 13",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "HQZuHJcyDyQLlon20339",
+   "title": "QA Grid Row 14",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "GNKp4MkGMLKFU28b3GVf",
+   "title": "QA Grid Row 15",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "lnxhi7VsFLb3QHfSBHAe",
+   "title": "QA Grid Row 16",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "HcDK3WLnKpuF7doowV5O",
+   "title": "QA Grid Row 17",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "1gLGYjhokQOR4c43kNUu",
+   "title": "QA Grid Row 18",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "tuEwwa51ad0jSpoFuemV",
+   "title": "QA Grid Row 19",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "qzuBkRMychAlfF1RnvO9",
+   "title": "QA Grid Row 20",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "oney78rzYJqOr9HMfral",
+   "title": "QA Grid Row 21",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "2L8SPMUPn0eSBkcUbBNH",
+   "title": "QA Grid Row 22",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "5No6V7RM5Suf4H5maxKD",
+   "title": "QA Grid Row 23",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "fiw42CCM0Ypqp652ZyPr",
+   "title": "QA Grid Row 24",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "kidfcZ6TXBf9YJtzatOx",
+   "title": "QA Grid Row 25",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "NLUanDXy7UIhrq2vI8VP",
+   "title": "QA Grid Row 26",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "uc0UtU4fgihBWaQ2yr3I",
+   "title": "QA Grid Row 27",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "J62WJQvl3PVjc17HpLKy",
+   "title": "QA Grid Row 28",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "3YJBWBXOth1M0sUjUc1N",
+   "title": "QA Grid Row 29",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "eztl815xtjLhnTKlhlBi",
+   "title": "QA Grid Row 30",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "qIejChKyfr1ZVHxQgnP8",
+   "title": "QA Grid Row 31",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "HRtbKE7VIbDkaME0kK9j",
+   "title": "QA Grid Row 32",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "lmVDzY856Szw36iWinAr",
+   "title": "QA Grid Row 33",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "LeBcBpk88VMJOaeNwRzo",
+   "title": "QA Grid Row 34",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "PozhdGyWstzztFkKHpgW",
+   "title": "QA Grid Row 35",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "Bvx2vbX6BPA27om5IXRV",
+   "title": "QA Grid Row 36",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "z8JgeADa18tnLrA92eJS",
+   "title": "QA Grid Row 37",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "NZNocledHc0nrddibPTm",
+   "title": "QA Grid Row 38",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "2pHogrdVhR6gE7YC4NUh",
+   "title": "QA Grid Row 39",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "SpbWAdbMnUEBlPVZD8BD",
+   "title": "QA Grid Row 40",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "igwz6iqxiqlV6DrYXuZs",
+   "title": "QA Grid Row 41",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "Ygxcfe4Huf4RbTtqAXS9",
+   "title": "QA Grid Row 42",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "vA4u6c7GKqMh5XhYHmTi",
+   "title": "QA Grid Row 43",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "w19AyXnMqWDHj5wCf8gX",
+   "title": "QA Grid Row 44",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "4EA9vuKha2JBsh0AtVVP",
+   "title": "QA Grid Row 45",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "WPzSwMoJZQ6VGf3eqSwf",
+   "title": "QA Grid Row 46",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "3wsPiWN25919qcRcBeQQ",
+   "title": "QA Grid Row 47",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "kg1OMtJCCAitYY1Eot9t",
+   "title": "QA Grid Row 48",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "nbcBkCFJJlTvdUmmC3N5",
+   "title": "QA Grid Row 49",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "9UM1njeXCciVXYsUXrht",
+   "title": "QA Grid Row 50",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "XPVBTQnHNnESihXdt8sj",
+   "title": "QA Grid Row 51",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "9CdIw5aIj6klxMjjXy8L",
+   "title": "QA Grid Row 52",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "JB2KrFdSNA1LxgKldCPW",
+   "title": "QA Grid Row 53",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "7vYTzLIBaxgDGIcyyUX0",
+   "title": "QA Grid Row 54",
+   "start": null,
+   "due": null
+  },
+  {
+   "task_id": "5KHZ4TOYowslzujOwxIc",
+   "title": "QA Grid Row 55",
+   "start": null,
+   "due": null
+  }
+ ]
+}

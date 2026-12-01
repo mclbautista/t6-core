@@ -180,6 +180,12 @@ the times from the Person's shift pattern. Booking verbs (`bay book`,
   service account) are never changed. Revoke sets view; it does not
   delete the entry.
 
+**vfx_prep Package** (#785): the Package of kind `vfx_prep`, one open per Deliverable (a cut). `vfxprep prepare` (owner only) makes it from the Package Spec of that kind and snapshots the show profile into it; `vfxprep list|get|status|shots|activity` read it. Checklist item lines in the Spec may start `mise:`, `pipeline:` or `handoff:`.
+
+**vfxprep read** (#787): reads the graphics on the show profile's graphics track from a copy of the saved Premiere project file (the source of record), cross-checks them against the exported XML and the latest `premiere.probe` report, and writes `vfx_shots`. A source that disagrees stops that shot (named source and difference). A shot code found in the previous cut's Package keeps its `t6f_` (the row moves to the new Package); the diff lists added, removed, moved, retimed and text changed. Needs the `vfxprep_write` grant.
+
+**vfxprep_write grant** (#781): the one permission with a scope. An assistant editor writes a `vfx_prep` Package only with a grant for that Person and that Package, set by `person grant <person> vfxprep_write --package <id> --until <ISO time with offset>` and ended early by `person revoke ... --package <id>`. Both are owner-only (`admin`), preview then confirm. The grant ends at its time with no job; a write without a live grant is refused with rule `no_grant` (the owner needs none). Grant, revoke and expiry are Package activity entries (`vfxprep_grant`, `vfxprep_revoke`, `vfxprep_grant_expired`). It is not a row of `person_permissions`.
+
 ## Bay scans
 
 Decided in ADR 0008 (#18). The report model, the ingest and the read are built (#376, #377); the scan script and the drift
@@ -204,7 +210,7 @@ A **Timeline** (`t6t_`) is a DaVinci Resolve sequence timeline known by its
 first frame. The stamp is the identity; the Resolve name is only a label, so
 editors may rename and back up freely. T6 writes the stamp by code, through the
 Resolve worker; no person types it. This is the one Resolve write T6 makes
-(ADR 0002, rule 10).
+today (ADR 0002, rule 10; its proposed amendment allows more).
 `timeline link` without `--stamp` creates the stamp: the preview shows the new
 `t6t_` ID (the same one for the same key), and the confirm records exactly it
 as **pending** and queues a `resolve.stamp` job. The Resolve worker writes the
@@ -220,11 +226,24 @@ carries a stamp is not given a new one (pass `--stamp`), except that at confirm 
 carrying exactly the stamp the preview showed is accepted; a retried confirm with the same key returns the first result. `timeline list` refuses a
 Project that is not registered.
 
-- **Resolve worker**: the one process that holds Resolve scripting access and
-  the only Resolve writer. It runs on one Mac with Resolve Studio and claims
-  `resolve.stamp` jobs through the t6 API; it never opens the t6 database. It
-  writes only the stamp marker (add, update, read back) and never deletes a
-  marker. Before writing it refuses a timeline that carries a different stamp,
+- **Resolve agent API**: how fleet Resolve agents get work (#786). An agent has an
+  identity `agent:<host>` and claims only its host's jobs. A **plan** job reports the
+  Resolve state, and the plan keeps its **fingerprint**; an **apply** job carries that
+  fingerprint and is refused for good when the state the agent re-reads differs. One
+  host at a time holds the **write lease** on a Resolve project (`project_open_elsewhere`).
+  A failure is final; a retry is a new job. Every report records host, Resolve version and
+  restore point.
+- **Resolve worker**: a fleet Resolve agent: a process on a Mac with Resolve
+  Studio that holds Resolve scripting access and claims Resolve jobs through
+  the t6 API; it never opens the t6 database. Any fleet Resolve agent may write
+  Resolve, only through registered verbs, behind a person's confirm and an
+  automatic restore point, and every write records its host, Resolve version
+  and restore point (ADR 0002 rule 10, amendment proposed, awaiting owner
+  acceptance). The red lines never lift: no change or delete of a user marker
+  or timeline without the owner's confirm, no delete of a Resolve project or
+  database, no `ArchiveProject`, no direct write to the project server's
+  PostgreSQL. Today it writes only the stamp marker (add, update, read back)
+  and never deletes a marker. Before writing it refuses a timeline that carries a different stamp,
   or a stamp already on another timeline of the project. It closes each
   Resolve project it loads (Resolve locks a loaded project until then) and
   makes the database that was current before current again.
@@ -360,6 +379,17 @@ every blocking item of the Package's checklist is ticked. Every spec starts with
 zero blocking items, so a Package with none is kasado from the day it was
 prepared; with blocking items it became kasado on the day the last one was
 ticked (Asia/Manila). A rejected Package is never kasado.
+
+Checklist items have a **kind** (ADR 0011, proposed): **mise** (preparation
+before the work), **pipeline** (the work steps) or **handoff** (what holds before
+the Package goes to the next person). A **gate** stops the next stage: open
+blocking mise items stop the pipeline verbs; open blocking pipeline items stop
+the handoff. The verbs refuse with the rule `mise_open` or `pipeline_open` and
+name the open items; an open advisory item stops nothing. An item has `kind`,
+`evidence` (a link) and `automated_by` (the verb or job that may tick it). An item
+with no kind (every Package prepared before migration 69) reads as handoff, so
+existing `delivery` Packages behave as before; kasado still needs every blocking
+item ticked, of any kind.
 
 - **Bangko**: a Deliverable ready at least the configured margin (default 3 days)
   before its air date.
@@ -709,6 +739,52 @@ Modelled in `t6.schedule`; layout in [schedule-monthly-calendar.md](docs/schedul
   two columns that make one weekday.
 - **Non-task**: availability ("NA:"), note or break text; never a Candidate.
 
+## Live schedule
+
+Modelled in `t6.instagantt` (spec #696, contract `t6.instagantt.live`). The browser sits behind the worker; callers see only these models.
+
+- **ScheduleWorker**: the service interface to the live Instagantt project: `read` returns a LiveScheduleSnapshot, `apply`
+  returns an ApplyResult. `BrowserScheduleWorker` also has `reconcile`, which is not on the interface yet.
+- **LiveScheduleSnapshot**: `LiveScheduleSnapshot/v1`, one read of the whole grid: scope, read revision, evidence, Coverage,
+  tasks keyed by Instagantt's own task ID, and the watched dependency and rollup links. Task state is accepted only when
+  Coverage is complete (`usable_for_apply`).
+- **Coverage**: rows rendered against rows expected in the live grid. Complete exactly when every expected row was seen once.
+  A partial read is a valid response and is never treated as accepted state. (The source Sheet has its own **Read coverage**.)
+- **ApplyResult**: `ApplyResult/v1`, what `apply` returns: stage statuses and one **Outcome** per operation, keyed by the
+  plan's operation ID. An Outcome has a status (`verified`, `skipped_already_correct`, `blocked`, `failed`, `not_attempted`,
+  `uncertain`) and a reason code, never a command.
+- **Operation**: one edit or one addition of a ChangePlan, identified by its operation ID.
+
+## Change plan
+
+Modelled in `t6.schedule_sync` (spec #695, ticket #814). Pure: no browser, network or model.
+
+- **ChangePlan**: `ChangePlan/v1`, the planner's output from a ScheduleSnapshot, a
+  live Instagantt read and a last-verified baseline: ordered `edits` and
+  `additions`, plus `noops`, `conflicts` and `held`. `plan_id` is stable for one
+  source tab and target, `plan_version` is the caller's counter, `plan_digest`
+  is sha256 of the plan without that field.
+- **Edit**: a date change to an existing task, safe because live equals the
+  baseline. It names `expected_live`, `proposed` and a `downstream_scope`.
+- **Addition**: a reviewed new task with an `expected_absence` check and a
+  `placement`. A candidate with no reviewed association is **held**, not added.
+- **Conflict**: source and live differ and live moved since the baseline. It has
+  no winner. A missing task or cell is never a deletion.
+- **Apply**: the worker acts on a ChangePlan in two stages, under one writer lock per project. The **edits stage** runs each
+  edit in turn on a fresh read. The **additions stage** runs only if every edit is `verified` or
+  `skipped_already_correct`, and creates one task at a time. An outcome is `verified` only after a reloaded read-back; only
+  confirmed outcomes are checkpointed. See [docs/instagantt-apply-edits.md](docs/instagantt-apply-edits.md).
+- **Checkpoint**: the worker's durable, append-only record for one project. It holds `outcome` lines (confirmed outcomes),
+  `attempt` lines and `resolution` lines.
+- **Attempt**: the intended values of one operation, written to the checkpoint before its first page step. An attempt is
+  **open** until a later outcome or resolution line for the same operation ID closes it. An open attempt means the page may
+  or may not have changed, so the operation is never repeated.
+- **Reconcile** (#824): after an ambiguous or interrupted apply, the worker reloads and re-reads, then decides each open
+  attempt from the live state and the durable attempt record: `verified` (it **landed**, with evidence), **not landed**
+  (it did not land: the outcome status is `not_attempted`, a resolution line closes the attempt, and it is safe to re-plan)
+  or `uncertain` (stays open). It never writes to the page and never advances a baseline; the caller reads the verified
+  results. **Replay** of a plan whose operations are all confirmed makes zero writes and creates nothing twice.
+
 ## Consumer contract
 
 The rules every app follows to use t6-core (scope, boundary, the API,
@@ -847,7 +923,7 @@ A **T6 ID** is an opaque, permanent identifier whose prefix identifies its kind.
 The prefixes are Project `t6p_`, Deliverable `t6v_`, Package `t6k_`, Version
 `t6r_`, Timeline `t6t_`, Person `t6n_`, Bay `t6b_`, Booking `t6g_`, Media
 location `t6m_`, Concern `t6c_`, Approval `t6a_`, Job Order `t6j_`, Drive
-`t6d_`, Milestone `t6s_`, Chat link `t6h_`, Transcript `t6x_`, and Abang relay `t6q_`. Project
+`t6d_`, Milestone `t6s_`, Chat link `t6h_`, Transcript `t6x_`, Abang relay `t6q_`, and VFX shot `t6f_`. Project
 IDs retain their existing 24-hex-digit format; the others use 32 lowercase hex
 digits. Drive IDs retain their UUID4 format. Existing IDs are never rewritten.
 A binding links an external page to an entity ID; replaced pages remain legacy
