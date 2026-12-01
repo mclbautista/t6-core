@@ -155,6 +155,19 @@ class ListIndexTests(test_lists.ListTests):
         self.assertEqual(render_line(row, BASE, 7), '⏸ TLR · A &lt;b&gt; &amp; c · 1/3 · last Mon 23 Nov')
         self.assertEqual(render_lines([row], BASE, 7, lambda r, now, idle: f'<a>{r.name}</a>'), ['<a>A <b> & c</a>'])
 
+    def test_with_a_bot_each_group_line_is_a_link_that_lives_as_long_as_the_message_and_a_dm_has_none(self) -> None:
+        self.three()
+        self.menus = ListMenus(self.registry, GatewayClient(self.gateway, 'secret'), ListIndexSettings(), 'sixto_bot')
+        self.lists()
+        text = str(self.shown()[0]['text'])
+        self.assertEqual(text.count('<a href="https://t.me/sixto_bot?startapp='), 3)
+        with self.registry._transaction() as db:
+            rows = db.execute("SELECT kind, chat_id, topic_id, copy_id, item_number, expires_at - created_at FROM list_tokens").fetchall()
+        self.assertEqual(rows, [('lists', test_lists.CHAT, test_lists.TOPIC, None, None, 600.0)] * 3)
+        self.gateway.calls.clear()
+        self.lists(7, chat=7, topic=None, key='dm')
+        self.assertNotIn('<a ', str(self.shown()[-1]['text']))
+
     def test_settings(self) -> None:
         self.assertEqual(list_index_settings({}), ListIndexSettings(15, 7, 10))
         self.assertEqual(list_index_settings({'T6_LISTS_SIZE': '5', 'T6_LISTS_IDLE_DAYS': '3', 'T6_LISTS_DELETE_MINUTES': '2'}), ListIndexSettings(5, 3, 2))

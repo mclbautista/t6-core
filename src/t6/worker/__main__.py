@@ -1142,6 +1142,7 @@ def main(
                 SqliteProjectRegistry(environ["T6_DATABASE"]),
                 GatewayClient(HttpTransport(environ["T6_GATEWAY_URL"]), environ["T6_GATEWAY_SECRET"]),
                 list_index_settings(environ),
+                (environ.get("T6_TELEGRAM_BOT_USERNAME") or "").strip(),
             )
 
             def linked_tick() -> None:

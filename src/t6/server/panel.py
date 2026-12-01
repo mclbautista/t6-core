@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 from t6.init_data import MAX_AGE_SECONDS, InitData, InitDataError, parse_public_key, verify_init_data
 from t6.list_tokens import ListTokens, Target
 from t6.lists import Lists
+from t6.verbs import Done
 from t6.server.app import PANEL_PATH, Request, Response
 from t6.server.verbs import VerbAPI
 
@@ -91,6 +92,8 @@ class Panel:
         target = self.tokens.resolve(data.start_param or "") if data.start_param else None
         if target is None:
             return Response(410, {"error": "expired", "message": EXPIRED_MESSAGE})
+        if target.kind == "lists":
+            return self._wake(body, target, person) if path == PANEL_OPEN_PATH else Response(400, {"error": "unsupported link"})
         if target.kind != "item" or target.item_number is None:
             return Response(400, {"error": "unsupported link"})
         if path == PANEL_OPEN_PATH:
@@ -109,6 +112,20 @@ class Panel:
         if person is None:
             return Response(403, {"error": "unknown user", "message": "Sixto doesn't know you. Ask a coordinator to add you."})
         return str(person[0]), data
+
+    def _wake(self, body: dict[str, object], target: Target, person: str) -> Response:
+        """A `/lists` line: opening it is the tap, so it wakes the list (the `/up` command) in the chat and topic the token holds,
+        never one from Telegram. The page sends one `request_id` per opening, so a retried call wakes once."""
+        request_id = body.get("request_id")
+        key = None
+        if isinstance(request_id, str) and _REQUEST_ID.fullmatch(request_id):
+            key = "panel-wake:" + hashlib.sha256(f"{target.token}:{person}:{request_id}".encode()).hexdigest()[:32]
+        outcome = self.lists.wake(target.list_id, target.chat_id, target.topic_id, person, idempotency_key=key)
+        if not isinstance(outcome, Done):
+            reason = getattr(outcome, "reason", None) or "refused"
+            return Response(409, {"error": "refused", "message": str(reason)})
+        view = self.lists.item(target.list_id, 1)
+        return Response(200, {"title": f"{view['code']} · {view['name']}" if view else "List", "woke": True, "message": "Posted at the bottom of the chat."})
 
     def _item(self, target: Target) -> Response:
         assert target.item_number is not None
@@ -146,6 +163,7 @@ button.untick{background:var(--tg-theme-secondary-bg-color,#eee);color:var(--tg-
 <body><h1 id="title"></h1><p id="item"></p><div id="buttons"></div><p id="note">Opening...</p>
 <script>
 const tg = window.Telegram && window.Telegram.WebApp;
+const openId = crypto.randomUUID();
 const $ = id => document.getElementById(id);
 function note(text) { $("note").textContent = text; }
 async function call(path, extra) {
@@ -155,6 +173,7 @@ async function call(path, extra) {
 }
 function show(item) {
   $("title").textContent = item.title;
+  if (item.woke) { $("item").textContent = ""; $("buttons").textContent = ""; note(item.message); setTimeout(() => tg.close(), 1200); return; }
   $("item").textContent = item.number + ". " + (item.ticked ? "\\u2611 " : "\\u2610 ") + item.text;
   $("buttons").textContent = "";
   note(item.closed ? "This list is closed." : "");
@@ -181,7 +200,7 @@ async function act(action) {
 (async () => {
   if (!tg || !tg.initData) { note("Open this from a Sixto list in Telegram."); return; }
   tg.ready();
-  try { const result = await call("/panel/open"); result.ok ? show(result.body) : fail(result); }
+  try { const result = await call("/panel/open", {request_id: openId}); result.ok ? show(result.body) : fail(result); }
   catch (e) { note("No connection. Close and open the link again."); }
 })();
 </script></body></html>

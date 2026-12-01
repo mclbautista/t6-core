@@ -77,15 +77,24 @@ def render_line(row: ListRow, now: float, idle_days: int) -> str:
     return f'{IDLE_MARK} {line}' if is_idle(row, now, idle_days) else line
 
 
+def link_line(url_for: Callable[[ListRow], str | None]) -> Callable[[ListRow, float, int], str]:
+    """A `line` for `render_index` that wraps each line in a link; `url_for` gives the URL (None leaves the line plain)."""
+    def line(row: ListRow, now: float, idle_days: int) -> str:
+        text, url = render_line(row, now, idle_days), url_for(row)
+        return text if url is None else f'<a href="{escape(url)}">{text}</a>'
+    return line
+
+
 def render_lines(rows: Sequence[ListRow], now: float, idle_days: int, line: Callable[[ListRow, float, int], str] = render_line) -> list[str]:
-    """A line for each list, in the order given. #750 passes its own `line` to make each one a link."""
+    """A line for each list, in the order given. `link_line` (#750) makes each one a link."""
     return [line(row, now, idle_days) for row in rows]
 
 
-def render_index(rows: Iterable[ListRow], now: float, *, word: str = '', size: int = DEFAULT_SIZE, idle_days: int = DEFAULT_IDLE_DAYS, title: str = 'Open lists') -> str:
+def render_index(rows: Iterable[ListRow], now: float, *, word: str = '', size: int = DEFAULT_SIZE, idle_days: int = DEFAULT_IDLE_DAYS, title: str = 'Open lists',
+                 line: Callable[[ListRow, float, int], str] = render_line) -> str:
     shown, more = pick(rows, word, size)
     heading = f'<b>{escape(title, quote=False)}</b>' + (f' · “{escape(word.strip(), quote=False)}”' if word.strip() else '')
     if not shown:
         return f'{heading}\n\nNo open lists.'
-    body = '\n'.join(render_lines(shown, now, idle_days))
+    body = '\n'.join(render_lines(shown, now, idle_days, line))
     return f'{heading}\n\n{body}' + (f'\n\n+{more} more' if more else '')

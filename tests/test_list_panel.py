@@ -31,6 +31,7 @@ from t6.server.panel import EXPIRED_MESSAGE, Panel, PanelConfig
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
 from t6.worker.gateway import GatewayClient
+from t6.worker.list_index import ListIndexSettings, ListMenus
 from t6.worker.lists import ListCopies
 
 BOT_ID, BOT = 777000, 'sixto_bot'
@@ -122,8 +123,15 @@ class PanelTests(unittest.TestCase):
             text = error.read()
             return error.code, json.loads(text) if text else None
 
-    def open(self, token: str | None, **options: Any) -> tuple[int, Any]:
-        return self.call('/panel/open', {'init_data': self.init_data(token, **options)})
+    def open(self, token: str | None, request_id: str | None = None, **options: Any) -> tuple[int, Any]:
+        body: dict[str, Any] = {'init_data': self.init_data(token, **options)}
+        if request_id:
+            body['request_id'] = request_id
+        return self.call('/panel/open', body)
+
+    def history_up(self) -> list[tuple[Any, ...]]:
+        with self.registry._transaction() as db:
+            return db.execute("SELECT action, actor FROM list_history WHERE action = 'up' ORDER BY id").fetchall()
 
     def act(self, token: str, action: str = 'tick', request_id: str = 'req-00001', **options: Any) -> tuple[int, Any]:
         return self.call('/panel/act', {'init_data': self.init_data(token, **options), 'action': action, 'request_id': request_id})
@@ -176,6 +184,76 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(self.open(token)[0], 200)
         self.now += 2
         self.assertEqual(self.open(token, auth_date=self.now)[0], 410)
+
+    # The /lists lines (#750).
+
+    def lists_message(self, bot: str = BOT, key: str = 'cmd-lists') -> str:
+        body = {'kind': 'command', 'command': 'lists', 'args': '', 'chat': CHAT, 'topic': TOPIC, 'message_id': 600, 'reply_to_message_id': None, 'from': {'id': 8}, 'text': '/lists'}
+        request = Request('POST', '/tap', {'Authorization': 'Bearer gateway', 'X-Telegram-User-Id': '8', 'Idempotency-Key': key}, json.dumps(body).encode())
+        self.assertEqual(self.api(request).body['outcome'], 'accepted')
+        ListMenus(self.registry, GatewayClient(self.gateway, 'secret'), ListIndexSettings(), bot).tick()
+        return str([call[2]['text'] for call in self.gateway.calls if call[1] in ('/notify', '/edit') and str(call[2]['idempotency_key']).startswith('list:menu:')][-1])
+
+    def line_token(self, text: str) -> str:
+        found = re.findall(r'<a href="https://t\.me/sixto_bot\?startapp=([^"]+)">TLR · VFX shots · 0/2', text)
+        self.assertEqual(len(found), 1)
+        return str(found[0])
+
+    def copies(self) -> list[tuple[Any, ...]]:
+        with self.registry._transaction() as db:
+            return db.execute('SELECT id, chat_id, topic_id, state, moved_to FROM list_copies ORDER BY id').fetchall()
+
+    def test_a_lists_line_is_a_panel_link_and_a_tap_wakes_the_list_in_that_chat(self) -> None:
+        token = self.line_token(self.lists_message())
+        status, body = self.open(token, request_id='tap-00001')
+        self.assertEqual((status, body['woke'], body['title']), (200, True, 'TLR · VFX shots'))
+        self.assertEqual(self.copies(), [(1, CHAT, TOPIC, 'moved', 2), (2, CHAT, TOPIC, 'live', None)])
+        self.assertEqual(self.history_up(), [('up', OTHER)])
+        self.worker.tick()
+        self.assertEqual(len(self.gateway.sent('/pin')), 2)
+        self.assertEqual(len(self.gateway.sent('/unpin')), 1)
+        self.assertIn('Moved ↓', [c[2]['text'] for c in self.gateway.calls if c[1] == '/edit'][-1])
+
+    def test_a_retried_tap_wakes_once_and_a_new_opening_wakes_again(self) -> None:
+        token = self.line_token(self.lists_message())
+        self.assertEqual(self.open(token, request_id='tap-00001')[0], 200)
+        self.assertEqual(self.open(token, request_id='tap-00001')[0], 200)
+        self.assertEqual(len(self.copies()), 2)
+        self.assertEqual(self.open(token, request_id='tap-00002')[0], 200)
+        self.assertEqual(len(self.copies()), 3)
+
+    def test_a_lists_token_expires_with_the_message_not_after_seven_days(self) -> None:
+        token = self.line_token(self.lists_message())
+        self.now += 599
+        self.assertEqual(self.open(token)[0], 200)
+        self.now += 2
+        status, body = self.open(token, auth_date=self.now)
+        self.assertEqual((status, body['error']), (410, 'expired'))
+        self.assertEqual(len(self.copies()), 2)
+
+    def test_the_chat_comes_from_the_token_and_a_lists_token_cannot_tick(self) -> None:
+        token = self.line_token(self.lists_message())
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO chat_links VALUES ('link2', 'p1', -100999, NULL, 'active')")
+            self.assertEqual(db.execute("SELECT chat_id, topic_id FROM list_tokens WHERE token = ?", (token,)).fetchone(), (CHAT, TOPIC))
+        self.open(token)
+        self.assertEqual({(c[1], c[2]) for c in self.copies()}, {(CHAT, TOPIC)})
+        self.assertEqual(self.act(token)[0], 400)
+        self.assertEqual(self.history(), [])
+
+    def test_a_closed_list_or_unlinked_chat_is_refused_with_the_reason(self) -> None:
+        token = self.line_token(self.lists_message())
+        with self.registry._transaction() as db:
+            db.execute("UPDATE chat_links SET state = 'inactive'")
+        status, body = self.open(token)
+        self.assertEqual((status, body['error']), (409, 'refused'))
+        self.assertIn('linked', body['message'])
+        self.assertEqual(len(self.copies()), 1)
+
+    def test_without_a_bot_username_the_lines_stay_plain(self) -> None:
+        text = self.lists_message(bot='')
+        self.assertNotIn('<a ', text)
+        self.assertIn('TLR · VFX shots · 0/2', text)
 
     # Open and act.
 

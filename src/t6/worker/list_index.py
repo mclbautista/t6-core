@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from t6.domain.list_index import DEFAULT_DELETE_MINUTES, DEFAULT_IDLE_DAYS, DEFAULT_SIZE, render_index
+from t6.domain.list_index import DEFAULT_DELETE_MINUTES, DEFAULT_IDLE_DAYS, DEFAULT_SIZE, ListRow, link_line, render_line, render_index
+from t6.domain.panel_links import panel_url
+from t6.list_tokens import ListTokens
 from t6.lists import Lists
 from t6.registry.sqlite import SqliteProjectRegistry
 from t6.worker.gateway import GatewayClient, GatewayRejected
@@ -27,8 +29,10 @@ class ListIndexSettings:
 
 
 class ListMenus:
-    def __init__(self, registry: SqliteProjectRegistry, gateway: GatewayClient, settings: ListIndexSettings = ListIndexSettings()) -> None:
-        self.registry, self.gateway, self.settings = registry, gateway, settings
+    def __init__(self, registry: SqliteProjectRegistry, gateway: GatewayClient, settings: ListIndexSettings = ListIndexSettings(), bot_username: str = '') -> None:
+        """`bot_username` (`T6_TELEGRAM_BOT_USERNAME`) turns the line links on: a group index line wakes its list. Each link works as long as the message does."""
+        self.registry, self.gateway, self.settings, self.bot = registry, gateway, settings, bot_username
+        self.tokens = ListTokens(registry, settings.delete_minutes * 60.0)
         self.lists = Lists(registry)
 
     def tick(self) -> None:
@@ -46,7 +50,7 @@ class ListMenus:
                 text = 'Which Project?'
                 buttons = [[{'text': str(code)[:60], 'payload': f'lists-project:{menu}:{n}'}] for n, (_, code) in enumerate(options)]
             else:
-                text, buttons = self._index(actor, word, scope, options), []
+                text, buttons = self._index(actor, word, scope, options, chat, topic), []
             try:
                 if ref is None:
                     ref = self.gateway.notify(chat, text, buttons, f'list:menu:{menu}', topic)
@@ -59,11 +63,16 @@ class ListMenus:
                 if state == 'pick' or scope == 'projects':
                     LinkedChats._track(db, ref, chat, topic)
 
-    def _index(self, actor: str, word: str, scope: str, options: list[list[str]]) -> str:
+    def _index(self, actor: str, word: str, scope: str, options: list[list[str]], chat: int, topic: int | None) -> str:
         now = self.registry._clock()
         rows = self.lists.index_rows(now, person=actor) if scope == 'person' else self.lists.index_rows(now, projects=[project for project, _ in options])
         title = f'Open lists · {options[0][1]}' if scope == 'projects' and len(options) == 1 else 'Open lists'
-        return render_index(rows, now, word=word, size=self.settings.size, idle_days=self.settings.idle_days, title=title)
+        # A tap wakes the list in the chat and topic of this message; in a DM there is no linked chat to wake it in, so no links.
+        def url(row: ListRow) -> str | None:
+            token = self.tokens.issue(kind='lists', chat_id=chat, topic_id=topic, list_id=row.list_id)
+            return panel_url(self.bot, token)
+        line = link_line(url) if self.bot and scope == 'projects' else render_line
+        return render_index(rows, now, word=word, size=self.settings.size, idle_days=self.settings.idle_days, title=title, line=line)
 
     def _delete(self) -> None:
         """Ask the gateway to delete each posted message after the delay (once; the gateway keeps the schedule)."""
