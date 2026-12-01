@@ -637,7 +637,8 @@ def person_permission(people: People, verb: str, inputs: PersonPermissionInput, 
     """Run a permission write as the authenticated Person."""
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
-    values = {k: v for k, v in inputs.model_dump(exclude={'confirm', 'idempotency_key'}).items() if v is not None}
+    # `package` and `until` exist for the vfxprep_write grant only; left out when unset, so every other permission sends the values it always sent.
+    values = {k: v for k, v in inputs.model_dump(exclude={'confirm', 'idempotency_key'}).items() if not (k in ('package', 'until') and v is None)}
     return people.write(verb, values,
                         actor=actor, idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 

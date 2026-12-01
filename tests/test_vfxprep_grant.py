@@ -133,6 +133,21 @@ class VfxprepGrantTests(unittest.TestCase):
         self.assertEqual(result['rule'], 'input')
         self.assertEqual(self.confirmed('owner', 'grant', 'editor', 'bookings')['outcome'], 'done')
 
+    def test_a_plain_permission_write_sends_exactly_the_values_it_sent_before_the_grant_existed(self) -> None:
+        from t6.verbs import PersonPermissionInput, person_permission
+        sent: list[dict] = []  # type: ignore[type-arg]
+
+        class Recorder:
+            def write(self, verb: str, values: dict, **_: object) -> None:  # type: ignore[type-arg]
+                sent.append(values)
+
+        with patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'k'}):
+            person_permission(Recorder(), 'grant', PersonPermissionInput(person_id='editor', permission='bookings'), actor='owner')  # type: ignore[arg-type]
+            person_permission(Recorder(), 'grant', PersonPermissionInput(person_id='editor', permission='vfxprep_write', package=PACKAGE, until='2030-01-01T00:00:00+00:00'),
+                              actor='owner')  # type: ignore[arg-type]
+        self.assertEqual(sent, [{'person_id': 'editor', 'permission': 'bookings'},
+                                {'person_id': 'editor', 'permission': 'vfxprep_write', 'package': PACKAGE, 'until': '2030-01-01T00:00:00+00:00'}])
+
     def test_scoped_grant_is_not_a_standing_permission(self) -> None:
         self.grant()
         with self.registry._transaction() as db:
