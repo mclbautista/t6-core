@@ -32,6 +32,7 @@ from t6.vfxprep import VfxprepReads
 PLAN = 'resolve.plan'
 APPLY = 'resolve.apply'
 LEASE_SECONDS = 300
+OPERATIONS = frozenset({'marker.add', 'timeline.create', 'timeline.place', 'timeline.rename'})  # the writes a plan may ask an agent for (ADR 0002 rule 10)
 
 
 class NotFound(LookupError):
@@ -90,6 +91,8 @@ class ResolveAgentJobs:
         fingerprint_ = done['fingerprint']
         if not operations or not all(isinstance(o, dict) and isinstance(o.get('op'), str) and o['op'] for o in operations):
             raise Refusal('operations', 'An apply needs at least one operation, each with a name')
+        if unknown := sorted({str(o['op']) for o in operations} - OPERATIONS):
+            raise Refusal('operation', f'Not a registered operation: {", ".join(unknown)}')
         host, package, project = (str(plan.payload[k]) for k in ('host', 'package', 'resolve_project'))
         self._target(db, package, host, project)
         payload: dict[str, JsonValue] = {'package': package, 'host': host, 'resolve_project': project, 'plan_job': plan_job,
