@@ -31,6 +31,7 @@ _USAGE = {
     'add': 'Usage: reply /add to a list, with one item per line',
     'done': 'Usage: reply /done 3 5 or /done 3-7 to a list',
     'undo': 'Usage: reply /undo 3 to a list',
+    'up': 'Usage: reply /up to a list',
 }
 
 
@@ -69,9 +70,11 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
                                         options=list(cast(list[dict[str, Any]], response.body.get('candidates') or [])), key=key)
             return Response(200, {'outcome': 'accepted'})
         return _answer(response, refuse, command)
-    list_id = Lists(registry).find_by_copy(chat, reply_to) if type(reply_to) is int else None
+    list_id = Lists(registry).find_by_copy(chat, reply_to, moved=command == 'up') if type(reply_to) is int else None
     if list_id is None:
         return refuse('Reply to a list with /add, /done or /undo.')
+    if command == 'up':
+        return _answer(api._dispatch(api.routes['/v1/list/up'], {**context, 'list_id': list_id, 'topic': topic if type(topic) is int else None}, person[0]), refuse, command)
     if command == 'add':
         if not text.strip():
             return refuse(_USAGE['add'])

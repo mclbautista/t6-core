@@ -18,6 +18,7 @@ from t6.verbs import VERBS, Ambiguous, Done, Refused, invoke
 from t6.worker.gateway import GatewayClient
 from t6.domain.list_rules import visible_length
 from t6.worker.__main__ import ConfigError, list_limit
+from t6.lists import Lists
 from t6.worker.lists import ListCopies
 
 MAKER, OTHER, STRANGER = 't6n_' + '1' * 32, 't6n_' + '2' * 32, 9
@@ -403,6 +404,103 @@ class ListTests(unittest.TestCase):
         self.assertEqual(self.gateway.calls, [('POST', '/pin', {'message_ref': 5, 'idempotency_key': 'k1'}),
                                               ('POST', '/unpin', {'message_ref': 5, 'idempotency_key': 'k2'}),
                                               ('POST', '/delete', {'message_ref': 5, 'after_seconds': 600, 'idempotency_key': 'k3'})])
+
+    # `/up` wakes a list (#747).
+
+    def chat_copies(self, chat: int) -> list[tuple[Any, ...]]:
+        with self.registry._transaction() as db:
+            return db.execute('SELECT id, state, pinned, message_id, moved_to FROM list_copies WHERE chat_id = ? ORDER BY id', (chat,)).fetchall()
+
+    def test_up_posts_and_pins_a_fresh_copy_and_moves_the_old_one(self) -> None:
+        self.link('whole', -1002, None)
+        self.make()
+        self.worker.tick()
+        old, other = self.copy_in(CHAT), self.copy_in(-1002)
+        self.assertEqual(self.command(8, 'up', '', reply_to=old, message=60).body['outcome'], 'accepted')
+        self.worker.tick()
+        self.worker.tick()
+        copies = self.chat_copies(CHAT)
+        self.assertEqual([(row[1], row[2]) for row in copies], [('moved', 0), ('live', 1)])
+        self.assertEqual(copies[0][4], copies[1][0])
+        moved = [edit for edit in self.gateway.sent('/edit') if edit['idempotency_key'] == 'list:moved:1']
+        self.assertEqual(len(moved), 1)
+        self.assertTrue(moved[0]['text'].endswith('\nMoved ↓'))  # this test chat has no supergroup id, so no link
+        self.assertNotIn('Reply to this list', moved[0]['text'])
+        self.assertEqual([pin['idempotency_key'] for pin in self.gateway.sent('/unpin')], ['list:unpin:1'])
+        self.assertIn('list:pin:3', [pin['idempotency_key'] for pin in self.gateway.sent('/pin')])
+        self.assertEqual(self.gateway.sent('/react')[-1], {'chat': CHAT, 'message_id': 60, 'emoji': '👍', 'idempotency_key': 'list:ack:cmd-2'})
+        # The other chat's copy is untouched: still live, pinned, not edited or unpinned.
+        self.assertEqual([(row[1], row[2]) for row in self.chat_copies(-1002)], [('live', 1)])
+        self.assertEqual(self.copy_in(-1002), other)
+        self.assertEqual([edit['idempotency_key'] for edit in self.gateway.sent('/edit')], ['list:moved:1'])
+        # Later edits go to the new copy (and the other chat's), not the moved one.
+        self.command(7, 'done', '1', reply_to=copies[1][3], message=61)
+        self.worker.tick()
+        keys = [edit['idempotency_key'] for edit in self.gateway.sent('/edit')]
+        self.assertEqual(sorted(keys), ['list:edit:2:2', 'list:edit:3:2', 'list:moved:1'])
+        # Nothing repeats.
+        self.worker.tick()
+        self.assertEqual((len(self.gateway.sent('/edit')), len(self.gateway.sent('/unpin')), len(self.gateway.sent('/notify'))), (3, 1, 3))
+
+    def test_the_moved_line_links_to_the_new_copy_in_a_supergroup(self) -> None:
+        from t6.worker.lists import _link
+        self.assertEqual(_link(-1001234567, 9, 55), 'https://t.me/c/1234567/9/55')
+        self.assertEqual(_link(-1001234567, None, 55), 'https://t.me/c/1234567/55')
+        self.assertIsNone(_link(-5, None, 55))
+        self.link('big', -1001234567, None)
+        self.make()
+        self.worker.tick()
+        old = self.copy_in(-1001234567)
+        self.command(8, 'up', '', reply_to=old, chat=-1001234567, topic=None, message=60)
+        self.worker.tick()
+        self.worker.tick()
+        moved = [edit for edit in self.gateway.sent('/edit') if edit['idempotency_key'].startswith('list:moved:')]
+        with self.registry._transaction() as db:
+            new = db.execute("SELECT message_id FROM list_copies WHERE chat_id = -1001234567 AND state = 'live'").fetchone()[0]
+        self.assertEqual(len(moved), 1)
+        self.assertIn(f'<a href="https://t.me/c/1234567/{new}">Moved ↓</a>', moved[0]['text'])
+
+    def test_up_on_a_moved_copy_wakes_again_and_the_same_command_twice_wakes_once(self) -> None:
+        old = self.make()
+        self.worker.tick()
+        self.command(7, 'up', '', reply_to=old, key='same')
+        self.command(7, 'up', '', reply_to=old, key='same')
+        self.worker.tick()
+        self.assertEqual(len(self.chat_copies(CHAT)), 2)
+        self.command(7, 'up', '', reply_to=old, message=62)  # the moved copy still answers /up
+        self.worker.tick()
+        self.assertEqual([row[1] for row in self.chat_copies(CHAT)], ['moved', 'moved', 'live'])
+        self.assertEqual({row[4] for row in self.chat_copies(CHAT)[:2]}, {3})
+        self.command(7, 'done', '1', reply_to=old, message=63)  # but it no longer takes edits
+        self.assertIn('Reply to a list', self.replies()[-1])
+
+    def test_a_copy_not_posted_yet_is_replaced_without_an_edit(self) -> None:
+        old = self.make()
+        self.worker.tick()
+        self.command(7, 'up', '', reply_to=old, key='k1')
+        self.command(7, 'up', '', reply_to=old, key='k2')  # second wake before the worker ran
+        self.worker.tick()
+        self.worker.tick()
+        self.assertEqual([row[1] for row in self.chat_copies(CHAT)], ['moved', 'moved', 'live'])
+        self.assertEqual(len([post for post in self.gateway.sent('/notify') if post['to'] == CHAT]), 2)
+        self.assertEqual([edit['idempotency_key'] for edit in self.gateway.sent('/edit')], ['list:moved:1'])
+
+    def test_wake_service_function_and_its_refusals(self) -> None:
+        self.make()
+        self.worker.tick()
+        lists = Lists(self.registry)
+        with self.registry._transaction() as db:
+            list_id = db.execute('SELECT package_id FROM lists').fetchone()[0]
+        refused = lists.wake(list_id, -555, None, MAKER)
+        self.assertEqual((type(refused), getattr(refused, 'rule', None)), (Refused, 'chat'))
+        self.assertEqual(getattr(lists.wake(list_id, CHAT, TOPIC, 't6n_' + '9' * 32), 'rule', None), 'person')
+        done = lists.wake(list_id, CHAT, TOPIC, OTHER)
+        self.assertIsInstance(done, Done)
+        assert isinstance(done, Done)
+        self.assertEqual(done.result['moved'], [1])
+        with self.registry._transaction() as db:
+            db.execute("UPDATE packages SET state = 'closed'")
+        self.assertEqual(getattr(lists.wake(list_id, CHAT, TOPIC, OTHER), 'rule', None), 'state')
 
 
 if __name__ == '__main__':

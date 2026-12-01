@@ -494,6 +494,8 @@ _MIGRATIONS = (
     )"""),
     # A list copy is `live` while its chat is linked to the list's Project and `unsynced` after the unlink (#743); `pinned` is 1 pinned, -1 refused by Telegram.
     (69, False, """ALTER TABLE list_copies ADD COLUMN state TEXT NOT NULL DEFAULT 'live'"""),
+    # `/up` (#747): the old copy in the chat becomes `moved`, `moved_to` is the copy that replaced it, `moved_done` is 1 once it says "Moved ↓".
+    (71, False, """ALTER TABLE list_copies ADD COLUMN moved_to INTEGER; ALTER TABLE list_copies ADD COLUMN moved_done INTEGER NOT NULL DEFAULT 0"""),
 )
 
 
