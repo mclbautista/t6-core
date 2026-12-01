@@ -18,6 +18,15 @@ from t6.vfxprep_premiere import PremiereError, timecode_frames
 from t6.vfxprep_rules.profile import DEFAULT_CATEGORY_RULES, DEFAULT_FRAME_RATE, DEFAULT_GRAPHICS_TRACK, DEFAULT_TRACK_NAMES
 
 
+KIND = 'vfx_prep'
+
+
+def vfx_prep_package(db: Any, package: object, columns: str) -> tuple[Any, ...] | None:
+    """`columns` (a literal list of `packages` columns) of the Package `package`, None unless it exists and is a `vfx_prep` Package."""
+    row = db.execute(f'SELECT {columns} FROM packages WHERE id = ? AND kind = ?', (package, KIND)).fetchone()
+    return None if row is None else tuple(row)
+
+
 def package_profile(spec: Mapping[str, Any]) -> dict[str, Any]:
     """The show profile snapshot of a Package spec, with the studio default for a missing field."""
     snapshot = spec.get('show_profile') or {}

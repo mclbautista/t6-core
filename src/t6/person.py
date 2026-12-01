@@ -33,6 +33,12 @@ FRAMEIO_ACTOR = 'frameio'  # Frame.io events (#275): a file landing in a Deliver
 NOTION_ACTOR = 'T6 Notion'  # edits made in Notion by the T6 integration itself: no Person is bound to it, so it may run the coordinator and operator verbs
 INTERNAL_ACTORS: Mapping[str, frozenset[str]] = {CALENDAR_ACTOR: frozenset({'bookings'}), FRAMEIO_ACTOR: frozenset(), NOTION_ACTOR: frozenset({'operator', 'coordinator'})}
 
+
+def is_not_a_person(actor: str) -> bool:
+    """A service or an internal actor: named in code or configuration, not a Person of the registry."""
+    return actor in SERVICES or actor in INTERNAL_ACTORS
+
+
 PERMISSIONS = frozenset({"operator", "coordinator", "bookings", "drives", "admin", "llm", "unmasked", "fleet", "bays_edit", "minutes", "bay_scan", "project_links"})
 STAFF_RULE = "role:staff"
 """An allowed-tapper rule: any active staff Person (a kind, not a permission, so it is not in `PERMISSIONS`)."""
@@ -82,7 +88,7 @@ class People:
         if role == 'gateway':
             return None if actor == 'gateway' else Refused(rule='service', reason='Only the gateway may capture or undo a recording post')
         if role == 'staff':
-            person = None if actor in SERVICES or actor in INTERNAL_ACTORS else db.execute("SELECT kind, active FROM persons WHERE id = ?", (actor,)).fetchone()
+            person = None if is_not_a_person(actor) else db.execute("SELECT kind, active FROM persons WHERE id = ?", (actor,)).fetchone()
             return None if person and person[1] and person[0] == 'staff' else Refused(rule='permission', reason='needs active staff Person')
         if actor in INTERNAL_ACTORS:
             return None if role in INTERNAL_ACTORS[actor] else Refused(rule='permission', reason=f'needs {role}')
@@ -110,7 +116,7 @@ class People:
         with self.registry._transaction() as db:
             now = self.registry._clock()
             vfxprep_grant.expire_due(db, now, package)
-            if actor not in SERVICES and actor not in INTERNAL_ACTORS:
+            if not is_not_a_person(actor):
                 if self._authorize(db, actor, 'admin') is None or vfxprep_grant.is_live(db, actor, package, now):
                     return None
             return Refused(rule='no_grant', reason=f'{actor} has no live {vfxprep_grant.PERMISSION} grant on {package}')
@@ -118,7 +124,7 @@ class People:
     def vfxprep_owner_refusal(self, actor: str) -> Refused | None:
         """The `owner_only` rule: `vfxprep restore` is the owner's (`admin`) alone; a grant does not reach it."""
         with self.registry._transaction() as db:
-            if actor not in SERVICES and actor not in INTERNAL_ACTORS and self._authorize(db, actor, 'admin') is None:
+            if not is_not_a_person(actor) and self._authorize(db, actor, 'admin') is None:
                 return None
         return Refused(rule='owner_only', reason='Only the owner may restore a Resolve project from a backup')
 

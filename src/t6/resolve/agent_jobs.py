@@ -156,12 +156,14 @@ class ResolveAgentJobs:
         """Queue a read-only Premiere probe on `host`; the XML export goes into `turnover`."""
         return self._submit(db, PROBE, host, key, {'turnover': _text(turnover, 'turnover')})
 
-    def lease_holder(self, db: sqlite3.Connection, resolve_project: str) -> str | None:
-        """The host that holds the write lease on the project: a queued apply job (for `QUEUED_HOLD_SECONDS`) or a claimed one with a live lease."""
+    def lease_holder(self, db: sqlite3.Connection, resolve_project: str, *, not_host: str | None = None, not_job: int | None = None) -> str | None:
+        """The host that holds the write lease on the project: a queued apply job (for `QUEUED_HOLD_SECONDS`) or a claimed one with a live lease.
+        `not_host` and `not_job` leave out that host's jobs and that job, to ask who else holds it."""
         now = self.registry._clock()
         row = db.execute("SELECT json_extract(payload, '$.host') FROM internal_jobs WHERE kind = ? AND json_extract(payload, '$.resolve_project') = ? "
-                         "AND ((state = 'queued' AND created_at > ?) OR (state = 'claimed' AND lease_until > ?)) ORDER BY id LIMIT 1",
-                         (APPLY, resolve_project, now - QUEUED_HOLD_SECONDS, now)).fetchone()
+                         "AND ((state = 'queued' AND created_at > ?) OR (state = 'claimed' AND lease_until > ?)) "
+                         "AND (? IS NULL OR json_extract(payload, '$.host') != ?) AND (? IS NULL OR id != ?) ORDER BY id LIMIT 1",
+                         (APPLY, resolve_project, now - QUEUED_HOLD_SECONDS, now, not_host, not_host, not_job, not_job)).fetchone()
         return None if row is None else str(row[0])
 
     def job(self, job_id: int) -> JobRecord | None:
@@ -182,20 +184,13 @@ class ResolveAgentJobs:
         with self.registry._transaction() as db:
             self.queue.bury(queue_of(host), db=db)
             if claim is not None and claim.kind == APPLY:
-                other = self._other_holder(db, host, claim.job_id, str(claim.payload['resolve_project']))
+                other = self.lease_holder(db, str(claim.payload['resolve_project']), not_host=host, not_job=claim.job_id)
                 if other is not None:
                     job = self.queue.get(claim.job_id, db=db)
                     if job is not None:
                         self._refuse(db, job, 'project_open_elsewhere', f'The Resolve project is open for writing on {other}')
                     return None
         return claim
-
-    def _other_holder(self, db: sqlite3.Connection, host: str, job_id: int, resolve_project: str) -> str | None:
-        now = self.registry._clock()
-        row = db.execute("SELECT json_extract(payload, '$.host') FROM internal_jobs WHERE kind = ? AND id != ? AND json_extract(payload, '$.host') != ? "
-                         "AND json_extract(payload, '$.resolve_project') = ? AND ((state = 'queued' AND created_at > ?) OR (state = 'claimed' AND lease_until > ?)) LIMIT 1",
-                         (APPLY, job_id, host, resolve_project, now - QUEUED_HOLD_SECONDS, now)).fetchone()
-        return None if row is None else str(row[0])
 
     def _held(self, db: sqlite3.Connection | None, job_id: int, token: object, actor: str) -> JobRecord:
         host = self._host(actor)

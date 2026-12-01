@@ -36,8 +36,8 @@ from t6.verbs import Outcome, Refused
 from t6.vfxprep_premiere import (PROJECT_FILE, Difference, PremiereError, Sequence, compare, frames_timecode, project_sequences, read_project_file, read_xml,
                                  timecode_frames)
 from t6.vfxprep_rules import categorize
+from t6.vfxprep_stored import KIND, vfx_prep_package
 
-KIND = 'vfx_prep'
 READ_STATES = ('prepared',)
 SHOT_COLUMNS = ('id', 'code', 'category', 'task', 'record_in', 'record_out', 'marker_frame', 'graphic_index', 'state')
 FILE_NAME = re.compile(r'[^/\\\x00][^/\\\x00]*')
@@ -94,12 +94,12 @@ class VfxprepRead:
             settled = verbflow.settle(db, self.tokens, request, replay_spent=True)
             if settled:
                 return settled
-            row = db.execute('SELECT kind, state, spec, deliverable_id FROM packages WHERE id = ?', (package,)).fetchone()
-            if row is None or row[0] != KIND:
+            row = vfx_prep_package(db, package, 'state, spec, deliverable_id')
+            if row is None:
                 return Refused(rule='package', reason='No vfx_prep Package with that ID')
-            if row[1] not in READ_STATES:
-                return Refused(rule='state', reason=f'The Package is {row[1]}; only a prepared Package is read')
-            spec = json.loads(row[2])
+            if row[0] not in READ_STATES:
+                return Refused(rule='state', reason=f'The Package is {row[0]}; only a prepared Package is read')
+            spec = json.loads(row[1])
             folder = Path(turnover)
             if not folder.is_dir():
                 return Refused(rule='source', reason=f'{turnover} is not a folder')
@@ -110,7 +110,7 @@ class VfxprepRead:
                 if not isinstance(profile, dict):
                     return Refused(rule='profile', reason='The Package has no show profile snapshot')
                 probe = self._probe(db, turnover)
-                analysis = self._analyse(db, package, row[3], spec, profile, sources, probe, values.get('sequence'))
+                analysis = self._analyse(db, package, row[2], spec, profile, sources, probe, values.get('sequence'))
             except (PremiereError, OSError) as error:
                 return Refused(rule='source', reason=str(error))
             plan = {'package_id': package, 'sources': {key: {'name': source.name, 'sha256': source.sha256} for key, source in sources.items()},

@@ -15,11 +15,11 @@ from t6 import verbflow
 from t6.package import PackageStore, gate_refusal
 from t6.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.registry.sqlite import SqliteProjectRegistry, _audit
 from t6.resolve.agent_jobs import APPLY, PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
 from t6.verbs import Outcome, Refused
 from t6.vfxprep_plans import PlanRefusal, marker_operations, nest_operations, rename_operations, validate_operations
-from t6.vfxprep_stored import package_profile, package_spec, stored_shots
+from t6.vfxprep_stored import package_profile, package_spec, stored_shots, vfx_prep_package
 from t6.vfxprep_rules import SheetError, decode_sheet
 from t6.vfxprep_undo import restore_operations, undo_operations
 
@@ -56,10 +56,10 @@ class VfxprepWrites:
             settled = verbflow.settle(db, self.tokens, request, replay_spent=True)
             if settled:
                 return settled
-            row = db.execute('SELECT kind, checklist FROM packages WHERE id = ?', (package,)).fetchone()
-            if row is None or row[0] != 'vfx_prep':
+            row = vfx_prep_package(db, package, 'checklist')
+            if row is None:
                 return Refused(rule='package', reason='No vfx_prep Package with that ID')
-            gated = None if verb in RECOVERY else gate_refusal(json.loads(row[1]), 'pipeline')
+            gated = None if verb in RECOVERY else gate_refusal(json.loads(row[0]), 'pipeline')
             if gated:
                 return gated
             host = values['host']
@@ -88,7 +88,6 @@ class VfxprepWrites:
                 return Refused(rule='fingerprint', reason=str(error))
             except Invalid as error:
                 return Refused(rule='plan_job', reason=str(error))
-            from t6.registry.sqlite import _audit
             result = {**plan, 'apply_job': job}
             _audit(db, package, 'vfxprep_' + verb, actor, self.registry._clock(), None, {'host': host, 'apply_job': job, 'operations': len(operations)},
                    summary=f'vfxprep {verb}: {len(operations)} operations queued on {host}')
@@ -116,8 +115,8 @@ class VfxprepWrites:
         """`vfxprep check`: a person ticks one checklist item (the picture check, for one) of a `vfx_prep` Package. The Package rules apply
         (preview, then confirm; a pipeline item waits for the mise items); no Resolve job, so no grant is needed."""
         with self.registry._transaction() as db:
-            row = db.execute('SELECT kind FROM packages WHERE id = ?', (values.get('package'),)).fetchone()
-        if row is None or row[0] != 'vfx_prep':
+            row = vfx_prep_package(db, values.get('package'), 'id')
+        if row is None:
             return Refused(rule='package', reason='No vfx_prep Package with that ID')
         return PackageStore(self.registry, self.tokens).write('check', {'package': values['package'], 'item': values.get('item')}, actor=actor,
                                                               idempotency_key=idempotency_key, confirm=confirm)

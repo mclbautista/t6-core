@@ -117,7 +117,8 @@ def parse_resolution(value: object) -> dict[str, int]:
     return {'width': int(match.group(1)), 'height': int(match.group(2))}
 
 
-def _is_tag(custom_data: object) -> bool:
+def is_t6_tag(custom_data: object) -> bool:
+    """A T6 marker tag: a `t6t_` stamp, or JSON with a `t6` key. Nothing else is T6's to delete."""
     if not isinstance(custom_data, str):
         return False
     if custom_data.startswith('t6t_'):
@@ -147,7 +148,7 @@ def validate_operations(operations: Sequence[Mapping[str, Any]]) -> None:
         elif kind in ('marker.add', 'marker.delete'):
             if not isinstance(op.get('frame'), int) or op['frame'] < 0:
                 raise PlanRefusal('bad_frame', f'marker frame {op.get("frame")!r} is not an offset of 0 or more')
-            if kind == 'marker.delete' and not _is_tag(op.get('custom_data')):
+            if kind == 'marker.delete' and not is_t6_tag(op.get('custom_data')):
                 raise PlanRefusal('not_t6_marker', 'A marker is deleted only by its T6 tag')
         elif kind == 'timeline.delete':
             if not isinstance(op.get('stamp'), str) or not op['stamp'].startswith('t6t_'):
@@ -155,11 +156,11 @@ def validate_operations(operations: Sequence[Mapping[str, Any]]) -> None:
         elif kind == 'timeline.import':
             if not isinstance(op.get('file'), str) or not op['file'].strip() or not isinstance(op.get('names'), list) or not op['names']:
                 raise PlanRefusal('bad_import', 'An import needs a file and the timeline names')
-        elif kind not in ('marker.add',):
+        else:
             raise PlanRefusal('unknown_op', f'{kind!r} is not an operation of the Resolve agent')
 
 
-def _timeline(state: _STATE, name: str) -> dict[str, Any] | None:
+def find_timeline(state: _STATE, name: str) -> dict[str, Any] | None:
     return next((t for t in state['timelines'] if t['name'] == name), None)
 
 
@@ -170,38 +171,38 @@ def validate_state(state: _STATE, operations: Sequence[Mapping[str, Any]], main_
     for n, op in enumerate(operations):
         kind = op['op']
         if kind == 'marker.add':
-            marker = ((_timeline(state, op['timeline']) or {'markers': {}})['markers']).get(str(op['frame']))
+            marker = ((find_timeline(state, op['timeline']) or {'markers': {}})['markers']).get(str(op['frame']))
             ok = bool(marker) and marker['name'] == op['name'] and marker['note'] == op['note'] and marker.get('customData', '') == op['custom_data']
             checks.append({'op': n, 'check': 'marker', 'ok': ok})
         elif kind == 'timeline.set_start_timecode':
-            timeline = _timeline(state, op['timeline'])
+            timeline = find_timeline(state, op['timeline'])
             checks.append({'op': n, 'check': 'start timecode', 'ok': timeline is not None and timeline['start_timecode'] == op['timecode']})
         elif kind == 'timeline.rename':
             later = [o for o in operations[n + 1:] if o['op'] == 'timeline.import' and op['timeline'] in o['names']
                      or o['op'] in ('timeline.rename', 'timeline.create_nested') and op['timeline'] in (o.get('name'),)]
-            checks.append({'op': n, 'check': 'renamed', 'ok': _timeline(state, op['name']) is not None and (bool(later) or _timeline(state, op['timeline']) is None)})
+            checks.append({'op': n, 'check': 'renamed', 'ok': find_timeline(state, op['name']) is not None and (bool(later) or find_timeline(state, op['timeline']) is None)})
         elif kind == 'marker.delete':
-            held = ((_timeline(state, op['timeline']) or {'markers': {}})['markers']).get(str(op['frame']))
+            held = ((find_timeline(state, op['timeline']) or {'markers': {}})['markers']).get(str(op['frame']))
             checks.append({'op': n, 'check': 'marker deleted', 'ok': held is None or held.get('customData', '') != op['custom_data']})
         elif kind == 'timeline.delete':
-            gone = _timeline(state, op['timeline']) is None
+            gone = find_timeline(state, op['timeline']) is None
             place = op.get('place')
-            items = [] if not place else [i for i in ((_timeline(state, state['main']) or {'tracks': {}})['tracks']).get(str(place['track']), [])
+            items = [] if not place else [i for i in ((find_timeline(state, state['main']) or {'tracks': {}})['tracks']).get(str(place['track']), [])
                                           if i['name'] == op['timeline'] and i['start'] == place['record_frame']]
             checks.append({'op': n, 'check': 'timeline deleted', 'ok': gone and not items})
         elif kind == 'timeline.import':
             for want in op['expect']:
-                timeline = _timeline(state, want['name'])
+                timeline = find_timeline(state, want['name'])
                 checks.append({'op': n, 'check': f'imported {want["name"]}', 'ok': timeline is not None and timeline['start_timecode'] == want['start_timecode']
                                and sorted(int(k) for k in timeline['markers']) == want['markers']})
             checks.append({'op': n, 'check': 'main timeline', 'ok': state.get('main') == op['main']})
         else:
-            timeline = _timeline(state, op['name'])
+            timeline = find_timeline(state, op['name'])
             checks.append({'op': n, 'check': 'nested name and start timecode', 'ok': timeline is not None and timeline['start_timecode'] == op['start_timecode']})
             if timeline is not None and 'resolution' in timeline:  # the agent reports it per timeline as "WxH"
                 resolution = op['resolution']
                 checks.append({'op': n, 'check': 'nested resolution', 'ok': timeline['resolution'] == f'{resolution["width"]}x{resolution["height"]}'})
-            items = [i for i in ((_timeline(state, state['main']) or {'tracks': {}})['tracks']).get(str(op['place']['track']), [])
+            items = [i for i in ((find_timeline(state, state['main']) or {'tracks': {}})['tracks']).get(str(op['place']['track']), [])
                      if i['name'] == op['name'] and i['start'] == op['place']['record_frame']]
             item = items[0] if len(items) == 1 else None
             checks.append({'op': n, 'check': 'placement offsets 0 and 0', 'ok': item is not None and item['left_offset'] == 0 and item['right_offset'] == 0})
@@ -213,7 +214,7 @@ def validate_state(state: _STATE, operations: Sequence[Mapping[str, Any]], main_
 # Plans.
 
 def _main(state: _STATE) -> dict[str, Any]:
-    main = _timeline(state, state.get('main', '')) if isinstance(state.get('timelines'), list) else None
+    main = find_timeline(state, state.get('main', '')) if isinstance(state.get('timelines'), list) else None
     if main is None:
         raise PlanRefusal('no_main_timeline', 'The reported state has no main timeline')
     return main
@@ -285,7 +286,7 @@ def nest_operations(state: _STATE, shots: Sequence[Shot], rules: Sequence[Sequen
             if name in names:
                 raise PlanRefusal('name_taken', f'Two plates would be named {name}')
             names.add(name)
-            existing = _timeline(state, name)
+            existing = find_timeline(state, name)
             if existing is not None:
                 if _custom(existing['markers'].get(str(STAMP_FRAME), {})) == plate.stamp:
                     continue
