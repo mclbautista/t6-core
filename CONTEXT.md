@@ -828,7 +828,7 @@ A **T6 ID** is an opaque, permanent identifier whose prefix identifies its kind.
 The prefixes are Project `t6p_`, Deliverable `t6v_`, Package `t6k_`, Version
 `t6r_`, Timeline `t6t_`, Person `t6n_`, Bay `t6b_`, Booking `t6g_`, Media
 location `t6m_`, Concern `t6c_`, Approval `t6a_`, Job Order `t6j_`, Drive
-`t6d_`, Milestone `t6s_`, Chat link `t6h_`, Transcript `t6x_`, and Abang relay `t6q_`. Project
+`t6d_`, Milestone `t6s_`, Chat link `t6h_`, Transcript `t6x_`, Abang relay `t6q_`, and VFX shot `t6f_`. Project
 IDs retain their existing 24-hex-digit format; the others use 32 lowercase hex
 digits. Drive IDs retain their UUID4 format. Existing IDs are never rewritten.
 A binding links an external page to an entity ID; replaced pages remain legacy

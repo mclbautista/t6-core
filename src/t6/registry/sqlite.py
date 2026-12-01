@@ -471,6 +471,21 @@ _MIGRATIONS = (
         id INTEGER PRIMARY KEY AUTOINCREMENT, person_id TEXT NOT NULL REFERENCES persons(id), package_id TEXT NOT NULL REFERENCES packages(id),
         granted_by TEXT NOT NULL, granted_at REAL NOT NULL, expires_at REAL NOT NULL, ended_at REAL, expiry_logged INTEGER NOT NULL DEFAULT 0
     )"""),
+    # vfxprep shots and plates (#783, spec #771). Additive only, so the previous release still reads the database. A shot code is a label, unique per
+    # package; `vfx_shot_codes` keeps every code a shot has held. A plate is identified by the stamp of its T6 Timeline.
+    (69, False, """CREATE TABLE vfx_shots (
+        id TEXT PRIMARY KEY, package_id TEXT NOT NULL REFERENCES packages(id), shot_code TEXT NOT NULL, category TEXT NOT NULL, task TEXT NOT NULL,
+        record_in TEXT NOT NULL, record_out TEXT NOT NULL, marker_frame INTEGER NOT NULL, graphic_index INTEGER, state TEXT NOT NULL,
+        UNIQUE (package_id, shot_code)
+    );
+    CREATE TABLE vfx_shot_codes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, shot_id TEXT NOT NULL REFERENCES vfx_shots(id), shot_code TEXT NOT NULL, at REAL NOT NULL, actor TEXT NOT NULL
+    );
+    CREATE TABLE vfx_plates (
+        timeline_id TEXT PRIMARY KEY REFERENCES timelines(id), shot_id TEXT NOT NULL REFERENCES vfx_shots(id), track_name TEXT NOT NULL,
+        timeline_name TEXT NOT NULL, source_clips TEXT NOT NULL, ocf TEXT, source_in TEXT, source_out TEXT, resolution TEXT, camera TEXT,
+        stable_key TEXT NOT NULL UNIQUE
+    )"""),
 )
 
 
