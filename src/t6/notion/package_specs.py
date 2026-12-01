@@ -14,6 +14,9 @@ from t6.notion.sync import NotionClient
 class ChecklistItem:
     text: str
     blocking: bool = False
+    kind: str | None = None  # mise, pipeline or handoff (ADR 0011); None for an item that has no kind
+    evidence: str | None = None
+    automated_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

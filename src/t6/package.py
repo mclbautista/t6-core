@@ -20,6 +20,21 @@ def blocking_cleared(checklist: list[dict[str, Any]]) -> bool:
     return all(item['checked_at'] is not None for item in checklist if item['blocking'])
 
 
+def open_blocking(checklist: list[dict[str, Any]], kind: str) -> list[str]:
+    """Texts of the blocking items of one kind that are not ticked. An item with no kind (older Packages) is of no kind."""
+    return [item['text'] for item in checklist if item['blocking'] and item.get('kind') == kind and item['checked_at'] is None]
+
+
+def gate_refusal(checklist: list[dict[str, Any]], stage: str) -> Refused | None:
+    """The gates of ADR 0011: open blocking mise items stop the pipeline; open blocking pipeline items stop the handoff.
+    An open advisory item never does. Every pipeline verb and the handoff call this."""
+    stops = {'pipeline': 'mise', 'handoff': 'pipeline'}[stage]
+    open_items = open_blocking(checklist, stops)
+    if not open_items:
+        return None
+    return Refused(rule='gate_' + stops, reason=f'Open blocking {stops} items stop the {stage}: ' + ', '.join(open_items))
+
+
 def is_kasado(state: str, checklist: list[dict[str, Any]]) -> bool:
     """The one definition of kasado (#178): the blocking items are cleared and the Package was not rejected."""
     return state != 'rejected' and blocking_cleared(checklist)
@@ -144,9 +159,13 @@ class PackageStore:
                         return Refused(rule='item', reason='Checklist item must identify one item')
                     if matches[0]['checked_at'] is not None:
                         return Refused(rule='item', reason='Checklist item is already checked')
+                    if matches[0].get('kind') == 'pipeline' and (gate := gate_refusal(record['checklist'], 'pipeline')):
+                        return gate
                 elif verb == 'handoff':
                     if record['state'] != 'prepared':
                         return Refused(rule='state', reason='Package is not prepared')
+                    if gate := gate_refusal(record['checklist'], 'handoff'):
+                        return gate
                     blocking = [i['text'] for i in record['checklist'] if i['blocking'] and i['checked_at'] is None]
                     if blocking:
                         return Refused(rule='checklist', reason='Missing blocking items: ' + ', '.join(blocking))
