@@ -222,12 +222,12 @@ class VfxPrepPrepareTests(unittest.TestCase):
 
     def test_read_only_verbs_are_listed_and_exposed_as_tools_and_writes_are_not(self) -> None:
         group = {(v['verb']): v for v in catalogue() if v['noun'] == 'vfxprep'}
-        self.assertEqual({v for v, e in group.items() if e['read_only']}, {'list', 'get', 'status', 'shots', 'activity'})
+        self.assertEqual({v for v, e in group.items() if e['read_only']}, {'list', 'get', 'status', 'shots', 'activity', 'sheet'})
         self.assertFalse(group['prepare']['read_only'])
         self.assertEqual(group['prepare']['role'], 'admin')
         tools = {t['name'] for t in MCPServer(None).tools()}
         self.assertEqual({t for t in tools if t.startswith('vfxprep')},
-                         {'vfxprep__list', 'vfxprep__get', 'vfxprep__status', 'vfxprep__shots', 'vfxprep__activity'})
+                         {'vfxprep__list', 'vfxprep__get', 'vfxprep__status', 'vfxprep__shots', 'vfxprep__activity', 'vfxprep__sheet'})
         self.assertTrue(all(e.output_model for e in VERBS if e.noun == 'vfxprep'))
 
     def test_the_spec_reader_reads_item_kinds_and_untagged_lines_stay_handoff(self) -> None:

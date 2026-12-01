@@ -2321,6 +2321,22 @@ with their rule and items, shot and plate counts); `vfxprep shots --package <id>
 `vfxprep activity --package <id> [--limit n]` (newest first, with grants and expiries). A read logs a due grant expiry first.
 The verbs live in `t6.vfxprep_verbs`; the store is `t6.vfxprep`.
 
+### vfxprep: export and the Google Sheet
+
+`t6 vfxprep export --package <id> [--sheet false] [--share-with <email> ...]` (spec #771, #789) returns the full CSV (every shot and
+plate column, with the stable key) and the rename sheet CSV, and makes or refreshes the Google Sheet of the Package. Preview then
+confirm with an idempotency key. It needs the owner or a live `vfxprep_write` grant (`no_grant`). The Sheet has a `rename` tab (the
+timeline name split at `_` into one cell per part, the stable key as the last cell) and a fixed `tracker` tab (shot code, category,
+task, plates, record in/out, OCF, source in/out, timeline name; one row per plate). t6 makes that Spreadsheet itself and records its id
+(`vfxprep_sheets`); it writes only a Spreadsheet it recorded, never a show's own tracker, and no input names a Spreadsheet to write.
+A second export replaces both tabs (the preview says `replaces_edits`). `--share-with` gives people edit access to the Sheet.
+The Google credential is the service account key file (`GOOGLE_APPLICATION_CREDENTIALS`); without it, export refuses with rule `config`
+unless `--sheet false`. The adapter is `t6.google.sheets`; tests use `t6.google.testing.FakeSheets`.
+
+`t6 vfxprep sheet --package <id>` (read-only, MCP tool `vfxprep__sheet`) reads the `rename` tab back by stable key: each row with
+its current name and whether it changed, unknown and missing keys, and `csv`, the rename sheet CSV that `vfxprep rename` takes.
+It reads the Spreadsheet t6 made, so edits survive until the next export.
+
 ### Failed jobs
 
 `t6 queue failed` lists the dead jobs of the internal queue in the t6 database. `t6 queue dismiss --job <id> --reason <reason>`

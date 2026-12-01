@@ -6,15 +6,18 @@ at module level, because `t6.verbs` imports this module while it loads. Add a ve
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 if TYPE_CHECKING:
     from t6.verbs import Outcome
     from t6.vfxprep import VfxPrepStore
+    from t6.vfxprep_export import VfxprepExport
 
 # -- models ------------------------------------------------------------------------------------------------------------------
 
@@ -242,6 +245,95 @@ def vfxprep_activity(inputs: VfxPrepActivityInput, open_notion: Callable[..., An
     return _read(lambda store: store.activity(inputs.package, inputs.limit), lambda found: VfxPrepActivityOutput(**found))
 
 
+# -- export and the Google Sheet (#789) --------------------------------------------------------------------------------------
+
+
+class VfxPrepExportInput(BaseModel):
+    package: str
+    sheet: bool = True
+    share_with: list[str] = Field(default_factory=list)
+    idempotency_key: str | None = None
+    confirm: str | None = None
+
+
+class ExportedSheet(BaseModel):
+    id: str
+    url: str
+    created: bool
+    shared: list[str]
+
+
+class VfxPrepExportOutput(BaseModel):
+    package_id: str
+    shots: int
+    plates: int
+    full_csv: str
+    rename_csv: str
+    sheet: ExportedSheet | None
+
+
+class SheetRowView(BaseModel):
+    stable_key: str
+    name: str
+    current_name: str | None
+    changed: bool
+
+
+class VfxPrepSheetOutput(BaseModel):
+    package_id: str
+    url: str
+    rows: list[SheetRowView]
+    changed: int
+    unknown_keys: list[str]
+    missing_keys: list[str]
+    csv: str
+
+
+_sheets: ContextVar[Any] = ContextVar('vfxprep_sheets', default=None)
+"""Tests set this to a `FakeSheets`; otherwise the Google Sheets client comes from the service account key file."""
+
+
+def _sheets_client() -> Any:
+    from t6.vfxprep_export import configured_sheets
+    return _sheets.get() or configured_sheets(os.environ)
+
+
+def _export_store() -> 'VfxprepExport':
+    from t6.verbs import _people
+    from t6.vfxprep_export import VfxprepExport
+    people = _people()
+    return VfxprepExport(people.registry, people.tokens, people, _sheets_client())
+
+
+def vfxprep_export(inputs: VfxPrepExportInput, open_notion: Callable[..., Any]) -> 'Outcome':
+    from t6.verbs import Refused, _actor
+    try:
+        store = _export_store()
+    except ValueError as error:
+        return Refused(rule='config', reason=str(error))
+    return store.export(inputs.model_dump(exclude={'idempotency_key', 'confirm'}), actor=_actor.get(),
+                        idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
+
+
+def vfxprep_sheet(inputs: VfxPrepPackageInput, open_notion: Callable[..., Any]) -> 'Outcome':
+    from t6.verbs import Done, Refused
+    try:
+        found = _export_store().sheet(inputs.package)
+    except ValueError as error:
+        return Refused(rule='config', reason=str(error))
+    return found if isinstance(found, Refused) else Done(result=VfxPrepSheetOutput(**found))
+
+
+def export_entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
+    return (
+        verb('vfxprep', 'export', 'Export a vfx_prep Package: the CSVs and its Google Sheet', (), VfxPrepExportInput, VfxPrepExportOutput, 'staff',
+             'Needs the vfxprep_write grant or the owner. Makes or refreshes the Sheet t6 owns (rename and tracker tabs); never a show tracker.',
+             vfxprep_export),
+        verb('vfxprep', 'sheet', 'Read the rename tab of the Package Sheet', (), VfxPrepPackageInput, VfxPrepSheetOutput, 'reader',
+             'Names by stable key, what changed, and the rename sheet CSV for vfxprep rename. Writes nothing.', vfxprep_sheet, read_only=True),
+    )
+
+
 # -- catalogue ---------------------------------------------------------------------------------------------------------------
 
 
@@ -260,4 +352,5 @@ def entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
              'Shots in record order, each with its plates.', vfxprep_shots, read_only=True),
         verb('vfxprep', 'activity', 'Read the activity of a vfx_prep Package', (), VfxPrepActivityInput, VfxPrepActivityOutput, 'reader',
              'Newest first; includes grants, revokes and expiries.', vfxprep_activity, read_only=True),
+        *export_entries(verb),
     )
