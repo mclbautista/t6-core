@@ -8,7 +8,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 __all__ = [
-    "ListAddInput", "ListMakeInput", "ListOutput", "ListTickInput",
+    "ListAddInput", "ListImportInput", "ListMakeInput", "ListOutput", "ListTickInput",
 ]
 
 
@@ -36,6 +36,15 @@ class ListTickInput(BaseModel):
     numbers: list[int]
     chat: int | None = None
     message: int | None = None
+    idempotency_key: str | None = None
+
+
+class ListImportInput(BaseModel):
+    list_id: str
+    read: str
+    """The `/tl` read: the timeline and its markers as the Resolve worker returned them."""
+    color: str
+    """The marker color to import (`Cyan`), as the color button showed it."""
     idempotency_key: str | None = None
 
 

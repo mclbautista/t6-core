@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 from t6.domain.list_rules import parse_numbers
 from t6.lists import Lists
 from t6.server.app import Response
+from t6.verbs import Refused
 
 if TYPE_CHECKING:
     from t6.server.verbs import VerbAPI
@@ -26,11 +27,18 @@ LIST_COMMANDS = frozenset({'list', 'add', 'done', 'undo', 'drop', 'owner', 'clos
 DESTINATION_PREFIX = 'list-dest:'
 """Callback data of a Deliverable button: `list-dest:<draft>:<n>`."""
 
+TIMELINE_PREFIX = 'list-tl:'
+"""Callback data of a `/tl` Timeline button: `list-tl:<read>:<n>`."""
+
+COLOR_PREFIX = 'list-tc:'
+"""Callback data of a `/tl` marker color button: `list-tc:<read>:<n>`."""
+
 _USAGE = {
     'list': 'Usage: /list CODE name, then one item per line',
     'add': 'Usage: reply /add to a list, with one item per line',
     'done': 'Usage: reply /done 3 5 or /done 3-7 to a list',
     'undo': 'Usage: reply /undo 3 to a list',
+    'tl': 'Usage: reply /tl to a list',
 }
 
 
@@ -76,6 +84,10 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
         if not text.strip():
             return refuse(_USAGE['add'])
         return _answer(api._dispatch(api.routes['/v1/list/add'], {**context, 'list_id': list_id, 'text': text}, person[0]), refuse, command)
+    if command == 'tl':
+        started = Lists(registry).start_tl(actor=person[0], chat=chat, topic=topic if type(topic) is int else None, list_id=list_id, key=key,
+                                           message=context['message'])
+        return refuse(f'/tl: {started.reason}') if isinstance(started, Refused) else Response(200, {'outcome': 'accepted'})
     numbers = parse_numbers(text)
     if numbers is None:
         return refuse(_USAGE[command])
@@ -98,6 +110,23 @@ def handle_destination_tap(api: VerbAPI, data: str, person: str, key: object) ->
         return api._refused_command(request['chat'], request['topic'], key, f"/list: {response.body.get('reason') or 'refused'}")
     lists.finish_draft(parts[1])
     return Response(200, {'outcome': 'accepted'})
+
+
+def handle_timeline_tap(api: VerbAPI, data: str, person: str, key: object) -> Response:
+    """A `/tl` button. A Timeline button queues the read of its markers (only the Person who typed `/tl` may tap, once); a color
+    button imports the markers of that color through the `list import` verb."""
+    prefix = TIMELINE_PREFIX if data.startswith(TIMELINE_PREFIX) else COLOR_PREFIX
+    parts = data.removeprefix(prefix).split(':')
+    if len(parts) != 2 or not parts[1].isdigit() or not isinstance(key, str) or not key:
+        return Response(200, {'outcome': 'rejected'})
+    lists = Lists(api.people.registry)
+    if prefix == TIMELINE_PREFIX:
+        return Response(200, {'outcome': 'accepted' if lists.pick_timeline(parts[0], int(parts[1]), person) else 'rejected'})
+    picked = lists.read_color(parts[0], int(parts[1]), person)
+    if picked is None:
+        return Response(200, {'outcome': 'rejected'})
+    response = api._dispatch(api.routes['/v1/list/import'], {'list_id': picked[0], 'read': parts[0], 'color': picked[1], 'idempotency_key': key}, person)
+    return Response(200, {'outcome': 'accepted' if response.body.get('outcome') == 'done' else 'rejected'})
 
 
 def _answer(response: Response, refuse: Callable[[str], Response], command: str) -> Response:

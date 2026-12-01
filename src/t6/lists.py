@@ -20,7 +20,7 @@ import secrets
 from collections.abc import Callable
 from typing import Any
 
-from t6.domain.list_rules import ListItemView, ListView, ParsedItem, parse_items, parse_make, split_code
+from t6.domain.list_rules import ListItemView, ListView, MarkerOrigin, ParsedItem, marker_item, parse_items, parse_make, split_code
 from t6.ids import EntityKind, T6Id
 from t6.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Ambiguous, Done, Outcome, Refused
@@ -46,6 +46,10 @@ class Lists:
     def tick(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None, ticked: bool = True) -> Outcome:
         verb = 'tick' if ticked else 'untick'
         return self._run(verb, values, actor, idempotency_key, lambda db, now, key: self._tick(db, now, actor, values, ticked, key))
+
+    def import_markers(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
+        """`list import`: the markers of one color of the timeline a `/tl` read (`read`) came back with become items."""
+        return self._run('import', values, actor, idempotency_key, lambda db, now, key: self._import(db, now, actor, values))
 
     def _run(self, verb: str, values: dict[str, Any], actor: str, idempotency_key: str | None, apply: _Apply) -> Outcome:
         if idempotency_key is not None and not idempotency_key.strip():
@@ -93,13 +97,19 @@ class Lists:
 
     @staticmethod
     def _insert_items(db: Any, list_id: str, items: list[ParsedItem], actor: str, now: float) -> list[int]:
+        """Number and store `items`. An item with an `origin` is a marker (`source='timeline'`): its timecode and the marker
+        fields are kept in their own columns, and its `add` history row says which timeline it came from."""
         number = db.execute('SELECT COALESCE(MAX(number), 0) FROM list_items WHERE list_id = ?', (list_id,)).fetchone()[0]
         added: list[int] = []
         for item in items:
             number += 1
-            db.execute('INSERT INTO list_items (list_id, number, text, added_by, added_at, ticked_by, ticked_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                       (list_id, number, item.text, actor, now, actor if item.ticked else None, now if item.ticked else None))
-            Lists._history(db, list_id, 'add', actor, now, number)
+            origin = item.origin
+            db.execute('INSERT INTO list_items (list_id, number, text, source, timecode, added_by, added_at, ticked_by, ticked_at, source_timeline, '
+                       'marker_frame, marker_color, marker_name, marker_note, marker_duration) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                       (list_id, number, item.text, 'typed' if origin is None else 'timeline', origin.timecode if origin else None, actor, now,
+                        actor if item.ticked else None, now if item.ticked else None,
+                        *((None,) * 6 if origin is None else (origin.timeline, origin.frame, origin.color, origin.name, origin.note, origin.duration))))
+            Lists._history(db, list_id, 'add', actor, now, number, None if origin is None else f'timeline {origin.timeline}')
             if item.ticked:
                 Lists._history(db, list_id, 'tick', actor, now, number)
             added.append(number)
@@ -189,6 +199,72 @@ class Lists:
         self._ack(db, key, values)
         revision = self._bump(db, list_id) if changed else int(db.execute('SELECT revision FROM packages WHERE id = ?', (list_id,)).fetchone()[0])
         return {'list_id': list_id, 'revision': revision, 'changed': changed, 'deliverable_id': found[0]}
+
+    def _import(self, db: Any, now: float, actor: str, values: dict[str, Any]) -> Refused | Ambiguous | dict[str, Any]:
+        found = self._open_list(db, values['list_id'])
+        if isinstance(found, Refused):
+            return found
+        read = db.execute('SELECT state, actor, timeline, label, markers FROM list_tl_reads WHERE id = ? AND list_id = ?', (values['read'], values['list_id'])).fetchone()
+        if read is None or read[1] != actor:
+            return Refused(rule='read', reason='No /tl read of yours for this list')
+        if read[0] != 'pick-color':
+            return Refused(rule='state', reason='That /tl read is already imported' if read[0] in ('imported', 'closed') else 'That /tl read has no markers to import')
+        color = str(values['color'])
+        chosen = [m for m in json.loads(read[4]) if m['color'].casefold() == color.casefold()]
+        if not chosen:
+            return Refused(rule='color', reason=f'The timeline has no {color} markers')
+        # A marker that is already an item (same timeline, name and frame) is not added twice; a dropped item is gone, so it can come back.
+        have = {(row[0], row[1], row[2]) for row in db.execute('SELECT source_timeline, marker_name, marker_frame FROM list_items WHERE list_id = ? AND source_timeline IS NOT NULL AND dropped_at IS NULL', (values['list_id'],))}
+        new = [marker for marker in chosen if (read[2], marker['name'], marker['frame']) not in have]
+        items = [marker_item(MarkerOrigin(read[2], m['frame'], m['color'], m['name'], m['note'], m['duration'], m['timecode'] or None)) for m in new]
+        added = self._insert_items(db, values['list_id'], items, actor, now)
+        skipped = len(chosen) - len(new)
+        summary = f"Imported {len(added)} {chosen[0]['color']} marker{'' if len(added) == 1 else 's'} from {read[3]}" + (f' ({skipped} already on the list)' if skipped else '') + '.'
+        db.execute("UPDATE list_tl_reads SET state = 'imported', summary = ? WHERE id = ?", (summary, values['read']))
+        revision = self._bump(db, values['list_id']) if added else int(db.execute('SELECT revision FROM packages WHERE id = ?', (values['list_id'],)).fetchone()[0])
+        return {'list_id': values['list_id'], 'revision': revision, 'changed': added, 'deliverable_id': found[0]}
+
+    # `/tl`: pick a stamped Timeline of the Project, read its markers (a Resolve worker job that only reads), pick a color.
+
+    def start_tl(self, *, actor: str, chat: int, topic: int | None, list_id: str, key: str, message: int | None = None) -> str | Refused:
+        """Begin a `/tl` for `list_id`: keep the Project's stamped Timelines to choose from; the worker asks which. The same command
+        key gives the same read. A list with no stamped Timeline is refused."""
+        with self.registry._transaction() as db:
+            found = self._open_list(db, list_id)
+            if isinstance(found, Refused):
+                return found
+            rows = db.execute("SELECT t.id, t.label, m.ref FROM packages p JOIN deliverables d ON d.id = p.deliverable_id JOIN timelines t ON t.project_id = d.project_id "
+                              "JOIN media_locations m ON m.id = t.resolve_media_id WHERE p.id = ? AND t.stamp_state = 'stamped' AND m.active = 1 ORDER BY t.label, t.id", (list_id,)).fetchall()
+            if not rows:
+                return Refused(rule='timeline', reason="This Project has no stamped Timelines. Link one with `timeline link` first.")
+            read = 'lt' + hashlib.sha256(key.encode()).hexdigest()[:12]
+            db.execute("INSERT OR IGNORE INTO list_tl_reads (id, list_id, actor, chat_id, topic_id, state, options) VALUES (?, ?, ?, ?, ?, 'pick-timeline', ?)",
+                       (read, list_id, actor, chat, topic, json.dumps([{'stamp': r[0], 'label': r[1], 'resolve_project': r[2]} for r in rows])))
+            self._ack(db, key, {'chat': chat, 'message': message})
+            return read
+
+    def pick_timeline(self, read: str, option: int, actor: str) -> bool:
+        """The Person who typed `/tl` tapped a Timeline: queue the Resolve read (once) and wait for it. False when the tap is not theirs,
+        the read is not waiting for a Timeline, the list is closed, or there is no such button."""
+        from t6.resolve.stamp_jobs import ResolveStampJobs
+        with self.registry._transaction() as db:
+            row = db.execute("SELECT r.options, d.project_id FROM list_tl_reads r JOIN packages p ON p.id = r.list_id JOIN deliverables d ON d.id = p.deliverable_id "
+                             "WHERE r.id = ? AND r.actor = ? AND r.state = 'pick-timeline' AND p.state = 'open'", (read, actor)).fetchone()
+            options = json.loads(row[0]) if row else []
+            if not row or not 0 <= option < len(options):
+                return False
+            chosen = options[option]
+            job = ResolveStampJobs(self.registry).enqueue_markers(db, project=row[1], resolve_project=chosen['resolve_project'], stamp=chosen['stamp'], read=read)
+            db.execute("UPDATE list_tl_reads SET state = 'reading', timeline = ?, label = ?, job_id = ? WHERE id = ?", (chosen['stamp'], chosen['label'], job, read))
+        return True
+
+    def read_color(self, read: str, option: int, actor: str) -> tuple[str, str] | None:
+        """`(list id, color)` of the color button `option` of a read, for the Person who typed `/tl`. An imported read still answers, so a
+        tap sent again with its key gets the first answer; the `list import` verb refuses a new key for it."""
+        with self.registry._transaction() as db:
+            row = db.execute("SELECT list_id, colors FROM list_tl_reads WHERE id = ? AND actor = ? AND state IN ('pick-color', 'imported', 'closed')", (read, actor)).fetchone()
+        colors = json.loads(row[1]) if row else []
+        return (str(row[0]), str(colors[option][0])) if row and 0 <= option < len(colors) else None
 
     # Reads.
 

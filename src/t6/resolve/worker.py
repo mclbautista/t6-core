@@ -1,4 +1,4 @@
-"""The Resolve worker's side of `resolve.stamp` jobs: an API client and the one handler. It never opens the t6 database."""
+"""The Resolve worker's side of `resolve.stamp` and `resolve.markers` jobs: an API client and the two handlers. It never opens the t6 database."""
 from __future__ import annotations
 
 import importlib
@@ -6,6 +6,7 @@ from collections.abc import Collection
 from typing import Protocol
 
 from t6.domain.events import JsonValue
+from t6.resolve.markers import MarkerFailure, MarkerReader
 from t6.resolve.timelines import ResolveTimeline, StampFailure
 from t6.worker.client import QueueClient, Transport, WorkerJob
 from t6.worker.runner import Handler, Refused
@@ -49,6 +50,18 @@ def stamp_handler(writer: StampWriter) -> Handler:
     return run
 
 
+def markers_handler(reader: MarkerReader) -> Handler:
+    """Read the markers of the job's timeline (found by its stamp); the timeline and its markers, or `Refused` with the reason.
+    It writes nothing to Resolve."""
+    def run(job: WorkerJob) -> JsonValue:
+        read = reader.markers(str(job.payload['resolve_project']), str(job.payload['stamp']))
+        if isinstance(read, MarkerFailure):
+            raise Refused(read.reason)
+        return {'uuid': read.uuid, 'name': read.name, 'stamp': read.stamp,
+                'markers': [{'frame': m.frame, 'color': m.color, 'name': m.name, 'note': m.note, 'duration': m.duration, 'timecode': m.timecode} for m in read.markers]}
+    return run
+
+
 def configured() -> dict[str, Handler]:
     """The Resolve worker's handlers; ValueError when `DaVinciResolveScript` cannot be imported, including when it is
     found but cannot load `fusionscript` (see the README)."""
@@ -58,4 +71,5 @@ def configured() -> dict[str, Handler]:
     except ImportError as error:
         raise ValueError(f'{module} is not importable ({error}); set PYTHONPATH, RESOLVE_SCRIPT_API and RESOLVE_SCRIPT_LIB') from error
     from t6.resolve.timelines import ScriptingTimelines
-    return {'resolve.stamp': stamp_handler(ScriptingTimelines())}
+    scripting = ScriptingTimelines()
+    return {'resolve.stamp': stamp_handler(scripting), 'resolve.markers': markers_handler(scripting)}

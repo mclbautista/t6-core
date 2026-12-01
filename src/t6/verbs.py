@@ -26,7 +26,7 @@ from types import UnionType
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
 from t6.domain import Project, JobOrder, Deliverable, MeetingNote, Contact, Camera, ExternalRef, Machine, Ring
 from t6.bay_scan import BayScanReport
-from t6.list_models import ListAddInput, ListMakeInput, ListOutput, ListTickInput
+from t6.list_models import ListAddInput, ListImportInput, ListMakeInput, ListOutput, ListTickInput
 from t6.schedule.contract import ScheduleResult
 from t6.vocabulary import DRIVE_ROLES, DriveRole, MediaKind, MediaRole, PersonKind
 from t6.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
@@ -3661,6 +3661,8 @@ def _lists_write(inputs: BaseModel, verb: str) -> Outcome:
         return lists.make(values, actor=_actor.get(), idempotency_key=key)
     if verb == 'add':
         return lists.add(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'import':
+        return lists.import_markers(values, actor=_actor.get(), idempotency_key=key)
     return lists.tick(values, actor=_actor.get(), idempotency_key=key, ticked=verb == 'tick')
 
 
@@ -3681,11 +3683,17 @@ def list_untick(inputs: ListTickInput, open_notion: Callable[..., Any]) -> Outco
     return _lists_write(inputs, 'untick')
 
 
+def list_import(inputs: ListImportInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Import the markers of one color from a `/tl` read as items. Applied at once, like the other `list` verbs."""
+    return _lists_write(inputs, 'import')
+
+
 VERBS = (
     Verb('list', 'make', 'Make an ad-hoc list on a Deliverable', (), ListMakeInput, ListOutput, 'person', 'A known Person makes it and owns it. The first line is the Deliverable code and the name; the lines under it are the items. A code that matches none or several Deliverables is Ambiguous.', list_make),
     Verb('list', 'add', 'Add items to an open list', (), ListAddInput, ListOutput, 'person', 'One item per line; bullets, numbers and checkboxes are stripped.', list_add),
     Verb('list', 'tick', 'Tick items of an open list', (), ListTickInput, ListOutput, 'person', 'Item numbers never change. Ticking a ticked item changes nothing.', list_tick),
     Verb('list', 'untick', 'Untick items of an open list', (), ListTickInput, ListOutput, 'person', 'Item numbers never change.', list_untick),
+    Verb('list', 'import', 'Import the markers of one color of a Timeline as items', (), ListImportInput, ListOutput, 'person', 'Only the Person who ran /tl, once per read. Each marker becomes an item named by the marker name (or its note) with its timecode; a marker already on the list is skipped.', list_import),
     Verb('transcript', 'create', 'Create a Transcript', (), TranscriptCreateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm a transcription job.', api_read),
     Verb('transcript', 'speakers', 'Name Transcript speakers', (), TranscriptSpeakersInput, TranscriptCreateOutput, 'staff', 'Preview and confirm speaker names.', api_read),
     Verb('transcript', 'translate', 'Translate a Transcript', (), TranscriptTranslateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm translation.', api_read),

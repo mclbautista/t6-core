@@ -16,9 +16,12 @@ __all__ = [
     "FOOTER",
     "ListItemView",
     "ListView",
+    "MarkerOrigin",
     "ParsedItem",
     "ParsedMake",
+    "color_counts",
     "is_done",
+    "marker_item",
     "parse_items",
     "parse_make",
     "parse_numbers",
@@ -37,9 +40,24 @@ _MARKER = re.compile(r"^\s*(?:(?:[-*–—]\s+|•\s*|\d+[.)]\s+))?(?:\[([ xX]?)
 
 
 @dataclass(frozen=True, slots=True)
+class MarkerOrigin:
+    """Where an item came from when it is a Resolve marker (`/tl`, #751): the stamp of the source timeline (`t6t_`) and the
+    marker as it was read. `(timeline, name, frame)` is what a later sync matches the item to its marker by (#752)."""
+
+    timeline: str
+    frame: int
+    color: str
+    name: str
+    note: str
+    duration: int
+    timecode: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class ParsedItem:
     text: str
     ticked: bool
+    origin: MarkerOrigin | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,3 +160,18 @@ def render_copy(view: ListView) -> str:
     lines += [f"{item.number}. {'☑' if item.ticked else '☐'} {escape(item.text, quote=False)}" for item in view.items if not item.dropped]
     lines += ["", f"<i>{escape(FOOTER, quote=False)}</i>"]
     return "\n".join(lines)
+
+
+def marker_item(origin: MarkerOrigin) -> ParsedItem:
+    """The item for one marker: named by the marker name, or its note when it has none, with the timecode in front
+    (`01:00:04:12 · Fix flicker`). A marker with neither is `Marker`."""
+    label = " ".join(origin.name.split()) or " ".join(origin.note.split()) or "Marker"
+    return ParsedItem(f"{origin.timecode} · {label}" if origin.timecode else label, False, origin)
+
+
+def color_counts(colors: Iterable[str]) -> list[tuple[str, int]]:
+    """`(color, count)` per color, the most markers first, then by name (`Cyan 22 · Red 3`). Colors are compared as given."""
+    counts: dict[str, int] = {}
+    for color in colors:
+        counts[color] = counts.get(color, 0) + 1
+    return sorted(counts.items(), key=lambda pair: (-pair[1], pair[0].casefold()))
