@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from pydantic import ValidationError
 
 from t6.frameio.project_folders import LocalFrameioQueue, QueueFrameioWriter
-from t6.person import AUTO_ACTOR, BAY_SCANNER, PERMISSIONS, SERVICES, People
+from t6.person import AUTO_ACTOR, BAY_SCANNER, PERMISSIONS, SERVICES, People, agent_host
 from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_reply
 from t6.server.app import Request, Response, WebhookApp
 from t6.server.queue import MAIN_QUEUE
@@ -48,7 +48,7 @@ class VerbAPI:
         import math
         if not math.isfinite(transcribe_rate) or transcribe_rate < 0:
             raise ValueError('Transcription rate must be finite and non-negative')
-        if any(not secret or not (identity.startswith('t6n_') or identity in SERVICES)
+        if any(not secret or not (identity.startswith('t6n_') or identity in SERVICES or agent_host(identity))
                for secret, identity in secrets.items()):
             raise ValueError('Each API secret must bind to a Person or named service')
         self.people, self.queue, self.secrets, self.open_notion = people, queue, dict(secrets), open_notion
@@ -214,6 +214,10 @@ class VerbAPI:
         if actor is None:
             return Response(401, {'error': 'unauthorized'})
         seen['identity'] = actor
+        if path.startswith('/v1/agent/'):
+            return self._agent_route(path, request, actor)
+        if agent_host(actor):
+            return Response(403, {'error': 'a Resolve agent may call /v1/agent/* only'})
         if path.startswith('/v1/transcribe/'):
             return self._transcribe_route(path, request, actor)
         if path.startswith('/v1/resolve/'):
@@ -685,6 +689,46 @@ class VerbAPI:
             else:
                 jobs.fail(job_id, body.get('token'), body.get('reason'), actor)
             return Response(200, {'accepted': True})
+        except Forbidden:
+            return Response(403)
+        except NotFound:
+            return Response(404)
+        except ClaimLost:
+            return Response(409, {'error': 'claim lost'})
+        except (Invalid, ValueError, KeyError, TypeError):
+            return Response(400, {'error': 'invalid request'})
+
+    def _agent_route(self, path: str, request: Request, actor: str) -> Response:
+        """The Resolve agents' jobs (#786): claim, extend, begin, report, fail. Only a `resolve-agent:<host>` identity is let in, for its own host's jobs."""
+        from t6.resolve.agent_jobs import ClaimLost, Forbidden, Invalid, NotFound, Refusal, ResolveAgentJobs
+        if request.method != 'POST':
+            return Response(405)
+        jobs = ResolveAgentJobs(self.people.registry)
+        try:
+            body = json.loads(request.body)
+            if not isinstance(body, dict):
+                raise ValueError('Expected an object')
+            action = path.removeprefix('/v1/agent/')
+            if action == 'claim':
+                claim = jobs.claim(actor)
+                job = None if claim is None else {'job_id': claim.job_id, 'kind': claim.kind, 'payload': dict(claim.payload), 'dedupe_key': claim.dedupe_key, 'token': claim.token}
+                return Response(200, {'job': cast(JsonValue, job)})
+            if action not in ('extend', 'begin', 'report', 'fail'):
+                return Response(404)
+            job_id = body.get('job_id')
+            if not isinstance(job_id, int):
+                return Response(400, {'error': 'job_id required'})
+            if action == 'extend':
+                jobs.extend(job_id, body.get('token'), actor)
+            elif action == 'begin':
+                jobs.begin(job_id, body.get('token'), body.get('data'), actor)
+            elif action == 'report':
+                jobs.report(job_id, body.get('token'), body.get('data'), actor)
+            else:
+                jobs.fail(job_id, body.get('token'), body.get('reason'), actor, body.get('data'))
+            return Response(200, {'accepted': True})
+        except Refusal as refusal:
+            return Response(200, {'accepted': False, 'rule': refusal.rule, 'reason': refusal.reason})
         except Forbidden:
             return Response(403)
         except NotFound:
@@ -2127,7 +2171,7 @@ def request_line(path: str, identity: str | None, response: Response, seconds: f
     """
     entry = routes.get(path)
     verb = '.'.join(part for part in (entry.noun, entry.verb.replace(' ', '.')) if part) if entry else \
-        'transcribe' if path.startswith('/v1/transcribe/') else 'resolve' if path.startswith('/v1/resolve/') else _FIXED_PATHS.get(path, 'unknown')
+        'transcribe' if path.startswith('/v1/transcribe/') else 'resolve' if path.startswith('/v1/resolve/') else 'agent' if path.startswith('/v1/agent/') else _FIXED_PATHS.get(path, 'unknown')
     body = response.body if isinstance(response.body, Mapping) else {}
     kind = body.get('outcome')
     if response.status == 401:

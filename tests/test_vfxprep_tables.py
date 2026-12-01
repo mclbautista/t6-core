@@ -32,7 +32,7 @@ class VfxprepTableTests(unittest.TestCase):
             T6Id.parse(STAMP, EntityKind.VFX_SHOT)
 
     def test_migration_only_adds_tables_so_the_previous_release_reads_it(self) -> None:
-        number, forward_only, sql = migrations._MIGRATIONS[-1]
+        number, forward_only, sql = next(m for m in migrations._MIGRATIONS if m[0] == 69)
         self.assertEqual((number, forward_only), (69, False))
         self.assertTrue(all(s.strip().startswith('CREATE TABLE vfx_') for s in sql.split(';')))
 

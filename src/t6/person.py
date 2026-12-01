@@ -23,6 +23,17 @@ AUTO_ACTOR = 'Sixto (auto)'
 BAY_SCANNER = 'bay-scanner'
 """The service the Mac mini posts bay scan reports as (ADR 0008). It may run `bay scan report` and nothing else."""
 
+AGENT_IDENTITY = re.compile(r'resolve-agent:([a-z0-9][a-z0-9-]{0,62})')
+"""A Resolve agent's service identity, one per host (ADR 0002 rule 10, spec #771): `resolve-agent:<host>`. It binds to a secret in `T6_API_SECRETS`
+and may call only `/v1/agent/*`; it holds no verb permission."""
+
+
+def agent_host(identity: str) -> str | None:
+    """The host a Resolve agent identity names, or None when it is not one."""
+    found = AGENT_IDENTITY.fullmatch(identity)
+    return found.group(1) if found else None
+
+
 SERVICES = frozenset({'gateway', 'worker', 'reports', 'watchdog', 'munki', 'hermes', 'mcp', 'transcribe', 'resolve', AUTO_ACTOR, BAY_SCANNER})
 
 # Internal actors: named, not a Person, used only inside the worker by one handler. They are not in SERVICES, so no API secret

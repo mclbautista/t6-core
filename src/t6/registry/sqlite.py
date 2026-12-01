@@ -486,6 +486,11 @@ _MIGRATIONS = (
         timeline_name TEXT NOT NULL, source_clips TEXT NOT NULL, ocf TEXT, source_in TEXT, source_out TEXT, resolution TEXT, camera TEXT,
         stable_key TEXT NOT NULL UNIQUE
     )"""),
+    # The one write lease per Resolve project across all Resolve agents (#786, spec #771). Additive. `verified` is set when the apply job's
+    # re-read state matched its fingerprint; the lease is deleted when the job ends, and ignored once `expires_at` passes.
+    (70, False, """CREATE TABLE resolve_agent_leases (
+        resolve_project TEXT PRIMARY KEY, host TEXT NOT NULL, job_id INTEGER NOT NULL, expires_at REAL NOT NULL, verified INTEGER NOT NULL DEFAULT 0
+    )"""),
 )
 
 

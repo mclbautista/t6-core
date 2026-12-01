@@ -140,12 +140,13 @@ class InternalJobQueue:
                                 (_stored('failed', 'lease expired too many times'), queue, queue,
                                  self._clock(), self._max_attempts)).rowcount
 
-    def claim(self, queue: str, lease_seconds: float = 60.0, kinds: Collection[str] | None = None) -> Claim | None:
+    def claim(self, queue: str, lease_seconds: float = 60.0, kinds: Collection[str] | None = None,
+              db: sqlite3.Connection | None = None) -> Claim | None:
         _require_name(queue, 'queue')
         if lease_seconds <= 0:
             raise ValueError('lease_seconds must be positive')
         now = self._clock()
-        with self._db._transaction() as db:
+        with self._within(db) as db:
             self.bury(queue, db=db)
             wanted = () if kinds is None else tuple(kinds)
             row = db.execute("SELECT id, kind, dedupe_key, payload, attempts FROM internal_jobs WHERE queue = ? AND "
@@ -161,11 +162,11 @@ class InternalJobQueue:
                        (token, until, job_id))
             return Claim(job_id, queue, kind, key, json.loads(payload), token, until, attempts + 1)
 
-    def extend(self, job_id: int, token: str, lease_seconds: float) -> bool:
+    def extend(self, job_id: int, token: str, lease_seconds: float, db: sqlite3.Connection | None = None) -> bool:
         if lease_seconds <= 0:
             raise ValueError('lease_seconds must be positive')
         now = self._clock()
-        with self._db._transaction() as db:
+        with self._within(db) as db:
             return db.execute("UPDATE internal_jobs SET lease_until = ? WHERE id = ? AND state = 'claimed' AND lease_token = ? AND lease_until > ?",
                               (now + lease_seconds, job_id, token, now)).rowcount == 1
 
