@@ -2304,6 +2304,23 @@ and `package reject` refuse it. These writes use the usual
 preview, confirmation token, and idempotency key. `package get <package-id>`
 shows the snapshot, checklist, and derived `kasado` readiness.
 
+### vfxprep: prepare and the reads
+
+`t6 vfxprep prepare --deliverable <id> --show <show> --data-sources <file>` makes the `vfx_prep` Package of a cut
+(spec #771). It is the owner's verb (`admin`), preview then confirm with an idempotency key; it has no Package yet, so the
+`vfxprep_write` grant does not apply to it. The checklist comes from the Package Spec of kind `vfx_prep` (`package_specs`
+data source; a line starting `mise:`, `pipeline:` or `handoff:` sets the item kind, see `docs/package-specs-schema.md`),
+and the show profile (`show_profiles` data source, studio defaults when the show has no page) is snapshotted into
+`spec.show_profile`. `--to` (default `VFX`), `--recipient` (default the caller), `--client-spec` and `--note` are optional.
+A Deliverable holds one open `vfx_prep` Package; a second is refused with rule `exists` until the first is rejected.
+
+Reads, open to staff and exposed as MCP tools (`vfxprep__list`, `__get`, `__status`, `__shots`, `__activity`), each with a typed
+reply: `vfxprep list [--deliverable <id>] [--state <state>]`; `vfxprep get --package <id>` (checklist with kinds, spec and show
+profile snapshots, live grants); `vfxprep status --package <id>` (open blocking items per kind, the `pipeline` and `handoff` gates
+with their rule and items, shot and plate counts); `vfxprep shots --package <id>` (shots in record order, each with its plates);
+`vfxprep activity --package <id> [--limit n]` (newest first, with grants and expiries). A read logs a due grant expiry first.
+The verbs live in `t6.vfxprep_verbs`; the store is `t6.vfxprep`.
+
 ### Failed jobs
 
 `t6 queue failed` lists the dead jobs of the internal queue in the t6 database. `t6 queue dismiss --job <id> --reason <reason>`

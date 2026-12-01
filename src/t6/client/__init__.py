@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, TypeAdapter
+from t6.vfxprep_verbs import VfxPrepActivityInput, VfxPrepListInput, VfxPrepPackageInput, VfxPrepPrepareInput
 from t6.verbs import (
     Ambiguous, Done, NeedsPerson, Outcome, Preview, Refused,
     AbangRequestInput, AbangCancelInput, AbangAcceptInput,
@@ -712,3 +713,23 @@ class Client:
 
     def departments(self, inputs: DepartmentsInput) -> Result:
         return self.call('departments', '', inputs)
+
+    # -- vfxprep (spec #771). One block, so a merge with another vfxprep ticket adds lines beside it. ---------------------------
+
+    def vfxprep_prepare(self, inputs: VfxPrepPrepareInput) -> Result:
+        return self.call('vfxprep', 'prepare', inputs)
+
+    def vfxprep_list(self, inputs: VfxPrepListInput) -> Result:
+        return self.call('vfxprep', 'list', inputs)
+
+    def vfxprep_get(self, inputs: VfxPrepPackageInput) -> Result:
+        return self.call('vfxprep', 'get', inputs)
+
+    def vfxprep_status(self, inputs: VfxPrepPackageInput) -> Result:
+        return self.call('vfxprep', 'status', inputs)
+
+    def vfxprep_shots(self, inputs: VfxPrepPackageInput) -> Result:
+        return self.call('vfxprep', 'shots', inputs)
+
+    def vfxprep_activity(self, inputs: VfxPrepActivityInput) -> Result:
+        return self.call('vfxprep', 'activity', inputs)
