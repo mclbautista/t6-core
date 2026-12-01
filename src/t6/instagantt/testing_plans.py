@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from t6.instagantt.live import DatePair, TargetScope
+from t6.instagantt.live import DatePair, TargetScope, WatchedKind
 from t6.schedule_sync.plan import (
     Addition,
     BaselineRef,
@@ -50,8 +50,8 @@ def edit(task: str, expected: tuple[str, str], proposed: tuple[str, str], downst
     )
 
 
-def down(task: str, kind: str = "dependency", expected: tuple[str, str] | None = None) -> Downstream:
-    return Downstream(task_id=task, kind=kind, expected_live=pair(*expected) if expected else None)  # type: ignore[arg-type]
+def down(task: str, kind: WatchedKind = "dependency", expected: tuple[str, str] | None = None) -> Downstream:
+    return Downstream(task_id=task, kind=kind, expected_live=pair(*expected) if expected else None)
 
 
 def addition(

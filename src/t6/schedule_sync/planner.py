@@ -158,7 +158,10 @@ def build_plan(
         elif group_status[c.group_key] != "complete":
             hold("group_incomplete", f"group {c.group_key} was not fully read from the source.")
         elif c.tentative is not None and not accept_tentative:
-            hold("tentative", f"the source marks this entry tentative ({c.tentative}) and tentative entries were not accepted.")
+            hold(
+                "tentative",
+                f"the source marks this entry tentative ({c.tentative}) and tentative entries were not accepted.",
+            )
         elif not title or len(title) > 200:
             hold("title_invalid", "the title is empty or too long to create as a task.")
         elif a is None:
@@ -221,7 +224,9 @@ def build_plan(
             else:
                 base = baseline.get(a.task_id)
                 reason: ConflictReason = "baseline_missing" if base is None else "live_changed_since_baseline"
-                known = "and no last verified dates exist. " if base is None else f"and last verified was {_span(base)}. "
+                known = (
+                    "and no last verified dates exist. " if base is None else f"and last verified was {_span(base)}. "
+                )
                 conflicts.append(
                     Conflict(
                         item_id=f"conflict-{a.task_id}",

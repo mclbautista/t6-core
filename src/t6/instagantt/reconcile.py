@@ -30,7 +30,7 @@ records): the result sets `checkpoint_damaged` and lists `damaged_lines`, every 
 `checkpoint_failed`, and the page is not touched. Nothing is decided either when the read is refused or unsettled (login,
 project, coverage, `In Sync`) or the browser is gone: every open attempt is `uncertain` with that reason.
 
-Baseline advance is the caller's decision. The worker only reports: `ReconcileResult.verified(plan_digest=..., run_id=...)`
+Baseline advance is the caller's decision. The worker only reports: `ReconcileResult.verified(plan_digest=...)`
 lists what is confirmed, with evidence, and `CheckpointStore.confirmed` holds the same durably. No callback from an
 unconfirmed click exists.
 
@@ -90,14 +90,10 @@ class ReconcileResult(_Model):
     torn_tail: bool = False
     entries: list[ReconcileEntry] = Field(default_factory=list)
 
-    def verified(self, *, plan_digest: str | None = None, run_id: str | None = None) -> list[ReconcileEntry]:
-        """What reconcile proved landed, optionally for one plan digest or one apply run."""
+    def verified(self, *, plan_digest: str | None = None) -> list[ReconcileEntry]:
+        """What reconcile proved landed, optionally for one plan digest."""
         return [
-            e
-            for e in self.entries
-            if e.outcome.status == "verified"
-            and (plan_digest is None or e.plan_digest == plan_digest)
-            and (run_id is None or e.run_id == run_id)
+            e for e in self.entries if e.outcome.status == "verified" and (plan_digest is None or e.plan_digest == plan_digest)
         ]
 
 

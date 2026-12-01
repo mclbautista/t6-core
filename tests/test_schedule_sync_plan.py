@@ -13,6 +13,7 @@ from t6.instagantt.testing import FakeScheduleWorker
 from t6.schedule.contract import ScheduleSnapshot, parse_response
 from t6.schedule_sync.plan import (
     ChangePlan,
+    Placement,
     change_plan_json_schema,
     dump_change_plan,
     parse_change_plan,
@@ -56,11 +57,21 @@ def live_worker() -> FakeScheduleWorker:
     )
 
 
+def dependency(task_id: str, related_task_id: str, start: str, due: str) -> Watched:
+    return Watched(task_id=task_id, kind="dependency", related_task_id=related_task_id, start=start, due=due)
+
+
+def after_task(task_id: str) -> Placement:
+    return Placement(position="after_task", after_task_id=task_id)
+
+
 def live_snapshot(worker: FakeScheduleWorker | None = None) -> LiveScheduleSnapshot:
     snap = (worker or live_worker()).read(SCOPE)
     # tsk-a2 moving may cascade into tsk-a5 (a dependency); the fake has no links, so add the watched relation.
     return snap.model_copy(
-        update={"watched": [Watched(task_id="tsk-a5", kind="dependency", related_task_id="tsk-a2", start="2026-05-04", due="2026-05-08")]}
+        update={
+            "watched": [dependency("tsk-a5", "tsk-a2", "2026-05-04", "2026-05-08")]
+        }
     )
 
 
@@ -68,7 +79,8 @@ def plan(**kwargs: Any) -> ChangePlan:
     args: dict[str, Any] = {"baseline": BASELINE, "associations": ASSOCIATIONS}
     args.update(kwargs)
     live = args.pop("live", None) or live_snapshot()
-    return build_plan(args.pop("source", None) or source(), live, args.pop("baseline"), args.pop("associations"), **args)
+    source_snapshot = args.pop("source", None) or source()
+    return build_plan(source_snapshot, live, args.pop("baseline"), args.pop("associations"), **args)
 
 
 class ThreeWayTests(unittest.TestCase):
@@ -83,7 +95,8 @@ class ThreeWayTests(unittest.TestCase):
         edit = plan().edits[0]
         self.assertEqual(edit.operation_id, "edit-tsk-a2")
         self.assertEqual(edit.expected_live, DatePair(start="2026-03-30", due="2026-04-03"))
-        self.assertEqual(edit.proposed, DatePair(start="2026-04-04", due="2026-04-11"))  # Saturday to Saturday, unchanged
+        # Saturday to Saturday, unchanged
+        self.assertEqual(edit.proposed, DatePair(start="2026-04-04", due="2026-04-11"))
         self.assertEqual([(d.task_id, d.kind, d.expected_live) for d in edit.downstream_scope],
                          [("tsk-a5", "dependency", DatePair(start="2026-05-04", due="2026-05-08"))])
         self.assertEqual(edit.provenance.candidate_key, "c-grade")
@@ -92,9 +105,9 @@ class ThreeWayTests(unittest.TestCase):
     def test_downstream_is_transitive_and_cycle_safe(self) -> None:
         # a1 depends on a5, a5 depends on a2 (the edited task), a2 depends on a1 (a cycle), a4 is a rollup parent of a1.
         watched = [
-            Watched(task_id="tsk-a5", kind="dependency", related_task_id="tsk-a2", start="2026-05-04", due="2026-05-08"),
-            Watched(task_id="tsk-a1", kind="dependency", related_task_id="tsk-a5", start="2026-03-02", due="2026-03-06"),
-            Watched(task_id="tsk-a2", kind="dependency", related_task_id="tsk-a1", start="2026-03-30", due="2026-04-03"),
+            dependency("tsk-a5", "tsk-a2", "2026-05-04", "2026-05-08"),
+            dependency("tsk-a1", "tsk-a5", "2026-03-02", "2026-03-06"),
+            dependency("tsk-a2", "tsk-a1", "2026-03-30", "2026-04-03"),
             Watched(task_id="tsk-a4", kind="rollup", related_task_id="tsk-a1"),
         ]
         edit = plan(live=live_snapshot().model_copy(update={"watched": watched})).edits[0]
@@ -108,8 +121,9 @@ class ThreeWayTests(unittest.TestCase):
         )
 
     def test_a_predecessor_is_not_downstream(self) -> None:
-        only_pred = [Watched(task_id="tsk-a2", kind="dependency", related_task_id="tsk-a1", start="2026-03-30", due="2026-04-03")]
-        self.assertEqual(plan(live=live_snapshot().model_copy(update={"watched": only_pred})).edits[0].downstream_scope, [])
+        only_pred = [dependency("tsk-a2", "tsk-a1", "2026-03-30", "2026-04-03")]
+        planned = plan(live=live_snapshot().model_copy(update={"watched": only_pred}))
+        self.assertEqual(planned.edits[0].downstream_scope, [])
 
     def test_unlinked_edit_has_empty_downstream(self) -> None:
         unlinked = live_snapshot().model_copy(update={"watched": []})
@@ -144,20 +158,24 @@ class ThreeWayTests(unittest.TestCase):
         self.assertEqual(held["c-masters"], "unreviewed_new_task")
 
     def test_placement_after_unknown_task_is_held(self) -> None:
-        bad = {**ASSOCIATIONS, "c-masters": Association(kind="new", placement={"position": "after_task", "after_task_id": "tsk-zz"})}  # type: ignore[arg-type]
+        bad = {**ASSOCIATIONS, "c-masters": Association(kind="new", placement=after_task("tsk-zz"))}
         p = plan(associations=bad)
         self.assertEqual(p.additions, [])
         self.assertIn("placement_unresolved", {h.reason for h in p.held})
 
     def test_placement_after_known_task_is_kept(self) -> None:
-        ok = {**ASSOCIATIONS, "c-masters": Association(kind="new", placement={"position": "after_task", "after_task_id": "tsk-a5"})}  # type: ignore[arg-type]
+        ok = {**ASSOCIATIONS, "c-masters": Association(kind="new", placement=after_task("tsk-a5"))}
         self.assertEqual(plan(associations=ok).additions[0].placement.after_task_id, "tsk-a5")
 
 
 class NeverDeleteOrGuessTests(unittest.TestCase):
     def test_live_task_absent_from_source_is_left_alone(self) -> None:
         p = plan()
-        touched = {e.target_task_id for e in p.edits} | {n.target_task_id for n in p.noops} | {c.target_task_id for c in p.conflicts}
+        touched = (
+            {e.target_task_id for e in p.edits}
+            | {n.target_task_id for n in p.noops}
+            | {c.target_task_id for c in p.conflicts}
+        )
         self.assertNotIn("tsk-a5", touched)
         self.assertNotIn("tsk-a4", touched)
 
@@ -230,7 +248,8 @@ class TentativeTests(unittest.TestCase):
 class DeterminismTests(unittest.TestCase):
     def test_same_inputs_same_bytes(self) -> None:
         first, second = plan(), plan()
-        self.assertEqual(json.dumps(dump_change_plan(first), sort_keys=True), json.dumps(dump_change_plan(second), sort_keys=True))
+        dumped = [json.dumps(dump_change_plan(p), sort_keys=True) for p in (first, second)]
+        self.assertEqual(dumped[0], dumped[1])
         self.assertEqual(first.plan_digest, second.plan_digest)
 
     def test_candidate_order_in_source_does_not_matter(self) -> None:
@@ -251,7 +270,8 @@ class DeterminismTests(unittest.TestCase):
         self.assertNotEqual(one.plan_digest, two.plan_digest)
 
     def test_baseline_change_changes_the_digest(self) -> None:
-        self.assertNotEqual(plan(baseline={**BASELINE, "tsk-a5": DatePair(start="2026-05-05", due="2026-05-08")}).plan_digest, plan().plan_digest)
+        moved = {**BASELINE, "tsk-a5": DatePair(start="2026-05-05", due="2026-05-08")}
+        self.assertNotEqual(plan(baseline=moved).plan_digest, plan().plan_digest)
 
     def test_digest_is_sha256_of_the_plan_without_it(self) -> None:
         import hashlib
@@ -351,10 +371,16 @@ class ApplyResultMappingTests(unittest.TestCase):
                 "scope": p.scope.model_dump(),
                 "approval_ref": "appr-1",
                 "run_id": "run-1",
-                "stages": [{"stage": "edits", "status": "not_attempted"}, {"stage": "additions", "status": "not_attempted"}],
+                "stages": [
+                    {"stage": "edits", "status": "not_attempted"},
+                    {"stage": "additions", "status": "not_attempted"},
+                ],
                 "outcomes": [
                     {"operation_id": op, "stage": stage, "status": "not_attempted", "reason": "gate_not_met"}
-                    for stage, ops in (("edits", [e.operation_id for e in p.edits]), ("additions", [a.operation_id for a in p.additions]))
+                    for stage, ops in (
+                        ("edits", [e.operation_id for e in p.edits]),
+                        ("additions", [a.operation_id for a in p.additions]),
+                    )
                     for op in ops
                 ],
             }

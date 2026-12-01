@@ -111,8 +111,10 @@ class Provenance(_Model):
 class Downstream(_Model):
     """A task whose dates may change when the target moves, and what it must look like first.
 
-    `expected_live` is the task's live pair when the plan was made (null when it is unscheduled). The worker
-    treats any other change to it as an unauthorized cascade.
+    `expected_live` is the task's live pair when the plan was made (null when it is unscheduled); the worker blocks
+    the edit if the task shows another pair. Scope is by task ID plus that precondition: any date change of an
+    in-scope task is accepted, and the worker reports it in `watched_effects` with its before and after values.
+    A task outside the scope that moves is an unauthorized cascade.
     """
 
     task_id: TaskId
@@ -207,7 +209,8 @@ class Held(_Model):
 
     item_id: str = Field(min_length=1)
     reason: HeldReason
-    title: str  # not `Title`: a held candidate may carry a title that is too long or multi-line, which is why it is held
+    # Not `Title`: a held candidate may carry a title that is too long or multi-line, which is why it is held.
+    title: str
     proposed: DatePair
     target_task_id: TaskId | None = None
     provenance: Provenance

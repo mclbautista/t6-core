@@ -74,7 +74,9 @@ class FakeScheduleWorker:
     def read_revision(self) -> str:
         return f"rev-{self._revision}"
 
-    def add_task(self, task_id: str, title: str, start: str | None = None, due: str | None = None) -> FakeScheduleWorker:
+    def add_task(
+        self, task_id: str, title: str, start: str | None = None, due: str | None = None
+    ) -> FakeScheduleWorker:
         """Add a task, in row order. No dates means unscheduled."""
         task = Task(task_id=task_id, title=title, start=start, due=due, unscheduled=start is None and due is None)
         if task_id in self._tasks:
@@ -233,7 +235,6 @@ class FakeBrowser:
     `draft_starts` every Start chosen. Script faults before the apply::
 
         fake.link_hidden("a1", "x9")                # a dependency the grid does not show (an unauthorized cascade)
-        fake.no_cascade()                           # links do not move anything
         fake.teammate_edit("a1", s, d)              # a teammate changed it already (no cascade)
         fake.teammate_edit_during_picker("a1", s, d)    # lands when the Due picker opens
         fake.teammate_edit_after_confirm("a1", s, d)    # lands right after our commit
@@ -294,7 +295,6 @@ class FakeBrowser:
         self._bump_after: int | None = None
         self._picker: _Picker | None = None
         self._hidden_links: list[tuple[str, str]] = []
-        self._cascade = True
         self._during_picker: tuple[str, str | None, str | None] | None = None
         self._after_confirm: tuple[str, str | None, str | None] | None = None
         self._rename_after_confirm: tuple[str, str] | None = None
@@ -421,10 +421,6 @@ class FakeBrowser:
     def link_hidden(self, predecessor: str, successor: str) -> FakeBrowser:
         """A dependency that moves `successor` with `predecessor` but is not in the grid's dependency cells."""
         self._hidden_links.append((predecessor, successor))
-        return self
-
-    def no_cascade(self) -> FakeBrowser:
-        self._cascade = False
         return self
 
     def teammate_edit(self, task_id: str, start: str | None, due: str | None) -> FakeBrowser:
@@ -751,7 +747,7 @@ class FakeBrowser:
             if not queue:
                 return
             row = self._row(queue.popleft())
-            if self._cascade and row.due is not None:
+            if row.due is not None:
                 for succ in self._rows:
                     linked = row.task_id in succ.after or (row.task_id, succ.task_id) in self._hidden_links
                     if linked and succ.start is not None and succ.due is not None and succ.start <= row.due:

@@ -7,8 +7,8 @@ from typing import Any
 
 from t6.instagantt import testing_plans as plans
 from t6.instagantt.browser import BrowserUnavailable
-from t6.instagantt.checkpoint import CheckpointStore
-from t6.instagantt.live import ApplyResult, Outcome, parse_apply_result, dump_apply_result
+from t6.instagantt.checkpoint import CheckpointStore, WriterBusy
+from t6.instagantt.live import ApplyResult, Outcome, dump_apply_result, parse_apply_result
 from t6.instagantt.testing import FakeBrowser, SimulatedCrash
 from test_instagantt_apply_edits import APPROVAL, SCOPE, ApplyTestCase, edit, pair, project
 
@@ -454,8 +454,6 @@ class WriterLockTests(AdditionsTestCase):
         original = self.fake.create_task
 
         def check_locked(*args: Any) -> None:
-            from t6.instagantt.checkpoint import WriterBusy
-
             try:
                 with self.store.writer(SCOPE.project_id):
                     seen.append(False)

@@ -67,7 +67,6 @@ class ReconcileEditTests(ReconcileTestCase):
         self.assertEqual((last["status"], last["run_id"], last["plan_digest"], last["target_id"]), ("verified", "run-test", applied.plan_digest, "tsk-d"))
         self.assertEqual([e.outcome.operation_id for e in result.verified(plan_digest=applied.plan_digest)], ["edit-tsk-d"])
         self.assertEqual(result.verified(plan_digest="0" * 64), [])
-        self.assertEqual([e.outcome.operation_id for e in result.verified(run_id="run-test")], ["edit-tsk-d"])
 
     def test_a_disconnect_where_the_change_did_not_land_is_not_attempted_with_the_old_pair_intact(self) -> None:
         self.fake.disconnect_after_submit(landed=False)

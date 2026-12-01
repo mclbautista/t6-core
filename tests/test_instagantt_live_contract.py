@@ -147,7 +147,9 @@ class ApplyResultTests(unittest.TestCase):
 
     def test_complete_stage_cannot_hide_an_unverified_outcome(self) -> None:
         self.rejects(lambda d: d["stages"][0].update(status="complete"))
-        self.rejects(lambda d: d["stages"][1].update(status="not_attempted") or d["outcomes"][6].update(status="blocked"))
+        self.rejects(
+            lambda d: d["stages"][1].update(status="not_attempted") or d["outcomes"][6].update(status="blocked")
+        )
 
     def test_no_free_text_command_field(self) -> None:
         self.rejects(lambda d: d["outcomes"][0].update(command="click Save"))
@@ -200,7 +202,12 @@ class FakeWorkerTests(unittest.TestCase):
         self.assertTrue(snap.tasks[2].unscheduled)
 
     def test_refusals_are_typed_exceptions_not_snapshots(self) -> None:
-        for script, code in (("expire_auth", "auth_expired"), ("wrong_project", "wrong_project"), ("wrong_account", "wrong_account")):
+        faults = (
+            ("expire_auth", "auth_expired"),
+            ("wrong_project", "wrong_project"),
+            ("wrong_account", "wrong_account"),
+        )
+        for script, code in faults:
             getattr(self.fake, script)()
             with self.assertRaises(WorkerRefusal) as ctx:
                 self.fake.read(self.scope)

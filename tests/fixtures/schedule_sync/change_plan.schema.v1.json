@@ -178,7 +178,7 @@
     },
     "Downstream": {
       "additionalProperties": false,
-      "description": "A task whose dates may change when the target moves, and what it must look like first.\n\n`expected_live` is the task's live pair when the plan was made (null when it is unscheduled). The worker\ntreats any other change to it as an unauthorized cascade.",
+      "description": "A task whose dates may change when the target moves, and what it must look like first.\n\n`expected_live` is the task's live pair when the plan was made (null when it is unscheduled); the worker blocks\nthe edit if the task shows another pair. Scope is by task ID plus that precondition: any date change of an\nin-scope task is accepted, and the worker reports it in `watched_effects` with its before and after values.\nA task outside the scope that moves is an unauthorized cascade.",
       "properties": {
         "task_id": {
           "minLength": 1,
