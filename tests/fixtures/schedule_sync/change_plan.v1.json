@@ -1,0 +1,197 @@
+{
+  "schema_version": "ChangePlan/v1",
+  "plan_id": "plan-2995198ef0803618",
+  "plan_version": 1,
+  "plan_digest": "39ea5082ca8bb2540cd995447cce33cc636a23cd9530c14d481b8443847f8299",
+  "scope": {
+    "account": "acct-synthetic",
+    "workbook": "wb-synthetic",
+    "project_id": "proj-synthetic-1"
+  },
+  "references": {
+    "source": {
+      "schema_version": "ScheduleSnapshot/v1",
+      "document_id": "doc-synthetic",
+      "tab_id": "tab-1",
+      "revision": "rev-synthetic-1"
+    },
+    "live": {
+      "schema_version": "LiveScheduleSnapshot/v1",
+      "read_revision": "rev-1",
+      "view": "gantt"
+    },
+    "baseline": {
+      "entries": 4,
+      "digest": "74b5b6aa82448b2b5cbe897a40819a8a2c64a8276a7865ecb50da2eb09eb166f"
+    }
+  },
+  "preview": {
+    "source_coverage": "complete",
+    "live_coverage": "complete",
+    "live_rows_rendered": 5,
+    "live_rows_expected": 5,
+    "candidates": 6,
+    "held_groups": [
+      "m02-feb"
+    ],
+    "incomplete_groups": [
+      "m01-jan"
+    ],
+    "accept_tentative": false,
+    "counts": {
+      "edits": 1,
+      "additions": 1,
+      "noops": 1,
+      "conflicts": 1,
+      "held": 2
+    }
+  },
+  "edits": [
+    {
+      "operation_id": "edit-tsk-a2",
+      "target_task_id": "tsk-a2",
+      "title": "Colour grade",
+      "expected_live": {
+        "start": "2026-03-30",
+        "due": "2026-04-03"
+      },
+      "proposed": {
+        "start": "2026-04-04",
+        "due": "2026-04-11"
+      },
+      "downstream_scope": [
+        {
+          "task_id": "tsk-a5",
+          "kind": "dependency",
+          "expected_live": {
+            "start": "2026-05-04",
+            "due": "2026-05-08"
+          }
+        }
+      ],
+      "provenance": {
+        "candidate_key": "c-grade",
+        "source_id": null,
+        "group_key": "m04-apr",
+        "anchor": "M12",
+        "range": "M12:N14"
+      },
+      "tentative": null,
+      "explanation": "Move task tsk-a2 from 2026-03-30..2026-04-03 to 2026-04-04..2026-04-11; live matches the last verified dates."
+    }
+  ],
+  "additions": [
+    {
+      "operation_id": "add-964c2a50fdcdcdff",
+      "title": "Deliver masters",
+      "proposed": {
+        "start": "2026-12-30",
+        "due": "2027-01-04"
+      },
+      "expected_absence": {
+        "check": "no_same_title_at_placement",
+        "title": "Deliver masters"
+      },
+      "placement": {
+        "position": "end_of_project",
+        "after_task_id": null
+      },
+      "provenance": {
+        "candidate_key": "c-masters",
+        "source_id": null,
+        "group_key": "m12-dec",
+        "anchor": "A40",
+        "range": "A40:H41"
+      },
+      "tentative": null,
+      "explanation": "Create task 'Deliver masters' at 2026-12-30..2027-01-04, reviewed as a new task."
+    }
+  ],
+  "noops": [
+    {
+      "item_id": "noop-tsk-a1",
+      "target_task_id": "tsk-a1",
+      "live": {
+        "start": "2026-03-02",
+        "due": "2026-03-06"
+      },
+      "provenance": {
+        "candidate_key": "c-lock",
+        "source_id": "src-lock",
+        "group_key": "m03-mar",
+        "anchor": "A10",
+        "range": "A10:J10"
+      },
+      "tentative": null,
+      "explanation": "Task tsk-a1 already has 2026-03-02..2026-03-06."
+    }
+  ],
+  "conflicts": [
+    {
+      "item_id": "conflict-tsk-a3",
+      "target_task_id": "tsk-a3",
+      "reason": "live_changed_since_baseline",
+      "live": {
+        "start": "2026-12-28",
+        "due": "2027-01-02"
+      },
+      "baseline": {
+        "start": "2026-12-21",
+        "due": "2026-12-25"
+      },
+      "proposed": {
+        "start": "2027-01-04",
+        "due": "2027-01-08"
+      },
+      "provenance": {
+        "candidate_key": "c-mix",
+        "source_id": null,
+        "group_key": "m12-dec",
+        "anchor": "A50",
+        "range": "A50:J50"
+      },
+      "tentative": null,
+      "explanation": "Source says 2027-01-04..2027-01-08, live says 2026-12-28..2027-01-02, and last verified was 2026-12-21..2026-12-25. No winner is chosen; a person decides."
+    }
+  ],
+  "held": [
+    {
+      "item_id": "held-b98cf1d5820a6bec",
+      "reason": "tentative",
+      "title": "Promo cut",
+      "proposed": {
+        "start": "2026-03-16",
+        "due": "2026-03-17"
+      },
+      "target_task_id": null,
+      "provenance": {
+        "candidate_key": "c-promo",
+        "source_id": null,
+        "group_key": "m03-mar",
+        "anchor": "C20",
+        "range": "C20:F20"
+      },
+      "tentative": "TBC",
+      "explanation": "Held, not applied: the source marks this entry tentative (TBC) and tentative entries were not accepted."
+    },
+    {
+      "item_id": "held-d77911da23a50b86",
+      "reason": "group_incomplete",
+      "title": "Trailer cut",
+      "proposed": {
+        "start": "2027-01-11",
+        "due": "2027-01-15"
+      },
+      "target_task_id": null,
+      "provenance": {
+        "candidate_key": "c-trailer",
+        "source_id": null,
+        "group_key": "m01-jan",
+        "anchor": "A62",
+        "range": "A62:J62"
+      },
+      "tentative": null,
+      "explanation": "Held, not applied: group m01-jan was not fully read from the source."
+    }
+  ]
+}

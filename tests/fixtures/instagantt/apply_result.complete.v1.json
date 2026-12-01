@@ -1,0 +1,90 @@
+{
+  "schema_version": "ApplyResult/v1",
+  "plan_id": "plan-synthetic-1",
+  "plan_version": 1,
+  "scope": {
+    "account": "acct-synthetic",
+    "workbook": "wb-synthetic",
+    "project_id": "proj-synthetic-1"
+  },
+  "plan_digest": "0000000000000000000000000000000000000000000000000000000000000001",
+  "approval_ref": "approval-synthetic-1",
+  "run_id": "run-synthetic-1",
+  "stages": [
+    {
+      "stage": "edits",
+      "status": "complete"
+    },
+    {
+      "stage": "additions",
+      "status": "complete"
+    }
+  ],
+  "outcomes": [
+    {
+      "operation_id": "op-edit-1",
+      "stage": "edits",
+      "status": "verified",
+      "target_id": "tsk-a1",
+      "accepted": {
+        "start": "2026-03-09",
+        "due": "2026-03-13"
+      },
+      "watched_effects": [
+        {
+          "task_id": "tsk-a2",
+          "kind": "dependency",
+          "related_task_id": "tsk-a1",
+          "before_start": "2026-03-30",
+          "before_due": "2026-04-03",
+          "start": "2026-04-06",
+          "due": "2026-04-10",
+          "within_scope": true
+        }
+      ],
+      "read_back_evidence": {
+        "read_revision": "rev-2",
+        "read_at": "2026-01-05T09:05:00Z",
+        "reloaded": true,
+        "in_sync": true
+      },
+      "reason": null
+    },
+    {
+      "operation_id": "op-edit-2",
+      "stage": "edits",
+      "status": "skipped_already_correct",
+      "target_id": "tsk-a2",
+      "accepted": {
+        "start": "2026-03-30",
+        "due": "2026-04-03"
+      },
+      "watched_effects": [],
+      "read_back_evidence": {
+        "read_revision": "rev-2",
+        "read_at": "2026-01-05T09:05:00Z",
+        "reloaded": true,
+        "in_sync": true
+      },
+      "reason": null
+    },
+    {
+      "operation_id": "op-add-1",
+      "stage": "additions",
+      "status": "verified",
+      "target_id": "tsk-new-1",
+      "accepted": {
+        "start": "2026-05-04",
+        "due": "2026-05-08"
+      },
+      "watched_effects": [],
+      "read_back_evidence": {
+        "read_revision": "rev-2",
+        "read_at": "2026-01-05T09:05:00Z",
+        "reloaded": true,
+        "in_sync": true
+      },
+      "reason": null
+    }
+  ]
+}
