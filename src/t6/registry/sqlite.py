@@ -492,6 +492,11 @@ _MIGRATIONS = (
         granted_by TEXT NOT NULL, granted_at REAL NOT NULL, expires_at REAL NOT NULL, revoked_at REAL,
         expiry_logged INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (person_id, package_id)
     )"""),
+    # The Google Sheet t6 made for a vfx_prep Package (#789). t6 writes only a sheet recorded here, never a show's own tracker.
+    (71, False, """CREATE TABLE vfxprep_sheets (
+        package_id TEXT PRIMARY KEY REFERENCES packages(id), spreadsheet_id TEXT NOT NULL, url TEXT NOT NULL,
+        created_by TEXT NOT NULL, created_at REAL NOT NULL, exported_at REAL
+    )"""),
 )
 
 
