@@ -11,10 +11,10 @@ A verb (a later ticket) queues three kinds of job with the `enqueue_*` methods i
   `check`; a state whose fingerprint differs refuses the job for good. A report is accepted only after a `check` that passed.
 - `premiere.probe`: read-only on an assistant editor's Premiere Mac; the report is its structure and the XML export's path.
 
-One write lease per Resolve project: a host holds it from the moment it queues an apply job until the job ends (a queued job holds
-it for `QUEUED_HOLD_SECONDS`, a claimed one for as long as its lease runs). Another host asking to write the project is refused with
-`ProjectOpenElsewhere` (rule `project_open_elsewhere`); the host that holds it may queue more. The lease is derived from the job
-table, so there is no table of its own.
+One write job per Resolve project at a time (spec #771): a project is held from the moment an apply job is queued until the job ends (a
+queued job holds it for `QUEUED_HOLD_SECONDS`, a claimed one for as long as its lease runs). A second apply on the project is refused: from
+another host with `ProjectOpenElsewhere` (rule `project_open_elsewhere`), from the holding host itself with `ProjectBusy` (rule `project_busy`).
+The same idempotency key still returns the same job. The lease is derived from the job table, so there is no table of its own.
 
 Failures are final (ADR 0006, `max_attempts=1`): an expired lease buries the job dead, a refusal ends it dead, and `queue failed` lists
 it. A retry is a new call with a new key; the same key returns the same job. Every report records the host (from the identity), the
@@ -85,10 +85,20 @@ class ClaimLost(RuntimeError):
 
 class ProjectOpenElsewhere(RuntimeError):
     """Another host holds the write lease on the Resolve project (rule `project_open_elsewhere`)."""
+    rule = 'project_open_elsewhere'
 
     def __init__(self, resolve_project: str, holder: str) -> None:
         super().__init__(f'The Resolve project is open for writing on {holder}')
         self.resolve_project, self.holder = resolve_project, holder
+
+
+class ProjectBusy(ProjectOpenElsewhere):
+    """The same host already has a live write job on the Resolve project (rule `project_busy`)."""
+    rule = 'project_busy'
+
+    def __init__(self, resolve_project: str, holder: str) -> None:
+        super().__init__(resolve_project, holder)
+        self.args = ('A write job is already live on this Resolve project; wait for it to end',)
 
 
 class FingerprintMismatch(RuntimeError):
@@ -120,7 +130,7 @@ class ResolveAgentJobs:
                       operations: Sequence[Mapping[str, JsonValue]], turnover: str, key: str, verb: str | None = None) -> int:
         """Queue the exact `operations` on `host`, from the done plan job `plan_job`, whose state has `fingerprint`; its job id.
 
-        Refused with `ProjectOpenElsewhere` when another host holds the project's write lease, and with `FingerprintMismatch`
+        Refused with `ProjectOpenElsewhere` (another host) or `ProjectBusy` (this host) when a write job is live on the project, and with `FingerprintMismatch`
         when `fingerprint` is not the plan's. `turnover` is the folder of the Package where the restore point is written; `verb` names its backup folder."""
         project = _text(resolve_project, 'resolve_project')
         plan = self.queue.get(plan_job, queue=queue_of(host), kind=PLAN, db=db)
@@ -134,8 +144,8 @@ class ResolveAgentJobs:
         existing = self.queue.find(APPLY, payload={'host': host}, db=db)
         if not any(job.dedupe_key == key for job in existing):
             holder = self.lease_holder(db, project)
-            if holder is not None and holder != host:
-                raise ProjectOpenElsewhere(project, holder)
+            if holder is not None:
+                raise (ProjectBusy if holder == host else ProjectOpenElsewhere)(project, holder)
         return self._submit(db, APPLY, host, key, {'resolve_project': project, 'plan_job': plan_job, 'fingerprint': fingerprint,
                                                    'operations': [dict(op) for op in operations], 'turnover': _text(turnover, 'turnover'),
                                                    **({'verb': _text(verb, 'verb')} if verb is not None else {})})

@@ -1918,9 +1918,10 @@ service identity `agent:<host>` (host: lower-case letters, digits, hyphens) and 
   sends that state to `check`: a state with another fingerprint ends the job refused for good (409 `fingerprint_mismatch`, nothing written).
   `report` is accepted only after a passed `check`: `{resolve_version, restore_point: {drp, drt, otio}, validation: {ok}}`; `ok: false`
   ends the job dead with the restore point kept. `turnover` is the Package's turnover folder, where the restore point is written.
-- **One write lease per Resolve project.** A host holds it from the moment its apply job is queued (15 minutes when nobody claims it) until
-  the job ends, and while a claimed job's lease runs. Another host asking to queue an apply gets `ProjectOpenElsewhere` (rule
-  `project_open_elsewhere`); the holder may queue more. Plan and probe jobs need no lease. No table: the lease is read from the job table.
+- **One write job per Resolve project.** A project is held from the moment an apply job is queued (15 minutes when nobody claims it) until
+  the job ends, and while a claimed job's lease runs. A second apply is refused: from another host with `ProjectOpenElsewhere` (rule
+  `project_open_elsewhere`), from the holding host with `ProjectBusy` (rule `project_busy`); the same key still returns the same job. Plan and
+  probe jobs need no lease. No table: the lease is read from the job table.
 - **Failures are final** (ADR 0006): `fail` (reason, and the `resolve_version` and `restore_point` already recorded), an expired claim
   or a refused check ends the job `dead`; `t6 queue failed` lists it and `t6 queue dismiss` clears it. A retry is a new call with a new key;
   the same key returns the same job.

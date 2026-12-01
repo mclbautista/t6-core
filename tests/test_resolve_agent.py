@@ -11,7 +11,7 @@ from t6.client import APIError, Client
 from t6.person import People
 from t6.preview import PreviewTokens
 from t6.queue_dismiss import JobDismissals
-from t6.resolve.agent_jobs import FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, agent_host, agent_identity, fingerprint
+from t6.resolve.agent_jobs import FingerprintMismatch, Invalid, ProjectBusy, ProjectOpenElsewhere, ResolveAgentJobs, agent_host, agent_identity, fingerprint
 from t6.server.app import Request
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
@@ -336,9 +336,19 @@ class WriteLeaseTests(unittest.TestCase):
         self.flow.a.client.agent_fail(job['job_id'], job['token'], 'stopped')
         self.assertTrue(self.flow.apply(self.plan_b, host='edit-b', key='apply-b'))
 
-    def test_a_host_may_queue_more_writes_on_a_project_it_holds(self) -> None:
+    def test_the_same_host_cannot_queue_a_second_write_on_a_project_it_holds(self) -> None:
         first = self.flow.apply(self.plan_a)
-        self.assertNotEqual(self.flow.apply(self.plan_a, key='apply-2'), first)
+        with self.assertRaises(ProjectBusy) as caught:
+            self.flow.apply(self.plan_a, key='apply-2')
+        self.assertEqual((caught.exception.holder, caught.exception.rule), ('edit-a', 'project_busy'))
+        self.assertEqual(self.flow.apply(self.plan_a), first)  # the same key is still the same job
+
+    def test_the_same_host_may_queue_again_once_the_first_write_ended(self) -> None:
+        self.flow.apply(self.plan_a)
+        job = self.flow.a.client.agent_claim()
+        assert job
+        self.flow.a.client.agent_fail(job['job_id'], job['token'], 'stopped')
+        self.assertTrue(self.flow.apply(self.plan_a, key='apply-2'))
 
     def test_another_project_is_not_held(self) -> None:
         self.flow.apply(self.plan_a)

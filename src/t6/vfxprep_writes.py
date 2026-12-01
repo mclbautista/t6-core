@@ -94,7 +94,7 @@ class VfxprepWrites:
                                               fingerprint=planned['fingerprint'], operations=operations, turnover=values['turnover'],
                                               key=request.key, verb='vfxprep_' + verb)
             except ProjectOpenElsewhere as error:
-                return Refused(rule='project_open_elsewhere', reason=str(error))
+                return Refused(rule=error.rule, reason=str(error))
             except FingerprintMismatch as error:
                 return Refused(rule='fingerprint', reason=str(error))
             except Invalid as error:
