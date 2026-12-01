@@ -1,6 +1,6 @@
 # 11. Package schema: checklist kinds, gates and versioned specs
 
-Date: 2026-11-27. Status: proposed (awaiting owner acceptance).
+Date: 2026-11-27. Amended 2026-12-01 (items 5 to 7, after code review of spec #771). Status: proposed (awaiting owner acceptance).
 Source: [#778](https://github.com/mclbautista/t6-core/issues/778), spec #771 (vfxprep).
 
 ## Context
@@ -29,6 +29,17 @@ so a new kind is a new spec and not new code.
 4. **Changes to the schema.** The item fields, the kinds and the gates change
    only by amending this ADR. A Package Spec may change its items, not the
    schema.
+5. **Items with no kind.** An item with no `kind` (every item of a Package made
+   before kinds existed, and any spec line with no prefix) is read as
+   `handoff`. The stored item is not rewritten; the reading is the rule.
+6. **`vfxprep read` is outside the mise gate.** It is the step that makes the
+   `mise` items true (it reads the Premiere project and writes the shot list),
+   so open `mise` items must not stop it. It still needs the `vfxprep_write`
+   grant. `mark`, `nest` and `rename` are pipeline verbs and keep the gate.
+7. **Recovery is outside the gates.** `undo` and `restore` are recovery. A
+   blocked pipeline must still be reversible, so neither is stopped by an open
+   `mise` item. They keep their own permissions: `undo` needs the grant or the
+   owner; `restore` is the owner's alone.
 
 *Why:* one schema keeps every kind readable by the same verbs. Gates stop
 work on a missing prerequisite. The snapshot means a Package keeps the
@@ -39,6 +50,5 @@ checklist it started with, and the team can still edit specs.
 - The Package model carries `kind` on checklist items, and the verbs enforce
   the gates. Both are separate tickets under spec #771; this ADR changes no
   code.
-- Kasado (CONTEXT) keeps its rule: every blocking item ticked. How it reads
-  the new kinds, and how existing Packages (items with no kind) are read, is
-  open (see the PR).
+- Kasado (CONTEXT) keeps its rule: every blocking item ticked, whatever its
+  kind. Existing Packages (items with no kind) read as `handoff` (item 5).
