@@ -163,7 +163,18 @@ class VerifiedEditTests(ApplyTestCase):
         self.assertEqual(self.fake.dates("tsk-b"), ("2026-03-07", "2026-03-08"))  # the cascade happened
         self.assertEqual(
             out.watched_effects,
-            [WatchedEffect(task_id="tsk-b", kind="dependency", related_task_id="tsk-a", start="2026-03-07", due="2026-03-08", within_scope=True)],
+            [
+                WatchedEffect(
+                    task_id="tsk-b",
+                    kind="dependency",
+                    related_task_id="tsk-a",
+                    before_start="2026-03-05",
+                    before_due="2026-03-06",
+                    start="2026-03-07",
+                    due="2026-03-08",
+                    within_scope=True,
+                )
+            ],
         )
         self.assertEqual(self.changed(before), {"tsk-a", "tsk-b"})
 
@@ -173,6 +184,10 @@ class VerifiedEditTests(ApplyTestCase):
         self.assertEqual(out.status, "verified")
         self.assertEqual(self.fake.dates("tsk-p"), ("2026-03-16", "2026-03-20"))
         self.assertEqual([(e.task_id, e.kind, e.within_scope) for e in out.watched_effects], [("tsk-p", "rollup", True)])
+        self.assertEqual(
+            [(e.before_start, e.before_due, e.start, e.due) for e in out.watched_effects],
+            [("2026-03-16", "2026-03-18", "2026-03-16", "2026-03-20")],
+        )
 
     def test_the_result_is_a_valid_apply_result_with_the_plan_identity(self) -> None:
         plan = make_plan([edit("tsk-d", ("2026-03-10", "2026-03-14"), ("2026-03-17", "2026-03-21"))])

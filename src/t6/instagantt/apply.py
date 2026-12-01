@@ -346,6 +346,8 @@ class _Run:
                 task_id=w.task_id,
                 kind=w.kind,
                 related_task_id=w.related_task_id,
+                before_start=old[w.task_id].start,
+                before_due=old[w.task_id].due,
                 start=new[w.task_id].start,
                 due=new[w.task_id].due,
                 within_scope=w.task_id in scope,

@@ -227,7 +227,7 @@
     },
     "WatchedEffect": {
       "additionalProperties": false,
-      "description": "A dependency or rollup task seen after a write. `within_scope` is whether the plan authorized it.\n\n`task_id` is the subject whose start/due are shown; `related_task_id` is what it depends on, as in `Watched`.",
+      "description": "A dependency or rollup task seen after a write. `within_scope` is whether the plan authorized it.\n\n`task_id` is the subject whose start/due are shown; `related_task_id` is what it depends on, as in `Watched`.\n`start` and `due` are its dates after the write; `before_start` and `before_due` are its dates on the read taken\nbefore the write, so a consumer sees what the cascade did. Both pairs are null for an unscheduled task.",
       "properties": {
         "task_id": {
           "minLength": 1,
@@ -246,6 +246,32 @@
           "minLength": 1,
           "title": "Related Task Id",
           "type": "string"
+        },
+        "before_start": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Before Start"
+        },
+        "before_due": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Before Due"
         },
         "start": {
           "anyOf": [

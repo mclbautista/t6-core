@@ -19,7 +19,7 @@ Each edit starts from a fresh full read, so an earlier edit's cascade is seen by
 
 | Status | Meaning |
 | --- | --- |
-| `verified` | Step 8 passed. Evidence: accepted pair, watched effects (each with `within_scope`), reloaded read, `In Sync`. |
+| `verified` | Step 8 passed. Evidence: accepted pair, watched effects (each with `within_scope` and its dates before and after the write), reloaded read, `In Sync`. |
 | `skipped_already_correct` | Step 3. |
 | `blocked` | Nothing was written (steps 1-5, approval, writer allowlist). |
 | `failed` | The write ran and the read-back shows the target still at `expected_live`. |

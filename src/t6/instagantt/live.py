@@ -222,24 +222,29 @@ class WatchedEffect(_Model):
     """A dependency or rollup task seen after a write. `within_scope` is whether the plan authorized it.
 
     `task_id` is the subject whose start/due are shown; `related_task_id` is what it depends on, as in `Watched`.
+    `start` and `due` are its dates after the write; `before_start` and `before_due` are its dates on the read taken
+    before the write, so a consumer sees what the cascade did. Both pairs are null for an unscheduled task.
     """
 
     task_id: str = Field(min_length=1)
     kind: WatchedKind
     related_task_id: str = Field(min_length=1)
+    before_start: IsoDate | None = None
+    before_due: IsoDate | None = None
     start: IsoDate | None = None
     due: IsoDate | None = None
     within_scope: bool
 
     _ids = field_validator("task_id", "related_task_id")(check_id)
-    _dates = field_validator("start", "due")(_check_date)
+    _dates = field_validator("before_start", "before_due", "start", "due")(_check_date)
 
     @model_validator(mode="after")
     def _ordered(self) -> WatchedEffect:
-        if (self.start is None) != (self.due is None):
-            raise ValueError("start and due are both set or both null")
-        if self.start is not None and self.due is not None and self.start > self.due:
-            raise ValueError("start must not be after due")
+        for first, second in ((self.before_start, self.before_due), (self.start, self.due)):
+            if (first is None) != (second is None):
+                raise ValueError("start and due are both set or both null")
+            if first is not None and second is not None and first > second:
+                raise ValueError("start must not be after due")
         return self
 
 

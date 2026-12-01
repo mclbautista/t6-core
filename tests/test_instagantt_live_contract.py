@@ -172,6 +172,8 @@ class ApplyResultTests(unittest.TestCase):
         self.rejects(lambda d: d["outcomes"][0]["watched_effects"][0].pop("related_task_id"))
         self.rejects(lambda d: d["outcomes"][0]["watched_effects"][0].update(due=None))
         self.rejects(lambda d: d["outcomes"][0]["watched_effects"][0].update(start="2026-04-11"))
+        self.rejects(lambda d: d["outcomes"][0]["watched_effects"][0].update(before_due=None))
+        self.rejects(lambda d: d["outcomes"][0]["watched_effects"][0].update(before_start="2026-04-11"))
 
     def test_only_an_edit_can_be_skipped(self) -> None:
         self.rejects(lambda d: d["outcomes"][1].update(stage="additions"))
