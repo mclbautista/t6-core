@@ -303,6 +303,10 @@ class VfxPrepExportInput(BaseModel):
     package: str
     sheet: bool = True
     share_with: list[str] = Field(default_factory=list)
+    idempotency_key: str | None = None
+    confirm: str | None = None
+
+
 # -- vfxprep read (#787) -----------------------------------------------------------------------------------------------------
 
 
@@ -429,6 +433,11 @@ def vfxprep_check(inputs: VfxPrepCheckInput, open_notion: Callable[..., Any]) ->
     from t6.verbs import _actor
     return _writes().check(inputs.model_dump(exclude={'idempotency_key', 'confirm'}), actor=_actor.get(),
                            idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
+
+
+# -- vfxprep read (#787), models and handler ---------------------------------------------------------------------------------
+
+
 class ReadShotView(BaseModel):
     code: str
     id: str | None
