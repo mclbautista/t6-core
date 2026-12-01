@@ -13,7 +13,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, TypeAdapter
-from t6.vfxprep_verbs import VfxPrepActivityInput, VfxPrepListInput, VfxPrepPackageInput, VfxPrepPrepareInput
+from t6.vfxprep_verbs import (VfxPrepActivityInput, VfxPrepCheckInput, VfxPrepListInput, VfxPrepMarkInput, VfxPrepNestInput, VfxPrepPackageInput,
+                              VfxPrepPrepareInput, VfxPrepRecoveryInput, VfxPrepRenameInput)
 from t6.verbs import (
     Ambiguous, Done, NeedsPerson, Outcome, Preview, Refused,
     AbangRequestInput, AbangCancelInput, AbangAcceptInput,
@@ -733,3 +734,21 @@ class Client:
 
     def vfxprep_activity(self, inputs: VfxPrepActivityInput) -> Result:
         return self.call('vfxprep', 'activity', inputs)
+
+    def vfxprep_mark(self, inputs: VfxPrepMarkInput) -> Result:
+        return self.call('vfxprep', 'mark', inputs)
+
+    def vfxprep_nest(self, inputs: VfxPrepNestInput) -> Result:
+        return self.call('vfxprep', 'nest', inputs)
+
+    def vfxprep_rename(self, inputs: VfxPrepRenameInput) -> Result:
+        return self.call('vfxprep', 'rename', inputs)
+
+    def vfxprep_check(self, inputs: VfxPrepCheckInput) -> Result:
+        return self.call('vfxprep', 'check', inputs)
+
+    def vfxprep_undo(self, inputs: VfxPrepRecoveryInput) -> Result:
+        return self.call('vfxprep', 'undo', inputs)
+
+    def vfxprep_restore(self, inputs: VfxPrepRecoveryInput) -> Result:
+        return self.call('vfxprep', 'restore', inputs)
