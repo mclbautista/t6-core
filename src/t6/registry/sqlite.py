@@ -492,6 +492,8 @@ _MIGRATIONS = (
         id TEXT PRIMARY KEY, actor TEXT NOT NULL, chat_id INTEGER NOT NULL, topic_id INTEGER, request TEXT NOT NULL,
         options TEXT NOT NULL, state TEXT NOT NULL, notify_ref INTEGER
     )"""),
+    # A list copy is `live` while its chat is linked to the list's Project and `unsynced` after the unlink (#743); `pinned` is 1 pinned, -1 refused by Telegram.
+    (69, False, """ALTER TABLE list_copies ADD COLUMN state TEXT NOT NULL DEFAULT 'live'"""),
 )
 
 

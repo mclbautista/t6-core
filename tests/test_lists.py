@@ -271,6 +271,139 @@ class ListTests(unittest.TestCase):
             with self.assertRaises(ConfigError):
                 list_limit({'T6_LIST_LIMIT': bad})
 
+    # Copies in every linked chat, pinned and kept in sync (#743).
+
+    def link(self, link: str, chat: int, topic: int | None, project: str = 'p1') -> None:
+        with self.registry._transaction() as db:
+            if not db.execute('SELECT 1 FROM projects WHERE id = ?', (project,)).fetchone():
+                db.execute("INSERT INTO projects (id, revision, code, code_form, rotation, created_at) VALUES (?, 1, ?, ?, 'in', 0)", (project, project.upper(), project))
+            db.execute("INSERT OR REPLACE INTO chat_links VALUES (?, ?, ?, ?, 'active')", (link, project, chat, topic))
+
+    def unlink(self, link: str) -> None:
+        with self.registry._transaction() as db:
+            db.execute("UPDATE chat_links SET state = 'inactive' WHERE id = ?", (link,))
+
+    def copy_in(self, chat: int) -> int:
+        with self.registry._transaction() as db:
+            return int(db.execute('SELECT message_id FROM list_copies WHERE chat_id = ? AND state = ?', (chat, 'live')).fetchone()[0])
+
+    def test_a_list_is_posted_and_pinned_in_every_linked_chat_and_topic(self) -> None:
+        self.link('whole', -200, None)
+        self.link('topic', -300, 9)
+        self.link('other', -400, 3, 'p2')
+        self.make()
+        self.worker.tick()
+        self.assertEqual(sorted((post['to'], post.get('topic')) for post in self.gateway.sent('/notify')), [(-300, 9), (-200, None), (CHAT, TOPIC)])
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT chat_id, pinned FROM list_copies ORDER BY id').fetchall(), [(CHAT, 1), (-200, 1), (-300, 1)])
+        pins = self.gateway.sent('/pin')
+        self.assertEqual([pin['idempotency_key'] for pin in pins], ['list:pin:1', 'list:pin:2', 'list:pin:3'])
+        self.assertEqual(sorted(pin['message_ref'] for pin in pins), sorted(post for post in range(1, 4)))
+        self.worker.tick()
+        self.assertEqual((len(self.gateway.sent('/notify')), len(self.gateway.sent('/pin'))), (3, 3))
+
+    def test_a_reply_in_any_copy_edits_every_copy(self) -> None:
+        self.link('whole', -200, None)
+        self.link('topic', -300, 9)
+        self.make()
+        self.worker.tick()
+        self.assertEqual(self.command(8, 'done', '2', reply_to=self.copy_in(-200), chat=-200, topic=5, message=77).body['outcome'], 'accepted')
+        self.worker.tick()
+        edits = self.gateway.sent('/edit')
+        self.assertEqual(len(edits), 3)
+        self.assertTrue(all('2. ☑ shot b' in edit['text'] for edit in edits))
+        self.assertEqual(self.gateway.sent('/react')[-1], {'chat': -200, 'message_id': 77, 'emoji': '👍', 'idempotency_key': 'list:ack:cmd-2'})
+        self.command(7, 'add', 'shot d', reply_to=self.copy_in(-300), chat=-300, topic=9, message=78)
+        self.worker.tick()
+        self.assertEqual(len(self.gateway.sent('/edit')), 6)
+
+    def test_a_chat_linked_later_gets_the_open_lists_and_not_the_closed_ones(self) -> None:
+        self.make()
+        self.make('TLR second list\n- x')
+        with self.registry._transaction() as db:
+            db.execute("UPDATE packages SET state = 'closed' WHERE id = (SELECT package_id FROM lists WHERE name = 'second list')")
+        self.link('late', -200, None)
+        self.worker.tick()
+        posts = [post for post in self.gateway.sent('/notify') if post['to'] == -200]
+        self.assertEqual(len(posts), 1)
+        self.assertIn('VFX shots', posts[0]['text'])
+        self.worker.tick()
+        self.assertEqual(len([post for post in self.gateway.sent('/notify') if post['to'] == -200]), 1)
+
+    def test_unlinking_says_no_longer_synced_once_unpins_and_stops_editing(self) -> None:
+        self.link('whole', -200, None)
+        self.make()
+        self.worker.tick()
+        copy, gone = self.copy_in(CHAT), self.copy_in(-200)
+        self.unlink('whole')
+        self.worker.tick()
+        notices = [edit for edit in self.gateway.sent('/edit') if edit['idempotency_key'].startswith('list:unsync')]
+        self.assertEqual(len(notices), 1)
+        self.assertIn('No longer synced', notices[0]['text'])
+        self.assertNotIn('Reply to this list', notices[0]['text'])
+        self.assertEqual(len(self.gateway.sent('/unpin')), 1)
+        self.command(7, 'done', '1', reply_to=copy, message=90)
+        self.worker.tick()
+        self.assertEqual((len(self.gateway.sent('/unpin')), len([edit for edit in self.gateway.sent('/edit') if edit['idempotency_key'].startswith('list:unsync')])), (1, 1))
+        self.assertEqual(len(self.gateway.sent('/edit')), 2)  # the notice and the edit of the one copy still synced
+        self.command(7, 'done', '2', reply_to=gone, chat=-200, topic=None, message=91)
+        self.assertIn('no lists here', self.replies()[-1])
+        # Linked again: the chat gets a fresh copy of the list.
+        self.link('whole', -200, None)
+        self.worker.tick()
+        self.assertEqual(len([post for post in self.gateway.sent('/notify') if post['to'] == -200]), 2)
+        self.assertEqual(len(self.gateway.sent('/pin')), 3)
+
+    def test_a_refused_pin_is_not_retried_and_a_busy_gateway_is(self) -> None:
+        refusals = [(403, {'detail': 'not enough rights to pin'})]
+
+        class Refusing(ListGateway):
+            def send(self, method: str, path: str, headers: Any, body: bytes) -> tuple[int, dict[str, Any]]:
+                if path == '/pin' and refusals:
+                    self.calls.append((method, path, json.loads(body)))
+                    return refusals[0]
+                return super().send(method, path, headers, body)
+
+        self.gateway = Refusing()
+        self.worker = ListCopies(self.registry, GatewayClient(self.gateway, 'secret'))
+        self.make()
+        self.worker.tick()
+        self.assertEqual(len(self.gateway.sent('/pin')), 1)
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT pinned FROM list_copies').fetchone()[0], -1)
+        self.assertEqual(self.gateway.sent('/edit'), [])  # the copy is still kept in sync
+        self.command(7, 'done', '1', reply_to=self.copy_in(CHAT), message=95)
+        self.worker.tick()
+        self.assertEqual((len(self.gateway.sent('/pin')), len(self.gateway.sent('/edit'))), (1, 1))
+
+    def test_a_busy_gateway_pin_is_tried_again(self) -> None:
+        busy = [True]
+
+        class Busy(ListGateway):
+            def send(self, method: str, path: str, headers: Any, body: bytes) -> tuple[int, dict[str, Any]]:
+                if path == '/pin' and busy:
+                    self.calls.append((method, path, json.loads(body)))
+                    return 503, {}
+                return super().send(method, path, headers, body)
+
+        self.gateway = Busy()
+        self.worker = ListCopies(self.registry, GatewayClient(self.gateway, 'secret'))
+        self.make()
+        busy.clear()
+        self.worker.tick()
+        self.assertEqual(len(self.gateway.sent('/pin')), 2)
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT pinned FROM list_copies').fetchone()[0], 1)
+
+    def test_gateway_client_call_shapes_for_pin_unpin_and_delete(self) -> None:
+        client = GatewayClient(self.gateway, 'secret')
+        client.pin(5, 'k1')
+        client.unpin(5, 'k2')
+        client.delete(5, 600, 'k3')
+        self.assertEqual(self.gateway.calls, [('POST', '/pin', {'message_ref': 5, 'idempotency_key': 'k1'}),
+                                              ('POST', '/unpin', {'message_ref': 5, 'idempotency_key': 'k2'}),
+                                              ('POST', '/delete', {'message_ref': 5, 'after_seconds': 600, 'idempotency_key': 'k3'})])
+
 
 if __name__ == '__main__':
     unittest.main()

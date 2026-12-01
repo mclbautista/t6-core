@@ -209,7 +209,7 @@ class Lists:
     def find_by_copy(self, chat: int, message_id: int) -> str | None:
         """The list a Telegram message in `chat` is a copy of, or None."""
         with self.registry._transaction() as db:
-            row = db.execute('SELECT list_id FROM list_copies WHERE chat_id = ? AND message_id = ? ORDER BY id DESC', (chat, message_id)).fetchone()
+            row = db.execute("SELECT list_id FROM list_copies WHERE chat_id = ? AND message_id = ? AND state = 'live' ORDER BY id DESC", (chat, message_id)).fetchone()
         return str(row[0]) if row else None
 
     def history(self, list_id: str) -> list[dict[str, Any]]:
