@@ -1092,11 +1092,14 @@ def main(
                                                roles=crm_role_holders, project_name=crm_project_name)
                     crm_reminder.schedule()
                     queue_handlers = {**queue_handlers, CRM_REMINDER: crm_reminder.handle}
+            from t6.server.app import _positive_seconds
             from t6.worker.lists import ListCopies
 
             list_copies = ListCopies(
                 SqliteProjectRegistry(environ["T6_DATABASE"]),
                 GatewayClient(HttpTransport(environ["T6_GATEWAY_URL"]), environ["T6_GATEWAY_SECRET"]),
+                (environ.get("T6_TELEGRAM_BOT_USERNAME") or "").strip(),
+                _positive_seconds(environ, "T6_LIST_LINK_TTL_SECONDS", 7 * 24 * 3600.0),
             )
 
             def linked_tick() -> None:

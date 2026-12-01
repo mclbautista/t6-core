@@ -18,6 +18,7 @@ __all__ = [
     "ListView",
     "ParsedItem",
     "ParsedMake",
+    "item_text",
     "is_done",
     "parse_items",
     "parse_make",
@@ -56,6 +57,8 @@ class ListItemView:
     text: str
     ticked: bool
     dropped: bool = False
+    link: str | None = None
+    """The panel link of this item (`t6.domain.panel_links.panel_url`), or None when the panel is off. Set by the caller; the renderer only shows it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,12 +136,18 @@ def is_done(view: ListView) -> bool:
     return total > 0 and ticked == total
 
 
+def item_text(item: ListItemView) -> str:
+    """The HTML of one item's text: a link to the panel when the item has one."""
+    text = escape(item.text, quote=False)
+    return f'<a href="{escape(item.link)}">{text}</a>' if item.link else text
+
+
 def render_copy(view: ListView) -> str:
     """The HTML text of one copy of an open list: header, numbered items, footer."""
     ticked, total = progress(view)
     title = escape(f"{view.code} · {view.name}", quote=False)
     header = f"<b>{title}</b> · {ticked}/{total}" + (" · ✅ Done" if is_done(view) else "")
     lines = [header, ""]
-    lines += [f"{item.number}. {'☑' if item.ticked else '☐'} {escape(item.text, quote=False)}" for item in view.items if not item.dropped]
+    lines += [f"{item.number}. {'☑' if item.ticked else '☐'} {item_text(item)}" for item in view.items if not item.dropped]
     lines += ["", f"<i>{escape(FOOTER, quote=False)}</i>"]
     return "\n".join(lines)

@@ -10,8 +10,11 @@ the closed notice (#744). Each one reads the same `list_copies` rows, and every 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
-from t6.domain.list_rules import render_copy
+from t6.domain.list_rules import ListView, render_copy
+from t6.domain.panel_links import panel_url
+from t6.list_tokens import DEFAULT_TTL_SECONDS, ListTokens
 from t6.lists import Lists
 from t6.registry.sqlite import SqliteProjectRegistry
 from t6.worker.gateway import GatewayClient, GatewayRejected
@@ -19,9 +22,19 @@ from t6.worker.linked_chats import LinkedChats
 
 
 class ListCopies:
-    def __init__(self, registry: SqliteProjectRegistry, gateway: GatewayClient) -> None:
+    def __init__(self, registry: SqliteProjectRegistry, gateway: GatewayClient, bot_username: str = '', link_ttl: float = DEFAULT_TTL_SECONDS) -> None:
+        """`bot_username` turns the item links on (`T6_TELEGRAM_BOT_USERNAME`); without it items are plain text. `link_ttl` is how long a link works."""
         self.registry, self.gateway = registry, gateway
         self.lists = Lists(registry)
+        self.bot = bot_username
+        self.tokens = ListTokens(registry, link_ttl)
+
+    def _text(self, copy: int, view: ListView, revision: int) -> str:
+        """The text of one copy at this revision. With links on, every live item carries a token made for this copy and revision."""
+        if not self.bot:
+            return render_copy(view)
+        links = self.tokens.for_items(copy, revision, [item.number for item in view.items if not item.dropped])
+        return render_copy(replace(view, items=tuple(replace(item, link=panel_url(self.bot, links[item.number])) if item.number in links else item for item in view.items)))
 
     def tick(self) -> None:
         for step in (self._drafts, self._post, self._message_ids, self._edit, self._acks):
@@ -49,12 +62,13 @@ class ListCopies:
             if view is None:
                 continue
             try:
-                ref = self.gateway.notify(chat, render_copy(view[0]), [], f'list:post:{copy}', topic)
+                ref = self.gateway.notify(chat, self._text(copy, view[0], view[1]), [], f'list:post:{copy}', topic)
             except GatewayRejected:
                 continue
             with self.registry._transaction() as db:
                 db.execute('UPDATE list_copies SET notify_ref = ?, rendered_revision = ? WHERE id = ?', (ref, view[1], copy))
                 LinkedChats._track(db, ref, chat, topic)
+            self.tokens.retire_older(copy, view[1])
 
     def _message_ids(self) -> None:
         """Learn the Telegram message id of each posted copy, so a reply to it finds its list."""
@@ -79,11 +93,12 @@ class ListCopies:
             if view is None:
                 continue
             try:
-                self.gateway.edit(ref, render_copy(view[0]), [], f'list:edit:{copy}:{view[1]}')
+                self.gateway.edit(ref, self._text(copy, view[0], view[1]), [], f'list:edit:{copy}:{view[1]}')
             except GatewayRejected:
                 continue
             with self.registry._transaction() as db:
                 db.execute('UPDATE list_copies SET rendered_revision = ? WHERE id = ?', (view[1], copy))
+            self.tokens.retire_older(copy, view[1])  # the copy shows the new links now, so the old ones stop working
 
     def _acks(self) -> None:
         with self.registry._transaction() as db:

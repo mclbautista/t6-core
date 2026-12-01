@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import secrets
 import sys
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -30,7 +31,7 @@ from t6.server.verbs import (
 )
 from t6.cli import DataSourceConfig, _open_notion
 from t6.concern_export import concerns_export_from_env
-from t6.server.http import TAILNET_BODY_LIMITS, make_server
+from t6.server.http import PUBLIC_BODY_LIMITS, TAILNET_BODY_LIMITS, make_server
 import threading
 
 
@@ -132,7 +133,10 @@ def main() -> int:
             return app.tailnet(request)
         server = make_server(_address(environ.get("T6_TAILNET_BIND", "127.0.0.1:8081")), tailnet, body_limits=TAILNET_BODY_LIMITS)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        make_server(_address(environ.get("T6_PUBLIC_BIND", "127.0.0.1:8080")), app.public).serve_forever()
+        from t6.server.panel import Panel, PanelConfig
+
+        app.mount_panel(Panel(api, PanelConfig.from_env(environ), time.time))  # the lists panel (#749); a public path, so only here
+        make_server(_address(environ.get("T6_PUBLIC_BIND", "127.0.0.1:8080")), app.public, body_limits=PUBLIC_BODY_LIMITS).serve_forever()
         return 0
     serve(
         app,

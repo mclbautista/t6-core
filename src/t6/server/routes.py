@@ -33,7 +33,7 @@ def load_routes(filename: str, environ: Mapping[str, str]) -> tuple[Route, ...]:
         ):
             raise ValueError("each route requires path, verifier, secret_env, job_kind and queue")
         path, verifier, secret_env = entry["path"], entry["verifier"], entry["secret_env"]
-        if not path.startswith("/") or "?" in path or "#" in path or path in paths or path in {"/health", "/frameio/callback", "/tap"} or path.startswith(("/queue/", "/registry/", "/operator/", "/review/")):
+        if not path.startswith("/") or "?" in path or "#" in path or path in paths or path in {"/health", "/frameio/callback", "/tap", "/panel"} or path.startswith(("/queue/", "/registry/", "/operator/", "/review/", "/panel/")):
             raise ValueError(f"invalid or duplicate route path: {path}")
         if verifier not in {"frameio_v0", "notion", "google_channel", "sheets_hmac"}:
             raise ValueError(f"unknown verifier: {verifier}")
