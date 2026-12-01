@@ -20,10 +20,15 @@ from t6.worker.gateway import GatewayClient
 from t6.domain.list_rules import visible_length
 from t6.worker.__main__ import ConfigError, list_limit
 from t6.lists import Lists
+from t6.resolve.markers import ResolveMarker
+from t6.resolve.testing import FakeMarkerReader
+from t6.resolve.worker import ResolveQueue, markers_handler
 from t6.worker.lists import ListCopies
+from t6.worker.runner import Worker
 
 MAKER, OTHER, STRANGER = 't6n_' + '1' * 32, 't6n_' + '2' * 32, 9
 CHAT, TOPIC = -100, 7
+STAMP, REF = 't6t_' + 'a' * 32, 'db1/Shows/show'
 
 
 class ListGateway(Gateway):
@@ -59,7 +64,7 @@ class ListTests(unittest.TestCase):
             db.execute("INSERT INTO deliverables (id, project_id, code, episode) VALUES ('t6v_ep1', 'p1', 'EPS', '1')")
             db.execute("INSERT INTO deliverables (id, project_id, code, episode) VALUES ('t6v_ep2', 'p1', 'EPS', '2')")
         self.queue = JobQueue(tmp.name + '/queue')
-        self.api = VerbAPI(People(self.registry, PreviewTokens('test')), self.queue, {'gateway': 'gateway'}, lambda _: FakeNotion().client(),
+        self.api = VerbAPI(People(self.registry, PreviewTokens('test')), self.queue, {'gateway': 'gateway', 'resolve-secret': 'resolve'}, lambda _: FakeNotion().client(),
                            WebhookApp(self.queue, ServerConfig(), registry=self.registry))
         self.gateway = ListGateway()
         self.worker = ListCopies(self.registry, GatewayClient(self.gateway, 'secret'))
@@ -236,6 +241,119 @@ class ListTests(unittest.TestCase):
         self.assertIsNone(store.get(list_id))
         outcome = store.write('check', {'package': list_id, 'item': 'a'}, actor=MAKER, idempotency_key='k')
         self.assertEqual(outcome.model_dump()['rule'], 'package')
+
+    # `/tl` (#751): timelines, a Resolve read job that only reads, and marker colors imported as items.
+
+    def stamped(self, stamp: str = STAMP, label: str = 'Ep1 v3', state: str = 'stamped') -> None:
+        with self.registry._transaction() as db:
+            db.execute("INSERT OR IGNORE INTO media_locations VALUES ('t6m_r', 'p1', 'p1', 'resolve-project', ?, 'working', 1, NULL)", (REF,))
+            db.execute("INSERT INTO timelines (id, project_id, resolve_media_id, label, stamp_state) VALUES (?, 'p1', 't6m_r', ?, ?)", (stamp, label, state))
+
+    def resolve_worker(self, reader: FakeMarkerReader) -> Worker:
+        api = self.api
+
+        class InProcess:
+            def send(self, method: str, path: str, headers: Any, body: bytes) -> tuple[int, dict[str, Any]]:
+                response = api(Request(method, path, headers, body))
+                return response.status, dict(response.body) if response.body else {}
+        return Worker(ResolveQueue(InProcess(), 'resolve-secret'), 'resolve', {'resolve.markers': markers_handler(reader)})
+
+    def tap(self, who: int, data: str, key: str) -> Any:
+        return self.api(Request('POST', '/tap', {'Authorization': 'Bearer gateway', 'X-Telegram-User-Id': str(who), 'Idempotency-Key': key},
+                                json.dumps({'kind': 'tap', 'data': data, 'from': {'id': who}}).encode()))
+
+    def reader(self) -> FakeMarkerReader:
+        def marker(frame: int, color: str, name: str, note: str = '', timecode: str = '') -> ResolveMarker:
+            return ResolveMarker(frame=frame, color=color, name=name, note=note, duration=1, timecode=timecode or f'01:00:{frame // 24:02d}:{frame % 24:02d}')
+        reader = FakeMarkerReader()
+        reader.add(REF, STAMP, 'Ep1 v3', [marker(48, 'Cyan', 'Fix flicker'), marker(96, 'Red', 'Wrong plate'), marker(120, 'Cyan', '', 'Roto edge'),
+                                          marker(240, 'Cyan', 'Fix flicker')])
+        return reader
+
+    def test_tl_asks_for_the_timeline_then_the_color_and_imports_that_color(self) -> None:
+        self.stamped()
+        self.stamped('t6t_' + 'b' * 32, 'Ep2', state='pending')  # not stamped yet: not offered
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.assertEqual(self.command(8, 'tl', '', reply_to=copy, message=510, key='tl-1').body['outcome'], 'accepted')
+        self.worker.tick()
+        ask = self.gateway.sent('/notify')[-1]
+        self.assertEqual((ask['text'], [row[0]['text'] for row in ask['buttons']]), ('Which Timeline?', ['Ep1 v3']))
+        self.assertEqual(self.gateway.sent('/react')[-1]['message_id'], 510)
+        read = ask['buttons'][0][0]['payload'].split(':')[1]
+        self.assertEqual(self.tap(7, f'list-tl:{read}:0', 'tap-a').body['outcome'], 'rejected')  # only who typed /tl
+        self.assertEqual(self.tap(8, f'list-tl:{read}:0', 'tap-b').body['outcome'], 'accepted')
+        self.assertEqual(self.tap(8, f'list-tl:{read}:0', 'tap-c').body['outcome'], 'rejected')  # one read per /tl
+        self.worker.tick()
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Which Timeline?')  # the Resolve worker has not answered yet
+        self.assertTrue(self.resolve_worker(reader).run_once())
+        self.assertEqual(reader.reads, [(REF, STAMP)])
+        self.worker.tick()
+        colors = self.gateway.sent('/notify')[-1]
+        self.assertEqual((colors['text'], [row[0]['text'] for row in colors['buttons']]), ('Ep1 v3: Cyan 3 · Red 1\nImport which color?', ['Cyan 3', 'Red 1']))
+        self.assertEqual(self.gateway.sent('/edit')[-1]['text'], 'Timeline: Ep1 v3')
+        self.assertEqual(self.tap(7, colors['buttons'][0][0]['payload'], 'tap-d').body['outcome'], 'rejected')
+        self.assertEqual(self.tap(8, colors['buttons'][0][0]['payload'], 'tap-e').body['outcome'], 'accepted')
+        self.assertEqual(self.tap(8, colors['buttons'][0][0]['payload'], 'tap-e').body['outcome'], 'accepted')  # the same tap again changes nothing
+        self.assertEqual(self.tap(8, colors['buttons'][1][0]['payload'], 'tap-f').body['outcome'], 'rejected')  # already imported
+        self.worker.tick()
+        self.assertIn('1. ☐ shot a\n2. ☐ 01:00:02:00 · Fix flicker\n3. ☐ 01:00:05:00 · Roto edge\n4. ☐ 01:00:10:00 · Fix flicker', self.text())
+        self.assertEqual(self.gateway.sent('/edit')[-1]['text'], 'Imported 3 Cyan markers from Ep1 v3.')
+        with self.registry._transaction() as db:
+            rows = db.execute('SELECT number, source, timecode, source_timeline, marker_frame, marker_color, marker_name, marker_note, marker_duration, added_by FROM list_items WHERE number > 1 ORDER BY number').fetchall()
+            self.assertEqual(db.execute("SELECT action, item_number, detail FROM list_history WHERE item_number > 1 ORDER BY id").fetchall(), [('add', n, f'timeline {STAMP}') for n in (2, 3, 4)])
+        self.assertEqual(rows, [(2, 'timeline', '01:00:02:00', STAMP, 48, 'Cyan', 'Fix flicker', '', 1, OTHER), (3, 'timeline', '01:00:05:00', STAMP, 120, 'Cyan', '', 'Roto edge', 1, OTHER),
+                                (4, 'timeline', '01:00:10:00', STAMP, 240, 'Cyan', 'Fix flicker', '', 1, OTHER)])
+
+    def test_a_second_import_skips_markers_already_on_the_list(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        for n in (1, 2):
+            self.command(7, 'tl', '', reply_to=copy, key=f'tl-{n}')
+            self.worker.tick()
+            read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
+            self.tap(7, f'list-tl:{read}:0', f'pick-{n}')
+            self.resolve_worker(reader).run_once()
+            self.worker.tick()
+            self.tap(7, f'list-tc:{read}:1', f'color-{n}')  # Red
+            self.worker.tick()
+        self.assertEqual(self.gateway.sent('/edit')[-1]['text'], 'Imported 0 Red markers from Ep1 v3 (1 already on the list).')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM list_items').fetchone()[0], 2)
+
+    def test_tl_refuses_without_a_stamped_timeline_and_tells_a_failed_read(self) -> None:
+        copy = self.make('TLR VFX shots\n- shot a')
+        self.command(7, 'tl', '', reply_to=copy, key='tl-none')
+        self.assertEqual(self.replies(), ['/tl: This Project has no stamped Timelines. Link one with `timeline link` first.'])
+        self.command(7, 'tl', '', key='tl-bare')
+        self.assertEqual(self.replies()[-1], 'Reply to a list with /add, /done, /undo, /drop, /owner, /close or /copy.')
+        self.stamped()
+        self.command(7, 'tl', '', reply_to=copy, key='tl-ok')
+        self.worker.tick()
+        read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
+        self.tap(7, f'list-tl:{read}:0', 'pick')
+        self.resolve_worker(FakeMarkerReader()).run_once()  # Resolve has no such timeline
+        self.worker.tick()
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Nothing to import from Ep1 v3. No timeline of the Resolve project carries that stamp')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT state FROM list_tl_reads').fetchone()[0], 'failed')
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM list_items').fetchone()[0], 1)
+
+    def test_the_markers_read_writes_nothing_and_leaves_the_timelines_alone(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        self.command(7, 'tl', '', reply_to=copy, key='tl-1')
+        self.worker.tick()
+        read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
+        with self.registry._transaction() as db:
+            before = db.execute('SELECT * FROM timelines').fetchall()
+        self.tap(7, f'list-tl:{read}:0', 'pick')
+        self.assertFalse(hasattr(FakeMarkerReader, 'stamp'))  # the reader has no write
+        self.resolve_worker(self.reader()).run_once()
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT * FROM timelines').fetchall(), before)
+            self.assertEqual(db.execute("SELECT kind, state FROM internal_jobs").fetchall(), [('resolve.markers', 'done')])
 
     def test_only_command_input_is_stored_from_a_chat(self) -> None:
         self.make('TLR VFX shots\n- shot a')

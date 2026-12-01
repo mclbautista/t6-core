@@ -3,14 +3,18 @@
 A verb queues a job with `enqueue` inside its own transaction. The Resolve worker (`t6.resolve.worker`) never opens
 the database: it claims, extends and finishes jobs through `/v1/resolve/*`, which call `claim`, `extend`, `report`
 and `fail` here. A job is never run again: a failure ends it `dead`, so `queue failed` lists it and `queue dismiss`
-clears it (#414). Both finishes go through `_settle`, the one place that acts on the result. A job whose lease runs
+clears it (#414).
+
+`resolve.markers` jobs (#751) share the queue and the rules: a read of a stamped timeline's markers for `/tl`, queued by
+`enqueue_markers`, never run again, finished with the markers as the job's result or dead with a reason. They change no
+Timeline row: a read is not a stamp. Both finishes go through `_settle`, the one place that acts on the result. A job whose lease runs
 out (the worker stopped mid-job) is not claimed again: it is buried dead and `fail_dead` marks its Timeline failed.
 """
 from __future__ import annotations
 
 import secrets
 import sqlite3
-from typing import Any
+from typing import Any, cast
 
 from t6.domain.events import JsonValue
 from t6.registry.sqlite import SqliteProjectRegistry
@@ -19,6 +23,8 @@ from t6.worker.internal_queue import InternalJobQueue, JobRecord
 
 QUEUE = 'resolve'
 KIND = 'resolve.stamp'
+KIND_MARKERS = 'resolve.markers'
+KINDS = (KIND, KIND_MARKERS)
 IDENTITY = 'resolve'
 LEASE_SECONDS = 300
 LEASE_EXPIRED = 'The Resolve worker stopped before finishing the job (its lease ran out)'
@@ -57,10 +63,16 @@ class ResolveStampJobs:
             payload['canonical'] = canonical
         return self.queue.submit(QUEUE, KIND, secrets.token_urlsafe(24), payload, db=db).job_id
 
+    def enqueue_markers(self, db: sqlite3.Connection, *, project: str, resolve_project: str, stamp: str, read: str) -> int:
+        """Queue a read of the markers of the timeline carrying `stamp`, in the caller's transaction `db`; its job id. `read` is
+        the `/tl` read the answer belongs to. The job writes nothing to Resolve."""
+        payload: dict[str, JsonValue] = {'project': project, 'resolve_project': resolve_project, 'stamp': stamp, 'read': read}
+        return self.queue.submit(QUEUE, KIND_MARKERS, secrets.token_urlsafe(24), payload, db=db).job_id
+
     def claim(self, actor: str) -> Claim | None:
         if actor != IDENTITY:
             raise Forbidden(actor)
-        claim = self.queue.claim(QUEUE, LEASE_SECONDS, [KIND])
+        claim = self.queue.claim(QUEUE, LEASE_SECONDS, KINDS)
         with self.registry._transaction() as db:
             self.fail_dead(db)
         return claim
@@ -77,8 +89,8 @@ class ResolveStampJobs:
     def _held(self, db: sqlite3.Connection | None, job_id: int, token: object, actor: str) -> JobRecord:
         if actor != IDENTITY:
             raise Forbidden(actor)
-        job = self.queue.get(job_id, queue=QUEUE, kind=KIND, db=db)
-        if job is None:
+        job = self.queue.get(job_id, queue=QUEUE, db=db)
+        if job is None or job.kind not in KINDS:
             raise NotFound(job_id)
         if job.state != 'claimed' or job.lease_token != token or (job.lease_until or 0) <= self.registry._clock():
             raise ClaimLost(job_id)
@@ -93,6 +105,11 @@ class ResolveStampJobs:
         """The worker wrote and read back the stamp: `data` is the timeline as Resolve now shows it."""
         with self.registry._transaction() as db:
             job = self._held(db, job_id, token, actor)
+            if job.kind == KIND_MARKERS:
+                if not _markers_shape(data, job):
+                    raise Invalid()
+                self.queue.finish(job_id, {'outcome': 'done', 'result': cast(JsonValue, data)}, state='done', db=db)
+                return
             if not isinstance(data, dict) or set(data) != {'uuid', 'name', 'stamp'} or not all(isinstance(v, str) for v in data.values()) \
                     or data['stamp'] != job.payload['stamp']:
                 raise Invalid()
@@ -104,7 +121,22 @@ class ResolveStampJobs:
             raise Invalid()
         with self.registry._transaction() as db:
             job = self._held(db, job_id, token, actor)
-            _settle(self.queue, db, job, {'outcome': 'refused', 'rule': 'resolve', 'reason': reason.strip()[:300]})
+            outcome: dict[str, Any] = {'outcome': 'refused', 'rule': 'resolve', 'reason': reason.strip()[:300]}
+            if job.kind == KIND_MARKERS:
+                self.queue.finish(job_id, outcome, state='dead', db=db)
+                return
+            _settle(self.queue, db, job, outcome)
+
+
+def _markers_shape(data: object, job: JobRecord) -> bool:
+    """A markers report: the timeline's `uuid`, `name` and `stamp` (the job's) and a list of markers with their frame,
+    color, name, note, duration and timecode."""
+    if not isinstance(data, dict) or set(data) != {'uuid', 'name', 'stamp', 'markers'} or data['stamp'] != job.payload['stamp'] \
+            or not isinstance(data['uuid'], str) or not isinstance(data['name'], str) or not isinstance(data['markers'], list):
+        return False
+    text, number = ('color', 'name', 'note', 'timecode'), ('frame', 'duration')
+    return all(isinstance(m, dict) and set(m) == {*text, *number} and all(isinstance(m[k], str) for k in text)
+               and all(type(m[k]) is int for k in number) for m in data['markers'])
 
 
 def _settle(queue: InternalJobQueue, db: sqlite3.Connection, job: JobRecord, outcome: dict[str, Any]) -> None:

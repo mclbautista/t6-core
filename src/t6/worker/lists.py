@@ -6,18 +6,22 @@ A gateway refusal of one item is left for the next tick and does not stop the ot
 
 A closed list (#744) is edited once to "Closed · see Notion" by `_edit` (its revision went up when it closed) and unpinned by
 `_unpin`; its copies stay `live` so a reply to one still finds the list and is refused. `/up` (#747) leaves the old copy `moved`;
-`_moved` edits it to "Moved ↓" once the new copy has a Telegram id. Each step reads the same `list_copies` rows, and every text
-comes from `render_copy`.
+`_moved` edits it to "Moved ↓" once the new copy has a Telegram id. `/tl` (#751) has three steps below: ask which Timeline, ask
+which marker color once the Resolve worker's read is done, and close the conversation with what was imported. Each step reads
+the same `list_copies` rows, and every text comes from `render_copy`.
 """
 from __future__ import annotations
 
 import json
 from html import escape
+from typing import Any, cast
 
-from t6.domain.list_rules import DEFAULT_LIMIT, FOOTER, render_copy, render_moved
+from t6.domain.list_rules import DEFAULT_LIMIT, FOOTER, color_counts, render_copy, render_moved
 from t6.lists import Lists
 from t6.registry.sqlite import SqliteProjectRegistry
+from t6.resolve.stamp_jobs import QUEUE as RESOLVE_QUEUE
 from t6.worker.gateway import GatewayClient, GatewayRejected
+from t6.worker.internal_queue import InternalJobQueue
 from t6.worker.linked_chats import LinkedChats
 
 
@@ -43,7 +47,7 @@ class ListCopies:
         self.lists = Lists(registry)
 
     def tick(self) -> None:
-        for step in (self._drafts, self._spread, self._unsync, self._post, self._message_ids, self._pin, self._edit, self._moved, self._unpin, self._acks):
+        for step in (self._drafts, self._spread, self._unsync, self._post, self._message_ids, self._pin, self._edit, self._moved, self._unpin, self._acks, self._tl_timelines, self._tl_colors, self._tl_done):
             step()
 
     def _drafts(self) -> None:
@@ -193,3 +197,60 @@ class ListCopies:
                 continue
             with self.registry._transaction() as db:
                 db.execute('UPDATE list_acks SET sent = 1 WHERE key = ?', (key,))
+
+    def _tl_timelines(self) -> None:
+        """Ask which stamped Timeline, one button each, for every new `/tl`."""
+        with self.registry._transaction() as db:
+            reads = db.execute("SELECT id, chat_id, topic_id, options FROM list_tl_reads WHERE state = 'pick-timeline' AND notify_ref IS NULL").fetchall()
+        for read, chat, topic, options in reads:
+            buttons = [[{'text': option['label'][:60], 'payload': f'list-tl:{read}:{n}'}] for n, option in enumerate(json.loads(options))]
+            try:
+                ref = self.gateway.notify(chat, 'Which Timeline?', buttons, f'list:tl:{read}', topic)
+            except GatewayRejected:
+                continue
+            with self.registry._transaction() as db:
+                db.execute('UPDATE list_tl_reads SET notify_ref = ? WHERE id = ?', (ref, read))
+                LinkedChats._track(db, ref, chat, topic)
+
+    def _tl_colors(self) -> None:
+        """When the Resolve worker has read the markers of the picked Timeline, ask which color to import ("Cyan 22"). A read that
+        failed, or a Timeline with no markers, is told in the chat and ends there."""
+        with self.registry._transaction() as db:
+            reads = db.execute("SELECT id, chat_id, topic_id, label, job_id, notify_ref FROM list_tl_reads WHERE state = 'reading'").fetchall()
+        jobs = InternalJobQueue(self.registry)
+        for read, chat, topic, label, job_id, picked_ref in reads:
+            job = jobs.get(job_id, queue=RESOLVE_QUEUE)
+            if job is None or job.state not in ('done', 'dead'):
+                continue
+            outcome: dict[str, Any] = cast(Any, job.result)['value'] if isinstance(job.result, dict) and isinstance(job.result.get('value'), dict) else {}
+            markers: list[dict[str, Any]] = outcome['result']['markers'] if job.state == 'done' and isinstance(outcome.get('result'), dict) else []
+            name = escape(str(label), quote=False)
+            if not markers:
+                reason = 'It has no markers.' if job.state == 'done' else escape(str(outcome.get('reason') or 'Resolve did not answer.'), quote=False)
+                text, buttons, state, colors = f'Nothing to import from {name}. {reason}', [], 'failed', []
+            else:
+                colors = color_counts(m['color'] for m in markers)
+                text = f"{name}: {' · '.join(f'{escape(color, quote=False)} {count}' for color, count in colors)}\nImport which color?"
+                buttons = [[{'text': f'{color} {count}', 'payload': f'list-tc:{read}:{n}'}] for n, (color, count) in enumerate(colors)]
+                state = 'pick-color'
+            try:
+                ref = self.gateway.notify(chat, text, buttons, f'list:tc:{read}', topic)
+                self.gateway.edit(picked_ref, f'Timeline: {name}', [], f'list:tl-picked:{read}')
+            except GatewayRejected:
+                continue
+            with self.registry._transaction() as db:
+                db.execute('UPDATE list_tl_reads SET state = ?, markers = ?, colors = ?, color_ref = ? WHERE id = ?',
+                           (state, json.dumps(markers), json.dumps(colors), ref, read))
+                LinkedChats._track(db, ref, chat, topic)
+
+    def _tl_done(self) -> None:
+        """Replace the color buttons of an imported read with what was imported."""
+        with self.registry._transaction() as db:
+            reads = db.execute("SELECT id, color_ref, summary FROM list_tl_reads WHERE state = 'imported'").fetchall()
+        for read, ref, summary in reads:
+            try:
+                self.gateway.edit(ref, escape(str(summary), quote=False), [], f'list:tl-done:{read}')
+            except GatewayRejected:
+                continue
+            with self.registry._transaction() as db:
+                db.execute("UPDATE list_tl_reads SET state = 'closed' WHERE id = ?", (read,))

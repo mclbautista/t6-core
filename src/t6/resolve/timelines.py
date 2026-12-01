@@ -5,7 +5,8 @@ Resolve running or the bay scanner, so the reader is a seam. `ScriptingTimelines
 the Resolve scripting API. Its one write is the stamp marker (ADR 0002, rule 10 exception): add it, update
 its custom data for a re-stamp, read it back. It never deletes a marker and saves only a project it changed. It
 closes every project it loads (Resolve locks a loaded project until it is closed) and makes the database that
-was current before current again.
+was current before current again. `markers` is the one other thing it does with a marker: it reads them (#751) and
+writes nothing, not even a save.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Protocol
+
+from t6.resolve.markers import MarkerFailure, ResolveMarker, TimelineMarkers, frame_timecode
 
 FIRST_FRAME = 0  # marker frame ids count from the timeline's start
 
@@ -63,6 +66,19 @@ class ScriptingTimelines:
             if isinstance(loaded, StampFailure):
                 return loaded
             return tuple(_timeline(t) for t in _scripted(loaded[1]))
+
+    def markers(self, resolve_project: str, stamp: str) -> TimelineMarkers | MarkerFailure:
+        """The markers of the timeline carrying `stamp`, in frame order, without the stamp marker. Reads only: nothing is
+        added, changed, deleted or saved."""
+        with self._opened(resolve_project) as loaded:
+            if isinstance(loaded, StampFailure):
+                return MarkerFailure(loaded.reason)
+            found = [t for t in _scripted(loaded[1]) if t.GetMarkerCustomData(FIRST_FRAME) == stamp]
+            if not found:
+                return MarkerFailure("No timeline of the Resolve project carries that stamp")
+            if len(found) > 1:
+                return MarkerFailure("More than one timeline carries that stamp (a duplicate)")
+            return _markers(found[0], stamp)
 
     def stamp(self, resolve_project: str, timeline: str, stamp: str, *, replaces: str | None = None,
               canonical: str | None = None) -> ResolveTimeline | StampFailure:
@@ -159,3 +175,18 @@ def _scripted(project: Any) -> list[Any]:
 
 def _timeline(scripted: Any) -> ResolveTimeline:
     return ResolveTimeline(uuid=scripted.GetUniqueId(), name=scripted.GetName(), stamp=scripted.GetMarkerCustomData(FIRST_FRAME) or None)
+
+
+def _markers(scripted: Any, stamp: str) -> TimelineMarkers:
+    start = str(scripted.GetStartTimecode() or "")
+    try:
+        fps = float(scripted.GetSetting("timelineFrameRate") or 0)
+    except (TypeError, ValueError):
+        fps = 0.0
+    drop = str(scripted.GetSetting("timelineDropFrameTimecode") or "") == "1"
+    found = scripted.GetMarkers() or {}
+    return TimelineMarkers(uuid=scripted.GetUniqueId(), name=scripted.GetName(), stamp=stamp, markers=tuple(
+        ResolveMarker(frame=int(frame), color=str(data.get("color") or ""), name=str(data.get("name") or ""), note=str(data.get("note") or ""),
+                      duration=int(data.get("duration") or 1), timecode=frame_timecode(start, int(frame), fps, drop) or "")
+        for frame, data in sorted(found.items(), key=lambda item: int(item[0]))
+        if not (int(frame) == FIRST_FRAME and data.get("customData") == stamp)))  # the stamp marker is T6's, not a note of the editor

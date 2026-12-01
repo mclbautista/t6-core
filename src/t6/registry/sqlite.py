@@ -507,6 +507,19 @@ _MIGRATIONS = (
         key TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES packages(id), telegram_id INTEGER NOT NULL, chat_id INTEGER NOT NULL,
         topic_id INTEGER, state TEXT NOT NULL DEFAULT 'queued', document_ref INTEGER, hint_ref INTEGER
     )"""),
+    # `/tl` (#751, spec #739): the marker an item came from, and one row per `/tl` conversation (pick a timeline, read it, pick a color).
+    (74, False, """ALTER TABLE list_items ADD COLUMN source_timeline TEXT;
+    ALTER TABLE list_items ADD COLUMN marker_frame INTEGER;
+    ALTER TABLE list_items ADD COLUMN marker_color TEXT;
+    ALTER TABLE list_items ADD COLUMN marker_name TEXT;
+    ALTER TABLE list_items ADD COLUMN marker_note TEXT;
+    ALTER TABLE list_items ADD COLUMN marker_duration INTEGER;
+    CREATE INDEX list_items_by_timeline ON list_items (list_id, source_timeline);
+    CREATE TABLE list_tl_reads (
+        id TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES packages(id), actor TEXT NOT NULL, chat_id INTEGER NOT NULL, topic_id INTEGER,
+        state TEXT NOT NULL, options TEXT NOT NULL, timeline TEXT, label TEXT, job_id INTEGER, markers TEXT, colors TEXT, summary TEXT,
+        notify_ref INTEGER, color_ref INTEGER
+    )"""),
 )
 
 

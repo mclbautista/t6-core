@@ -1,6 +1,8 @@
 import unittest
+from dataclasses import replace
 
-from t6.domain.list_rules import ListItemView, ListView, ParsedItem, is_done, parse_items, parse_make, parse_numbers, progress, render_copy, split_code, visible_length
+from t6.domain.list_rules import ListItemView, ListView, MarkerOrigin, ParsedItem, color_counts, is_done, marker_item, parse_items, parse_make, parse_numbers, progress, render_copy, split_code, visible_length
+from t6.resolve.markers import frame_timecode
 
 
 class ListRulesTests(unittest.TestCase):
@@ -62,6 +64,22 @@ class ListRulesTests(unittest.TestCase):
         view = ListView('TLR', 'n' * 5000, items)
         self.assertLessEqual(visible_length(render_copy(view, 99_999)), 4096)
         self.assertLessEqual(visible_length(render_copy(view, 1)), 4096)
+    def test_a_marker_is_named_by_its_name_or_its_note_with_the_timecode(self) -> None:
+        origin = MarkerOrigin('t6t_x', 48, 'Cyan', ' Fix   flicker ', 'long note', 1, '01:00:02:00')
+        self.assertEqual(marker_item(origin).text, '01:00:02:00 · Fix flicker')
+        self.assertEqual(marker_item(replace(origin, name='')).text, '01:00:02:00 · long note')
+        self.assertEqual(marker_item(replace(origin, name='', note='', timecode=None)).text, 'Marker')
+        self.assertEqual(marker_item(origin).origin, origin)
+        self.assertEqual(color_counts(['Red', 'Cyan', 'Cyan', 'Blue', 'Red', 'Cyan']), [('Cyan', 3), ('Red', 2), ('Blue', 1)])
+
+    def test_timecode_of_a_marker_frame(self) -> None:
+        self.assertEqual(frame_timecode('01:00:00:00', 36, 24), '01:00:01:12')
+        self.assertEqual(frame_timecode('00:59:59:23', 1, 24), '01:00:00:00')
+        self.assertEqual(frame_timecode('01:00:00:00', 100, 25), '01:00:04:00')
+        self.assertEqual(frame_timecode('01:00:00;00', 1800, 29.97, True), '01:01:00;02')
+        self.assertEqual(frame_timecode('01:00:00;00', 17982, 29.97, True), '01:10:00;00')
+        self.assertEqual(frame_timecode('01:00:00:00', 1800, 29.97), '01:01:00:00')  # non-drop timeline
+        self.assertIsNone(frame_timecode('', 1, 24))
 
 
 if __name__ == '__main__':
