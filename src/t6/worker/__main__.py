@@ -102,6 +102,18 @@ def _whole_number(environ: Mapping[str, str], name: str, *, required: bool) -> i
         raise ConfigError(f"{name} must be a Telegram ID (a whole number)") from None
 
 
+def list_limit(environ: Mapping[str, str]) -> int:
+    """`T6_LIST_LIMIT`: visible characters a list copy shows before it folds (default 1,000, spec #739)."""
+    from t6.domain.list_rules import DEFAULT_LIMIT
+
+    raw = (environ.get("T6_LIST_LIMIT") or "").strip()
+    if not raw:
+        return DEFAULT_LIMIT
+    if not raw.isdecimal() or int(raw) < 1:
+        raise ConfigError(f"T6_LIST_LIMIT must be a positive whole number, got {raw!r}")
+    return int(raw)
+
+
 def registry_transport(environ: Mapping[str, str], queue_transport: Transport) -> Transport:
     """Where the main worker sends registry and operator calls: the t6 API at `T6_API_URL`.
 
@@ -1097,6 +1109,7 @@ def main(
             list_copies = ListCopies(
                 SqliteProjectRegistry(environ["T6_DATABASE"]),
                 GatewayClient(HttpTransport(environ["T6_GATEWAY_URL"]), environ["T6_GATEWAY_SECRET"]),
+                list_limit(environ),
             )
 
             def linked_tick() -> None:

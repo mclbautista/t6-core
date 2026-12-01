@@ -1,6 +1,6 @@
 import unittest
 
-from t6.domain.list_rules import ListItemView, ListView, ParsedItem, is_done, parse_items, parse_make, parse_numbers, progress, render_copy, split_code
+from t6.domain.list_rules import ListItemView, ListView, ParsedItem, is_done, parse_items, parse_make, parse_numbers, progress, render_copy, split_code, visible_length
 
 
 class ListRulesTests(unittest.TestCase):
@@ -39,6 +39,29 @@ class ListRulesTests(unittest.TestCase):
         self.assertTrue(is_done(done))
         self.assertIn('✅ Done', render_copy(done))
         self.assertFalse(is_done(ListView('TLR', 'x', ())))
+
+    def test_a_long_list_folds_done_items_then_cuts_open_items(self) -> None:
+        items = tuple(ListItemView(n, f'item {n}', n <= 18) for n in range(1, 41))
+        view = ListView('TLR', 'x', items)
+        self.assertEqual(render_copy(view, 10_000), render_copy(view))
+        folded = render_copy(view, 480)
+        self.assertIn('18 done, see /history\n19. ☐ item 19', folded)
+        self.assertNotIn('1. ☑', folded)
+        self.assertIn('· 18/40', folded)
+        cut = render_copy(view, 350)
+        self.assertLessEqual(visible_length(cut), 350)
+        self.assertRegex(cut, r'\+\d+ more\n')
+        self.assertIn('18 done, see /history', cut)
+        self.assertNotIn('item 40', cut)
+
+    def test_links_and_entities_are_counted_as_visible_text(self) -> None:
+        self.assertEqual(visible_length('<a href="https://example.com/very/long">ab</a> &amp; <b>c</b>'), 6)
+
+    def test_nothing_passes_telegram_limit(self) -> None:
+        items = tuple(ListItemView(n, 'x' * 90, False) for n in range(1, 200))
+        view = ListView('TLR', 'n' * 5000, items)
+        self.assertLessEqual(visible_length(render_copy(view, 99_999)), 4096)
+        self.assertLessEqual(visible_length(render_copy(view, 1)), 4096)
 
 
 if __name__ == '__main__':

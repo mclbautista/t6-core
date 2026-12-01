@@ -16,6 +16,8 @@ from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
 from t6.verbs import VERBS, Ambiguous, Done, Refused, invoke
 from t6.worker.gateway import GatewayClient
+from t6.domain.list_rules import visible_length
+from t6.worker.__main__ import ConfigError, list_limit
 from t6.worker.lists import ListCopies
 
 MAKER, OTHER, STRANGER = 't6n_' + '1' * 32, 't6n_' + '2' * 32, 9
@@ -240,6 +242,34 @@ class ListTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT COUNT(*) FROM linked_chat_messages').fetchone()[0], 0)
         self.assertIn('shot a', dump)  # the item is the command's input, kept in the list's own table
         self.assertNotIn('/list', dump)  # the message around it is not
+
+    def test_a_long_list_folds_in_the_posted_and_the_edited_copy(self) -> None:
+        body = 'TLR VFX shots\n' + '\n'.join(f'[x] done shot number {n:02d} with a long note' for n in range(1, 31)) + '\n' + '\n'.join(f'open shot {n:02d} needs a long note too' for n in range(1, 31))
+        self.assertGreater(len(body), 2000)
+        copy = self.make(body)
+        post = self.text()
+        self.assertIn('30 done, see /history', post)
+        self.assertNotIn('done shot number', post)
+        self.assertIn('· 30/60', post)
+        self.assertRegex(post, r'\+\d+ more')
+        self.assertLessEqual(visible_length(post), 1000)
+        self.assertEqual(self.command(7, 'done', '31', reply_to=copy).body['outcome'], 'accepted')
+        self.worker.tick()
+        edit = self.text()
+        self.assertIn('· 31/60', edit)
+        self.assertNotIn('31. ', edit)
+        self.assertLessEqual(visible_length(edit), 1000)
+
+    def test_the_limit_is_a_setting_and_telegram_caps_it(self) -> None:
+        self.worker.limit = 99_999
+        self.make('TLR big\n' + '\n'.join(f'shot {n:03d} ' + 'x' * 80 for n in range(1, 120)))
+        self.assertLessEqual(visible_length(self.text()), 4096)
+        self.assertIn('+', self.text())
+        self.assertEqual(list_limit({}), 1000)
+        self.assertEqual(list_limit({'T6_LIST_LIMIT': '2500'}), 2500)
+        for bad in ('0', 'abc', '-3'):
+            with self.assertRaises(ConfigError):
+                list_limit({'T6_LIST_LIMIT': bad})
 
 
 if __name__ == '__main__':

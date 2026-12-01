@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 
-from t6.domain.list_rules import render_copy
+from t6.domain.list_rules import DEFAULT_LIMIT, render_copy
 from t6.lists import Lists
 from t6.registry.sqlite import SqliteProjectRegistry
 from t6.worker.gateway import GatewayClient, GatewayRejected
@@ -19,8 +19,8 @@ from t6.worker.linked_chats import LinkedChats
 
 
 class ListCopies:
-    def __init__(self, registry: SqliteProjectRegistry, gateway: GatewayClient) -> None:
-        self.registry, self.gateway = registry, gateway
+    def __init__(self, registry: SqliteProjectRegistry, gateway: GatewayClient, limit: int = DEFAULT_LIMIT) -> None:
+        self.registry, self.gateway, self.limit = registry, gateway, limit
         self.lists = Lists(registry)
 
     def tick(self) -> None:
@@ -49,7 +49,7 @@ class ListCopies:
             if view is None:
                 continue
             try:
-                ref = self.gateway.notify(chat, render_copy(view[0]), [], f'list:post:{copy}', topic)
+                ref = self.gateway.notify(chat, render_copy(view[0], self.limit), [], f'list:post:{copy}', topic)
             except GatewayRejected:
                 continue
             with self.registry._transaction() as db:
@@ -79,7 +79,7 @@ class ListCopies:
             if view is None:
                 continue
             try:
-                self.gateway.edit(ref, render_copy(view[0]), [], f'list:edit:{copy}:{view[1]}')
+                self.gateway.edit(ref, render_copy(view[0], self.limit), [], f'list:edit:{copy}:{view[1]}')
             except GatewayRejected:
                 continue
             with self.registry._transaction() as db:

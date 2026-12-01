@@ -10,12 +10,14 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from html import escape
+from html import escape, unescape
 
 __all__ = [
+    "DEFAULT_LIMIT",
     "FOOTER",
     "ListItemView",
     "ListView",
+    "TELEGRAM_LIMIT",
     "ParsedItem",
     "ParsedMake",
     "is_done",
@@ -25,10 +27,20 @@ __all__ = [
     "progress",
     "render_copy",
     "split_code",
+    "visible_length",
 ]
 
 FOOTER = "Reply to this list: /add text · /done 3 5 · /undo 3 · /drop 4 · /sync · /history"
 """The command line under every open copy (spec #739, story 16)."""
+
+DEFAULT_LIMIT = 1_000
+"""Visible characters a copy may show before it folds (spec #739). A setting (`T6_LIST_LIMIT`) may change it."""
+
+TELEGRAM_LIMIT = 4_096
+"""The most visible characters Telegram accepts in one message. No limit setting goes past it."""
+
+MAX_NAME = 200
+"""The most characters of the list name a header shows, so a long name cannot push a copy past Telegram's limit."""
 
 MAX_NUMBER = 10_000
 """The highest item number a command may name, so `/done 1-99999999` cannot build a huge range."""
@@ -133,12 +145,50 @@ def is_done(view: ListView) -> bool:
     return total > 0 and ticked == total
 
 
-def render_copy(view: ListView) -> str:
-    """The HTML text of one copy of an open list: header, numbered items, footer."""
+_TAG = re.compile(r"<[^>]*>")
+
+
+def visible_length(html: str) -> int:
+    """The characters Telegram counts in `html`: tags and link URLs do not count, an entity (`&amp;`) counts as one."""
+    return len(unescape(_TAG.sub("", html)))
+
+
+def render_copy(view: ListView, limit: int = DEFAULT_LIMIT) -> str:
+    """The HTML text of one copy of an open list: header, numbered items, footer.
+
+    A copy whose visible text passes `limit` (never more than Telegram's 4,096) folds its ticked items into one line
+    ("18 done, see /history"). When the open items alone still pass it, the copy shows the first open items that fit and
+    "+N more" for the rest.
+    """
+    limit = max(1, min(limit, TELEGRAM_LIMIT))
     ticked, total = progress(view)
-    title = escape(f"{view.code} · {view.name}", quote=False)
+    name = view.name if len(view.name) <= MAX_NAME else view.name[: MAX_NAME - 1] + "…"
+    title = escape(f"{view.code} · {name}", quote=False)
     header = f"<b>{title}</b> · {ticked}/{total}" + (" · ✅ Done" if is_done(view) else "")
-    lines = [header, ""]
-    lines += [f"{item.number}. {'☑' if item.ticked else '☐'} {escape(item.text, quote=False)}" for item in view.items if not item.dropped]
-    lines += ["", f"<i>{escape(FOOTER, quote=False)}</i>"]
-    return "\n".join(lines)
+    footer = f"<i>{escape(FOOTER, quote=False)}</i>"
+    live = [item for item in view.items if not item.dropped]
+
+    def line(item: ListItemView) -> str:
+        return f"{item.number}. {'☑' if item.ticked else '☐'} {escape(item.text, quote=False)}"
+
+    def build(body: list[str]) -> str:
+        return "\n".join([header, "", *body, "", footer])
+
+    full = build([line(item) for item in live])
+    if visible_length(full) <= limit:
+        return full
+    done = [item for item in live if item.ticked]
+    open_items = [item for item in live if not item.ticked]
+    fold = [f"{len(done)} done, see /history"] if done else []
+    folded = build(fold + [line(item) for item in open_items])
+    if visible_length(folded) <= limit:
+        return folded
+    shown: list[str] = []
+    for item in open_items:
+        rest = len(open_items) - len(shown) - 1
+        trial = fold + shown + [line(item)] + ([f"+{rest} more"] if rest else [])
+        if visible_length(build(trial)) > limit:
+            break
+        shown.append(line(item))
+    hidden = len(open_items) - len(shown)
+    return build(fold + shown + ([f"+{hidden} more"] if hidden else []))
