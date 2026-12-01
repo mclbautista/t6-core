@@ -1104,6 +1104,7 @@ def main(
                                                roles=crm_role_holders, project_name=crm_project_name)
                     crm_reminder.schedule()
                     queue_handlers = {**queue_handlers, CRM_REMINDER: crm_reminder.handle}
+            from t6.worker.list_history import ListHistoryDMs
             from t6.worker.lists import ListCopies
 
             list_copies = ListCopies(
@@ -1112,10 +1113,13 @@ def main(
                 list_limit(environ),
             )
 
+            list_history = ListHistoryDMs(list_copies.registry, list_copies.gateway)
+
             def linked_tick() -> None:
                 try:
                     linked.tick()
                     list_copies.tick()
+                    list_history.tick()
                 except (OSError, URLError, GatewayRejected):
                     pass  # Retry on the next worker poll.
             tick = linked_tick

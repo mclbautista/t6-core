@@ -1,8 +1,9 @@
-"""Client for the Sixto gateway's `/notify`, `/edit`, `/react` and `GET /notify/{ref}`, over a `Transport`."""
+"""Client for the Sixto gateway's `/notify`, `/edit`, `/react`, `/send-document` and `GET /notify/{ref}`, over a `Transport`."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import hashlib
 import json
 from typing import Any
 
@@ -22,10 +23,11 @@ class GatewayClient:
         self._transport = transport
         self._headers = {"Authorization": f"Bearer {secret}", "Content-Type": "application/json"}
 
-    def _call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        status, answer = self._transport.send(
-            method, path, self._headers, json.dumps(body).encode() if body is not None else b""
-        )
+    def _call(self, method: str, path: str, body: Mapping[str, Any] | None = None, *, upload: tuple[bytes, str] | None = None) -> dict[str, Any]:
+        if upload is not None:
+            status, answer = self._transport.send(method, path, {**self._headers, "Content-Type": upload[1]}, upload[0])
+        else:
+            status, answer = self._transport.send(method, path, self._headers, json.dumps(body).encode() if body is not None else b"")
         if status not in {200, 202}:
             raise GatewayRejected(status, str(answer.get("detail", answer)))
         return answer
@@ -79,6 +81,19 @@ class GatewayClient:
         if topic is not None:
             body['topic'] = topic
         return int(self._call('POST', '/forward', body)['message_ref'])
+
+    def send_document(self, chat: int, filename: str, content: bytes, caption: str, key: str) -> int:
+        """Queue one small file for a DM or chat, with a caption. `POST /send-document` of the gateway (t6-sixto-gateway #152).
+
+        The gateway answers 202 at once; whether Telegram took it shows later in `state` and `status`. A person who never
+        started Sixto makes the send fail there with `BlockedByUserError` in the error text, not here.
+        """
+        boundary = 't6-' + hashlib.sha256(key.encode()).hexdigest()[:24]
+        payload = json.dumps({'to': chat, 'caption': caption, 'format': 'html', 'idempotency_key': key})
+        head = f'--{boundary}\r\nContent-Disposition: form-data; name="payload"\r\nContent-Type: application/json\r\n\r\n{payload}\r\n'
+        file_head = f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{filename}"\r\nContent-Type: text/csv\r\n\r\n'
+        body = head.encode() + file_head.encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+        return int(self._call('POST', '/send-document', upload=(body, f'multipart/form-data; boundary={boundary}'))['message_ref'])
 
     def react(self, chat: int, message_id: int, emoji: str, key: str) -> int:
         """Put one emoji reaction on a message (Telegram's id), for example 👍 on a command. `POST /react` of the gateway."""
