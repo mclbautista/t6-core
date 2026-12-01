@@ -1,4 +1,4 @@
-"""The chat side of ad-hoc lists (spec #739): `/list`, `/add`, `/done` and `/undo` pushed by the gateway become `list` verb calls.
+"""The chat side of ad-hoc lists (spec #739): `/list`, `/add`, `/done`, `/undo` and `/history` pushed by the gateway become `list` verb calls.
 
 The gateway pushes each list command from a linked chat to `/tap` as a `command` item with the sender, chat, topic, the
 command message id and the id of the message it replies to; it does not gate them by its allow-list. t6 decides here, by
@@ -14,6 +14,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
 from t6.domain.list_rules import parse_numbers
+from t6.list_history import ListHistory
 from t6.lists import Lists
 from t6.server.app import Response
 
@@ -31,6 +32,7 @@ _USAGE = {
     'add': 'Usage: reply /add to a list, with one item per line',
     'done': 'Usage: reply /done 3 5 or /done 3-7 to a list',
     'undo': 'Usage: reply /undo 3 to a list',
+    'history': 'Usage: reply /history to a list',
 }
 
 
@@ -72,6 +74,10 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
     list_id = Lists(registry).find_by_copy(chat, reply_to) if type(reply_to) is int else None
     if list_id is None:
         return refuse('Reply to a list with /add, /done or /undo.')
+    if command == 'history':
+        ListHistory(registry).request(list_id=list_id, telegram_id=sender, chat=chat, topic=topic if type(topic) is int else None,
+                                      message=message if type(message) is int else None, key=key)
+        return Response(200, {'outcome': 'accepted'})
     if command == 'add':
         if not text.strip():
             return refuse(_USAGE['add'])

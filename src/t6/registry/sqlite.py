@@ -492,6 +492,10 @@ _MIGRATIONS = (
         id TEXT PRIMARY KEY, actor TEXT NOT NULL, chat_id INTEGER NOT NULL, topic_id INTEGER, request TEXT NOT NULL,
         options TEXT NOT NULL, state TEXT NOT NULL, notify_ref INTEGER
     )"""),
+    (69, False, """CREATE TABLE list_history_sends (
+        key TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES packages(id), telegram_id INTEGER NOT NULL, chat_id INTEGER NOT NULL,
+        topic_id INTEGER, state TEXT NOT NULL DEFAULT 'queued', document_ref INTEGER, hint_ref INTEGER
+    )"""),
 )
 
 
