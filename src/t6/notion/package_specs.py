@@ -30,6 +30,18 @@ class PackageSpec:
     items: tuple[ChecklistItem, ...]
 
 
+ITEM_KINDS = ("mise", "pipeline", "handoff")
+
+
+def _item(line: str, blocking: bool) -> ChecklistItem:
+    """One item line. A leading `mise:`, `pipeline:` or `handoff:` sets its kind (ADR 0011); a line with none is `handoff`."""
+    text = line.strip()
+    kind, colon, rest = text.partition(":")
+    if colon and kind.strip().lower() in ITEM_KINDS and rest.strip():
+        return ChecklistItem(rest.strip(), blocking, kind.strip().lower())
+    return ChecklistItem(text, blocking)
+
+
 class PackageSpecReader:
     """Read specs for an exact package kind and optional client spec."""
 
@@ -58,7 +70,7 @@ class PackageSpecReader:
             if not row.version or not row.version.strip():
                 raise ValueError(f"Package Spec {page['id']} has no version")
             items = tuple(
-                ChecklistItem(line.strip(), blocking)
+                _item(line, blocking)
                 for text, blocking in ((row.advisory_items, False), (row.blocking_items, True))
                 for line in (text or "").splitlines()
                 if line.strip()

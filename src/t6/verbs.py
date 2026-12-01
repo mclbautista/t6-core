@@ -3655,7 +3655,7 @@ def abang_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
         idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 
 
-VERBS = (
+VERBS: tuple[Verb, ...] = (
     Verb('transcript', 'create', 'Create a Transcript', (), TranscriptCreateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm a transcription job.', api_read),
     Verb('transcript', 'speakers', 'Name Transcript speakers', (), TranscriptSpeakersInput, TranscriptCreateOutput, 'staff', 'Preview and confirm speaker names.', api_read),
     Verb('transcript', 'translate', 'Translate a Transcript', (), TranscriptTranslateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm translation.', api_read),
@@ -3840,6 +3840,11 @@ VERBS = (
     Verb("departments", "", "Print the studio Departments, read live, in display order, with option IDs", (),
          DepartmentsInput, DepartmentsOutput, "reader", "Notion Department options are the truth; use studio display order.", departments, read_only=True),
 )
+
+# The `vfxprep` group lives in t6.vfxprep_verbs (spec #771); its models and handlers do not import this module at load time.
+from t6 import vfxprep_verbs  # noqa: E402
+
+VERBS = (*VERBS, *vfxprep_verbs.entries(Verb))
 
 
 def invoke(entry: Verb, inputs: BaseModel, *, actor: str, people: People,
