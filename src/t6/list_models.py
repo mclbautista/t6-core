@@ -8,7 +8,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 __all__ = [
-    "ListAddInput", "ListCloseInput", "ListCopyInput", "ListMakeInput", "ListOutput", "ListOwnerInput", "ListTickInput",
+    "ListAddInput", "ListCloseInput", "ListCopyInput", "ListMakeInput", "ListOutput", "ListOwnerInput", "ListTickInput", "ListUpInput",
 ]
 
 
@@ -64,9 +64,22 @@ class ListCopyInput(BaseModel):
     idempotency_key: str | None = None
 
 
+class ListUpInput(BaseModel):
+    list_id: str
+    chat: int
+    """The chat that gets the fresh copy."""
+    topic: int | None = None
+    message: int | None = None
+    idempotency_key: str | None = None
+
+
 class ListOutput(BaseModel):
     list_id: str
     revision: int
     changed: list[int]
     deliverable_id: str | None = None
     code: str | None = None
+    copy_id: int | None = None
+    """`list up`: the new copy's row id."""
+    moved: list[int] = []
+    """`list up`: the copies in that chat and topic that now say "Moved ↓"."""

@@ -59,6 +59,38 @@ class Lists:
     def copy(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
         return self._run('copy', values, actor, idempotency_key, lambda db, now, key: self._copy(db, now, actor, values, key))
 
+    def wake(self, list_id: str, chat: int, topic: int | None, actor: str, *, idempotency_key: str | None = None, message: int | None = None) -> Outcome:
+        """Bring an open list back to the bottom of `chat` (and `topic`): the `/up` command and, later, a tap on a `/lists` line.
+
+        Posts a new copy there (the worker pins it, and it becomes the copy that chat's edits go to) and marks the live
+        copy there as `moved`: the worker unpins it and edits it to "Moved ↓" with a link to the new one. Copies in other
+        chats and topics stay as they are. `chat` must be linked to the list's Project. Pass `message` (the command
+        message) to get the 👍; leave it out when there is none. Without a key every call wakes the list again.
+        """
+        values: dict[str, Any] = {'list_id': list_id, 'chat': chat, 'topic': topic, 'message': message}
+        return self._run('up', values, actor, idempotency_key, lambda db, now, key: self._wake(db, now, actor, values, key))
+
+    def _wake(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
+        found = self._open_list(db, values['list_id'])
+        if isinstance(found, Refused):
+            return found
+        list_id, chat, topic = values['list_id'], values['chat'], values['topic']
+        linked = db.execute(
+            "SELECT 1 FROM chat_links k JOIN deliverables d ON d.project_id = k.project_id WHERE d.id = ? AND k.state = 'active' AND k.chat_id = ? AND (k.topic_id IS NULL OR k.topic_id = ?)",
+            (found[0], chat, topic)).fetchone()
+        if linked is None:
+            return Refused(rule='chat', reason="This chat isn't linked to the list's Project")
+        old = [row[0] for row in db.execute("SELECT id FROM list_copies WHERE list_id = ? AND chat_id = ? AND topic_id IS ? AND state = 'live' ORDER BY id", (list_id, chat, topic))]
+        new = int(db.execute('INSERT INTO list_copies (list_id, chat_id, topic_id) VALUES (?, ?, ?)', (list_id, chat, topic)).lastrowid)
+        for copy in old:
+            # A copy that was never posted has nothing to edit, so it is done at once.
+            db.execute("UPDATE list_copies SET state = 'moved', moved_to = ?, moved_done = (notify_ref IS NULL) WHERE id = ?", (new, copy))
+            db.execute("UPDATE list_copies SET moved_to = ? WHERE moved_to = ? AND state = 'moved'", (new, copy))
+        self._history(db, list_id, 'up', actor, now)
+        self._ack(db, key, values)
+        revision = int(db.execute('SELECT revision FROM packages WHERE id = ?', (list_id,)).fetchone()[0])
+        return {'list_id': list_id, 'revision': revision, 'changed': [], 'deliverable_id': found[0], 'copy_id': new, 'moved': old}
+
     def _run(self, verb: str, values: dict[str, Any], actor: str, idempotency_key: str | None, apply: _Apply) -> Outcome:
         if idempotency_key is not None and not idempotency_key.strip():
             return Refused(rule='idempotency_key', reason='A nonblank idempotency key is required')
@@ -310,10 +342,11 @@ class Lists:
                       for number, text, ticked_at, dropped_at in db.execute('SELECT number, text, ticked_at, dropped_at FROM list_items WHERE list_id = ? ORDER BY number', (list_id,)))
         return ListView(row[1], row[0], items, closed=row[2] == 'closed'), int(row[3])
 
-    def find_by_copy(self, chat: int, message_id: int) -> str | None:
-        """The list a Telegram message in `chat` is a copy of, or None."""
+    def find_by_copy(self, chat: int, message_id: int, *, moved: bool = False) -> str | None:
+        """The list a Telegram message in `chat` is a copy of, or None. `moved=True` also finds a copy that now says "Moved ↓" (for `/up`)."""
+        states = ('live', 'moved') if moved else ('live',)
         with self.registry._transaction() as db:
-            row = db.execute("SELECT list_id FROM list_copies WHERE chat_id = ? AND message_id = ? AND state = 'live' ORDER BY id DESC", (chat, message_id)).fetchone()
+            row = db.execute(f"SELECT list_id FROM list_copies WHERE chat_id = ? AND message_id = ? AND state IN ({','.join('?' * len(states))}) ORDER BY id DESC", (chat, message_id, *states)).fetchone()
         return str(row[0]) if row else None
 
     def history(self, list_id: str) -> list[dict[str, Any]]:

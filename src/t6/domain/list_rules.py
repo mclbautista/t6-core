@@ -157,6 +157,13 @@ def visible_length(html: str) -> int:
     return len(unescape(_TAG.sub("", html)))
 
 
+def render_moved(view: ListView, url: str | None) -> str:
+    """The text of a copy that has moved: the title, then "Moved ↓" as a link to the new copy (plain text when there is no link)."""
+    name = view.name if len(view.name) <= MAX_NAME else view.name[: MAX_NAME - 1] + "…"
+    title = escape(f"{view.code} · {name}", quote=False)
+    return f"<b>{title}</b>\n" + (f'<a href="{escape(url)}">Moved ↓</a>' if url else "Moved ↓")
+
+
 def render_copy(view: ListView, limit: int = DEFAULT_LIMIT) -> str:
     """The HTML text of one copy of an open list: header, numbered items, footer.
 

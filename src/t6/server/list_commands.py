@@ -37,6 +37,7 @@ _USAGE = {
     'owner': 'Usage: reply /owner @name to a list',
     'close': 'Usage: reply /close to a list',
     'copy': 'Usage: reply /copy to a closed list',
+    'up': 'Usage: reply /up to a list',
 }
 
 
@@ -75,7 +76,7 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
                                         options=list(cast(list[dict[str, Any]], response.body.get('candidates') or [])), key=key)
             return Response(200, {'outcome': 'accepted'})
         return _answer(response, refuse, command)
-    list_id = Lists(registry).find_by_copy(chat, reply_to) if type(reply_to) is int else None
+    list_id = Lists(registry).find_by_copy(chat, reply_to, moved=command == 'up') if type(reply_to) is int else None
     if list_id is None:
         return refuse('Reply to a list with /add, /done, /undo, /drop, /owner, /close or /copy.')
     if command != 'copy':
@@ -87,6 +88,8 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
         ListHistory(registry).request(list_id=list_id, telegram_id=sender, chat=chat, topic=topic if type(topic) is int else None,
                                       message=message if type(message) is int else None, key=key)
         return Response(200, {'outcome': 'accepted'})
+    if command == 'up':
+        return _answer(api._dispatch(api.routes['/v1/list/up'], {**context, 'list_id': list_id, 'topic': topic if type(topic) is int else None}, person[0]), refuse, command)
     if command == 'add':
         if not text.strip():
             return refuse(_USAGE['add'])

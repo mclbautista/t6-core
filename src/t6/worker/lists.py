@@ -5,15 +5,16 @@ send has a key from the copy, an edit a key from the copy and the revision it sh
 A gateway refusal of one item is left for the next tick and does not stop the others.
 
 A closed list (#744) is edited once to "Closed · see Notion" by `_edit` (its revision went up when it closed) and unpinned by
-`_unpin`; its copies stay `live` so a reply to one still finds the list and is refused. Later tickets add their steps here or
-beside it: "Moved ↓" (#747). Each one reads the same `list_copies` rows, and every text comes from `render_copy`.
+`_unpin`; its copies stay `live` so a reply to one still finds the list and is refused. `/up` (#747) leaves the old copy `moved`;
+`_moved` edits it to "Moved ↓" once the new copy has a Telegram id. Each step reads the same `list_copies` rows, and every text
+comes from `render_copy`.
 """
 from __future__ import annotations
 
 import json
 from html import escape
 
-from t6.domain.list_rules import DEFAULT_LIMIT, FOOTER, render_copy
+from t6.domain.list_rules import DEFAULT_LIMIT, FOOTER, render_copy, render_moved
 from t6.lists import Lists
 from t6.registry.sqlite import SqliteProjectRegistry
 from t6.worker.gateway import GatewayClient, GatewayRejected
@@ -28,13 +29,21 @@ def _final(refused: GatewayRejected) -> bool:
     return 400 <= refused.status < 500 and refused.status != 429
 
 
+def _link(chat: int, topic: int | None, message_id: int) -> str | None:
+    """The t.me link to a message in a supergroup (`-100…` chat id). Other chats have no such link."""
+    text = str(chat)
+    if not text.startswith('-100') or len(text) <= 4:
+        return None
+    return f"https://t.me/c/{text[4:]}/{f'{topic}/' if topic is not None else ''}{message_id}"
+
+
 class ListCopies:
     def __init__(self, registry: SqliteProjectRegistry, gateway: GatewayClient, limit: int = DEFAULT_LIMIT) -> None:
         self.registry, self.gateway, self.limit = registry, gateway, limit
         self.lists = Lists(registry)
 
     def tick(self) -> None:
-        for step in (self._drafts, self._spread, self._unsync, self._post, self._message_ids, self._pin, self._edit, self._unpin, self._acks):
+        for step in (self._drafts, self._spread, self._unsync, self._post, self._message_ids, self._pin, self._edit, self._moved, self._unpin, self._acks):
             step()
 
     def _drafts(self) -> None:
@@ -128,10 +137,10 @@ class ListCopies:
                 db.execute('UPDATE list_copies SET pinned = ? WHERE id = ?', (pinned, copy))
 
     def _unpin(self) -> None:
-        """Unpin a copy that is no longer synced, and every copy of a closed list."""
+        """Unpin a copy that is no longer synced or has moved, and every copy of a closed list."""
         with self.registry._transaction() as db:
             copies = db.execute("SELECT c.id, c.notify_ref FROM list_copies c JOIN packages p ON p.id = c.list_id "
-                                "WHERE c.pinned = 1 AND (c.state = 'unsynced' OR p.state = 'closed') ORDER BY c.id").fetchall()
+                                "WHERE c.pinned = 1 AND (c.state != 'live' OR p.state = 'closed') ORDER BY c.id").fetchall()
         for copy, ref in copies:
             try:
                 self.gateway.unpin(ref, f'list:unpin:{copy}')
@@ -156,6 +165,23 @@ class ListCopies:
                 continue
             with self.registry._transaction() as db:
                 db.execute('UPDATE list_copies SET rendered_revision = ? WHERE id = ?', (view[1], copy))
+
+    def _moved(self) -> None:
+        """Edit each copy that `/up` replaced to "Moved ↓", with a link to the new copy, once the new copy has its Telegram id."""
+        with self.registry._transaction() as db:
+            copies = db.execute("SELECT c.id, c.list_id, c.notify_ref, n.chat_id, n.topic_id, n.message_id FROM list_copies c JOIN list_copies n ON n.id = c.moved_to "
+                                "WHERE c.state = 'moved' AND c.moved_done = 0 AND c.notify_ref IS NOT NULL AND n.message_id IS NOT NULL ORDER BY c.id").fetchall()
+        for copy, list_id, ref, chat, topic, message_id in copies:
+            view = self.lists.view(list_id)
+            if view is None:
+                continue
+            try:
+                self.gateway.edit(ref, render_moved(view[0], _link(chat, topic, message_id)), [], f'list:moved:{copy}')
+            except GatewayRejected as refused:
+                if not _final(refused):
+                    continue
+            with self.registry._transaction() as db:
+                db.execute('UPDATE list_copies SET moved_done = 1 WHERE id = ?', (copy,))
 
     def _acks(self) -> None:
         with self.registry._transaction() as db:

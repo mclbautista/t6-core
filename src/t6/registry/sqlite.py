@@ -496,7 +496,9 @@ _MIGRATIONS = (
     (69, False, """ALTER TABLE list_copies ADD COLUMN state TEXT NOT NULL DEFAULT 'live'"""),
     # A list made by /copy points back to the closed list it came from (t6-core #744).
     (70, False, """ALTER TABLE lists ADD COLUMN copied_from TEXT REFERENCES packages(id)"""),
-    # Versions 71-72 are reserved for tickets in flight; _migrate allows the gap.
+    # `/up` (#747): the old copy in the chat becomes `moved`, `moved_to` is the copy that replaced it, `moved_done` is 1 once it says "Moved ↓".
+    (71, False, """ALTER TABLE list_copies ADD COLUMN moved_to INTEGER; ALTER TABLE list_copies ADD COLUMN moved_done INTEGER NOT NULL DEFAULT 0"""),
+    # Version 72 is reserved for a ticket in flight; _migrate allows the gap.
     (73, False, """CREATE TABLE list_history_sends (
         key TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES packages(id), telegram_id INTEGER NOT NULL, chat_id INTEGER NOT NULL,
         topic_id INTEGER, state TEXT NOT NULL DEFAULT 'queued', document_ref INTEGER, hint_ref INTEGER
