@@ -10,6 +10,8 @@ nothing else from the message is kept. To add a command, add it to `LIST_COMMAND
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
@@ -26,6 +28,9 @@ LIST_COMMANDS = frozenset({'list', 'add', 'done', 'undo', 'drop', 'owner', 'clos
 
 DESTINATION_PREFIX = 'list-dest:'
 """Callback data of a Deliverable button: `list-dest:<draft>:<n>`."""
+
+MENU_PREFIX = 'lists-project:'
+"""Callback data of a Project button on `/lists`: `lists-project:<menu>:<n>`."""
 
 _USAGE = {
     'list': 'Usage: /list CODE name, then one item per line',
@@ -57,6 +62,10 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
     with registry._transaction() as db:
         linked = db.execute("SELECT 1 FROM chat_links WHERE state = 'active' AND chat_id = ? AND (topic_id IS NULL OR topic_id = ?)", (chat, topic)).fetchone()
         person = db.execute('SELECT id FROM persons WHERE telegram_id = ? AND active = 1', (sender,)).fetchone()
+    if command == 'lists':
+        if person is None:
+            return refuse("I don't know you yet. Ask a coordinator to add you before you use lists.")
+        return _lists(api, chat, topic if type(topic) is int else None, text, person[0], sender, key, refuse)
     if not linked:
         return refuse("This chat isn't linked to a Project, so there are no lists here.")
     if person is None:
@@ -111,6 +120,50 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
         return refuse(_USAGE[command])
     verb = {'done': 'tick', 'undo': 'untick', 'drop': 'drop'}[command]
     return _answer(api._dispatch(api.routes[f'/v1/list/{verb}'], {**context, 'list_id': list_id, 'numbers': numbers}, person[0]), refuse, command)
+
+
+def _lists(api: VerbAPI, chat: int, topic: int | None, word: str, person: str, sender: int, key: str, refuse: Callable[[str], Response]) -> Response:
+    """`/lists [word]`: queue the index message; the worker posts it and has it deleted after the delay (`worker/list_index.py`).
+
+    In a linked chat the lists are those of its Projects, and with several Projects the message first asks which. In a DM they
+    are the lists the Person owns or ticked in, and a word that names a Project (`/lists CODE`) gives that Project's lists.
+    """
+    from t6.chat_link import ChatLinks
+
+    word = word.strip()
+    registry = api.people.registry
+    scope, projects, state = 'projects', [], 'show'
+    with registry._transaction() as db:
+        if chat == sender:
+            found = ChatLinks._resolve_project(db, word) if word else None
+            if found:
+                projects, word = [[found[0], found[1] or found[0]]], ''
+            else:
+                scope = 'person'
+        else:
+            projects = [[row[0], row[1] or row[0]] for row in db.execute(
+                "SELECT k.project_id, p.code FROM chat_links k JOIN projects p ON p.id = k.project_id WHERE k.chat_id = ? AND k.state = 'active' AND (k.topic_id IS NULL OR k.topic_id = ?) "
+                "GROUP BY k.project_id ORDER BY MIN(k.rowid)", (chat, topic))]
+            if not projects:
+                return refuse("This chat isn't linked to a Project, so there are no lists here.")
+            state = 'pick' if len(projects) > 1 else 'show'
+        db.execute('INSERT OR IGNORE INTO list_menus (id, actor, chat_id, topic_id, word, scope, projects, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                   ('lm' + hashlib.sha256(key.encode()).hexdigest()[:12], person, chat, topic, word, scope, json.dumps(projects), state))
+    return Response(200, {'outcome': 'accepted'})
+
+
+def handle_menu_tap(api: VerbAPI, data: str, person: str) -> Response:
+    """A Project button on `/lists`: show that Project's lists in the same message. Only the Person who typed `/lists` may tap."""
+    parts = data.split(':')
+    if len(parts) != 3 or not parts[2].isdigit():
+        return Response(200, {'outcome': 'rejected'})
+    with api.people.registry._transaction() as db:
+        row = db.execute("SELECT projects FROM list_menus WHERE id = ? AND actor = ? AND state = 'pick'", (parts[1], person)).fetchone()
+        options = json.loads(row[0]) if row else []
+        if int(parts[2]) >= len(options):
+            return Response(200, {'outcome': 'rejected'})
+        db.execute("UPDATE list_menus SET projects = ?, state = 'show' WHERE id = ?", (json.dumps([options[int(parts[2])]]), parts[1]))
+    return Response(200, {'outcome': 'accepted'})
 
 
 def handle_destination_tap(api: VerbAPI, data: str, person: str, key: object) -> Response:

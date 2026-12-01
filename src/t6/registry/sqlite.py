@@ -498,7 +498,11 @@ _MIGRATIONS = (
     (70, False, """ALTER TABLE lists ADD COLUMN copied_from TEXT REFERENCES packages(id)"""),
     # `/up` (#747): the old copy in the chat becomes `moved`, `moved_to` is the copy that replaced it, `moved_done` is 1 once it says "Moved ↓".
     (71, False, """ALTER TABLE list_copies ADD COLUMN moved_to INTEGER; ALTER TABLE list_copies ADD COLUMN moved_done INTEGER NOT NULL DEFAULT 0"""),
-    # Version 72 is reserved for a ticket in flight; _migrate allows the gap.
+    # `/lists` messages (#748): `pick` waits for a Project button, `show` is ready to post or edit, `done` is posted. `deleting` = 1 once the gateway holds the delete.
+    (72, False, """CREATE TABLE list_menus (
+        id TEXT PRIMARY KEY, actor TEXT NOT NULL, chat_id INTEGER NOT NULL, topic_id INTEGER, word TEXT NOT NULL,
+        scope TEXT NOT NULL, projects TEXT NOT NULL, state TEXT NOT NULL, notify_ref INTEGER, deleting INTEGER NOT NULL DEFAULT 0
+    )"""),
     (73, False, """CREATE TABLE list_history_sends (
         key TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES packages(id), telegram_id INTEGER NOT NULL, chat_id INTEGER NOT NULL,
         topic_id INTEGER, state TEXT NOT NULL DEFAULT 'queued', document_ref INTEGER, hint_ref INTEGER
