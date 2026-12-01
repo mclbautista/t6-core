@@ -21,6 +21,7 @@ from collections.abc import Callable
 from typing import Any
 
 from t6.domain.list_index import ListRow, day_start
+from t6.domain.list_ledger import LedgerItem, LedgerList
 from t6.domain.list_rules import ListItemView, ListView, MarkerOrigin, ParsedItem, marker_item, match_markers, parse_items, parse_make, split_code
 from t6.ids import EntityKind, T6Id
 from t6.registry.sqlite import SqliteProjectRegistry
@@ -315,14 +316,19 @@ class Lists:
         self._ack(db, key, values)
         return {'list_id': list_id, 'revision': revision, 'changed': [], 'deliverable_id': found[0]}
 
-    @staticmethod
-    def _on_close(db: Any, list_id: str, actor: str, now: float) -> None:
+    LEDGER_KIND = 'list.ledger'
+    """The internal job that writes the Notion ledger of a closed list (#745); its handler is `t6.worker.list_ledger`."""
+
+    def _on_close(self, db: Any, list_id: str, actor: str, now: float) -> None:
         """The close hook: runs once, inside the transaction that closes the list, after the `close` history row is written.
 
-        #745 (the Notion ledger) plugs in here: submit its internal job with `InternalJobQueue.submit(..., db=db)` so the
-        job exists exactly when the list is closed. Nothing else belongs here. The worker closes the copies on its own
+        It queues the ledger job in that same transaction, so the job exists exactly when the list is closed and never
+        for a list that stays open. The key is the list id: one job per list. The worker closes the copies on its own
         (edit to "Closed · see Notion", unpin) from `packages.state`.
         """
+        from t6.worker.internal_queue import InternalJobQueue
+
+        InternalJobQueue(self.registry, clock=self.registry._clock).submit('main', self.LEDGER_KIND, list_id, {'list_id': list_id}, db=db)
 
     def _copy(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
         found = self._owned(db, values['list_id'], actor, closed=True)
@@ -537,6 +543,18 @@ class Lists:
         return (str(row[0]), str(colors[option][0])) if row and 0 <= option < len(colors) else None
 
     # Reads.
+
+    def ledger(self, list_id: str) -> LedgerList | None:
+        """What the Notion ledger shows of a closed list, with Person ids for the people, or None when there is no such closed list."""
+        with self.registry._transaction() as db:
+            row = db.execute("SELECT l.name, d.code, d.episode, l.owner, l.opened_at, l.closed_at, l.closed_by, d.id, d.project_id "
+                             "FROM packages p JOIN lists l ON l.package_id = p.id JOIN deliverables d ON d.id = p.deliverable_id "
+                             "WHERE p.id = ? AND p.kind = 'list' AND p.state = 'closed' AND l.closed_at IS NOT NULL", (list_id,)).fetchone()
+            if row is None:
+                return None
+            items = tuple(LedgerItem(*item) for item in db.execute(
+                'SELECT number, text, ticked_by, ticked_at, timecode FROM list_items WHERE list_id = ? AND dropped_at IS NULL AND marker_removed_at IS NULL ORDER BY number', (list_id,)))
+        return LedgerList(list_id, row[0], self._label(row[1], row[2]), row[3], row[4], row[5], row[6], items, row[7], row[8])
 
     def view(self, list_id: str) -> tuple[ListView, int] | None:
         """What a copy shows now, with the revision it shows."""

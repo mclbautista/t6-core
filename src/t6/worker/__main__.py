@@ -418,6 +418,10 @@ def configured_handlers(
                 file=sys.stderr,
                 flush=True,
             )
+    if environ.get('T6_DATABASE') and token:
+        handlers.update(list_ledger_handlers(environ, token))
+    elif settings.queue == 'main':
+        print('t6.worker: the Notion ledger of a closed list (list.ledger) is off: set T6_DATABASE and T6_NOTION_TOKEN to turn it on', file=sys.stderr, flush=True)
     if environ.get('T6_DATABASE') and (environ.get('T6_LLM_CONFIG') or environ.get('T6_DRIVE_RECORDING_CHAT_ID')):
         import json
         from t6.drives.capture import CaptureResolver
@@ -447,6 +451,15 @@ def configured_handlers(
             notifications = ItemNotifier(capture_registry, GatewayClient(HttpTransport(gateway_url), gateway_secret), environ)
             handlers[KIND] = notifications.handle
     return {"main": handlers} if handlers else {}
+
+
+def list_ledger_handlers(environ: Mapping[str, str], token: str) -> dict[str, Handler]:
+    """`list.ledger` (an internal job queued when a list closes, #745): writes the list to Notion. It opens the t6 database, so it is the main worker's."""
+    from t6.notion import NotionClient, NotionSource
+    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.worker.list_ledger import KIND, list_ledger_handler
+
+    return {KIND: list_ledger_handler(SqliteProjectRegistry(environ['T6_DATABASE']), NotionSource(lambda: NotionClient(token)))}
 
 
 def debug_notifier(environ: Mapping[str, str], registry: Any) -> Any:
