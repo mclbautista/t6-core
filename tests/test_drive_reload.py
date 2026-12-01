@@ -88,6 +88,33 @@ class DriveReloadTests(DriveReloadFixture):
                          [{'page_id': None, 'text': name} for name in ('SYNTHETIC ALPHA', 'SYNTHETIC BETA', 'SYNTHETIC GAMMA')])
         self.assertEqual(self.call('exceptions').result['exceptions'], [])
 
+    def test_a_total_row_in_the_serial_column_is_not_a_drive(self) -> None:
+        # Issue #830: a summary row has "TOTAL" in the serial cell, with or without a quantity.
+        self.workbook({'SYNTHETIC ALPHA': [HEADER, ['Synthetic MASTER', 'SAMPLE-001'],
+                                           [None, 'TOTAL'], [None, ' total ', 'Synthetic brand']]})
+        result = self.reload()
+        self.assertEqual([d['serial'] for d in self.drives()], ['SAMPLE-001'])
+        self.assertEqual(result['without_serial'], [])
+
+    def test_a_total_row_in_the_tracker_inventory_is_not_a_drive(self) -> None:
+        self.workbook({'SYNTHETIC ALPHA': [HEADER, ['Synthetic MASTER', 'SAMPLE-001']]})
+        tracker = self.folder / 'tracker.xlsx'
+        book = Workbook()
+        sheet = book.active
+        assert sheet is not None
+        sheet.title = 'SYNTHETIC BATCH'
+        sheet.append(['HARD DRIVE LABEL', 'SERIAL NUMBER', 'QUANTITY'])
+        sheet.append(['Synthetic BU', 'SAMPLE-002', None])
+        sheet.append([None, 'TOTAL', None])
+        sheet.append([None, 'TOTAL', 2])
+        book.save(tracker)
+        book.close()
+        values = {'workbook': str(self.path), 'tracker': str(tracker), 'idempotency_key': 'reload-total'}
+        preview = self.call('reload', **values)
+        self.assertIsInstance(preview, Preview)
+        self.assertIsInstance(self.call('reload', **values, confirm=preview.token), Done)
+        self.assertEqual(sorted(d['serial'] for d in self.drives()), ['SAMPLE-001', 'SAMPLE-002'])
+
     def test_release_retirement_and_undated_receipt_derive_status_in_date_order(self) -> None:
         self.workbook({
             'SYNTHETIC LATER': [HEADER, ['Synthetic travelling', 'SAMPLE-OUT', None, None, None,
