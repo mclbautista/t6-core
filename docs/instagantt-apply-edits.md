@@ -76,7 +76,7 @@ Runs in the same writer lock, after the edits, only when every edit is `verified
 
 One addition at a time, in plan order, each on a fresh read:
 
-1. An `attempt` line for this operation ID with no later `outcome` line: `uncertain` `uncertain_save`, no submit. This is the crash-after-submit and retry-after-timeout rule: a creation is never repeated on a retry, a title or a date alone. Only reconcile (#824) can resolve it.
+1. An `attempt` line for this operation ID with no later `outcome` or `resolution` line: `uncertain` `uncertain_save`, no submit. This is the crash-after-submit and retry-after-timeout rule: a creation is never repeated on a retry, a title or a date alone. Only reconcile (#824) can resolve it.
 2. Pre-read (login, workbook, project, complete grid, `In Sync`). The `after_task` placement task must exist (else `blocked` `incomplete_coverage`). No task in the project may have the title, ignoring case and spacing (else `blocked` `expected_absence_failed`). The whole project is checked, not only the placement: this is stricter than the plan's `no_same_title_at_placement` and fails closed.
 3. `attempt` line (stage `additions`, `target_task_id` null, `title`, `proposed`) BEFORE the submit. Not writable: `blocked` `checkpoint_failed`, nothing submitted.
 4. `ScheduleBrowser.create_task(operation_id, title, start, due, after_task_id)` once. `BrowserUnavailable` (a timeout or disconnect): `uncertain` `disconnected`, no read-back. `WriteNotPossible`: still read back, never resubmitted.
@@ -85,7 +85,15 @@ One addition at a time, in plan order, each on a fresh read:
 
 Any outcome that is not `verified` (blocked included) stops the stage; the additions not yet tried are `not_attempted` with no reason. No rollback and no delete exist: a created task that ends `uncertain` stays on the page for reconcile.
 
-A torn or damaged line cannot be tied to an operation (the file does not say which). `unresolved_attempts` does not count it, so the additions stage fails closed instead (#824): any damaged or torn line in the project's file makes every addition `blocked` `checkpoint_failed` before any read or write, and reconcile refuses to resolve (see below). The file is repaired by hand: look at the listed lines (`CheckpointStore.damaged_lines`), decide what they were, and remove or fix them. There is no automatic way out, by design.
+A torn or damaged line cannot be tied to an operation (the file does not say which). `unresolved_attempts` does not count it, so the additions stage fails closed instead (#824): any damaged or torn line in the project's file makes every addition `blocked` `checkpoint_failed` before any read or write, and reconcile refuses to resolve (see below). The file is repaired by hand, in this order. There is no automatic way out, by design.
+
+   1. List the damaged lines: `CheckpointStore.damaged_lines(project_id)` (1-based line numbers, a torn tail included) and `torn_tail(project_id)`.
+   2. Read each line in the file and decide whether it was an `attempt` or an `outcome` of an operation. A line that cannot be read as either is noise.
+   3. For an `attempt` line, look at the Instagantt page: did that edit or creation land? Compare the page with the `proposed` values and, for a creation, with the `title`.
+   4. Edit the file: delete a line that was noise or that you re-created, or replace it with a valid line for what you found. Do not leave a damaged line behind.
+   5. Run `reconcile` for the project. With the file clean it decides every open attempt from a fresh read.
+
+   A torn tail (the last line has no newline) is always safe to drop. An `attempt` line is written before the first page step, so a cut-off attempt means the page was never touched. A cut-off `outcome` line leaves its earlier `attempt` open, and reconcile decides that attempt from the page.
 
 Placement the driver cannot do (`ScheduleBrowser.supports_placement(after_task_id)` is False; today `after_task` in the Aside driver) is `blocked` `unsupported_placement` BEFORE the attempt line is written, so no open attempt is left behind.
 
@@ -99,7 +107,7 @@ Reconcile decides every open attempt (an `attempt` line with no later `outcome` 
 
 | Result for the attempt | Meaning | Durable record |
 | --- | --- | --- |
-| `verified` | It landed, with read-back evidence (and `target_id` for an addition). | An ordinary `outcome` line, `run_id` and `plan_digest` of the attempt, `resolved_by` = the reconcile run. |
+| `verified` | It landed, with read-back evidence (and `target_id` for an addition). | An ordinary `outcome` line, `run_id` and `plan_digest` of the attempt, `resolved_by` = the reconcile run. Its `approval_ref` field holds the reconcile run ID: nobody approved this write, and the value must not be read as an approval. |
 | `not_attempted` (no reason) | It did not land. The page is as before. Safe to re-plan and apply again with a new approval. | A `resolution` line (`not_landed`). It closes the attempt. |
 | `uncertain` | Still open. The reason says why. | Nothing. |
 
@@ -109,7 +117,7 @@ Additions are never decided by title alone. A candidate is a task on the page no
 
 Nothing is decided, and the result says so, when: the checkpoint file has a torn or damaged line (`checkpoint_damaged`, `damaged_lines`, `torn_tail`; every open attempt `uncertain` `checkpoint_failed`, page untouched); the read is refused or does not settle (`auth_expired`, `wrong_account`, `wrong_project`, `incomplete_coverage`, `not_in_sync`); or the browser is gone (`disconnected`). A decision the store cannot write is `uncertain` `checkpoint_failed`, never reported as decided.
 
-Baseline advance is the caller's decision (#818). The worker only reports. `ReconcileResult.verified(plan_digest=..., run_id=...)` lists what reconcile confirmed; `ApplyResult` and `CheckpointStore.confirmed(project_id, plan_digest)` carry the rest. A partial result is explicit: each outcome has its own status, and the gate keeps additions `not_attempted` `gate_not_met` while an edit is not verified or skipped.
+Baseline advance is the caller's decision (#818). The worker only reports. `ReconcileResult.verified(plan_digest=...)` lists what reconcile confirmed; `ApplyResult` and `CheckpointStore.confirmed(project_id, plan_digest)` carry the rest. A partial result is explicit: each outcome has its own status, and the gate keeps additions `not_attempted` `gate_not_met` while an edit is not verified or skipped.
 
 ### Replay
 
@@ -119,6 +127,11 @@ Applying a plan again re-reads before each operation and acts only on what is no
 - Addition with a confirmed outcome line (by this run's apply or by reconcile) for the same operation ID, no attempt after it: verified again, zero creates, only if the checkpointed `target_id` is still on the page with the accepted dates and the planned title, and the plan still asks for those dates. The evidence says `reloaded: false`: the page was read now, nothing was written now. If the task is gone or changed: `blocked` `stale_expectation`, and still nothing is created. A same-title task with no checkpoint is never taken as ours (`expected_absence_failed`).
 - An operation reconcile resolved as `not_attempted` is tried normally again, under a fresh approval.
 - A revised plan version (new digest, same operation IDs) replays the same way. The checkpoint is matched by operation ID and accepted values, not by digest.
+
+### Residual risks of reconcile
+
+- A `not_attempted` (not landed) decision can be wrong. An edit reads as not landed while the target still shows `expected_live`; if the save landed but the page read lags (not yet showing it), reconcile closes the attempt as not landed. An addition reads as not landed when no new task has the title and none has the planned dates; if the task landed and a teammate renamed it before the read, reconcile closes the attempt, and a later apply creates a second task. The `In Sync` check and the reload narrow the lag; they cannot remove it.
+- A reconcile-verified edit checks only the accepted pair of the target. It does not check cascades: reconcile has no before-read of the other tasks, so a dependent that moved too is not compared with the plan's `downstream_scope` and no `watched_effects` are reported.
 
 ### Known limit
 
