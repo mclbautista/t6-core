@@ -2,6 +2,7 @@
 import unittest
 from typing import Any
 
+from t6.resolve.markers import MarkerFailure, ResolveMarker, TimelineMarkers
 from t6.resolve.timelines import ResolveTimeline, ScriptingTimelines, StampFailure
 
 REF = 'db1/Shows/show'
@@ -23,6 +24,12 @@ class FakeTimeline:
 
     def GetMarkers(self) -> dict[int, dict[str, Any]]:
         return dict(self.markers)
+
+    def GetStartTimecode(self) -> str:
+        return '01:00:00:00'
+
+    def GetSetting(self, name: str) -> str:
+        return {'timelineFrameRate': '24', 'timelineDropFrameTimecode': '0'}.get(name, '')
 
     def GetMarkerCustomData(self, frame: int) -> str:
         return str(self.markers.get(frame, {}).get('customData', ''))
@@ -121,6 +128,22 @@ class ScriptingTimelinesTests(unittest.TestCase):
     def test_reads_name_uuid_and_first_frame_stamp(self) -> None:
         self.ep2.markers[48] = {'customData': OTHER}  # not on the first frame
         self.assertEqual(self.adapter.timelines(REF), (ResolveTimeline(uuid='u1', name='Ep1', stamp=STAMP), ResolveTimeline(uuid='u2', name='Ep2', stamp=None)))
+
+    def test_reads_markers_by_stamp_without_the_stamp_marker_and_writes_nothing(self) -> None:
+        self.ep1.markers[48] = {'color': 'Cyan', 'name': 'Fix flicker', 'note': 'n1', 'duration': 3, 'customData': ''}
+        self.ep1.markers[12] = {'color': 'Red', 'name': '', 'note': 'Roto edge', 'duration': 1, 'customData': ''}
+        self.ep2.markers[7] = {'color': 'Cyan', 'name': 'other timeline', 'note': '', 'duration': 1, 'customData': ''}
+        before = (dict(self.ep1.markers), dict(self.ep2.markers))
+        self.assertEqual(self.adapter.markers(REF, STAMP), TimelineMarkers(uuid='u1', name='Ep1', stamp=STAMP, markers=(
+            ResolveMarker(frame=12, color='Red', name='', note='Roto edge', duration=1, timecode='01:00:00:12'),
+            ResolveMarker(frame=48, color='Cyan', name='Fix flicker', note='n1', duration=3, timecode='01:00:02:00'))))
+        self.assertEqual(((dict(self.ep1.markers), dict(self.ep2.markers)), self.manager.saves, self.manager.closed), (before, 0, [self.manager.projects[REF]]))
+
+    def test_markers_refuse_an_unknown_or_duplicate_stamp_and_a_closed_resolve(self) -> None:
+        self.assertEqual(self.adapter.markers(REF, OTHER), MarkerFailure('No timeline of the Resolve project carries that stamp'))
+        self.manager.projects[REF].timelines.append(FakeTimeline('u3', 'Ep1 copy', STAMP))
+        self.assertEqual(self.adapter.markers(REF, STAMP), MarkerFailure('More than one timeline carries that stamp (a duplicate)'))
+        self.assertEqual(ScriptingTimelines(lambda: None).markers(REF, STAMP), MarkerFailure('Resolve is not running'))
 
     def test_switches_to_the_project_database(self) -> None:
         self.manager.projects['db2/show'] = FakeProject([])

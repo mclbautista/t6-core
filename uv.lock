@@ -1447,6 +1447,7 @@ resolve = [
     { name = "psycopg", extra = ["binary"] },
 ]
 server = [
+    { name = "cryptography" },
     { name = "jsonschema" },
     { name = "pyyaml" },
     { name = "referencing" },
@@ -1479,6 +1480,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "cryptography", marker = "extra == 'google'", specifier = ">=43,<48" },
+    { name = "cryptography", marker = "extra == 'server'", specifier = ">=43,<48" },
     { name = "elevenlabs", marker = "extra == 'transcribe'", specifier = ">=2.78.0,<3" },
     { name = "httpx", marker = "extra == 'notion'", specifier = ">=0.27,<1" },
     { name = "httpx", marker = "extra == 'transcribe'", specifier = ">=0.27,<1" },

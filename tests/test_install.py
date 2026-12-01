@@ -56,6 +56,7 @@ else:
                             "jsonschema<5,>=4.23",
                             "referencing<1,>=0.35",
                             "pyyaml<7,>=6; extra == 'server'",
+                            "cryptography<48,>=43; extra == 'server'",
                             "jsonschema<5,>=4.23; extra == 'server'",
                             "referencing<1,>=0.35; extra == 'server'",
                             "httpx<1,>=0.27; extra == 'transcribe'",

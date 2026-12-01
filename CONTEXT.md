@@ -879,6 +879,39 @@ fields, read from Notion) and `t6.registry` (identity).
 - **Sign-in**: a person signing in to Adobe so the Frame.io worker has a
   token again. The **sign-in alert** is the Telegram message with the link.
 
+## Ad-hoc lists
+
+An **ad-hoc list** (spec #739) is a short numbered checklist that people make in a linked
+chat with `/list CODE name`, on one Deliverable. It is a Package of kind `list` with its
+own states, `open` and `closed`. It is not a delivery Package (no Package Spec, no
+checklist of the Spec, never in the floor reads), not a Drive list or an Inventory, not
+a "review list" of Contact matching and not the Concern list of a brief. "List" alone
+means an ad-hoc list only inside `t6.lists` and the `list` verbs; elsewhere write what
+it is a list of.
+
+- A **list item** has a number, counted from 1 in the order added, that never changes
+  and is never reused. It can be ticked and unticked by anyone in a linked chat, and
+  dropped by the owner (kept in history, no longer counted). Item text is verb input
+  (ADR 0007): the only chat text t6 keeps.
+- A **list copy** is one Telegram message that shows the list in one chat and topic. A
+  list has a copy in every chat linked to its Project; the worker keeps each copy equal
+  to the list (its `rendered_revision` against the list's `revision`) and pins it.
+  `/up` posts a fresh copy and turns the old one into "Moved ↓". A reply to a copy finds
+  its list. A closed list's copies say "Closed · see Notion". `/copy` makes a new list
+  from the unticked items of a closed list and names the list it continues.
+- A **Timeline list** is an ad-hoc list with a Timeline attached: `/tl` imports the
+  markers of one color of a stamped Timeline as items (each with its timecode), and
+  `/tlsync` reads the markers again to add, strike through and rename items. `/tloff`
+  detaches the Timeline. It is the same list with the same verbs, not another kind.
+- The **ledger** is the Notion record of a closed list: a synced block on the
+  Deliverable's page (header, to-dos, the history CSV) and a copy on the Project's page.
+  It is written once, by the `list.ledger` job, and never read back.
+- A **panel token** (or **link token**) is the random string in the link of a list
+  item or a `/lists` line (`https://t.me/<bot>?startapp=<token>`). It is made for one
+  copy and one revision, expires, and is replaced when the copy is edited. Opening it
+  in Sixto's Mini App (the **panel**) ticks that item or wakes that list as the
+  Person who opened it. The panel's paths are in `docs/deployment.md`.
+
 ## T6 database and IDs
 
 The **t6 database** is the SQLite store for T6 entities. Its numbered schema

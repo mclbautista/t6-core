@@ -13,6 +13,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, TypeAdapter
+from t6.list_models import (
+    ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListImportInput, ListListsInput, ListMakeInput, ListOwnerInput, ListTickInput, ListTimelineInput, ListUpInput,
+)
 from t6.vfxprep_verbs import (VfxPrepActivityInput, VfxPrepCheckInput, VfxPrepExportInput, VfxPrepListInput, VfxPrepMarkInput, VfxPrepNestInput, VfxPrepPackageInput,
                               VfxPrepPrepareInput, VfxPrepReadInput, VfxPrepRecoveryInput, VfxPrepRenameInput)
 from t6.verbs import (
@@ -510,6 +513,51 @@ class Client:
 
     def abang_cancel(self, inputs: AbangCancelInput) -> Result:
         return self.call('abang', 'cancel', inputs)
+
+    def list_make(self, inputs: ListMakeInput) -> Result:
+        return self.call('list', 'make', inputs)
+
+    def list_add(self, inputs: ListAddInput) -> Result:
+        return self.call('list', 'add', inputs)
+
+    def list_tick(self, inputs: ListTickInput) -> Result:
+        return self.call('list', 'tick', inputs)
+
+    def list_untick(self, inputs: ListTickInput) -> Result:
+        return self.call('list', 'untick', inputs)
+
+    def list_drop(self, inputs: ListTickInput) -> Result:
+        return self.call('list', 'drop', inputs)
+
+    def list_owner(self, inputs: ListOwnerInput) -> Result:
+        return self.call('list', 'owner', inputs)
+
+    def list_close(self, inputs: ListCloseInput) -> Result:
+        return self.call('list', 'close', inputs)
+
+    def list_copy(self, inputs: ListCopyInput) -> Result:
+        return self.call('list', 'copy', inputs)
+
+    def list_up(self, inputs: ListUpInput) -> Result:
+        return self.call('list', 'up', inputs)
+
+    def list_import(self, inputs: ListImportInput) -> Result:
+        return self.call('list', 'import', inputs)
+
+    def list_sync(self, inputs: ListTimelineInput) -> Result:
+        return self.call('list', 'sync', inputs)
+
+    def list_resync(self, inputs: ListTimelineInput) -> Result:
+        return self.call('list', 'resync', inputs)
+
+    def list_history(self, inputs: ListHistoryInput) -> Result:
+        return self.call('list', 'history', inputs)
+
+    def list_lists(self, inputs: ListListsInput) -> Result:
+        return self.call('list', 'lists', inputs)
+
+    def list_detach(self, inputs: ListTimelineInput) -> Result:
+        return self.call('list', 'detach', inputs)
 
     def version_add(self, inputs: VersionAddInput) -> Result:
         return self.call('version', 'add', inputs)

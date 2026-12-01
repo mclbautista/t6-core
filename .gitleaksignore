@@ -1,2 +1,4 @@
 # False positive: a vfxprep stable key (timeline|track|timecode) in a test fixture, not a secret (#828).
 188affaa4d3b89a357c186a5cf164e4e5b7f173a:tests/test_vfxprep_rules.py:generic-api-key:207
+# False positive: the type name `Ed25519PrivateKey` in a test helper signature, not a key (#749, t6-core#739).
+948ede2f479972a74338b277293bc2da6ad709b7:tests/test_list_panel.py:generic-api-key:105

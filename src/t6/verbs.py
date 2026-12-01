@@ -26,6 +26,10 @@ from types import UnionType
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
 from t6.domain import Project, JobOrder, Deliverable, MeetingNote, Contact, Camera, ExternalRef, Machine, Ring
 from t6.bay_scan import BayScanReport
+from t6.list_models import (
+    ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListHistoryOutput, ListImportInput, ListListsInput, ListListsOutput, ListMakeInput, ListOutput, ListOwnerInput,
+    ListTickInput, ListTimelineInput, ListUpInput,
+)
 from t6.schedule.contract import ScheduleResult
 from t6.vocabulary import DRIVE_ROLES, DriveRole, MediaKind, MediaRole, PersonKind
 from t6.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
@@ -3656,7 +3660,125 @@ def abang_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
         idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 
 
+def _lists_write(inputs: BaseModel, verb: str) -> Outcome:
+    from t6.lists import Lists
+    lists, values = Lists(_registry.get()), inputs.model_dump(exclude={'idempotency_key'})
+    key = getattr(inputs, 'idempotency_key')
+    if verb == 'make':
+        return lists.make(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'add':
+        return lists.add(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'drop':
+        return lists.drop(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'owner':
+        return lists.owner(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'close':
+        return lists.close(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'copy':
+        return lists.copy(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'up':
+        return lists.wake(values['list_id'], values['chat'], values.get('topic'), _actor.get(), idempotency_key=key, message=values.get('message'))
+    if verb == 'import':
+        return lists.import_markers(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'resync':
+        return lists.resync(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'sync':
+        return lists.sync(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'detach':
+        return lists.detach(values, actor=_actor.get(), idempotency_key=key)
+    return lists.tick(values, actor=_actor.get(), idempotency_key=key, ticked=verb == 'tick')
+
+
+def list_make(inputs: ListMakeInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Make a list from a command body. Every `list` verb applies at once, like `crm snooze`: it is typed in a chat, and a preview would stand between the person and the 👍."""
+    return _lists_write(inputs, 'make')
+
+
+def list_add(inputs: ListAddInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'add')
+
+
+def list_tick(inputs: ListTickInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'tick')
+
+
+def list_untick(inputs: ListTickInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'untick')
+
+
+def list_drop(inputs: ListTickInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'drop')
+
+
+def list_owner(inputs: ListOwnerInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'owner')
+
+
+def list_close(inputs: ListCloseInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'close')
+
+
+def list_copy(inputs: ListCopyInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'copy')
+
+
+def list_up(inputs: ListUpInput, open_notion: Callable[..., Any]) -> Outcome:
+    return _lists_write(inputs, 'up')
+
+
+def list_import(inputs: ListImportInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Import the markers of one color from a `/tl` read as items. Applied at once, like the other `list` verbs."""
+    return _lists_write(inputs, 'import')
+
+
+def list_sync(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Ask for a new read of the Timelines attached to a list (`/tlsync`). The items change when the Resolve worker has answered."""
+    return _lists_write(inputs, 'sync')
+
+
+def list_resync(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Edit every live copy of a list again now (`/sync`) and, with a Timeline attached, read it like `/tlsync`."""
+    return _lists_write(inputs, 'resync')
+
+
+def list_history(inputs: ListHistoryInput, open_notion: Callable[..., Any]) -> Outcome:
+    from t6.lists import Lists
+    lists = Lists(_registry.get())
+    if lists.view(inputs.list_id) is None:
+        return Refused(rule='list', reason='List not found')
+    return Done(result={'list_id': inputs.list_id, 'rows': lists.history(inputs.list_id)})
+
+
+def list_lists(inputs: ListListsInput, open_notion: Callable[..., Any]) -> Outcome:
+    from dataclasses import asdict
+    from t6.lists import Lists
+    found = Lists(_registry.get()).index(inputs.project, inputs.word, limit=inputs.limit)
+    if isinstance(found, Refused):
+        return found
+    return Done(result={'project': inputs.project, 'lists': [asdict(row) for row in found]})
+
+
+def list_detach(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Let go of the Timelines attached to a list (`/tloff`): the items stay and are no longer synced."""
+    return _lists_write(inputs, 'detach')
+
+
 VERBS: tuple[Verb, ...] = (
+    Verb('list', 'make', 'Make an ad-hoc list on a Deliverable', (), ListMakeInput, ListOutput, 'person', 'A known Person makes it and owns it. The first line is the Deliverable code and the name; the lines under it are the items. A code that matches none or several Deliverables is Ambiguous.', list_make),
+    Verb('list', 'add', 'Add items to an open list', (), ListAddInput, ListOutput, 'person', 'One item per line; bullets, numbers and checkboxes are stripped.', list_add),
+    Verb('list', 'tick', 'Tick items of an open list', (), ListTickInput, ListOutput, 'person', 'Item numbers never change. Ticking a ticked item changes nothing.', list_tick),
+    Verb('list', 'up', 'Post a fresh copy of an open list at the bottom of a chat or topic', (), ListUpInput, ListOutput, 'person', 'The new copy is pinned. The old copy there is unpinned and edited to "Moved ↓" with a link. Copies in other chats stay.', list_up),
+    Verb('list', 'untick', 'Untick items of an open list', (), ListTickInput, ListOutput, 'person', 'Item numbers never change.', list_untick),
+    Verb('list', 'drop', 'Drop items of an open list: kept in history, no longer counted', (), ListTickInput, ListOutput, 'person', 'Owner only. Item numbers never change.', list_drop),
+    Verb('list', 'owner', 'Hand an open list to another Person', (), ListOwnerInput, ListOutput, 'person', 'Owner only. The new owner must be an active Person.', list_owner),
+    Verb('list', 'close', 'Close a list for good', (), ListCloseInput, ListOutput, 'person', 'Owner only. Final: every copy is edited to "Closed · see Notion" and unpinned. No reopen.', list_close),
+    Verb('list', 'copy', 'Make a new open list from the unticked items of a closed list', (), ListCopyInput, ListOutput, 'person', 'Owner only. The new list is linked back to the closed one.', list_copy),
+    Verb('list', 'import', 'Import the markers of one color of a Timeline as items', (), ListImportInput, ListOutput, 'person', 'Only the Person who ran /tl, once per read. Each marker becomes an item named by the marker name (or its note) with its timecode; a marker already on the list is skipped.', list_import),
+    Verb('list', 'sync', 'Re-read the Timelines attached to a list', (), ListTimelineInput, ListOutput, 'person', 'Reads only when asked; writes nothing to Resolve. New markers are added, removed markers are struck through and keep their ticks, a moved marker with the same name stays the same item. The list changes when the Resolve worker has answered.', list_sync),
+    Verb('list', 'resync', 'Edit every copy of a list again now', (), ListTimelineInput, ListOutput, 'person', 'Repairs a copy whose edit was missed: the list gets a new revision and every live copy is edited. With a Timeline attached it is read again like sync. History row sync.', list_resync),
+    Verb('list', 'history', 'Read the history of a list', (), ListHistoryInput, ListHistoryOutput, 'reader', 'Every action on the list, oldest first, with the item text where the action names an item.', list_history, read_only=True),
+    Verb('list', 'lists', 'Read the open lists of a Project', (), ListListsInput, ListListsOutput, 'reader', 'Most recently touched first, with ticked and total counts; word filters by list name or Deliverable.', list_lists, read_only=True),
+    Verb('list', 'detach', 'Detach the Timelines of a list and keep the items', (), ListTimelineInput, ListOutput, 'person', 'The items stay as they are and are no longer synced.', list_detach),
     Verb('transcript', 'create', 'Create a Transcript', (), TranscriptCreateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm a transcription job.', api_read),
     Verb('transcript', 'speakers', 'Name Transcript speakers', (), TranscriptSpeakersInput, TranscriptCreateOutput, 'staff', 'Preview and confirm speaker names.', api_read),
     Verb('transcript', 'translate', 'Translate a Transcript', (), TranscriptTranslateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm translation.', api_read),
@@ -3857,8 +3979,8 @@ def invoke(entry: Verb, inputs: BaseModel, *, actor: str, people: People,
         person = people.get(actor)
         if not person or not person['active']:
             return Refused(rule='person', reason='An active replier Person is required')
-    refusal = (None if entry.noun in ('approval', 'package', 'abang') and entry.role == 'person' and (person := people.get(actor)) and person['active'] else
-               Refused(rule='person', reason='An active Person is required') if entry.noun in ('approval', 'package', 'abang') and entry.role == 'person' else
+    refusal = (None if entry.noun in ('approval', 'package', 'abang', 'list') and entry.role == 'person' and (person := people.get(actor)) and person['active'] else
+               Refused(rule='person', reason='An active Person is required') if entry.noun in ('approval', 'package', 'abang', 'list') and entry.role == 'person' else
                people.authorize(actor, 'reader' if isinstance(inputs, ConcernNoteInput) and inputs.from_reply is not None else
                                 'drives' if isinstance(inputs, DriveCaptureInput) and inputs.drive is not None else entry.role))
     if refusal:

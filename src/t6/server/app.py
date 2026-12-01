@@ -98,6 +98,10 @@ def _is_read_verb(noun: str, verb: str) -> bool:
     return any(entry.read_only for entry in VERBS if (entry.noun, entry.verb) == (noun, verb))
 
 
+PANEL_PATH = "/panel"
+"""The lists panel (spec #739, #749) and its two calls, `/panel/open` and `/panel/act`, are served on the public listener once `mount_panel` is called."""
+
+
 @dataclass(frozen=True, slots=True)
 class Request:
     method: str
@@ -269,6 +273,7 @@ class WebhookApp:
         self._config = config
         self._clock = clock
         self._on_notion_verification = on_notion_verification
+        self._panel: Callable[[Request], Response] | None = None
         self._dispatch_sync()  # jobs for changes accepted before a restart
         self._redeliver_cards()
         self.release_held_activity()  # Frame.io activity whose project was linked before a restart
@@ -276,8 +281,14 @@ class WebhookApp:
 
     # -- public listener --------------------------------------------------------
 
+    def mount_panel(self, handler: Callable[[Request], Response]) -> None:
+        """Serve `PANEL_PATH` and everything under it on the public listener with `handler`."""
+        self._panel = handler
+
     def public(self, request: Request) -> Response:
         path = urlsplit(request.path).path
+        if self._panel is not None and (path == PANEL_PATH or path.startswith(PANEL_PATH + "/")):
+            return self._panel(request)
         if self._config.edge_routes is not None:
             if path == "/health":
                 return Response(200) if request.method == "GET" else Response(405)

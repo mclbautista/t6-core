@@ -18,6 +18,7 @@ from urllib.error import URLError
 if TYPE_CHECKING:
     from t6.cli import DataSourceConfig
     from t6.notion.mirror import MirrorSyncer, MirrorWriter
+    from t6.worker.list_index import ListIndexSettings
 
 from t6.domain.events import JobKind, JsonValue
 from t6.frameio.readapi import ReadApi
@@ -100,6 +101,35 @@ def _whole_number(environ: Mapping[str, str], name: str, *, required: bool) -> i
         return int(raw)
     except ValueError:
         raise ConfigError(f"{name} must be a Telegram ID (a whole number)") from None
+
+
+def list_limit(environ: Mapping[str, str]) -> int:
+    """`T6_LIST_LIMIT`: visible characters a list copy shows before it folds (default 1,000, spec #739)."""
+    from t6.domain.list_rules import DEFAULT_LIMIT
+
+    raw = (environ.get("T6_LIST_LIMIT") or "").strip()
+    if not raw:
+        return DEFAULT_LIMIT
+    if not raw.isdecimal() or int(raw) < 1:
+        raise ConfigError(f"T6_LIST_LIMIT must be a positive whole number, got {raw!r}")
+    return int(raw)
+
+
+def list_index_settings(environ: Mapping[str, str]) -> ListIndexSettings:
+    """`T6_LISTS_SIZE` (15 lists), `T6_LISTS_IDLE_DAYS` (7 days before ⏸) and `T6_LISTS_DELETE_MINUTES` (10) for `/lists` (spec #739)."""
+    from t6.worker.list_index import ListIndexSettings
+
+    def number(name: str, default: int) -> int:
+        raw = (environ.get(name) or "").strip()
+        if not raw:
+            return default
+        if not raw.isdecimal() or int(raw) < 1:
+            raise ConfigError(f"{name} must be a positive whole number, got {raw!r}")
+        return int(raw)
+
+    defaults = ListIndexSettings()
+    return ListIndexSettings(number("T6_LISTS_SIZE", defaults.size), number("T6_LISTS_IDLE_DAYS", defaults.idle_days),
+                             number("T6_LISTS_DELETE_MINUTES", defaults.delete_minutes))
 
 
 def registry_transport(environ: Mapping[str, str], queue_transport: Transport) -> Transport:
@@ -388,6 +418,10 @@ def configured_handlers(
                 file=sys.stderr,
                 flush=True,
             )
+    if environ.get('T6_DATABASE') and token:
+        handlers.update(list_ledger_handlers(environ, token))
+    elif settings.queue == 'main':
+        print('t6.worker: the Notion ledger of a closed list (list.ledger) is off: set T6_DATABASE and T6_NOTION_TOKEN to turn it on', file=sys.stderr, flush=True)
     if environ.get('T6_DATABASE') and (environ.get('T6_LLM_CONFIG') or environ.get('T6_DRIVE_RECORDING_CHAT_ID')):
         import json
         from t6.drives.capture import CaptureResolver
@@ -417,6 +451,15 @@ def configured_handlers(
             notifications = ItemNotifier(capture_registry, GatewayClient(HttpTransport(gateway_url), gateway_secret), environ)
             handlers[KIND] = notifications.handle
     return {"main": handlers} if handlers else {}
+
+
+def list_ledger_handlers(environ: Mapping[str, str], token: str) -> dict[str, Handler]:
+    """`list.ledger` (an internal job queued when a list closes, #745): writes the list to Notion. It opens the t6 database, so it is the main worker's."""
+    from t6.notion import NotionClient, NotionSource
+    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.worker.list_ledger import KIND, list_ledger_handler
+
+    return {KIND: list_ledger_handler(SqliteProjectRegistry(environ['T6_DATABASE']), NotionSource(lambda: NotionClient(token)))}
 
 
 def debug_notifier(environ: Mapping[str, str], registry: Any) -> Any:
@@ -1092,9 +1135,41 @@ def main(
                                                roles=crm_role_holders, project_name=crm_project_name)
                     crm_reminder.schedule()
                     queue_handlers = {**queue_handlers, CRM_REMINDER: crm_reminder.handle}
+            from t6.worker.list_history import ListHistoryDMs
+            from t6.server.app import _positive_seconds
+            from t6.worker.lists import ListCopies
+
+            list_copies = ListCopies(
+                SqliteProjectRegistry(environ["T6_DATABASE"]),
+                GatewayClient(HttpTransport(environ["T6_GATEWAY_URL"]), environ["T6_GATEWAY_SECRET"]),
+                list_limit(environ),
+                (environ.get("T6_TELEGRAM_BOT_USERNAME") or "").strip(),
+                _positive_seconds(environ, "T6_LIST_LINK_TTL_SECONDS", 7 * 24 * 3600.0),
+            )
+
+            history_notion = None
+            if environ.get("T6_NOTION_TOKEN"):
+                from t6.notion import NotionClient, NotionSource
+
+                history_token = environ["T6_NOTION_TOKEN"]
+                history_notion = NotionSource(lambda: NotionClient(history_token))
+            list_history = ListHistoryDMs(list_copies.registry, list_copies.gateway, history_notion)
+
+            from t6.worker.list_index import ListMenus
+
+            list_menus = ListMenus(
+                SqliteProjectRegistry(environ["T6_DATABASE"]),
+                GatewayClient(HttpTransport(environ["T6_GATEWAY_URL"]), environ["T6_GATEWAY_SECRET"]),
+                list_index_settings(environ),
+                (environ.get("T6_TELEGRAM_BOT_USERNAME") or "").strip(),
+            )
+
             def linked_tick() -> None:
                 try:
                     linked.tick()
+                    list_copies.tick()
+                    list_history.tick()
+                    list_menus.tick()
                 except (OSError, URLError, GatewayRejected):
                     pass  # Retry on the next worker poll.
             tick = linked_tick

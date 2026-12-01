@@ -75,7 +75,7 @@ class PackageStore:
 
     def get(self, package: str) -> dict[str, Any] | None:
         with self.registry._transaction() as db:
-            row = db.execute('SELECT * FROM packages WHERE id = ?', (package,)).fetchone()
+            row = db.execute("SELECT * FROM packages WHERE id = ? AND kind != 'list'", (package,)).fetchone()  # an ad-hoc list is read by `t6.lists`
             if not row:
                 return None
             record = self._record(row)
@@ -87,7 +87,7 @@ class PackageStore:
 
     def list(self, missing: bool = False) -> list[dict[str, Any]]:
         with self.registry._transaction() as db:
-            records = [self._record(row) for row in db.execute("SELECT * FROM packages WHERE state IN ('prepared', 'handed_off') ORDER BY rowid")]
+            records = [self._record(row) for row in db.execute("SELECT * FROM packages WHERE kind != 'list' AND state IN ('prepared', 'handed_off') ORDER BY rowid")]
         return [record for record in records if record['missing']] if missing else records
 
     def write(self, verb: str, values: dict[str, Any], *, actor: str, idempotency_key: str | None = None, confirm: str | None = None) -> Outcome:
@@ -150,7 +150,7 @@ class PackageStore:
                 snapshot = json.dumps([spec, checklist], sort_keys=True)
                 record: dict[str, Any] = {}
             else:
-                row = db.execute('SELECT * FROM packages WHERE id = ?', (package,)).fetchone()
+                row = db.execute("SELECT * FROM packages WHERE id = ? AND kind != 'list'", (package,)).fetchone()
                 if not row:
                     return Refused(rule='package', reason='Package not found')
                 record = self._record(row)
