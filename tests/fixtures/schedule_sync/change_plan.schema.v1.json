@@ -1,0 +1,787 @@
+{
+  "$defs": {
+    "Addition": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "minLength": 1,
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Title",
+          "type": "string"
+        },
+        "proposed": {
+          "$ref": "#/$defs/DatePair"
+        },
+        "expected_absence": {
+          "$ref": "#/$defs/ExpectedAbsence"
+        },
+        "placement": {
+          "$ref": "#/$defs/Placement"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "tentative": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tentative"
+        },
+        "explanation": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Explanation",
+          "type": "string",
+          "x-executable": false
+        }
+      },
+      "required": [
+        "operation_id",
+        "title",
+        "proposed",
+        "expected_absence",
+        "placement",
+        "provenance",
+        "explanation"
+      ],
+      "title": "Addition",
+      "type": "object"
+    },
+    "BaselineRef": {
+      "additionalProperties": false,
+      "description": "The last-verified baseline: how many tasks it holds and the digest of its content.",
+      "properties": {
+        "entries": {
+          "minimum": 0,
+          "title": "Entries",
+          "type": "integer"
+        },
+        "digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entries",
+        "digest"
+      ],
+      "title": "BaselineRef",
+      "type": "object"
+    },
+    "Conflict": {
+      "additionalProperties": false,
+      "description": "Source and live disagree and live is not what was last verified. There is no winner field.",
+      "properties": {
+        "item_id": {
+          "minLength": 1,
+          "title": "Item Id",
+          "type": "string"
+        },
+        "target_task_id": {
+          "minLength": 1,
+          "title": "Target Task Id",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "live_changed_since_baseline",
+            "baseline_missing"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "live": {
+          "$ref": "#/$defs/DatePair"
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DatePair"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "proposed": {
+          "$ref": "#/$defs/DatePair"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "tentative": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tentative"
+        },
+        "explanation": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Explanation",
+          "type": "string",
+          "x-executable": false
+        }
+      },
+      "required": [
+        "item_id",
+        "target_task_id",
+        "reason",
+        "live",
+        "proposed",
+        "provenance",
+        "explanation"
+      ],
+      "title": "Conflict",
+      "type": "object"
+    },
+    "DatePair": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "title": "Start",
+          "type": "string"
+        },
+        "due": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "title": "Due",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "due"
+      ],
+      "title": "DatePair",
+      "type": "object"
+    },
+    "Downstream": {
+      "additionalProperties": false,
+      "description": "A task whose dates may change when the target moves, and what it must look like first.\n\n`expected_live` is the task's live pair when the plan was made (null when it is unscheduled); the worker blocks\nthe edit if the task shows another pair. Scope is by task ID plus that precondition: any date change of an\nin-scope task is accepted, and the worker reports it in `watched_effects` with its before and after values.\nA task outside the scope that moves is an unauthorized cascade.",
+      "properties": {
+        "task_id": {
+          "minLength": 1,
+          "title": "Task Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "dependency",
+            "rollup"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "expected_live": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DatePair"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "task_id",
+        "kind"
+      ],
+      "title": "Downstream",
+      "type": "object"
+    },
+    "Edit": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "minLength": 1,
+          "title": "Operation Id",
+          "type": "string"
+        },
+        "target_task_id": {
+          "minLength": 1,
+          "title": "Target Task Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Title",
+          "type": "string"
+        },
+        "expected_live": {
+          "$ref": "#/$defs/DatePair"
+        },
+        "proposed": {
+          "$ref": "#/$defs/DatePair"
+        },
+        "downstream_scope": {
+          "items": {
+            "$ref": "#/$defs/Downstream"
+          },
+          "title": "Downstream Scope",
+          "type": "array"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "tentative": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tentative"
+        },
+        "explanation": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Explanation",
+          "type": "string",
+          "x-executable": false
+        }
+      },
+      "required": [
+        "operation_id",
+        "target_task_id",
+        "title",
+        "expected_live",
+        "proposed",
+        "provenance",
+        "explanation"
+      ],
+      "title": "Edit",
+      "type": "object"
+    },
+    "ExpectedAbsence": {
+      "additionalProperties": false,
+      "description": "Before creating, no task with this title may exist at the addition's placement.",
+      "properties": {
+        "check": {
+          "const": "no_same_title_at_placement",
+          "default": "no_same_title_at_placement",
+          "title": "Check",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "ExpectedAbsence",
+      "type": "object"
+    },
+    "Held": {
+      "additionalProperties": false,
+      "description": "A candidate the plan does not act on. It becomes an operation only in a later, reviewed plan.",
+      "properties": {
+        "item_id": {
+          "minLength": 1,
+          "title": "Item Id",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "live_incomplete",
+            "group_incomplete",
+            "tentative",
+            "unreviewed_new_task",
+            "target_missing",
+            "duplicate_target",
+            "live_unscheduled",
+            "placement_unresolved",
+            "title_invalid"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "proposed": {
+          "$ref": "#/$defs/DatePair"
+        },
+        "target_task_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Task Id"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "tentative": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tentative"
+        },
+        "explanation": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Explanation",
+          "type": "string",
+          "x-executable": false
+        }
+      },
+      "required": [
+        "item_id",
+        "reason",
+        "title",
+        "proposed",
+        "provenance",
+        "explanation"
+      ],
+      "title": "Held",
+      "type": "object"
+    },
+    "LiveRef": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "LiveScheduleSnapshot/v1",
+          "default": "LiveScheduleSnapshot/v1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "read_revision": {
+          "minLength": 1,
+          "title": "Read Revision",
+          "type": "string"
+        },
+        "view": {
+          "minLength": 1,
+          "title": "View",
+          "type": "string"
+        }
+      },
+      "required": [
+        "read_revision",
+        "view"
+      ],
+      "title": "LiveRef",
+      "type": "object"
+    },
+    "Noop": {
+      "additionalProperties": false,
+      "properties": {
+        "item_id": {
+          "minLength": 1,
+          "title": "Item Id",
+          "type": "string"
+        },
+        "target_task_id": {
+          "minLength": 1,
+          "title": "Target Task Id",
+          "type": "string"
+        },
+        "live": {
+          "$ref": "#/$defs/DatePair"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "tentative": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tentative"
+        },
+        "explanation": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Explanation",
+          "type": "string",
+          "x-executable": false
+        }
+      },
+      "required": [
+        "item_id",
+        "target_task_id",
+        "live",
+        "provenance",
+        "explanation"
+      ],
+      "title": "Noop",
+      "type": "object"
+    },
+    "Placement": {
+      "additionalProperties": false,
+      "description": "Where a new task goes. Explicit; the worker never infers it.",
+      "properties": {
+        "position": {
+          "enum": [
+            "end_of_project",
+            "after_task"
+          ],
+          "title": "Position",
+          "type": "string"
+        },
+        "after_task_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After Task Id"
+        }
+      },
+      "required": [
+        "position"
+      ],
+      "title": "Placement",
+      "type": "object"
+    },
+    "PreviewCoverage": {
+      "additionalProperties": false,
+      "description": "What the plan saw, so a reviewer can tell a small plan from a plan made on a short read.",
+      "properties": {
+        "source_coverage": {
+          "enum": [
+            "complete",
+            "incomplete"
+          ],
+          "title": "Source Coverage",
+          "type": "string"
+        },
+        "live_coverage": {
+          "enum": [
+            "complete",
+            "partial"
+          ],
+          "title": "Live Coverage",
+          "type": "string"
+        },
+        "live_rows_rendered": {
+          "minimum": 0,
+          "title": "Live Rows Rendered",
+          "type": "integer"
+        },
+        "live_rows_expected": {
+          "minimum": 0,
+          "title": "Live Rows Expected",
+          "type": "integer"
+        },
+        "candidates": {
+          "minimum": 0,
+          "title": "Candidates",
+          "type": "integer"
+        },
+        "held_groups": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Held Groups",
+          "type": "array"
+        },
+        "incomplete_groups": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Incomplete Groups",
+          "type": "array"
+        },
+        "accept_tentative": {
+          "title": "Accept Tentative",
+          "type": "boolean"
+        },
+        "counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "propertyNames": {
+            "enum": [
+              "edits",
+              "additions",
+              "noops",
+              "conflicts",
+              "held"
+            ]
+          },
+          "title": "Counts",
+          "type": "object"
+        }
+      },
+      "required": [
+        "source_coverage",
+        "live_coverage",
+        "live_rows_rendered",
+        "live_rows_expected",
+        "candidates",
+        "accept_tentative",
+        "counts"
+      ],
+      "title": "PreviewCoverage",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "Where a candidate was read. `candidate_key` is local to the source snapshot; `source_id` is durable.",
+      "properties": {
+        "candidate_key": {
+          "minLength": 1,
+          "title": "Candidate Key",
+          "type": "string"
+        },
+        "source_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Id"
+        },
+        "group_key": {
+          "minLength": 1,
+          "title": "Group Key",
+          "type": "string"
+        },
+        "anchor": {
+          "title": "Anchor",
+          "type": "string"
+        },
+        "range": {
+          "title": "Range",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candidate_key",
+        "group_key",
+        "anchor",
+        "range"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "References": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "live": {
+          "$ref": "#/$defs/LiveRef"
+        },
+        "baseline": {
+          "$ref": "#/$defs/BaselineRef"
+        }
+      },
+      "required": [
+        "source",
+        "live",
+        "baseline"
+      ],
+      "title": "References",
+      "type": "object"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "description": "The source snapshot the plan was made from.",
+      "properties": {
+        "schema_version": {
+          "const": "ScheduleSnapshot/v1",
+          "default": "ScheduleSnapshot/v1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "document_id": {
+          "minLength": 1,
+          "title": "Document Id",
+          "type": "string"
+        },
+        "tab_id": {
+          "minLength": 1,
+          "title": "Tab Id",
+          "type": "string"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revision"
+        }
+      },
+      "required": [
+        "document_id",
+        "tab_id"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    },
+    "TargetScope": {
+      "additionalProperties": false,
+      "description": "The account, workbook and project a read or apply is for. Opaque strings the caller chose.",
+      "properties": {
+        "account": {
+          "minLength": 1,
+          "title": "Account",
+          "type": "string"
+        },
+        "workbook": {
+          "minLength": 1,
+          "title": "Workbook",
+          "type": "string"
+        },
+        "project_id": {
+          "minLength": 1,
+          "title": "Project Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "account",
+        "workbook",
+        "project_id"
+      ],
+      "title": "TargetScope",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "ChangePlan/v1",
+      "default": "ChangePlan/v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "plan_id": {
+      "minLength": 1,
+      "title": "Plan Id",
+      "type": "string"
+    },
+    "plan_version": {
+      "minimum": 1,
+      "title": "Plan Version",
+      "type": "integer"
+    },
+    "plan_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Plan Digest",
+      "type": "string"
+    },
+    "scope": {
+      "$ref": "#/$defs/TargetScope"
+    },
+    "references": {
+      "$ref": "#/$defs/References"
+    },
+    "preview": {
+      "$ref": "#/$defs/PreviewCoverage"
+    },
+    "edits": {
+      "items": {
+        "$ref": "#/$defs/Edit"
+      },
+      "title": "Edits",
+      "type": "array"
+    },
+    "additions": {
+      "items": {
+        "$ref": "#/$defs/Addition"
+      },
+      "title": "Additions",
+      "type": "array"
+    },
+    "noops": {
+      "items": {
+        "$ref": "#/$defs/Noop"
+      },
+      "title": "Noops",
+      "type": "array"
+    },
+    "conflicts": {
+      "items": {
+        "$ref": "#/$defs/Conflict"
+      },
+      "title": "Conflicts",
+      "type": "array"
+    },
+    "held": {
+      "items": {
+        "$ref": "#/$defs/Held"
+      },
+      "title": "Held",
+      "type": "array"
+    }
+  },
+  "required": [
+    "plan_id",
+    "plan_version",
+    "plan_digest",
+    "scope",
+    "references",
+    "preview"
+  ],
+  "title": "ChangePlan",
+  "type": "object"
+}

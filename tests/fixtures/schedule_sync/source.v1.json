@@ -1,0 +1,286 @@
+{
+  "schema_version": "ScheduleSnapshot/v1",
+  "result": "snapshot",
+  "source_scope": {
+    "document_id": "doc-synthetic",
+    "tab_id": "tab-1",
+    "tab_title": "as of Nov 1"
+  },
+  "source_revision": "rev-synthetic-1",
+  "layout_version": "monthly-calendar/v1",
+  "coverage": {
+    "status": "complete",
+    "rows_read": 80,
+    "columns_read": 15,
+    "rows_total": 80,
+    "columns_total": 15,
+    "read_range": "A1:O80",
+    "total_range": "A1:O80",
+    "reasons": []
+  },
+  "groups": [
+    {
+      "group_key": "m03-mar",
+      "label": "MARCH",
+      "status": "complete",
+      "anchor": "A7:N8",
+      "year": 2026,
+      "evidence": [
+        {
+          "kind": "year",
+          "detail": "2026 supplied",
+          "anchor": "A7:N8"
+        }
+      ],
+      "exceptions": [],
+      "days": []
+    },
+    {
+      "group_key": "m04-apr",
+      "label": "APRIL",
+      "status": "complete",
+      "anchor": "A7:N8",
+      "year": 2026,
+      "evidence": [
+        {
+          "kind": "year",
+          "detail": "2026 supplied",
+          "anchor": "A7:N8"
+        }
+      ],
+      "exceptions": [],
+      "days": []
+    },
+    {
+      "group_key": "m12-dec",
+      "label": "DECEMBER",
+      "status": "complete",
+      "anchor": "A7:N8",
+      "year": 2026,
+      "evidence": [
+        {
+          "kind": "year",
+          "detail": "2026 supplied",
+          "anchor": "A7:N8"
+        }
+      ],
+      "exceptions": [],
+      "days": []
+    },
+    {
+      "group_key": "m01-jan",
+      "label": "JANUARY",
+      "status": "incomplete",
+      "anchor": "A7:N8",
+      "year": 2027,
+      "evidence": [
+        {
+          "kind": "year",
+          "detail": "2027 supplied",
+          "anchor": "A7:N8"
+        }
+      ],
+      "exceptions": [
+        {
+          "code": "unread_region",
+          "detail": "rows below the read range",
+          "anchor": "A60:N70"
+        }
+      ],
+      "days": []
+    },
+    {
+      "group_key": "m02-feb",
+      "label": "FEBRUARY",
+      "status": "held",
+      "anchor": "A7:N8",
+      "year": 2027,
+      "evidence": [
+        {
+          "kind": "year",
+          "detail": "2027 supplied",
+          "anchor": "A7:N8"
+        }
+      ],
+      "exceptions": [
+        {
+          "code": "ambiguous_year",
+          "detail": "year cannot be inferred",
+          "anchor": "A71:N72"
+        }
+      ],
+      "days": []
+    }
+  ],
+  "candidates": [
+    {
+      "candidate_key": "c-lock",
+      "group_key": "m03-mar",
+      "title": "Edit lock",
+      "start": "2026-03-02",
+      "due": "2026-03-06",
+      "tentative": null,
+      "source_id": "src-lock",
+      "provenance": {
+        "tab_id": "tab-1",
+        "tab_title": "as of Nov 1",
+        "anchor": "A10",
+        "range": "A10:J10",
+        "merged": true,
+        "fill": null,
+        "year_evidence": {
+          "year": 2026,
+          "method": "supplied"
+        },
+        "date_evidence": {
+          "month": 3,
+          "day": 2,
+          "weekday": "MONDAY",
+          "month_header_anchor": "A7",
+          "day_number_anchor": "A10"
+        }
+      }
+    },
+    {
+      "candidate_key": "c-promo",
+      "group_key": "m03-mar",
+      "title": "Promo cut",
+      "start": "2026-03-16",
+      "due": "2026-03-17",
+      "tentative": "TBC",
+      "source_id": null,
+      "provenance": {
+        "tab_id": "tab-1",
+        "tab_title": "as of Nov 1",
+        "anchor": "C20",
+        "range": "C20:F20",
+        "merged": true,
+        "fill": null,
+        "year_evidence": {
+          "year": 2026,
+          "method": "supplied"
+        },
+        "date_evidence": {
+          "month": 3,
+          "day": 16,
+          "weekday": "MONDAY",
+          "month_header_anchor": "A7",
+          "day_number_anchor": "C20"
+        }
+      }
+    },
+    {
+      "candidate_key": "c-grade",
+      "group_key": "m04-apr",
+      "title": "Colour grade",
+      "start": "2026-04-04",
+      "due": "2026-04-11",
+      "tentative": null,
+      "source_id": null,
+      "provenance": {
+        "tab_id": "tab-1",
+        "tab_title": "as of Nov 1",
+        "anchor": "M12",
+        "range": "M12:N14",
+        "merged": true,
+        "fill": null,
+        "year_evidence": {
+          "year": 2026,
+          "method": "supplied"
+        },
+        "date_evidence": {
+          "month": 4,
+          "day": 4,
+          "weekday": "SATURDAY",
+          "month_header_anchor": "A7",
+          "day_number_anchor": "M12"
+        }
+      }
+    },
+    {
+      "candidate_key": "c-mix",
+      "group_key": "m12-dec",
+      "title": "Sound mix",
+      "start": "2027-01-04",
+      "due": "2027-01-08",
+      "tentative": null,
+      "source_id": null,
+      "provenance": {
+        "tab_id": "tab-1",
+        "tab_title": "as of Nov 1",
+        "anchor": "A50",
+        "range": "A50:J50",
+        "merged": true,
+        "fill": null,
+        "year_evidence": {
+          "year": 2027,
+          "method": "supplied"
+        },
+        "date_evidence": {
+          "month": 1,
+          "day": 4,
+          "weekday": "MONDAY",
+          "month_header_anchor": "A7",
+          "day_number_anchor": "A50"
+        }
+      }
+    },
+    {
+      "candidate_key": "c-masters",
+      "group_key": "m12-dec",
+      "title": "Deliver masters",
+      "start": "2026-12-30",
+      "due": "2027-01-04",
+      "tentative": null,
+      "source_id": null,
+      "provenance": {
+        "tab_id": "tab-1",
+        "tab_title": "as of Nov 1",
+        "anchor": "A40",
+        "range": "A40:H41",
+        "merged": true,
+        "fill": null,
+        "year_evidence": {
+          "year": 2026,
+          "method": "supplied"
+        },
+        "date_evidence": {
+          "month": 12,
+          "day": 30,
+          "weekday": "WEDNESDAY",
+          "month_header_anchor": "A7",
+          "day_number_anchor": "A40"
+        }
+      }
+    },
+    {
+      "candidate_key": "c-trailer",
+      "group_key": "m01-jan",
+      "title": "Trailer cut",
+      "start": "2027-01-11",
+      "due": "2027-01-15",
+      "tentative": null,
+      "source_id": null,
+      "provenance": {
+        "tab_id": "tab-1",
+        "tab_title": "as of Nov 1",
+        "anchor": "A62",
+        "range": "A62:J62",
+        "merged": true,
+        "fill": null,
+        "year_evidence": {
+          "year": 2027,
+          "method": "supplied"
+        },
+        "date_evidence": {
+          "month": 1,
+          "day": 11,
+          "weekday": "MONDAY",
+          "month_header_anchor": "A7",
+          "day_number_anchor": "A62"
+        }
+      }
+    }
+  ],
+  "non_tasks": []
+}

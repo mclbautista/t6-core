@@ -709,6 +709,52 @@ Modelled in `t6.schedule`; layout in [schedule-monthly-calendar.md](docs/schedul
   two columns that make one weekday.
 - **Non-task**: availability ("NA:"), note or break text; never a Candidate.
 
+## Live schedule
+
+Modelled in `t6.instagantt` (spec #696, contract `t6.instagantt.live`). The browser sits behind the worker; callers see only these models.
+
+- **ScheduleWorker**: the service interface to the live Instagantt project: `read` returns a LiveScheduleSnapshot, `apply`
+  returns an ApplyResult. `BrowserScheduleWorker` also has `reconcile`, which is not on the interface yet.
+- **LiveScheduleSnapshot**: `LiveScheduleSnapshot/v1`, one read of the whole grid: scope, read revision, evidence, Coverage,
+  tasks keyed by Instagantt's own task ID, and the watched dependency and rollup links. Task state is accepted only when
+  Coverage is complete (`usable_for_apply`).
+- **Coverage**: rows rendered against rows expected in the live grid. Complete exactly when every expected row was seen once.
+  A partial read is a valid response and is never treated as accepted state. (The source Sheet has its own **Read coverage**.)
+- **ApplyResult**: `ApplyResult/v1`, what `apply` returns: stage statuses and one **Outcome** per operation, keyed by the
+  plan's operation ID. An Outcome has a status (`verified`, `skipped_already_correct`, `blocked`, `failed`, `not_attempted`,
+  `uncertain`) and a reason code, never a command.
+- **Operation**: one edit or one addition of a ChangePlan, identified by its operation ID.
+
+## Change plan
+
+Modelled in `t6.schedule_sync` (spec #695, ticket #814). Pure: no browser, network or model.
+
+- **ChangePlan**: `ChangePlan/v1`, the planner's output from a ScheduleSnapshot, a
+  live Instagantt read and a last-verified baseline: ordered `edits` and
+  `additions`, plus `noops`, `conflicts` and `held`. `plan_id` is stable for one
+  source tab and target, `plan_version` is the caller's counter, `plan_digest`
+  is sha256 of the plan without that field.
+- **Edit**: a date change to an existing task, safe because live equals the
+  baseline. It names `expected_live`, `proposed` and a `downstream_scope`.
+- **Addition**: a reviewed new task with an `expected_absence` check and a
+  `placement`. A candidate with no reviewed association is **held**, not added.
+- **Conflict**: source and live differ and live moved since the baseline. It has
+  no winner. A missing task or cell is never a deletion.
+- **Apply**: the worker acts on a ChangePlan in two stages, under one writer lock per project. The **edits stage** runs each
+  edit in turn on a fresh read. The **additions stage** runs only if every edit is `verified` or
+  `skipped_already_correct`, and creates one task at a time. An outcome is `verified` only after a reloaded read-back; only
+  confirmed outcomes are checkpointed. See [docs/instagantt-apply-edits.md](docs/instagantt-apply-edits.md).
+- **Checkpoint**: the worker's durable, append-only record for one project. It holds `outcome` lines (confirmed outcomes),
+  `attempt` lines and `resolution` lines.
+- **Attempt**: the intended values of one operation, written to the checkpoint before its first page step. An attempt is
+  **open** until a later outcome or resolution line for the same operation ID closes it. An open attempt means the page may
+  or may not have changed, so the operation is never repeated.
+- **Reconcile** (#824): after an ambiguous or interrupted apply, the worker reloads and re-reads, then decides each open
+  attempt from the live state and the durable attempt record: `verified` (it **landed**, with evidence), **not landed**
+  (it did not land: the outcome status is `not_attempted`, a resolution line closes the attempt, and it is safe to re-plan)
+  or `uncertain` (stays open). It never writes to the page and never advances a baseline; the caller reads the verified
+  results. **Replay** of a plan whose operations are all confirmed makes zero writes and creates nothing twice.
+
 ## Consumer contract
 
 The rules every app follows to use t6-core (scope, boundary, the API,
