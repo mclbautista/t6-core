@@ -115,6 +115,18 @@ def parse_resolution(value: object) -> dict[str, int]:
     return {'width': int(match.group(1)), 'height': int(match.group(2))}
 
 
+def _is_tag(custom_data: object) -> bool:
+    if not isinstance(custom_data, str):
+        return False
+    if custom_data.startswith('t6t_'):
+        return True
+    try:
+        parsed = json.loads(custom_data)
+    except ValueError:
+        return False
+    return isinstance(parsed, dict) and 't6' in parsed
+
+
 def validate_operations(operations: Sequence[Mapping[str, Any]]) -> None:
     """Check names and start timecodes in the operations before they are sent."""
     for op in operations:
@@ -130,9 +142,19 @@ def validate_operations(operations: Sequence[Mapping[str, Any]]) -> None:
             validate_timecode(op.get('timecode'))
         elif kind == 'timeline.rename':
             validate_name(op.get('name'))
-        elif kind == 'marker.add':
+        elif kind in ('marker.add', 'marker.delete'):
             if not isinstance(op.get('frame'), int) or op['frame'] < 0:
                 raise PlanRefusal('bad_frame', f'marker frame {op.get("frame")!r} is not an offset of 0 or more')
+            if kind == 'marker.delete' and not _is_tag(op.get('custom_data')):
+                raise PlanRefusal('not_t6_marker', 'A marker is deleted only by its T6 tag')
+        elif kind == 'timeline.delete':
+            if not isinstance(op.get('stamp'), str) or not op['stamp'].startswith('t6t_'):
+                raise PlanRefusal('bad_stamp', 'A timeline is deleted only by its t6t_ stamp')
+        elif kind == 'timeline.import':
+            if not isinstance(op.get('file'), str) or not op['file'].strip() or not isinstance(op.get('names'), list) or not op['names']:
+                raise PlanRefusal('bad_import', 'An import needs a file and the timeline names')
+        elif kind not in ('marker.add',):
+            raise PlanRefusal('unknown_op', f'{kind!r} is not an operation of the Resolve agent')
 
 
 def _timeline(state: _STATE, name: str) -> dict[str, Any] | None:
@@ -153,7 +175,24 @@ def validate_state(state: _STATE, operations: Sequence[Mapping[str, Any]], main_
             timeline = _timeline(state, op['timeline'])
             checks.append({'op': n, 'check': 'start timecode', 'ok': timeline is not None and timeline['start_timecode'] == op['timecode']})
         elif kind == 'timeline.rename':
-            checks.append({'op': n, 'check': 'renamed', 'ok': _timeline(state, op['name']) is not None and _timeline(state, op['timeline']) is None})
+            later = [o for o in operations[n + 1:] if o['op'] == 'timeline.import' and op['timeline'] in o['names']
+                     or o['op'] in ('timeline.rename', 'timeline.create_nested') and op['timeline'] in (o.get('name'),)]
+            checks.append({'op': n, 'check': 'renamed', 'ok': _timeline(state, op['name']) is not None and (bool(later) or _timeline(state, op['timeline']) is None)})
+        elif kind == 'marker.delete':
+            held = ((_timeline(state, op['timeline']) or {'markers': {}})['markers']).get(str(op['frame']))
+            checks.append({'op': n, 'check': 'marker deleted', 'ok': held is None or held.get('customData', '') != op['custom_data']})
+        elif kind == 'timeline.delete':
+            gone = _timeline(state, op['timeline']) is None
+            place = op.get('place')
+            items = [] if not place else [i for i in ((_timeline(state, state['main']) or {'tracks': {}})['tracks']).get(str(place['track']), [])
+                                          if i['name'] == op['timeline'] and i['start'] == place['record_frame']]
+            checks.append({'op': n, 'check': 'timeline deleted', 'ok': gone and not items})
+        elif kind == 'timeline.import':
+            for want in op['expect']:
+                timeline = _timeline(state, want['name'])
+                checks.append({'op': n, 'check': f'imported {want["name"]}', 'ok': timeline is not None and timeline['start_timecode'] == want['start_timecode']
+                               and sorted(int(k) for k in timeline['markers']) == want['markers']})
+            checks.append({'op': n, 'check': 'main timeline', 'ok': state.get('main') == op['main']})
         else:
             timeline = _timeline(state, op['name'])
             checks.append({'op': n, 'check': 'nested name and start timecode', 'ok': timeline is not None and timeline['start_timecode'] == op['start_timecode']})

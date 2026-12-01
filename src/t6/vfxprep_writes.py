@@ -12,16 +12,20 @@ import json
 from typing import Any
 
 from t6 import verbflow
-from t6.package import gate_refusal
+from t6.package import PackageStore, gate_refusal
 from t6.person import People
 from t6.preview import PreviewTokens
 from t6.registry.sqlite import SqliteProjectRegistry
-from t6.resolve.agent_jobs import PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
+from t6.resolve.agent_jobs import APPLY, PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
 from t6.verbs import Outcome, Refused
 from t6.vfxprep_plans import Clip, Plate, PlanRefusal, Shot, marker_operations, nest_operations, rename_operations, stamp_for, validate_operations
 from t6.vfxprep_rules import SheetError, decode_sheet
+from t6.vfxprep_undo import restore_operations, undo_operations
 
-VERBS = ('mark', 'nest', 'rename')
+VERBS = ('mark', 'nest', 'rename', 'undo', 'restore')
+RECOVERY = ('undo', 'restore')
+"""Recovery verbs: not stopped by the ADR 0011 gates (a blocked pipeline must still be undoable); `restore` is the owner's alone."""
+UNDOABLE = ('vfxprep_mark', 'vfxprep_nest', 'vfxprep_rename')
 
 
 def _shots(raw: Any, package: str, *, plates: bool) -> list[Shot]:
@@ -43,7 +47,8 @@ class VfxprepWrites:
         self.jobs = jobs or ResolveAgentJobs(registry)
 
     def write(self, verb: str, values: dict[str, Any], *, actor: str, idempotency_key: str | None = None, confirm: str | None = None) -> Outcome:
-        """`values`: `package`, `host`, `resolve_project`, `plan_job`, `turnover`, and by verb `shots` (mark, nest) or `sheet` (rename, the CSV text)."""
+        """`values`: `package`, `host`, `resolve_project`, `plan_job`, `turnover`, and by verb `shots` (mark, nest), `sheet` (rename, the CSV text)
+        or `apply_job` (undo: the job to reverse; restore: the job whose restore point to import). `plan_job` is a fresh plan of the current state."""
         if verb not in VERBS:
             return Refused(rule='verb', reason='Unknown vfxprep write verb')
         package = values.get('package')
@@ -53,7 +58,9 @@ class VfxprepWrites:
         request = verbflow.begin(self.tokens, 'vfxprep ' + verb, actor, values, idempotency_key, confirm)
         if isinstance(request, Refused):
             return request
-        refusal = self.people.vfxprep_write_refusal(actor, package)
+        if verb in RECOVERY and not isinstance(values.get('apply_job'), int):
+            return Refused(rule='input', reason='apply_job is required')
+        refusal = self.people.vfxprep_owner_refusal(actor) if verb == 'restore' else self.people.vfxprep_write_refusal(actor, package)
         if refusal:
             return refusal
         with self.registry._transaction() as db:
@@ -63,7 +70,7 @@ class VfxprepWrites:
             row = db.execute('SELECT kind, checklist FROM packages WHERE id = ?', (package,)).fetchone()
             if row is None or row[0] != 'vfx_prep':
                 return Refused(rule='package', reason='No vfx_prep Package with that ID')
-            gated = gate_refusal(json.loads(row[1]), 'pipeline')
+            gated = None if verb in RECOVERY else gate_refusal(json.loads(row[1]), 'pipeline')
             if gated:
                 return gated
             host = values['host']
@@ -98,9 +105,38 @@ class VfxprepWrites:
                    summary=f'vfxprep {verb}: {len(operations)} operations queued on {host}')
             return verbflow.finish(db, request, result)
 
-    @staticmethod
-    def _operations(db: Any, verb: str, package: str, values: dict[str, Any], state: dict[str, Any]) -> list[dict[str, Any]]:
-        if verb == 'rename':
+    def _recovery(self, db: Any, verb: str, values: dict[str, Any], state: dict[str, Any]) -> list[dict[str, Any]]:
+        """undo or restore: from the finished (or validation-failed) apply job `apply_job`, of this host and turnover, and the state its plan read."""
+        job = self.jobs.queue.get(values['apply_job'], queue=queue_of(values['host']), kind=APPLY, db=db)
+        outcome = (job.result or {}).get('value') if job is not None and isinstance(job.result, dict) else None
+        result = outcome.get('result') if isinstance(outcome, dict) else None
+        if job is None or job.state not in ('done', 'dead') or not isinstance(result, dict) or job.payload.get('verb') not in UNDOABLE \
+                or job.payload.get('turnover') != values['turnover'] or job.payload.get('resolve_project') != values['resolve_project']:
+            raise PlanRefusal('apply_job', 'apply_job is not a finished vfxprep write of this Resolve project and turnover on this host')
+        earlier = self.jobs.queue.get(int(str(job.payload['plan_job'])), kind=PLAN, db=db)
+        before = (_done(earlier) or {}).get('state')
+        if not isinstance(before, dict):
+            raise PlanRefusal('apply_job', 'The plan the job was made from has no state')
+        if verb == 'restore':
+            point = result.get('restore_point')
+            return restore_operations(state, before, point if isinstance(point, dict) else {}, job.job_id)
+        applied = job.payload['operations']
+        return undo_operations(state, [dict(o) for o in applied if isinstance(o, dict)] if isinstance(applied, list) else [], before)[0]
+
+    def check(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None = None, confirm: str | None = None) -> Outcome:
+        """`vfxprep check`: a person ticks one checklist item (the picture check, for one) of a `vfx_prep` Package. The Package rules apply
+        (preview, then confirm; a pipeline item waits for the mise items); no Resolve job, so no grant is needed."""
+        with self.registry._transaction() as db:
+            row = db.execute('SELECT kind FROM packages WHERE id = ?', (values.get('package'),)).fetchone()
+        if row is None or row[0] != 'vfx_prep':
+            return Refused(rule='package', reason='No vfx_prep Package with that ID')
+        return PackageStore(self.registry, self.tokens).write('check', {'package': values['package'], 'item': values.get('item')}, actor=actor,
+                                                              idempotency_key=idempotency_key, confirm=confirm)
+
+    def _operations(self, db: Any, verb: str, package: str, values: dict[str, Any], state: dict[str, Any]) -> list[dict[str, Any]]:
+        if verb in RECOVERY:
+            operations = self._recovery(db, verb, values, state)
+        elif verb == 'rename':
             names = decode_sheet(str(values.get('sheet', '')))
             plates = [{'stamp': stamp, 'stable_key': key} for stamp, key in db.execute(
                 'SELECT p.timeline_id, p.stable_key FROM vfx_plates p JOIN vfx_shots s ON s.id = p.shot_id WHERE s.package_id = ?', (package,))]
