@@ -192,6 +192,13 @@ class StoredShotTests(WritesTests):
         self.assertEqual([(o['name'], o['place']['track']) for o in preview.plan['operations'] if o['op'] == 'timeline.create_nested'],
                          [('VFX_010_Cleanup_remove-wire_EL02', 4)])
 
+    def test_mark_uses_the_show_profiles_category_rules_that_read_stored_the_category_with(self) -> None:
+        with self.registry._transaction() as db:
+            db.execute('UPDATE packages SET spec = ?', (json.dumps({'read': {'sequence': 'Ep1_Locked'}, 'show_profile': {'category_rules': [['Wirework', 'Orange', 'wire']]}}),))
+        preview = self.preview('mark')
+        assert isinstance(preview, Preview)
+        self.assertEqual((preview.plan['operations'][0]['color'], 'Category: Wirework' in preview.plan['operations'][0]['note']), ('Orange', True))
+
     def test_a_shot_with_no_clip_on_a_profile_track_stops_the_plan(self) -> None:
         refused = self.preview('nest', state())
         self.assertEqual(refused.rule if isinstance(refused, Refused) else None, 'no_clips')

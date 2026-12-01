@@ -223,8 +223,9 @@ def _custom(marker: Mapping[str, Any]) -> str:
     return str(marker.get('customData') or '')
 
 
-def marker_operations(state: _STATE, shots: Sequence[Shot]) -> list[Operation]:
-    """One `marker.add` per shot on the main timeline: thin customData `{"t6": id}`, the human note, the category colour.
+def marker_operations(state: _STATE, shots: Sequence[Shot], rules: Sequence[Sequence[str]] | None = None) -> list[Operation]:
+    """One `marker.add` per shot on the main timeline: thin customData `{"t6": id}`, the human note, the category colour. `rules` are the show profile's
+    category rules (None: studio defaults).
     A shot already carrying its marker adds nothing; a frame held by anything else stops the plan."""
     main = _main(state)
     operations: list[Operation] = []
@@ -232,7 +233,7 @@ def marker_operations(state: _STATE, shots: Sequence[Shot]) -> list[Operation]:
         offset = shot.marker_frame - int(main['start_frame'])
         if offset < 0:
             raise PlanRefusal('marker_before_start', f'{shot.code}: record frame {shot.marker_frame} is before the main timeline start')
-        category = categorize(shot.task)
+        category = categorize(shot.task, rules)
         try:
             note = format_note(Note(description=(shot.task or '').strip() or None, category=category.category, ocf=shot.ocf, src_tc_in=shot.src_tc_in,
                                     src_tc_out=shot.src_tc_out, clamped=shot.clamped, has_ocf_line=True, sequence=shot.sequence, track=shot.track,
@@ -262,7 +263,7 @@ def _pool_clip(state: _STATE, source: str) -> dict[str, Any]:
     return entry
 
 
-def nest_operations(state: _STATE, shots: Sequence[Shot]) -> list[Operation]:
+def nest_operations(state: _STATE, shots: Sequence[Shot], rules: Sequence[Sequence[str]] | None = None) -> list[Operation]:
     """Per plate: `timeline.create_nested` (`resolution` from the plate, else the clips' pool resolution, which must agree; clips at source frames plus one spare frame at the end, start timecode = record-in, placed whole on
     its track at the record-in frame, over its own source clips) and a `marker.add` of the `t6t_` stamp on the nested timeline's first frame. The name always ends with the
     track name. A plate already nested (its stamp is on a timeline of that name) adds nothing; anything else in the way stops the plan."""
@@ -271,7 +272,7 @@ def nest_operations(state: _STATE, shots: Sequence[Shot]) -> list[Operation]:
     names: set[str] = set()
     for shot in shots:
         validate_timecode(shot.record_in)
-        category = categorize(shot.task).category
+        category = categorize(shot.task, rules).category
         for plate in shot.plates:
             try:
                 T6Id.parse(plate.stamp, EntityKind.TIMELINE)

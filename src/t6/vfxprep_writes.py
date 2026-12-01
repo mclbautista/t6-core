@@ -19,7 +19,7 @@ from t6.registry.sqlite import SqliteProjectRegistry
 from t6.resolve.agent_jobs import APPLY, PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
 from t6.verbs import Outcome, Refused
 from t6.vfxprep_plans import PlanRefusal, marker_operations, nest_operations, rename_operations, validate_operations
-from t6.vfxprep_stored import stored_shots
+from t6.vfxprep_stored import package_profile, package_spec, stored_shots
 from t6.vfxprep_rules import SheetError, decode_sheet
 from t6.vfxprep_undo import restore_operations, undo_operations
 
@@ -132,6 +132,7 @@ class VfxprepWrites:
             operations = rename_operations(state, plates, names)
         else:
             shots = stored_shots(db, package, state, plates=verb == 'nest')
-            operations = marker_operations(state, shots) if verb == 'mark' else nest_operations(state, shots)
+            rules = package_profile(package_spec(db, package))['category_rules']
+            operations = marker_operations(state, shots, rules) if verb == 'mark' else nest_operations(state, shots, rules)
         validate_operations(operations)
         return operations

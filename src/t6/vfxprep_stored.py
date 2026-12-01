@@ -15,14 +15,15 @@ from typing import Any
 from t6.ids import EntityKind, T6Id
 from t6.vfxprep_plans import Clip, Plate, PlanRefusal, Shot, stamp_for
 from t6.vfxprep_premiere import PremiereError, timecode_frames
-from t6.vfxprep_rules.profile import DEFAULT_FRAME_RATE, DEFAULT_GRAPHICS_TRACK, DEFAULT_TRACK_NAMES
+from t6.vfxprep_rules.profile import DEFAULT_CATEGORY_RULES, DEFAULT_FRAME_RATE, DEFAULT_GRAPHICS_TRACK, DEFAULT_TRACK_NAMES
 
 
 def package_profile(spec: Mapping[str, Any]) -> dict[str, Any]:
     """The show profile snapshot of a Package spec, with the studio default for a missing field."""
     snapshot = spec.get('show_profile') or {}
     return {'graphics_track': snapshot.get('graphics_track') or DEFAULT_GRAPHICS_TRACK, 'track_names': snapshot.get('track_names') or dict(DEFAULT_TRACK_NAMES),
-            'frame_rate': snapshot.get('frame_rate') or DEFAULT_FRAME_RATE}
+            'frame_rate': snapshot.get('frame_rate') or DEFAULT_FRAME_RATE,
+            'category_rules': snapshot.get('category_rules') or DEFAULT_CATEGORY_RULES}
 
 
 def package_spec(db: Any, package: str) -> dict[str, Any]:

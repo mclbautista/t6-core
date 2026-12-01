@@ -31,6 +31,14 @@ class MarkTests(unittest.TestCase):
         self.assertIn('Category: Cleanup', op['note'])
         self.assertTrue(op['note'].endswith('Premiere Ep1_Locked V1 clip #3'))
 
+    def test_the_show_profiles_rules_decide_category_colour_and_name(self) -> None:
+        rules = [['Wirework', 'Orange', 'wire']]
+        (op,) = marker_operations(state(), [shot()], rules)
+        self.assertEqual(op['color'], 'Orange')
+        self.assertIn('Category: Wirework', op['note'])
+        create = nest_operations(state(), [shot()], rules)[0]
+        self.assertEqual(create['name'], 'VFX_010_Wirework_remove-wire_PL01')
+
     def test_a_marked_shot_adds_nothing_and_a_foreign_marker_stops(self) -> None:
         (op,) = marker_operations(state(), [shot()])
         marked = state()

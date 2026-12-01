@@ -35,6 +35,7 @@ from t6.resolve.agent_jobs import PROBE, ResolveAgentJobs, _done
 from t6.verbs import Outcome, Refused
 from t6.vfxprep_premiere import (PROJECT_FILE, Difference, PremiereError, Sequence, compare, frames_timecode, project_sequences, read_project_file, read_xml,
                                  timecode_frames)
+from t6.vfxprep_rules import categorize
 
 KIND = 'vfx_prep'
 READ_STATES = ('prepared',)
@@ -50,16 +51,6 @@ class Source:
     @property
     def sha256(self) -> str:
         return hashlib.sha256(self.data).hexdigest()
-
-
-def _category(task: str | None, rules: list[list[str]]) -> str | None:
-    if not task:
-        return None
-    lowered = task.lower()
-    for category, _colour, pattern in rules:
-        if re.search(pattern, lowered):
-            return category
-    return 'Other'
 
 
 def _seconds(tc: str, fps: float) -> Fraction:
@@ -185,7 +176,7 @@ class VfxprepRead:
             lines = [line.strip() for line in graphic.text.split('\n')]
             code = lines[0] if lines else ''
             task = ' '.join(line for line in lines[1:] if line) or None
-            built.append({'index': graphic.index, 'code': code, 'task': task, 'category': _category(task, profile['category_rules']),
+            built.append({'index': graphic.index, 'code': code, 'task': task, 'category': categorize(task, profile['category_rules']).category,
                           'record_in': frames_timecode(base + graphic.start, source.fps), 'record_out': frames_timecode(base + graphic.end, source.fps),
                           'marker_frame': base + graphic.start, 'diffs': [d for d in differences if d.index in (None, graphic.index)]})
             if not pattern.fullmatch(code):

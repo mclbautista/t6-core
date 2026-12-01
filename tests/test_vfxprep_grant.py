@@ -5,6 +5,7 @@ import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
+from typing import Any
 from unittest.mock import patch
 
 from cli_api_fake import client_patch
@@ -142,9 +143,10 @@ class VfxprepGrantTests(unittest.TestCase):
                 sent.append(values)
 
         with patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'k'}):
-            person_permission(Recorder(), 'grant', PersonPermissionInput(person_id='editor', permission='bookings'), actor='owner')  # type: ignore[arg-type]
-            person_permission(Recorder(), 'grant', PersonPermissionInput(person_id='editor', permission='vfxprep_write', package=PACKAGE, until='2030-01-01T00:00:00+00:00'),
-                              actor='owner')  # type: ignore[arg-type]
+            recorder: Any = Recorder()
+            person_permission(recorder, 'grant', PersonPermissionInput(person_id='editor', permission='bookings'), actor='owner')
+            person_permission(recorder, 'grant', PersonPermissionInput(person_id='editor', permission='vfxprep_write', package=PACKAGE, until='2030-01-01T00:00:00+00:00'),
+                              actor='owner')
         self.assertEqual(sent, [{'person_id': 'editor', 'permission': 'bookings'},
                                 {'person_id': 'editor', 'permission': 'vfxprep_write', 'package': PACKAGE, 'until': '2030-01-01T00:00:00+00:00'}])
 

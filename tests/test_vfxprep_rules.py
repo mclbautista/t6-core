@@ -90,6 +90,13 @@ class CategoryTests(unittest.TestCase):
         result = categorize("make it pop")
         self.assertEqual((result.category, result.colour, result.matches), ("Other", "Cream", ()))
 
+    def test_show_rules_replace_the_studio_rules(self) -> None:
+        rules = [["Crowd", "Teal", "crowd"], ["Wire", "Orange", "wire"]]
+        result = categorize("remove wire in crowd", rules)
+        self.assertEqual((result.category, result.colour, result.matches), ("Crowd", "Teal", ("Crowd", "Wire")))
+        self.assertEqual(categorize("cg dove", rules).category, "Other")  # a studio rule does not apply to a show with its own rules
+        self.assertIsNone(categorize(None, rules).category)
+
     def test_word_boundaries_hold(self) -> None:
         self.assertEqual(categorize("cgi sky").category, "Other")
         self.assertEqual(categorize("fireplace").category, "Other")
