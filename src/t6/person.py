@@ -5,14 +5,14 @@ import hashlib
 import json
 import secrets
 import re
-from datetime import time
+from datetime import datetime, time
 from typing import Any, Iterable, Mapping
 
 from t6.google.sharing import PERMISSION as BOOKINGS, enqueue as enqueue_sharing
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
 from t6.registry.core import normalize_page_id
-from t6.registry.sqlite import SqliteProjectRegistry, _audit
+from t6.registry.sqlite import SqliteProjectRegistry, _audit, record_expired_grants
 from t6.verbs import Done, Outcome, Refused
 from t6.vocabulary import PERSON_KINDS
 
@@ -33,6 +33,9 @@ NOTION_ACTOR = 'T6 Notion'  # edits made in Notion by the T6 integration itself:
 INTERNAL_ACTORS: Mapping[str, frozenset[str]] = {CALENDAR_ACTOR: frozenset({'bookings'}), FRAMEIO_ACTOR: frozenset(), NOTION_ACTOR: frozenset({'operator', 'coordinator'})}
 
 PERMISSIONS = frozenset({"operator", "coordinator", "bookings", "drives", "admin", "llm", "unmasked", "fleet", "bays_edit", "minutes", "bay_scan", "project_links"})
+VFXPREP_WRITE = 'vfxprep_write'
+"""A grant of one Person to write one vfx_prep Package until a time (#781). Not in `PERMISSIONS`: it lives in `vfxprep_grants`, never in
+`person_permissions` or a service's grants, and only the owner (`admin`) sets or ends it."""
 STAFF_RULE = "role:staff"
 """An allowed-tapper rule: any active staff Person (a kind, not a permission, so it is not in `PERMISSIONS`)."""
 
@@ -102,6 +105,52 @@ class People:
         if role not in permissions and not (role in ('operator', 'coordinator') and 'admin' in permissions) and not (role == 'coordinator' and 'operator' in permissions):
             return Refused(rule='permission', reason=f'needs {role}')
         return None
+
+    def vfxprep_write_refusal(self, actor: str, package: str) -> Refused | None:
+        """`no_grant` unless the owner is writing or the Person holds a live `vfxprep_write` grant on this Package. Every vfxprep write calls this."""
+        with self.registry._transaction() as db:
+            now = self.registry._clock()
+            record_expired_grants(db, now)
+            if self._authorize(db, actor, 'admin') is None or db.execute(
+                    'SELECT 1 FROM vfxprep_grants WHERE person_id = ? AND package_id = ? AND ended_at IS NULL AND expires_at > ?', (actor, package, now)).fetchone():
+                return None
+        return Refused(rule='no_grant', reason='No live vfxprep_write grant on this Package')
+
+    def _vfxprep_grant_refusal(self, db: Any, verb: str, values: dict[str, Any], actor: str, now: float) -> Refused | None:
+        if self._authorize(db, actor, 'admin'):
+            return Refused(rule='permission', reason='Only the owner may grant or revoke vfxprep_write')
+        package = db.execute('SELECT kind FROM packages WHERE id = ?', (values.get('package'),)).fetchone()
+        if not package or package[0] != 'vfx_prep':
+            return Refused(rule='package', reason='A vfx_prep Package is required')
+        live = db.execute('SELECT 1 FROM vfxprep_grants WHERE person_id = ? AND package_id = ? AND ended_at IS NULL AND expires_at > ?', (values['person_id'], values['package'], now)).fetchone()
+        if verb == 'revoke':
+            return None if live else Refused(rule='grant', reason='The Person holds no live grant on this Package')
+        if live:
+            return Refused(rule='grant', reason='The Person already holds a live grant on this Package; revoke it first')
+        if not db.execute('SELECT 1 FROM persons WHERE id = ? AND active = 1', (values['person_id'],)).fetchone():
+            return Refused(rule='person', reason='An active Person is required')
+        try:
+            expires = datetime.fromisoformat(str(values.get('expires_at')))
+        except ValueError:
+            expires = None
+        if expires is None or expires.tzinfo is None or expires.timestamp() <= now:
+            return Refused(rule='expires_at', reason='expires_at must be a future time with a UTC offset')
+        return None
+
+    def _apply_vfxprep_grant(self, db: Any, verb: str, values: dict[str, Any], actor: str, now: float) -> dict[str, Any]:
+        person, package = values['person_id'], values['package']
+        project = db.execute('SELECT d.project_id FROM packages p JOIN deliverables d ON d.id = p.deliverable_id WHERE p.id = ?', (package,)).fetchone()[0]
+        if verb == 'grant':
+            expires = datetime.fromisoformat(values['expires_at']).timestamp()
+            db.execute('INSERT INTO vfxprep_grants (person_id, package_id, granted_by, granted_at, expires_at) VALUES (?, ?, ?, ?, ?)', (person, package, actor, now, expires))
+            summary = f"Write grant for {person} until {values['expires_at']}"
+        else:
+            db.execute('UPDATE vfxprep_grants SET ended_at = ? WHERE person_id = ? AND package_id = ? AND ended_at IS NULL AND expires_at > ?', (now, person, package, now))
+            summary = f'Write grant for {person} revoked'
+        cursor = db.execute('INSERT INTO audit (project_id, action, actor, at, before, after) VALUES (?, ?, ?, ?, NULL, ?)', (package, 'package_' + verb, actor, now, json.dumps(values)))
+        db.execute('INSERT INTO activity (project_id, subject_id, at, actor, action, summary, audit_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                   (project, package, now, actor, 'package_' + verb, summary, cursor.lastrowid))
+        return {'permission': VFXPREP_WRITE, 'package': package}
 
     def allows_telegram(self, telegram_id: int | None, rule: Any) -> bool:
         """Resolve an active Telegram user and evaluate an action's allowed-tapper rule."""
@@ -266,8 +315,15 @@ class People:
                         raise ValueError
                 except ValueError:
                     return Refused(rule='shift', reason='Use day or night with valid HH:MM times')
-            if verb in ('grant', 'revoke') and values.get('permission') not in PERMISSIONS:
+            if verb in ('grant', 'revoke') and values.get('permission') not in PERMISSIONS | {VFXPREP_WRITE}:
                 return Refused(rule='permission', reason='Unknown permission')
+            if verb in ('grant', 'revoke'):
+                if values.get('permission') == VFXPREP_WRITE:
+                    refusal = self._vfxprep_grant_refusal(db, verb, values, actor, self.registry._clock())
+                    if refusal:
+                        return refusal
+                elif values.get('package') is not None or values.get('expires_at') is not None:
+                    return Refused(rule='input', reason='Package and expires_at belong to vfxprep_write only')
             if verb == 'classify' and values.get('kind') not in PERSON_KINDS:
                 return Refused(rule='input', reason='A valid kind is required')
             if verb == 'rebind':
@@ -320,6 +376,8 @@ class People:
                 before = {'kind': db.execute('SELECT kind FROM persons WHERE id = ?', (person_id,)).fetchone()[0]}
                 db.execute('UPDATE persons SET kind = ? WHERE id = ?', (values['kind'], person_id))
                 enqueue_sharing(self.registry, db, str(person_id), verb, key, now)  # only active staff may hold calendar edit
+            elif verb in ('grant', 'revoke') and values['permission'] == VFXPREP_WRITE:
+                before = self._apply_vfxprep_grant(db, verb, values, actor, now)
             elif verb in ('grant', 'revoke'):
                 permission = values['permission']
                 held = db.execute('SELECT 1 FROM person_permissions WHERE person_id = ? AND permission = ?', (person_id, permission)).fetchone() is not None

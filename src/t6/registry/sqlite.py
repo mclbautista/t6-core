@@ -466,6 +466,11 @@ _MIGRATIONS = (
     DROP TABLE drive_catalog_snapshots;
     ALTER TABLE drive_catalog_snapshots_new RENAME TO drive_catalog_snapshots;
     CREATE INDEX drive_catalog_snapshots_by_drive ON drive_catalog_snapshots (drive_id, captured_on)"""),
+    # The time-limited, package-scoped `vfxprep_write` grant (#781). `ended_at` is a revoke; `expiry_logged` marks the activity entry of an expiry.
+    (68, False, """CREATE TABLE vfxprep_grants (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, person_id TEXT NOT NULL REFERENCES persons(id), package_id TEXT NOT NULL REFERENCES packages(id),
+        granted_by TEXT NOT NULL, granted_at REAL NOT NULL, expires_at REAL NOT NULL, ended_at REAL, expiry_logged INTEGER NOT NULL DEFAULT 0
+    )"""),
 )
 
 
@@ -827,6 +832,7 @@ class SqliteProjectRegistry:
         if limit is not None and limit < 1:
             raise ValueError("limit must be positive")
         with self._transaction() as db:
+            record_expired_grants(db, self._clock())
             rows = db.execute(
                 "SELECT project_id, subject_id, at, actor, action, summary, audit_id FROM activity "
                 "WHERE project_id = ? AND (? IS NULL OR at >= ?) ORDER BY at DESC, id DESC LIMIT ?",
@@ -1110,6 +1116,18 @@ def latest_stages(db: sqlite3.Connection, project_id: str | None = None) -> dict
     where, args = ('WHERE project_id = ? ', (project_id,)) if project_id is not None else ('', ())
     rows = db.execute(f'SELECT project_id, to_value, at FROM project_stage_history WHERE id IN (SELECT MAX(id) FROM project_stage_history {where}GROUP BY project_id)', args)
     return {str(row[0]): (str(row[1]), float(row[2])) for row in rows}
+
+
+def record_expired_grants(db: sqlite3.Connection, now: float) -> None:
+    """Log, once, each `vfxprep_write` grant that has run out, at the time it expired. Expiry is a clock fact: nothing runs at that moment, so the
+    entry is written by the first read or check that sees it."""
+    for grant, person, package, expires, project in db.execute(
+        "SELECT g.id, g.person_id, g.package_id, g.expires_at, d.project_id FROM vfxprep_grants g JOIN packages p ON p.id = g.package_id "
+        "JOIN deliverables d ON d.id = p.deliverable_id WHERE g.ended_at IS NULL AND g.expiry_logged = 0 AND g.expires_at <= ?", (now,)
+    ).fetchall():
+        db.execute("INSERT INTO activity (project_id, subject_id, at, actor, action, summary) VALUES (?, ?, ?, 'system', 'package_grant_expired', ?)",
+                   (project, package, expires, f"Write grant for {person} expired"))
+        db.execute("UPDATE vfxprep_grants SET expiry_logged = 1 WHERE id = ?", (grant,))
 
 
 def _audit(

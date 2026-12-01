@@ -220,6 +220,8 @@ carries a stamp is not given a new one (pass `--stamp`), except that at confirm 
 carrying exactly the stamp the preview showed is accepted; a retried confirm with the same key returns the first result. `timeline list` refuses a
 Project that is not registered.
 
+- **vfxprep write grant**: permission `vfxprep_write`, held by one Person on one `vfx_prep` Package until a set time (spec #771, #781). Only the owner (`admin`) sets it with `person grant` and ends it with `person revoke`, previewed then confirmed. Every vfxprep write is refused with rule `no_grant` unless the owner writes or the Person holds a live grant on that Package. It ends at its expiry with no job; grant, revoke and expiry are Package activity.
+
 - **Resolve worker**: a fleet Resolve agent: a process on a Mac with Resolve
   Studio that holds Resolve scripting access and claims Resolve jobs through
   the t6 API; it never opens the t6 database. Any fleet Resolve agent may write

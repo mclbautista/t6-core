@@ -599,6 +599,8 @@ class PersonClassifyInput(BaseModel):
 class PersonPermissionInput(BaseModel):
     person_id: str
     permission: str
+    package: str | None = None
+    expires_at: str | None = None
     idempotency_key: str | None = None
     confirm: str | None = None
 
@@ -635,7 +637,7 @@ def person_permission(people: People, verb: str, inputs: PersonPermissionInput, 
     """Run a permission write as the authenticated Person."""
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
-    return people.write(verb, inputs.model_dump(exclude={'confirm', 'idempotency_key'}),
+    return people.write(verb, inputs.model_dump(exclude={'confirm', 'idempotency_key'}, exclude_none=True),
                         actor=actor, idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 
 
@@ -4379,6 +4381,8 @@ def add_parsers(commands: Any) -> None:
         if entry.verb in ('grant', 'revoke') and entry.noun == 'person':
             parser.add_argument('person_id')
             parser.add_argument('permission')
+            parser.add_argument('--package')
+            parser.add_argument('--expires-at')
             parser.add_argument('--idempotency-key')
             parser.add_argument('--confirm')
             parser.set_defaults(registered_verb=entry)
