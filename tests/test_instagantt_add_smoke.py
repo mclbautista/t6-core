@@ -31,7 +31,7 @@ from t6.instagantt.browser import ScheduleBrowser
 from t6.instagantt.checkpoint import CheckpointStore
 from t6.instagantt.live import ApplyResult, DatePair, TargetScope
 from t6.instagantt.testing import FakeBrowser
-from t6.instagantt.testing_plans import addition, make_plan
+from t6.instagantt.testing_plans import addition, describe_results, make_plan
 from t6.instagantt.worker import BrowserScheduleWorker
 
 EXPECTED = json.loads((Path(__file__).parent / "fixtures" / "instagantt" / "qa_project_tasks.json").read_text())
@@ -49,7 +49,8 @@ class _Approved:
 
 def run_add_smoke(browser: ScheduleBrowser, scope: TargetScope, store_dir: Path, *, stamp: str) -> ApplyResult:
     """Create one QA task, check it was read back with exactly the planned title and dates and that nothing else
-    changed. Returns the ApplyResult. The task is NOT removed: there is no delete in scope."""
+    changed. Returns the ApplyResult. The task is NOT removed: there is no delete in scope. Every failure message lists
+    the status, reason and watched effects of the outcome."""
     if scope.project_id != QA_PROJECT_ID:
         raise ValueError("the addition smoke is fixed to the QA project")
     worker = BrowserScheduleWorker(
@@ -59,11 +60,13 @@ def run_add_smoke(browser: ScheduleBrowser, scope: TargetScope, store_dir: Path,
     before = {t.task_id: (t.title, t.start, t.due) for t in worker.read(scope).tasks}
     result = worker.apply(make_plan(scope, [], additions=[addition(title, DATES, operation_id=OPERATION_ID)]), APPROVAL)
     (outcome,) = result.outcomes
-    assert outcome.status == "verified", outcome
-    assert outcome.accepted == DatePair(start=DATES[0], due=DATES[1]), outcome
+    detail = describe_results([result])
+    assert outcome.status == "verified", detail
+    assert outcome.accepted == DatePair(start=DATES[0], due=DATES[1]), detail
     after = {t.task_id: (t.title, t.start, t.due) for t in worker.read(scope).tasks}
-    assert outcome.target_id is not None and after[outcome.target_id] == (title, *DATES), "the new task was not read back"
-    assert {k: v for k, v in after.items() if k != outcome.target_id} == before, "an unrelated task changed"
+    read_back = outcome.target_id is not None and after[outcome.target_id] == (title, *DATES)
+    assert read_back, f"the new task was not read back; {detail}"
+    assert {k: v for k, v in after.items() if k != outcome.target_id} == before, f"an unrelated task changed; {detail}"
     return result
 
 
@@ -80,6 +83,15 @@ class AddSmokeLogicOnFakeTests(unittest.TestCase):
         self.assertEqual(created[0], OPERATION_ID)
         self.assertEqual({k: v for k, v in fake.snapshot().items() if k != created[1]}, before)
         self.assertTrue((result.outcomes[0].target_id or "").startswith("new-"))
+
+    def test_a_failed_step_names_status_reason_and_watched_effects(self) -> None:
+        scope = TargetScope(account="qa@example.test", workbook="Sandbox", project_id=QA_PROJECT_ID)
+        fake = FakeBrowser(scope).never_in_sync()
+        for t in EXPECTED["tasks"]:
+            fake.add_task(t["task_id"], t["title"], t["start"], t["due"])
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(AssertionError) as ctx:
+            run_add_smoke(fake, scope, Path(tmp), stamp="test")
+        self.assertIn("status=blocked reason=not_in_sync watched_effects=[]", str(ctx.exception))
 
     def test_the_smoke_refuses_another_project(self) -> None:
         other = TargetScope(account="qa@example.test", workbook="Sandbox", project_id="otherproject0000000")

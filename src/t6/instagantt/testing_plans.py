@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from t6.instagantt.live import DatePair, TargetScope, WatchedKind
+from t6.instagantt.live import ApplyResult, DatePair, TargetScope, WatchedKind
 from t6.schedule_sync.plan import (
     Addition,
     BaselineRef,
@@ -31,6 +31,16 @@ from t6.schedule_sync.plan import (
 
 def pair(start: str, due: str) -> DatePair:
     return DatePair(start=start, due=due)
+
+
+def describe_results(results: list[ApplyResult]) -> str:
+    """Status, reason and watched effects of every outcome, for a smoke failure message (no page text, no secrets)."""
+    return "; ".join(
+        f"{o.operation_id}: status={o.status} reason={o.reason} "
+        f"watched_effects={[e.model_dump(mode='json') for e in o.watched_effects]}"
+        for result in results
+        for o in result.outcomes
+    )
 
 
 def prov(key: str) -> Provenance:
