@@ -20,6 +20,7 @@ import secrets
 from collections.abc import Callable
 from typing import Any
 
+from t6.domain.list_index import ListRow, day_start
 from t6.domain.list_rules import ListItemView, ListView, ParsedItem, parse_items, parse_make, split_code
 from t6.ids import EntityKind, T6Id
 from t6.registry.sqlite import SqliteProjectRegistry
@@ -205,6 +206,29 @@ class Lists:
         items = tuple(ListItemView(number, text, ticked_at is not None, dropped_at is not None)
                       for number, text, ticked_at, dropped_at in db.execute('SELECT number, text, ticked_at, dropped_at FROM list_items WHERE list_id = ? ORDER BY number', (list_id,)))
         return ListView(row[1], row[0], items, closed=row[2] == 'closed'), int(row[3])
+
+    def index_rows(self, now: float, *, projects: list[str] | None = None, person: str | None = None) -> list[ListRow]:
+        """Every open list of `projects`, or every open list `person` owns or ticked an item in, as the `/lists` index shows it."""
+        start = day_start(now)
+        where, args = ['p.kind = \'list\'', 'p.state = \'open\''], []
+        if projects is not None:
+            where.append(f"d.project_id IN ({','.join('?' * len(projects))})")
+            args += projects
+        if person is not None:
+            where.append("(l.owner = ? OR EXISTS (SELECT 1 FROM list_history t WHERE t.list_id = p.id AND t.action = 'tick' AND t.actor = ?))")
+            args += [person, person]
+        with self.registry._transaction() as db:
+            rows = db.execute(
+                "SELECT p.id, d.code, d.episode, l.name, l.opened_at, "
+                "(SELECT COUNT(*) FROM list_items i WHERE i.list_id = p.id AND i.dropped_at IS NULL AND i.ticked_at IS NOT NULL), "
+                "(SELECT COUNT(*) FROM list_items i WHERE i.list_id = p.id AND i.dropped_at IS NULL), "
+                "(SELECT MAX(h.at) FROM list_history h WHERE h.list_id = p.id), "
+                "(SELECT COUNT(*) FROM list_history h WHERE h.list_id = p.id AND h.action = 'tick' AND h.at >= ?), "
+                "(SELECT COUNT(*) FROM list_history h WHERE h.list_id = p.id AND h.action = 'untick' AND h.at >= ?), "
+                "(SELECT MAX(h.at) FROM list_history h WHERE h.list_id = p.id AND h.action = 'tick') "
+                f"FROM packages p JOIN lists l ON l.package_id = p.id JOIN deliverables d ON d.id = p.deliverable_id WHERE {' AND '.join(where)} ORDER BY p.rowid",
+                [start, start, *args]).fetchall()
+        return [ListRow(row[0], row[1], row[2], row[3], row[5], row[6], row[7] if row[7] is not None else row[4], max(0, row[8] - row[9]), row[10]) for row in rows]
 
     def find_by_copy(self, chat: int, message_id: int) -> str | None:
         """The list a Telegram message in `chat` is a copy of, or None."""

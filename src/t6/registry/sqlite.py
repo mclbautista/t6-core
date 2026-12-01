@@ -494,6 +494,11 @@ _MIGRATIONS = (
     )"""),
     # A list copy is `live` while its chat is linked to the list's Project and `unsynced` after the unlink (#743); `pinned` is 1 pinned, -1 refused by Telegram.
     (69, False, """ALTER TABLE list_copies ADD COLUMN state TEXT NOT NULL DEFAULT 'live'"""),
+    # `/lists` messages (#748): `pick` waits for a Project button, `show` is ready to post or edit, `done` is posted. `deleting` = 1 once the gateway holds the delete.
+    (72, False, """CREATE TABLE list_menus (
+        id TEXT PRIMARY KEY, actor TEXT NOT NULL, chat_id INTEGER NOT NULL, topic_id INTEGER, word TEXT NOT NULL,
+        scope TEXT NOT NULL, projects TEXT NOT NULL, state TEXT NOT NULL, notify_ref INTEGER, deleting INTEGER NOT NULL DEFAULT 0
+    )"""),
 )
 
 

@@ -18,6 +18,7 @@ from urllib.error import URLError
 if TYPE_CHECKING:
     from t6.cli import DataSourceConfig
     from t6.notion.mirror import MirrorSyncer, MirrorWriter
+    from t6.worker.list_index import ListIndexSettings
 
 from t6.domain.events import JobKind, JsonValue
 from t6.frameio.readapi import ReadApi
@@ -112,6 +113,23 @@ def list_limit(environ: Mapping[str, str]) -> int:
     if not raw.isdecimal() or int(raw) < 1:
         raise ConfigError(f"T6_LIST_LIMIT must be a positive whole number, got {raw!r}")
     return int(raw)
+
+
+def list_index_settings(environ: Mapping[str, str]) -> ListIndexSettings:
+    """`T6_LISTS_SIZE` (15 lists), `T6_LISTS_IDLE_DAYS` (7 days before ⏸) and `T6_LISTS_DELETE_MINUTES` (10) for `/lists` (spec #739)."""
+    from t6.worker.list_index import ListIndexSettings
+
+    def number(name: str, default: int) -> int:
+        raw = (environ.get(name) or "").strip()
+        if not raw:
+            return default
+        if not raw.isdecimal() or int(raw) < 1:
+            raise ConfigError(f"{name} must be a positive whole number, got {raw!r}")
+        return int(raw)
+
+    defaults = ListIndexSettings()
+    return ListIndexSettings(number("T6_LISTS_SIZE", defaults.size), number("T6_LISTS_IDLE_DAYS", defaults.idle_days),
+                             number("T6_LISTS_DELETE_MINUTES", defaults.delete_minutes))
 
 
 def registry_transport(environ: Mapping[str, str], queue_transport: Transport) -> Transport:
@@ -1112,10 +1130,19 @@ def main(
                 list_limit(environ),
             )
 
+            from t6.worker.list_index import ListMenus
+
+            list_menus = ListMenus(
+                SqliteProjectRegistry(environ["T6_DATABASE"]),
+                GatewayClient(HttpTransport(environ["T6_GATEWAY_URL"]), environ["T6_GATEWAY_SECRET"]),
+                list_index_settings(environ),
+            )
+
             def linked_tick() -> None:
                 try:
                     linked.tick()
                     list_copies.tick()
+                    list_menus.tick()
                 except (OSError, URLError, GatewayRejected):
                     pass  # Retry on the next worker poll.
             tick = linked_tick

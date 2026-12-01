@@ -1,0 +1,78 @@
+"""The worker side of `/lists` (spec #739, #748): post the index message, fill it in when a Project button is tapped, and have the gateway delete it.
+
+`ListMenus.tick()` reads the `list_menus` rows the command left. A `pick` row gets a message with one button per Project
+(`list-menu` keys are from the row, so a rerun sends nothing twice). A `show` row gets the index: a new message, or an edit of
+the Project message. Right after the first send the gateway is told to delete the message after the delay (`deleting`), so a
+restart or a gateway that was down for one tick loses nothing. The index is read when it is sent, so it is current then.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+
+from t6.domain.list_index import DEFAULT_DELETE_MINUTES, DEFAULT_IDLE_DAYS, DEFAULT_SIZE, render_index
+from t6.lists import Lists
+from t6.registry.sqlite import SqliteProjectRegistry
+from t6.worker.gateway import GatewayClient, GatewayRejected
+from t6.worker.linked_chats import LinkedChats
+
+
+@dataclass(frozen=True, slots=True)
+class ListIndexSettings:
+    """`T6_LISTS_SIZE`, `T6_LISTS_IDLE_DAYS` and `T6_LISTS_DELETE_MINUTES`."""
+
+    size: int = DEFAULT_SIZE
+    idle_days: int = DEFAULT_IDLE_DAYS
+    delete_minutes: int = DEFAULT_DELETE_MINUTES
+
+
+class ListMenus:
+    def __init__(self, registry: SqliteProjectRegistry, gateway: GatewayClient, settings: ListIndexSettings = ListIndexSettings()) -> None:
+        self.registry, self.gateway, self.settings = registry, gateway, settings
+        self.lists = Lists(registry)
+
+    def tick(self) -> None:
+        self._send()
+        self._delete()
+
+    def _send(self) -> None:
+        with self.registry._transaction() as db:
+            menus = db.execute("SELECT id, actor, chat_id, topic_id, word, scope, projects, state, notify_ref FROM list_menus WHERE state IN ('pick', 'show') ORDER BY rowid").fetchall()
+        for menu, actor, chat, topic, word, scope, projects, state, ref in menus:
+            options = json.loads(projects)
+            if state == 'pick':
+                if ref is not None:
+                    continue
+                text = 'Which Project?'
+                buttons = [[{'text': str(code)[:60], 'payload': f'lists-project:{menu}:{n}'}] for n, (_, code) in enumerate(options)]
+            else:
+                text, buttons = self._index(actor, word, scope, options), []
+            try:
+                if ref is None:
+                    ref = self.gateway.notify(chat, text, buttons, f'list:menu:{menu}', topic)
+                else:
+                    self.gateway.edit(ref, text, buttons, f'list:menu:{menu}:show')
+            except GatewayRejected:
+                continue
+            with self.registry._transaction() as db:
+                db.execute('UPDATE list_menus SET notify_ref = ?, state = ? WHERE id = ?', (ref, 'pick' if state == 'pick' else 'done', menu))
+                if state == 'pick' or scope == 'projects':
+                    LinkedChats._track(db, ref, chat, topic)
+
+    def _index(self, actor: str, word: str, scope: str, options: list[list[str]]) -> str:
+        now = self.registry._clock()
+        rows = self.lists.index_rows(now, person=actor) if scope == 'person' else self.lists.index_rows(now, projects=[project for project, _ in options])
+        title = f'Open lists · {options[0][1]}' if scope == 'projects' and len(options) == 1 else 'Open lists'
+        return render_index(rows, now, word=word, size=self.settings.size, idle_days=self.settings.idle_days, title=title)
+
+    def _delete(self) -> None:
+        """Ask the gateway to delete each posted message after the delay (once; the gateway keeps the schedule)."""
+        with self.registry._transaction() as db:
+            menus = db.execute('SELECT id, notify_ref FROM list_menus WHERE notify_ref IS NOT NULL AND deleting = 0 ORDER BY rowid').fetchall()
+        for menu, ref in menus:
+            try:
+                self.gateway.delete(ref, self.settings.delete_minutes * 60, f'list:menu-delete:{menu}')
+            except GatewayRejected:
+                continue
+            with self.registry._transaction() as db:
+                db.execute('UPDATE list_menus SET deleting = 1 WHERE id = ?', (menu,))
