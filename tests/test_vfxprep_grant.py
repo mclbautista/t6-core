@@ -59,15 +59,20 @@ class VfxprepGrantTests(unittest.TestCase):
     def actions(self, package: str = PACKAGE) -> list[str]:
         return [entry.action for entry in reversed(self.registry.activity(package))]
 
+    def refusal(self, person: str, package: str) -> Any:
+        refused = self.people.vfxprep_write_refusal(person, package)
+        assert refused is not None
+        return refused
+
     def test_write_without_a_grant_is_refused_no_grant(self) -> None:
-        refusal = self.people.vfxprep_write_refusal('editor', PACKAGE)
+        refusal = self.refusal('editor', PACKAGE)
         self.assertEqual((refusal.rule, refusal.reason.startswith('editor')), ('no_grant', True))
 
     def test_grant_allows_that_package_only_and_the_owner_needs_none(self) -> None:
         self.assertEqual(self.grant()['outcome'], 'done')
         self.assertIsNone(self.people.vfxprep_write_refusal('editor', PACKAGE))
-        self.assertEqual(self.people.vfxprep_write_refusal('editor', OTHER).rule, 'no_grant')
-        self.assertEqual(self.people.vfxprep_write_refusal('stranger', PACKAGE).rule, 'no_grant')
+        self.assertEqual(self.refusal('editor', OTHER).rule, 'no_grant')
+        self.assertEqual(self.refusal('stranger', PACKAGE).rule, 'no_grant')
         self.assertIsNone(self.people.vfxprep_write_refusal('owner', OTHER))
 
     def test_a_grant_expires_on_time_without_any_job(self) -> None:
@@ -75,7 +80,7 @@ class VfxprepGrantTests(unittest.TestCase):
         self.now = NOW + 3599
         self.assertIsNone(self.people.vfxprep_write_refusal('editor', PACKAGE))
         self.now = NOW + 3600
-        self.assertEqual(self.people.vfxprep_write_refusal('editor', PACKAGE).rule, 'no_grant')
+        self.assertEqual(self.refusal('editor', PACKAGE).rule, 'no_grant')
         with self.registry._transaction() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM internal_jobs').fetchone(), (0,))
 
@@ -96,7 +101,7 @@ class VfxprepGrantTests(unittest.TestCase):
         self.grant(until=NOW + 100)
         self.confirmed('owner', 'revoke', 'editor', 'vfxprep_write', '--package', PACKAGE)
         self.now = NOW + 500
-        self.assertEqual(self.people.vfxprep_write_refusal('editor', PACKAGE).rule, 'no_grant')
+        self.assertEqual(self.refusal('editor', PACKAGE).rule, 'no_grant')
         self.assertEqual(self.actions(), ['vfxprep_grant', 'vfxprep_revoke'])
 
     def test_only_the_owner_can_grant_or_revoke(self) -> None:
@@ -112,7 +117,7 @@ class VfxprepGrantTests(unittest.TestCase):
         args = ('person', 'grant', 'editor', 'vfxprep_write', '--package', PACKAGE, '--until', iso(NOW + 3600))
         preview = self.command('owner', *args)
         self.assertEqual(preview['outcome'], 'preview')
-        self.assertIsNotNone(self.people.vfxprep_write_refusal('editor', PACKAGE))
+        self.assertIsNotNone(self.refusal('editor', PACKAGE))
         longer = ('person', 'grant', 'editor', 'vfxprep_write', '--package', PACKAGE, '--until', iso(NOW + 7200))
         result = self.command('owner', *longer, '--idempotency-key', preview['plan']['idempotency_key'], '--confirm', preview['token'])
         self.assertEqual(result['outcome'], 'refused')
@@ -156,7 +161,7 @@ class VfxprepGrantTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM person_permissions WHERE permission = 'vfxprep_write'").fetchone(), (0,))
 
     def test_services_hold_no_grant(self) -> None:
-        self.assertEqual(self.people.vfxprep_write_refusal('gateway', PACKAGE).rule, 'no_grant')
+        self.assertEqual(self.refusal('gateway', PACKAGE).rule, 'no_grant')
 
 
 if __name__ == '__main__':

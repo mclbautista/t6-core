@@ -174,15 +174,15 @@ class NoteTests(unittest.TestCase):
             format_note(replace(no_category, description=None, src_tc_in="01:00:00:00"))
 
 
-KEY_A = "SHW FTR v2|PL01|01:29:40:22"
-KEY_B = "SHW FTR v2|PL01|01:30:39:16"
+STABLE_A = "SHW FTR v2|PL01|01:29:40:22"
+STABLE_B = "SHW FTR v2|PL01|01:30:39:16"
 KEY_C = "SHW FTR v2|EL01|01:37:54:13"
 
 
 class SheetTests(unittest.TestCase):
     PAIRS = [
-        ("SHW_0360_Body-creature_VEINS_PL01", KEY_A),
-        ("SHW_0390_Untagged_PL01", KEY_B),
+        ("SHW_0360_Body-creature_VEINS_PL01", STABLE_A),
+        ("SHW_0390_Untagged_PL01", STABLE_B),
         ("SHW_0610_Replacement_LEG-Replacement_EL01", KEY_C),
     ]
 
@@ -204,14 +204,14 @@ class SheetTests(unittest.TestCase):
         self.assertEqual(decode_sheet(text), {key: name for name, key in self.PAIRS})
 
     def test_last_cell_is_the_key(self) -> None:
-        self.assertEqual(decode_row(["SHW", "0390", "Untagged2", "PL01", KEY_B]), ("SHW_0390_Untagged2_PL01", KEY_B))
-        self.assertEqual(decode_row(["SHW,0390,Untagged,PL01", KEY_B]), ("SHW_0390_Untagged_PL01", KEY_B))
+        self.assertEqual(decode_row(["SHW", "0390", "Untagged2", "PL01", STABLE_B]), ("SHW_0390_Untagged2_PL01", STABLE_B))
+        self.assertEqual(decode_row(["SHW,0390,Untagged,PL01", STABLE_B]), ("SHW_0390_Untagged_PL01", STABLE_B))
 
     def test_edited_rows_are_read_with_the_bom_and_blank_lines(self) -> None:
-        text = f'﻿name,stable_key\n"SHW,0360,Body-creature,VEINS,PL01",{KEY_A}\n\n,,\nSHW,0390,Untagged2,PL01,{KEY_B}\n'
+        text = f'﻿name,stable_key\n"SHW,0360,Body-creature,VEINS,PL01",{STABLE_A}\n\n,,\nSHW,0390,Untagged2,PL01,{STABLE_B}\n'
         self.assertEqual(
             decode_sheet(text),
-            {KEY_A: "SHW_0360_Body-creature_VEINS_PL01", KEY_B: "SHW_0390_Untagged2_PL01"},
+            {STABLE_A: "SHW_0360_Body-creature_VEINS_PL01", STABLE_B: "SHW_0390_Untagged2_PL01"},
         )
 
     def test_key_with_spaces_is_kept_exact(self) -> None:
@@ -220,10 +220,10 @@ class SheetTests(unittest.TestCase):
     def test_bad_sheets_are_refused(self) -> None:
         bad = {
             "row with one cell": "name,stable_key\nonly\n",
-            "duplicate key": f"name,stable_key\nA,B,{KEY_A}\nC,D,{KEY_A}\n",
-            "empty name": f"name,stable_key\n ,{KEY_A}\n",
+            "duplicate key": f"name,stable_key\nA,B,{STABLE_A}\nC,D,{STABLE_A}\n",
+            "empty name": f"name,stable_key\n ,{STABLE_A}\n",
             "empty key": "name,stable_key\nA,B, \n",
-            "wrong header": f"nom,cle\nA,{KEY_A}\n",
+            "wrong header": f"nom,cle\nA,{STABLE_A}\n",
             "no header": "",
         }
         for name, text in bad.items():
@@ -232,7 +232,7 @@ class SheetTests(unittest.TestCase):
 
     def test_encode_refuses_duplicate_keys(self) -> None:
         with self.assertRaises(SheetError):
-            encode_sheet([("A", KEY_A), ("B", KEY_A)])
+            encode_sheet([("A", STABLE_A), ("B", STABLE_A)])
 
 
 if __name__ == "__main__":

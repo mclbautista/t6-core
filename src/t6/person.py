@@ -302,7 +302,7 @@ class People:
                         return Refused(rule='until', reason=str(error))
                 elif values.get('until') is not None:
                     return Refused(rule='until', reason='A revoke takes no end time')
-                if verb == 'revoke' and not vfxprep_grant.is_live(db, person_id, values['package'], self.registry._clock()):
+                if verb == 'revoke' and not vfxprep_grant.is_live(db, str(person_id), str(values['package']), self.registry._clock()):
                     return Refused(rule='no_grant', reason='No live grant to revoke')
             elif verb in ('grant', 'revoke') and values.get('permission') not in PERMISSIONS:
                 return Refused(rule='permission', reason='Unknown permission')
@@ -363,9 +363,9 @@ class People:
             elif verb in ('grant', 'revoke') and values['permission'] == vfxprep_grant.PERMISSION:
                 before = {'permission': vfxprep_grant.PERMISSION, 'package': values['package']}
                 if verb == 'grant':
-                    vfxprep_grant.grant(db, person_id, values['package'], vfxprep_grant.parse_until(values['until'], now), actor, now)
+                    vfxprep_grant.grant(db, str(person_id), str(values['package']), vfxprep_grant.parse_until(values['until'], now), actor, now)
                 else:
-                    vfxprep_grant.revoke(db, person_id, values['package'], actor, now)
+                    vfxprep_grant.revoke(db, str(person_id), str(values['package']), actor, now)
             elif verb in ('grant', 'revoke'):
                 permission = values['permission']
                 held = db.execute('SELECT 1 FROM person_permissions WHERE person_id = ? AND permission = ?', (person_id, permission)).fetchone() is not None

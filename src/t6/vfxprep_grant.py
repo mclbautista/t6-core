@@ -52,7 +52,7 @@ def grant(db: Any, person: str, package: str, until: float, actor: str, now: flo
     db.execute('INSERT INTO vfxprep_grants (person_id, package_id, granted_by, granted_at, expires_at, revoked_at, expiry_logged) VALUES (?, ?, ?, ?, ?, NULL, 0) '
                'ON CONFLICT(person_id, package_id) DO UPDATE SET granted_by = excluded.granted_by, granted_at = excluded.granted_at, '
                'expires_at = excluded.expires_at, revoked_at = NULL, expiry_logged = 0', (person, package, actor, now, until))
-    after = {'person_id': person, 'package': package, 'expires_at': until}
+    after: dict[str, Any] = {'person_id': person, 'package': package, 'expires_at': until}
     _audit(db, package, 'vfxprep_grant', actor, now, {'expires_at': before[0]} if before else None, after,
            summary=f'vfxprep_write granted to {person} until {datetime.fromtimestamp(until).astimezone().isoformat(timespec="minutes")}')
     return after
