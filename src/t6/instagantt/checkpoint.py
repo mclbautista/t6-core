@@ -42,12 +42,13 @@ import os
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from t6.instagantt.clock import Clock, now
 from t6.instagantt.live import DatePair, Digest, Outcome, Stage
 
 SCHEMA_VERSION: Final = "ApplyCheckpoint/v1"
@@ -56,6 +57,15 @@ _PROJECT_FILE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 class WriterBusy(Exception):
     """Another apply holds this project's writer lock. Nothing was attempted."""
+
+
+@dataclass(frozen=True)
+class PlanIdentity:
+    """Which plan a line belongs to. The three fields map one to one onto `ApplyResult`."""
+
+    plan_id: str
+    plan_version: int
+    plan_digest: str
 
 
 class Checkpoint(BaseModel):
@@ -75,7 +85,9 @@ class Checkpoint(BaseModel):
     accepted: DatePair
     read_revision: str = Field(min_length=1)
     recorded_at: AwareDatetime
-    resolved_by: str | None = None  # the reconcile run that proved it, when it was not the apply run itself
+    # The reconcile run that proved it, when it was not the apply run itself. Forward-only format: an older reader
+    # forbids the extra field (`extra="forbid"`), so it lists a line that has it as damaged.
+    resolved_by: str | None = None
 
 
 class Attempt(BaseModel):
@@ -98,6 +110,10 @@ class Attempt(BaseModel):
     after_task_id: str | None = None  # creations: the planned placement (None: end of project, or not recorded)
     known_task_ids: list[str] | None = None  # creations: the task IDs on the page before the attempt (None: not recorded)
     recorded_at: AwareDatetime
+
+    @property
+    def identity(self) -> PlanIdentity:
+        return PlanIdentity(self.plan_id, self.plan_version, self.plan_digest)
 
 
 class Resolution(BaseModel):
@@ -122,16 +138,15 @@ class CheckpointStore:
     """One store directory per worker host: the writer lock is a file lock on this host's directory, so two hosts
     (or two directories) do not exclude each other."""
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, *, clock: Clock = now) -> None:
         self._dir = Path(directory)
+        self._clock = clock
 
     def record(
         self,
         *,
         run_id: str,
-        plan_id: str,
-        plan_version: int,
-        plan_digest: str,
+        plan: PlanIdentity,
         approval_ref: str,
         project_id: str,
         outcome: Outcome,
@@ -144,9 +159,9 @@ class CheckpointStore:
         assert outcome.target_id is not None and outcome.accepted is not None and outcome.read_back_evidence is not None
         checkpoint = Checkpoint(
             run_id=run_id,
-            plan_id=plan_id,
-            plan_version=plan_version,
-            plan_digest=plan_digest,
+            plan_id=plan.plan_id,
+            plan_version=plan.plan_version,
+            plan_digest=plan.plan_digest,
             approval_ref=approval_ref,
             operation_id=outcome.operation_id,
             stage=outcome.stage,
@@ -154,7 +169,7 @@ class CheckpointStore:
             target_id=outcome.target_id,
             accepted=outcome.accepted,
             read_revision=outcome.read_back_evidence.read_revision,
-            recorded_at=datetime.now(timezone.utc),
+            recorded_at=self._clock(),
             resolved_by=resolved_by,
         )
         self._append(project_id, checkpoint.model_dump(mode="json"))
@@ -170,7 +185,7 @@ class CheckpointStore:
             operation_id=attempt.operation_id,
             stage=attempt.stage,
             resolved_by=resolved_by,
-            recorded_at=datetime.now(timezone.utc),
+            recorded_at=self._clock(),
         )
         self._append(project_id, resolution.model_dump(mode="json"))
         return resolution
@@ -180,9 +195,7 @@ class CheckpointStore:
         *,
         project_id: str,
         run_id: str,
-        plan_id: str,
-        plan_version: int,
-        plan_digest: str,
+        plan: PlanIdentity,
         operation_id: str,
         stage: Stage,
         proposed: DatePair,
@@ -195,9 +208,9 @@ class CheckpointStore:
         """Append the intent of an operation and fsync, before its first page step. OSError if it cannot be written."""
         attempt = Attempt(
             run_id=run_id,
-            plan_id=plan_id,
-            plan_version=plan_version,
-            plan_digest=plan_digest,
+            plan_id=plan.plan_id,
+            plan_version=plan.plan_version,
+            plan_digest=plan.plan_digest,
             operation_id=operation_id,
             stage=stage,
             target_task_id=target_task_id,
@@ -206,7 +219,7 @@ class CheckpointStore:
             proposed=proposed,
             after_task_id=after_task_id,
             known_task_ids=known_task_ids,
-            recorded_at=datetime.now(timezone.utc),
+            recorded_at=self._clock(),
         )
         self._append(project_id, attempt.model_dump(mode="json"))
         return attempt
@@ -220,9 +233,10 @@ class CheckpointStore:
         return [Attempt.model_validate(d) for d in self._scan(project_id)[0] if d.get("kind") == "attempt"]
 
     def unresolved_attempts(self, project_id: str) -> list[Attempt]:
-        """Attempts whose operation has no confirmed outcome line after them, oldest first.
+        """Attempts whose operation has no outcome or resolution line after them, oldest first.
 
-        An operation is open from its `attempt` line until a later `outcome` line for the same operation ID. Open means
+        An operation is open from its `attempt` line until a later `outcome` line or a `resolution` line (reconcile
+        proved it did not land) for the same operation ID. Open means
         the page may or may not have been changed: the additions stage never submits that operation again (#823) and
         reconcile (#824) decides it from a fresh read. A torn or damaged line cannot be attributed to an operation and
         is not counted here: check `damaged_lines` and `torn_tail` as well.

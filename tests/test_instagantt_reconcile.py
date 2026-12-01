@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from t6.instagantt import testing_plans as plans
 from t6.instagantt.browser import BrowserUnavailable
-from t6.instagantt.checkpoint import WriterBusy
+from t6.instagantt.checkpoint import PlanIdentity, WriterBusy
 from t6.instagantt.live import Outcome
 from t6.instagantt.reconcile import ReconcileEntry, ReconcileResult, dump_reconcile_result, parse_reconcile_result
 from t6.instagantt.testing import FakeBrowser, SimulatedCrash
@@ -237,13 +237,10 @@ class ReconcileAdditionTests(ReconcileTestCase):
         self.assertEqual(self.open_ops(), [])
 
     def attempt_args(self, op: str, *, title: str = "New thing", known: list[str] | None, after: str | None = None) -> dict[str, Any]:
-        digest = "a" * 64
         return {
             "project_id": SCOPE.project_id,
             "run_id": "run-old",
-            "plan_id": "plan-0123456789abcdef",
-            "plan_version": 1,
-            "plan_digest": digest,
+            "plan": PlanIdentity("plan-0123456789abcdef", 1, "a" * 64),
             "operation_id": op,
             "stage": "additions",
             "title": title,
@@ -598,7 +595,7 @@ class CheckpointStoreTests(ReconcileTestCase):
         self.apply(plan_of([add()]))
         self.assertIsNotNone(self.store.verified_outcome(SCOPE.project_id, OP1))
         self.store.record_attempt(
-            project_id=SCOPE.project_id, run_id="run-2", plan_id="plan-0123456789abcdef", plan_version=1, plan_digest="b" * 64,
+            project_id=SCOPE.project_id, run_id="run-2", plan=PlanIdentity("plan-0123456789abcdef", 1, "b" * 64),
             operation_id=OP1, stage="additions", title="New thing", proposed=pair("2026-04-01", "2026-04-02"),
         )
         self.assertIsNone(self.store.verified_outcome(SCOPE.project_id, OP1))

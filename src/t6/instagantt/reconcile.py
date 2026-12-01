@@ -40,16 +40,15 @@ exactly one task with the same title, dates and place, it reads as ours. See `do
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from dataclasses import dataclass
 from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from t6.instagantt.apply import REFUSAL_REASON, SYNC_ATTEMPTS, NotInSync, fresh_read, now
 from t6.instagantt.browser import BrowserUnavailable, ScheduleBrowser, WriteNotPossible
 from t6.instagantt.checkpoint import Attempt, CheckpointStore
+from t6.instagantt.clock import Clock, new_reconcile_id, now
 from t6.instagantt.live import (
     DatePair,
     Digest,
@@ -60,7 +59,9 @@ from t6.instagantt.live import (
     TargetScope,
     Task,
     WorkerRefusal,
+    same_title,
 )
+from t6.instagantt.readback import REFUSAL_REASON, SYNC_ATTEMPTS, NotInSync, fresh_read
 
 RECONCILE_SCHEMA_VERSION: Final = "ReconcileResult/v1"
 
@@ -112,20 +113,6 @@ def dump_reconcile_result(result: ReconcileResult) -> dict[str, Any]:
     return dumped
 
 
-def new_reconcile_id() -> str:
-    return f"reconcile-{uuid.uuid4().hex[:16]}"
-
-
-def _same_title(a: str, b: str) -> bool:
-    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
-
-
-def _pair(task: Task) -> DatePair | None:
-    if task.start is None or task.due is None:
-        return None
-    return DatePair(start=task.start, due=task.due)
-
-
 def _entry(attempt: Attempt, outcome: Outcome) -> ReconcileEntry:
     return ReconcileEntry(
         run_id=attempt.run_id,
@@ -140,19 +127,15 @@ def _uncertain(attempt: Attempt, reason: OutcomeReason, target_id: str | None = 
     return Outcome(operation_id=attempt.operation_id, stage=attempt.stage, status="uncertain", reason=reason, target_id=target_id)
 
 
+@dataclass(frozen=True)
 class _Verdict:
     """What the read says about one attempt: landed (with the task and its pair), not landed, or uncertain."""
 
-    def __init__(
-        self,
-        kind: Literal["landed", "not_landed", "uncertain"],
-        *,
-        task_id: str | None = None,
-        pair: DatePair | None = None,
-        reason: OutcomeReason = "verification_failed",
-        candidate: str | None = None,
-    ) -> None:
-        self.kind, self.task_id, self.pair, self.reason, self.candidate = kind, task_id, pair, reason, candidate
+    kind: Literal["landed", "not_landed", "uncertain"]
+    task_id: str | None = None
+    pair: DatePair | None = None
+    reason: OutcomeReason = "verification_failed"
+    candidate: str | None = None
 
 
 def _decide_edit(attempt: Attempt, tasks: dict[str, Task]) -> _Verdict:
@@ -161,7 +144,7 @@ def _decide_edit(attempt: Attempt, tasks: dict[str, Task]) -> _Verdict:
     target = tasks.get(attempt.target_task_id)
     if target is None:
         return _Verdict("uncertain")
-    live = _pair(target)
+    live = target.date_pair()
     if live == attempt.proposed:
         return _Verdict("landed", task_id=target.task_id, pair=live)
     if live == attempt.expected_live:
@@ -174,21 +157,21 @@ def _decide_addition(attempt: Attempt, snapshot: LiveScheduleSnapshot, claimed: 
         return _Verdict("uncertain", reason="uncertain_save")  # no record of what was on the page before
     known = set(attempt.known_task_ids)
     fresh = [t for t in snapshot.tasks if t.task_id not in known and t.task_id not in claimed]
-    same_title = [t for t in fresh if _same_title(t.title, attempt.title)]
-    if len(same_title) > 1:
+    titled = [t for t in fresh if same_title(t.title, attempt.title)]
+    if len(titled) > 1:
         return _Verdict("uncertain", reason="target_not_unique")
-    if not same_title:
-        if any(_pair(t) == attempt.proposed for t in fresh):
+    if not titled:
+        if any(t.date_pair() == attempt.proposed for t in fresh):
             return _Verdict("uncertain")  # the planned dates under another title: not provably ours, not provably absent
         return _Verdict("not_landed")
-    candidate = same_title[0]
+    candidate = titled[0]
     order = [t.task_id for t in snapshot.tasks]
     index = order.index(candidate.task_id)
     if attempt.after_task_id is None:
         placed = not any(i in known for i in order[index + 1 :])
     else:
         placed = attempt.after_task_id in order and order.index(attempt.after_task_id) + 1 == index
-    live = _pair(candidate)
+    live = candidate.date_pair()
     if live != attempt.proposed or not placed:
         return _Verdict("uncertain", candidate=candidate.task_id)
     return _Verdict("landed", task_id=candidate.task_id, pair=live)
@@ -199,7 +182,7 @@ def reconcile(
     scope: TargetScope,
     *,
     store: CheckpointStore,
-    clock: Callable[[], datetime] = now,
+    clock: Clock = now,
     run_id: Callable[[], str] = new_reconcile_id,
     sync_attempts: int = SYNC_ATTEMPTS,
 ) -> ReconcileResult:
@@ -275,10 +258,8 @@ def _settle(
         )
         store.record(
             run_id=attempt.run_id,
-            plan_id=attempt.plan_id,
-            plan_version=attempt.plan_version,
-            plan_digest=attempt.plan_digest,
-            approval_ref=rid,
+            plan=attempt.identity,
+            approval_ref=rid,  # the reconcile run ID fills the field: it is NOT an approval, nobody approved this write
             project_id=project,
             outcome=landed,
             resolved_by=rid,

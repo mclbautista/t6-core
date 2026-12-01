@@ -25,18 +25,20 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable
 from datetime import date, datetime, timezone
 from typing import NoReturn
 
 from t6.instagantt.browser import PageState, RawRow, ScheduleBrowser
+from t6.instagantt.clock import Clock, now
 from t6.instagantt.live import (
     Coverage,
     LiveScheduleSnapshot,
     ReadEvidence,
+    RefusalCode,
     TargetScope,
     Task,
     Watched,
+    WatchedKind,
     WorkerRefusal,
 )
 
@@ -69,8 +71,8 @@ def parse_grid_date(text: str) -> str:
     raise ValueError(f"unreadable date {text!r}")
 
 
-def _refuse(code: str, detail: str) -> NoReturn:
-    raise WorkerRefusal(code, detail)  # type: ignore[arg-type]
+def _refuse(code: RefusalCode, detail: str) -> NoReturn:
+    raise WorkerRefusal(code, detail)
 
 
 def _preflight(state: PageState, scope: TargetScope) -> None:
@@ -143,9 +145,9 @@ def _watched(rows: dict[str, RawRow], tasks: dict[str, Task]) -> list[Watched]:
     """`task_id` is the task whose dates can move; `related_task_id` is the task that moves it."""
     by_number = {r.row_number: r.task_id for r in rows.values() if r.row_number is not None}
 
-    def watch(kind: str, watched_id: str, related_id: str) -> Watched:
+    def watch(kind: WatchedKind, watched_id: str, related_id: str) -> Watched:
         t = tasks[watched_id]
-        return Watched(task_id=watched_id, kind=kind, related_task_id=related_id, start=t.start, due=t.due)  # type: ignore[arg-type]
+        return Watched(task_id=watched_id, kind=kind, related_task_id=related_id, start=t.start, due=t.due)
 
     out: list[Watched] = []
     for row in rows.values():
@@ -160,10 +162,6 @@ def _watched(rows: dict[str, RawRow], tasks: dict[str, Task]) -> list[Watched]:
                 _refuse("grid_incomplete", "a subtask's parent was not read")
             out.append(watch("rollup", row.parent_id, row.task_id))
     return out
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 _REVISION = re.compile(r"^rev-(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)-[0-9a-f]{12}$")
@@ -188,7 +186,7 @@ def read_snapshot(
     scope: TargetScope,
     min_revision: str | None = None,
     *,
-    clock: Callable[[], datetime] = _now,
+    clock: Clock = now,
     settle_attempts: int = SETTLE_ATTEMPTS,
     max_windows: int = MAX_WINDOWS,
 ) -> LiveScheduleSnapshot:

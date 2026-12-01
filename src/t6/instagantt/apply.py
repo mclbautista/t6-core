@@ -1,4 +1,5 @@
-"""The edits and additions stages of `apply`: verified date edits with cascade checks (#822), then gated creations (#823).
+"""The edits and additions stages of `apply`: verified date edits with cascade checks (#822), then gated creations
+(#823).
 
 `apply_plan` takes a `ChangePlan/v1` payload (digest verified by `parse_change_plan`) and an approval reference
 and returns `ApplyResult/v1`. It acts on `edits`, then on `additions` (see the end of this docstring). `noops`,
@@ -66,14 +67,13 @@ never repeated on a retry, a title or a date alone.
 
 from __future__ import annotations
 
-import uuid
 from collections import deque
 from collections.abc import Callable, Collection
-from datetime import datetime, timezone
-from typing import Final, Protocol
+from typing import Any, Protocol
 
 from t6.instagantt.browser import BrowserUnavailable, ScheduleBrowser, WriteNotPossible
-from t6.instagantt.checkpoint import Checkpoint, CheckpointStore
+from t6.instagantt.checkpoint import Checkpoint, CheckpointStore, PlanIdentity
+from t6.instagantt.clock import Clock, new_run_id, now
 from t6.instagantt.live import (
     ApplyResult,
     DatePair,
@@ -83,27 +83,17 @@ from t6.instagantt.live import (
     OutcomeStatus,
     PlanPayload,
     ReadBackEvidence,
-    RefusalCode,
+    Stage,
     StageResult,
     StageStatus,
-    TargetScope,
-    Task,
     Watched,
     WatchedEffect,
     WorkerRefusal,
+    same_title,
 )
 from t6.instagantt.live_read import read_snapshot
+from t6.instagantt.readback import REFUSAL_REASON, SYNC_ATTEMPTS, NotInSync, fresh_read, wait_in_sync
 from t6.schedule_sync.plan import Addition, ChangePlan, Edit, parse_change_plan
-
-SYNC_ATTEMPTS: Final = 5
-
-REFUSAL_REASON: Final[dict[RefusalCode, OutcomeReason]] = {
-    "auth_expired": "auth_expired",
-    "wrong_account": "wrong_account",
-    "wrong_project": "wrong_project",
-    "grid_incomplete": "incomplete_coverage",
-    "stale_target": "stale_expectation",
-}
 
 
 class ApprovalCheck(Protocol):
@@ -112,30 +102,11 @@ class ApprovalCheck(Protocol):
     def is_valid(self, approval_ref: str, plan: ChangePlan) -> bool: ...
 
 
-def new_run_id() -> str:
-    return f"run-{uuid.uuid4().hex[:16]}"
-
-
-def now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _pair(task: Task) -> DatePair | None:
-    if task.start is None or task.due is None:
-        return None
-    return DatePair(start=task.start, due=task.due)
-
-
-def _outcome(edit: Edit, status: OutcomeStatus, reason: OutcomeReason | None = None) -> Outcome:
-    return Outcome(operation_id=edit.operation_id, stage="edits", status=status, reason=reason)
-
-
-def _add_outcome(add: Addition, status: OutcomeStatus, reason: OutcomeReason | None = None, *, target_id: str | None = None) -> Outcome:
-    return Outcome(operation_id=add.operation_id, stage="additions", status=status, reason=reason, target_id=target_id)
-
-
-def _same_title(a: str, b: str) -> bool:
-    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
+def _outcome(
+    op: Edit | Addition, status: OutcomeStatus, reason: OutcomeReason | None = None, *, target_id: str | None = None
+) -> Outcome:
+    stage: Stage = "edits" if isinstance(op, Edit) else "additions"
+    return Outcome(operation_id=op.operation_id, stage=stage, status=status, reason=reason, target_id=target_id)
 
 
 def _closure(watched: list[Watched], target_id: str) -> list[Watched]:
@@ -154,30 +125,9 @@ def _closure(watched: list[Watched], target_id: str) -> list[Watched]:
     return out
 
 
-def wait_in_sync(browser: ScheduleBrowser, sync_attempts: int) -> int | None:
-    """Poll the sync label. Return how many waits it took, or None if it never reached `In Sync`."""
-    for waits in range(sync_attempts + 1):
-        if browser.sync_state() == "in_sync":
-            return waits
-        if waits < sync_attempts:
-            browser.settle()
-    return None
-
-
-def fresh_read(browser: ScheduleBrowser, scope: TargetScope, clock: Callable[[], datetime], sync_attempts: int) -> LiveScheduleSnapshot:
-    """The whole grid, read while the page shows `In Sync` (login, project and coverage are checked by
-    `read_snapshot`). Raises `WorkerRefusal`, `BrowserUnavailable` or `NotInSync`."""
-    snapshot = read_snapshot(browser, scope, clock=clock)
-    waited = wait_in_sync(browser, sync_attempts)
-    if waited is None:
-        raise NotInSync
-    if waited:  # the page was still saving: what it showed may have been old
-        snapshot = read_snapshot(browser, scope, clock=clock)
-    return snapshot
-
-
 class _Run:
-    """One apply of the edits stage. Holds what the per-edit steps share; has no state between edits except `halted`."""
+    """One apply: the edits stage, then the additions stage. Holds what the per-operation steps share; the only state
+    between operations is `halted`."""
 
     def __init__(
         self,
@@ -186,12 +136,14 @@ class _Run:
         approval_ref: str,
         run_id: str,
         store: CheckpointStore,
-        clock: Callable[[], datetime],
+        clock: Clock,
         sync_attempts: int,
     ) -> None:
         self.browser = browser
         self.plan = plan
         self.approval_ref = approval_ref
+        self.identity = PlanIdentity(plan.plan_id, plan.plan_version, plan.plan_digest)
+        self.project = plan.scope.project_id
         self.run_id = run_id
         self.store = store
         self.clock = clock
@@ -217,42 +169,54 @@ class _Run:
         try:
             self.store.record(
                 run_id=self.run_id,
-                plan_id=self.plan.plan_id,
-                plan_version=self.plan.plan_version,
-                plan_digest=self.plan.plan_digest,
+                plan=self.identity,
                 approval_ref=self.approval_ref,
-                project_id=self.plan.scope.project_id,
+                project_id=self.project,
                 outcome=outcome,
             )
         except OSError:
             self.halted = True
+            # An addition's task ID exists only in this outcome, so it is kept for the report. An edit's target is a
+            # task the plan already names, so the downgrade drops it.
             target = outcome.target_id if outcome.stage == "additions" else None
-            return Outcome(operation_id=outcome.operation_id, stage=outcome.stage, status="uncertain", reason="checkpoint_failed", target_id=target)
+            return Outcome(
+                operation_id=outcome.operation_id,
+                stage=outcome.stage,
+                status="uncertain",
+                reason="checkpoint_failed",
+                target_id=target,
+            )
         return outcome
+
+    def _record_attempt(self, operation_id: str, stage: Stage, **intent: Any) -> None:
+        """Write the intent line before the first page step. `intent` is the stage's own fields; raises OSError."""
+        self.store.record_attempt(
+            project_id=self.project, run_id=self.run_id, plan=self.identity, operation_id=operation_id, stage=stage, **intent
+        )
+
+    def _read_or_block(self, op: Edit | Addition) -> LiveScheduleSnapshot | Outcome:
+        """A fresh read of the whole grid, or the `blocked` outcome of an operation that cannot start from it."""
+        try:
+            return fresh_read(self.browser, self.plan.scope, self.clock, self.sync_attempts)
+        except WorkerRefusal as refusal:
+            return _outcome(op, "blocked", REFUSAL_REASON[refusal.code])
+        except BrowserUnavailable:
+            self.halted = True
+            return _outcome(op, "blocked", "disconnected")
+        except NotInSync:
+            return _outcome(op, "blocked", "not_in_sync")
 
     # --- one edit ------------------------------------------------------------------------------
 
     def _edit(self, edit: Edit) -> Outcome:
-        try:
-            before = self._fresh_read()
-        except WorkerRefusal as refusal:
-            return _outcome(edit, "blocked", REFUSAL_REASON[refusal.code])
-        except BrowserUnavailable:
-            self.halted = True
-            return _outcome(edit, "blocked", "disconnected")
-        except NotInSync:
-            return _outcome(edit, "blocked", "not_in_sync")
+        before = self._read_or_block(edit)
+        if isinstance(before, Outcome):
+            return before
 
         decision = self._precheck(edit, before)
         if isinstance(decision, Outcome):
             return decision
         return self._write_and_verify(edit, before)
-
-    def _fresh_read(self) -> LiveScheduleSnapshot:
-        return fresh_read(self.browser, self.plan.scope, self.clock, self.sync_attempts)
-
-    def _wait_in_sync(self) -> int | None:
-        return wait_in_sync(self.browser, self.sync_attempts)
 
     def _precheck(self, edit: Edit, snapshot: LiveScheduleSnapshot) -> Outcome | None:
         """A blocked or skipped outcome, or None when the edit may be written."""
@@ -261,10 +225,10 @@ class _Run:
         target = tasks.get(edit.target_task_id)
         if not snapshot.usable_for_apply or target is None or any(task_id not in tasks for task_id in scope):
             return _outcome(edit, "blocked", "incomplete_coverage")
-        live = _pair(target)
+        live = target.date_pair()
         if live == edit.proposed:
             return self._skipped(edit, snapshot, live)
-        if live != edit.expected_live or any(_pair(tasks[task_id]) != d.expected_live for task_id, d in scope.items()):
+        if live != edit.expected_live or any(tasks[task_id].date_pair() != d.expected_live for task_id, d in scope.items()):
             return _outcome(edit, "blocked", "stale_expectation")
         moves_with = {w.task_id for w in _closure(snapshot.watched, edit.target_task_id)}
         moves_with |= {w.related_task_id for w in snapshot.watched if w.kind == "rollup" and w.task_id == edit.target_task_id}
@@ -290,17 +254,8 @@ class _Run:
     def _write_and_verify(self, edit: Edit, before: LiveScheduleSnapshot) -> Outcome:
         browser, target = self.browser, edit.target_task_id
         try:
-            self.store.record_attempt(
-                project_id=self.plan.scope.project_id,
-                run_id=self.run_id,
-                plan_id=self.plan.plan_id,
-                plan_version=self.plan.plan_version,
-                plan_digest=self.plan.plan_digest,
-                operation_id=edit.operation_id,
-                stage="edits",
-                target_task_id=target,
-                expected_live=edit.expected_live,
-                proposed=edit.proposed,
+            self._record_attempt(
+                edit.operation_id, "edits", target_task_id=target, expected_live=edit.expected_live, proposed=edit.proposed
             )
         except OSError:
             self.halted = True  # no durable intent, so no write
@@ -344,11 +299,11 @@ class _Run:
         try:
             if browser.picker_state().open:
                 browser.cancel_picker()
-            if self._wait_in_sync() is None:
+            if wait_in_sync(self.browser, self.sync_attempts) is None:
                 self.halted = True
                 return stop("uncertain", "not_in_sync")
             browser.reload()
-            if self._wait_in_sync() is None:
+            if wait_in_sync(self.browser, self.sync_attempts) is None:
                 self.halted = True
                 return stop("uncertain", "not_in_sync")
             after = read_snapshot(browser, self.plan.scope, clock=self.clock)
@@ -376,14 +331,14 @@ class _Run:
 
         if set(new) != set(old) or any(new[i].title != old[i].title for i in old):
             return _outcome(edit, "uncertain", "verification_failed")
-        if any(i != target and i not in scope and _pair(new[i]) != _pair(old[i]) for i in old):
+        if any(i != target and i not in scope and new[i].date_pair() != old[i].date_pair() for i in old):
             return _outcome(edit, "uncertain", "unexpected_cascade")
         if _links(_closure(before.watched, target)) != _links(_closure(after.watched, target)):
             return _outcome(edit, "uncertain", "verification_failed")  # a dependency or rollup link changed
-        accepted = _pair(new[target])
+        accepted = new[target].date_pair()
         if accepted != edit.proposed:
             return _outcome(edit, "failed" if accepted == edit.expected_live else "uncertain", "verification_failed")
-        if any(_pair(old[i]) is not None and _pair(new[i]) is None for i in scope):
+        if any(old[i].date_pair() is not None and new[i].date_pair() is None for i in scope):
             return _outcome(edit, "uncertain", "unexpected_cascade")
 
         effects = [
@@ -410,7 +365,6 @@ class _Run:
             ),
         )
 
-
     # --- the additions stage (#823) --------------------------------------------------------------
 
     def run_additions(self) -> list[Outcome]:
@@ -418,7 +372,7 @@ class _Run:
         outcomes: list[Outcome] = []
         for add in self.plan.additions:
             if self.halted:
-                outcomes.append(_add_outcome(add, "not_attempted"))
+                outcomes.append(_outcome(add, "not_attempted"))
                 continue
             outcome = self._checkpointed(self._add(add))
             if outcome.status != "verified":
@@ -427,63 +381,52 @@ class _Run:
         return outcomes
 
     def _add(self, add: Addition) -> Outcome:
-        project = self.plan.scope.project_id
+        project = self.project
         try:
             if self.store.damaged_lines(project):
-                return _add_outcome(add, "blocked", "checkpoint_failed")  # a torn or damaged line could be this operation's record
+                return _outcome(add, "blocked", "checkpoint_failed")  # a torn or damaged line could be this operation's record
             if any(a.operation_id == add.operation_id for a in self.store.unresolved_attempts(project)):
-                return _add_outcome(add, "uncertain", "uncertain_save")  # may have landed: never submit it again
+                return _outcome(add, "uncertain", "uncertain_save")  # may have landed: never submit it again
             confirmed = self.store.verified_outcome(project, add.operation_id)
         except OSError:
-            return _add_outcome(add, "blocked", "checkpoint_failed")  # cannot prove there was no earlier attempt
+            return _outcome(add, "blocked", "checkpoint_failed")  # cannot prove there was no earlier attempt
         after_id = add.placement.after_task_id
         if confirmed is None and not self.browser.supports_placement(after_id):
-            return _add_outcome(add, "blocked", "unsupported_placement")  # refused before any attempt line exists
-        try:
-            before = self._fresh_read()
-        except WorkerRefusal as refusal:
-            return _add_outcome(add, "blocked", REFUSAL_REASON[refusal.code])
-        except BrowserUnavailable:
-            self.halted = True
-            return _add_outcome(add, "blocked", "disconnected")
-        except NotInSync:
-            return _add_outcome(add, "blocked", "not_in_sync")
+            return _outcome(add, "blocked", "unsupported_placement")  # refused before any attempt line exists
+        before = self._read_or_block(add)
+        if isinstance(before, Outcome):
+            return before
 
         if not before.usable_for_apply:
-            return _add_outcome(add, "blocked", "incomplete_coverage")
+            return _outcome(add, "blocked", "incomplete_coverage")
         if confirmed is not None:
             return self._replayed(add, confirmed, before)
         ids = {t.task_id for t in before.tasks}
         if after_id is not None and after_id not in ids:
-            return _add_outcome(add, "blocked", "incomplete_coverage")
-        if any(_same_title(t.title, add.title) for t in before.tasks):
-            return _add_outcome(add, "blocked", "expected_absence_failed")
+            return _outcome(add, "blocked", "incomplete_coverage")
+        if any(same_title(t.title, add.title) for t in before.tasks):
+            return _outcome(add, "blocked", "expected_absence_failed")
 
         try:
-            self.store.record_attempt(
-                project_id=project,
-                run_id=self.run_id,
-                plan_id=self.plan.plan_id,
-                plan_version=self.plan.plan_version,
-                plan_digest=self.plan.plan_digest,
-                operation_id=add.operation_id,
-                stage="additions",
+            self._record_attempt(
+                add.operation_id,
+                "additions",
                 title=add.title,
                 proposed=add.proposed,
                 after_task_id=after_id,
                 known_task_ids=[t.task_id for t in before.tasks],
             )
         except OSError:
-            return _add_outcome(add, "blocked", "checkpoint_failed")  # no durable intent, so no submit
+            return _outcome(add, "blocked", "checkpoint_failed")  # no durable intent, so no submit
         try:
             try:
                 self.browser.create_task(add.operation_id, add.title, add.proposed.start, add.proposed.due, after_id)
             except WriteNotPossible:
                 pass  # the step may have acted before it stopped: the read-back decides, never a second submit
-            after = self._read_back(lambda status, reason: _add_outcome(add, status, reason))
+            after = self._read_back(lambda status, reason: _outcome(add, status, reason))
         except BrowserUnavailable:
             self.halted = True
-            return _add_outcome(add, "uncertain", "disconnected")
+            return _outcome(add, "uncertain", "disconnected")
         return after if isinstance(after, Outcome) else self._judge_creation(add, before, after)
 
     def _replayed(self, add: Addition, confirmed: Checkpoint, snapshot: LiveScheduleSnapshot) -> Outcome:
@@ -494,10 +437,10 @@ class _Run:
         if (
             target is None
             or confirmed.accepted != add.proposed
-            or _pair(target) != confirmed.accepted
-            or not _same_title(target.title, add.title)
+            or target.date_pair() != confirmed.accepted
+            or not same_title(target.title, add.title)
         ):
-            return _add_outcome(add, "blocked", "stale_expectation")
+            return _outcome(add, "blocked", "stale_expectation")
         return Outcome(
             operation_id=add.operation_id,
             stage="additions",
@@ -513,21 +456,21 @@ class _Run:
         old = {t.task_id: t for t in before.tasks}
         new = {t.task_id: t for t in after.tasks}
         if any(i not in new or new[i].title != old[i].title for i in old):
-            return _add_outcome(add, "uncertain", "verification_failed")
-        if any(_pair(new[i]) != _pair(old[i]) for i in old):
-            return _add_outcome(add, "uncertain", "unexpected_cascade")
+            return _outcome(add, "uncertain", "verification_failed")
+        if any(new[i].date_pair() != old[i].date_pair() for i in old):
+            return _outcome(add, "uncertain", "unexpected_cascade")
         order_before = [t.task_id for t in before.tasks]
         order_after = [t.task_id for t in after.tasks]
         created = [i for i in order_after if i not in old]
         if [i for i in order_after if i in old] != order_before or _links(before.watched) != _links(after.watched):
-            return _add_outcome(add, "uncertain", "verification_failed")
-        if len(created) != 1 or not _same_title(new[created[0]].title, add.title):
-            return _add_outcome(add, "uncertain", "target_not_unique")
+            return _outcome(add, "uncertain", "verification_failed")
+        if len(created) != 1 or not same_title(new[created[0]].title, add.title):
+            return _outcome(add, "uncertain", "target_not_unique")
         target = created[0]
         wanted_index = len(order_after) - 1 if add.placement.after_task_id is None else order_after.index(add.placement.after_task_id) + 1
-        accepted = _pair(new[target])
+        accepted = new[target].date_pair()
         if accepted != add.proposed or order_after.index(target) != wanted_index:
-            return _add_outcome(add, "uncertain", "verification_failed", target_id=target)
+            return _outcome(add, "uncertain", "verification_failed", target_id=target)
         return Outcome(
             operation_id=add.operation_id,
             stage="additions",
@@ -538,10 +481,6 @@ class _Run:
                 read_revision=after.read_revision, read_at=after.evidence.read_at, reloaded=True, in_sync=True
             ),
         )
-
-
-class NotInSync(Exception):
-    pass
 
 
 def _links(entries: list[Watched]) -> set[tuple[str, str, str]]:
@@ -570,21 +509,22 @@ def apply_plan(
     approvals: ApprovalCheck,
     store: CheckpointStore,
     writable_projects: Collection[str],
-    clock: Callable[[], datetime] = now,
+    clock: Clock = now,
     run_id: Callable[[], str] = new_run_id,
     sync_attempts: int = SYNC_ATTEMPTS,
 ) -> ApplyResult:
-    """Apply the `edits`, then the gated `additions`, of an approved plan. Raises `pydantic.ValidationError` for a plan that does not parse or
-    whose digest does not match, and `WriterBusy` when another apply holds the project. Every other stop is an
+    """Apply the `edits`, then the gated `additions`, of an approved plan.
+
+    Raises `pydantic.ValidationError` for a plan that does not parse or whose digest does not match, and `WriterBusy` when another apply holds the project. Every other stop is an
     outcome in the result."""
     plan = parse_change_plan(payload)
     rid = run_id()
     if not approvals.is_valid(approval_ref, plan):
         edits = [_outcome(e, "blocked", "approval_invalid") for e in plan.edits]
-        additions = [_add_outcome(a, "not_attempted") for a in plan.additions]
+        additions = [_outcome(a, "not_attempted") for a in plan.additions]
     elif plan.scope.project_id not in writable_projects:
         edits = [_outcome(e, "blocked", "wrong_project") for e in plan.edits]
-        additions = [_add_outcome(a, "not_attempted") for a in plan.additions]
+        additions = [_outcome(a, "not_attempted") for a in plan.additions]
     else:
         with store.writer(plan.scope.project_id):  # one lock for both stages
             run = _Run(browser, plan, approval_ref, rid, store, clock, sync_attempts)
@@ -592,7 +532,7 @@ def apply_plan(
             if not run.halted and all(o.status in ("verified", "skipped_already_correct") for o in edits):
                 additions = run.run_additions()
             else:
-                additions = [_add_outcome(a, "not_attempted", "gate_not_met") for a in plan.additions]
+                additions = [_outcome(a, "not_attempted", "gate_not_met") for a in plan.additions]
     additions_status: StageStatus = _stage_status(additions) if additions else "not_attempted"
     return ApplyResult(
         plan_id=plan.plan_id,

@@ -86,12 +86,6 @@ def _normal(association: Association | str) -> Association:
     return Association(kind="match", task_id=association) if isinstance(association, str) else association
 
 
-def _pair(task: Task) -> DatePair | None:
-    if task.start is None or task.due is None:
-        return None
-    return DatePair(start=task.start, due=task.due)
-
-
 def _span(pair: DatePair) -> str:
     return f"{pair.start}..{pair.due}"
 
@@ -189,7 +183,7 @@ def build_plan(
         else:
             assert a.task_id is not None
             task = live_tasks.get(a.task_id)
-            current = None if task is None else _pair(task)
+            current = None if task is None else task.date_pair()
             if task is None:
                 hold("target_missing", f"task {a.task_id} is not in the live read.", a.task_id)
             elif claims[a.task_id] > 1:
@@ -315,7 +309,7 @@ def _downstream(live: LiveScheduleSnapshot, tasks: Mapping[str, Task], target: s
             queue.append(w.task_id)
             subject = tasks.get(w.task_id)
             if subject is not None:
-                expected = _pair(subject)
+                expected = subject.date_pair()
             else:
                 expected = DatePair(start=w.start, due=w.due) if w.start is not None and w.due is not None else None
             found[w.task_id] = Downstream(task_id=w.task_id, kind=w.kind, expected_live=expected)

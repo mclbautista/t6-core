@@ -1,19 +1,21 @@
-"""`ScheduleWorker` over a browser driver: the live read (#819) and the edits stage of apply (#822).
+"""`ScheduleWorker` over a browser driver: the live read (#819), apply (#822 edits, #823 additions) and reconcile (#824).
 
-Additions (#823) extend `apply`; reconcile and replay (#824) add `reconcile` here. The worker only reports: it
-never advances a baseline.
+The worker only reports: it never advances a baseline. `reconcile` is on this class but not on the `ScheduleWorker`
+protocol in `t6.instagantt.live`; a caller that needs it types against `BrowserScheduleWorker`. Whether it joins the
+protocol, or gets a narrow `Reconciler` protocol, is for #825 and #818 to decide.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
-from datetime import datetime
 
-from t6.instagantt.apply import SYNC_ATTEMPTS, ApprovalCheck, apply_plan, new_run_id, now
+from t6.instagantt.apply import ApprovalCheck, apply_plan
 from t6.instagantt.browser import ScheduleBrowser
 from t6.instagantt.checkpoint import CheckpointStore
+from t6.instagantt.clock import Clock, new_run_id, now
 from t6.instagantt.live import ApplyResult, LiveScheduleSnapshot, PlanPayload, TargetScope
 from t6.instagantt.live_read import read_snapshot
+from t6.instagantt.readback import SYNC_ATTEMPTS
 from t6.instagantt.reconcile import ReconcileResult, reconcile
 
 
@@ -33,7 +35,7 @@ class BrowserScheduleWorker:
         approvals: ApprovalCheck | None = None,
         store: CheckpointStore | None = None,
         writable_projects: Collection[str] = (),
-        clock: Callable[[], datetime] = now,
+        clock: Clock = now,
         run_id: Callable[[], str] = new_run_id,
         sync_attempts: int = SYNC_ATTEMPTS,
     ) -> None:

@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from t6.instagantt import testing_plans as plans
 from t6.instagantt.browser import BrowserUnavailable
-from t6.instagantt.checkpoint import CheckpointStore, WriterBusy
+from t6.instagantt.checkpoint import CheckpointStore, PlanIdentity, WriterBusy
 from t6.instagantt.live import (
     ApplyResult,
     DatePair,
@@ -590,7 +590,7 @@ class FailClosedTests(ApplyTestCase):
         from unittest import mock
 
         from t6.instagantt import apply as apply_module
-        from t6.instagantt import live_read
+        from t6.instagantt import live_read, readback
         from t6.instagantt.live import Coverage
 
         real = live_read.read_snapshot
@@ -603,7 +603,7 @@ class FailClosedTests(ApplyTestCase):
                 return snap.model_copy(update={"coverage": Coverage(status="partial", rows_rendered=1, rows_expected=8)})
             return snap
 
-        with mock.patch.object(apply_module, "read_snapshot", read):
+        with mock.patch.object(readback, "read_snapshot", read), mock.patch.object(apply_module, "read_snapshot", read):
             result = self.apply(make_plan([edit("tsk-d", *self.PLAN_D)]))
         self.assertEqual(self.statuses(result), {"edit-tsk-d": ("uncertain", "incomplete_coverage")})
 
@@ -708,7 +708,7 @@ class WriterAndCheckpointTests(ApplyTestCase):
     def test_an_unconfirmed_outcome_cannot_be_recorded(self) -> None:
         with self.assertRaises(ValueError):
             self.store.record(
-                run_id="r", plan_id="p", plan_version=1, plan_digest="0" * 64, approval_ref="a", project_id=SCOPE.project_id,
+                run_id="r", plan=PlanIdentity("p", 1, "0" * 64), approval_ref="a", project_id=SCOPE.project_id,
                 outcome=Outcome(operation_id="edit-x", stage="edits", status="blocked", reason="stale_expectation"),
             )
 

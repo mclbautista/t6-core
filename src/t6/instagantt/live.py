@@ -23,7 +23,16 @@ from collections.abc import Mapping
 from datetime import date
 from typing import Annotated, Any, Final, Literal, Protocol
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
 
 SNAPSHOT_SCHEMA_VERSION: Final = "LiveScheduleSnapshot/v1"
 APPLY_SCHEMA_VERSION: Final = "ApplyResult/v1"
@@ -69,6 +78,11 @@ def check_id(value: str) -> str:
     if _ROW_NUMBER.match(value):
         raise ValueError(f"{value!r} looks like a row number; a row number is never an ID")
     return value
+
+
+def same_title(a: str, b: str) -> bool:
+    """Two titles are the same task name when they differ only in case and spacing."""
+    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
 
 
 def _check_date(value: str | None) -> str | None:
@@ -131,6 +145,12 @@ class Task(_Model):
             if self.start > self.due:
                 raise ValueError("start must not be after due")
         return self
+
+    def date_pair(self) -> DatePair | None:
+        """Both dates as a pair, or None for an unscheduled task."""
+        if self.start is None or self.due is None:
+            return None
+        return DatePair(start=self.start, due=self.due)
 
 
 class Watched(_Model):
@@ -406,4 +426,5 @@ __all__ = [
     "parse_apply_result",
     "parse_live_snapshot",
     "revision_number",
+    "same_title",
 ]
