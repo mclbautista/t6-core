@@ -26,7 +26,7 @@ from types import UnionType
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
 from t6.domain import Project, JobOrder, Deliverable, MeetingNote, Contact, Camera, ExternalRef, Machine, Ring
 from t6.bay_scan import BayScanReport
-from t6.list_models import ListAddInput, ListImportInput, ListMakeInput, ListOutput, ListTickInput
+from t6.list_models import ListAddInput, ListImportInput, ListMakeInput, ListOutput, ListTickInput, ListTimelineInput
 from t6.schedule.contract import ScheduleResult
 from t6.vocabulary import DRIVE_ROLES, DriveRole, MediaKind, MediaRole, PersonKind
 from t6.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
@@ -3663,6 +3663,10 @@ def _lists_write(inputs: BaseModel, verb: str) -> Outcome:
         return lists.add(values, actor=_actor.get(), idempotency_key=key)
     if verb == 'import':
         return lists.import_markers(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'sync':
+        return lists.sync(values, actor=_actor.get(), idempotency_key=key)
+    if verb == 'detach':
+        return lists.detach(values, actor=_actor.get(), idempotency_key=key)
     return lists.tick(values, actor=_actor.get(), idempotency_key=key, ticked=verb == 'tick')
 
 
@@ -3688,12 +3692,24 @@ def list_import(inputs: ListImportInput, open_notion: Callable[..., Any]) -> Out
     return _lists_write(inputs, 'import')
 
 
+def list_sync(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Ask for a new read of the Timelines attached to a list (`/tlsync`). The items change when the Resolve worker has answered."""
+    return _lists_write(inputs, 'sync')
+
+
+def list_detach(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Let go of the Timelines attached to a list (`/tloff`): the items stay and are no longer synced."""
+    return _lists_write(inputs, 'detach')
+
+
 VERBS = (
     Verb('list', 'make', 'Make an ad-hoc list on a Deliverable', (), ListMakeInput, ListOutput, 'person', 'A known Person makes it and owns it. The first line is the Deliverable code and the name; the lines under it are the items. A code that matches none or several Deliverables is Ambiguous.', list_make),
     Verb('list', 'add', 'Add items to an open list', (), ListAddInput, ListOutput, 'person', 'One item per line; bullets, numbers and checkboxes are stripped.', list_add),
     Verb('list', 'tick', 'Tick items of an open list', (), ListTickInput, ListOutput, 'person', 'Item numbers never change. Ticking a ticked item changes nothing.', list_tick),
     Verb('list', 'untick', 'Untick items of an open list', (), ListTickInput, ListOutput, 'person', 'Item numbers never change.', list_untick),
     Verb('list', 'import', 'Import the markers of one color of a Timeline as items', (), ListImportInput, ListOutput, 'person', 'Only the Person who ran /tl, once per read. Each marker becomes an item named by the marker name (or its note) with its timecode; a marker already on the list is skipped.', list_import),
+    Verb('list', 'sync', 'Re-read the Timelines attached to a list', (), ListTimelineInput, ListOutput, 'person', 'Reads only when asked; writes nothing to Resolve. New markers are added, removed markers are struck through and keep their ticks, a moved marker with the same name stays the same item. The list changes when the Resolve worker has answered.', list_sync),
+    Verb('list', 'detach', 'Detach the Timelines of a list and keep the items', (), ListTimelineInput, ListOutput, 'person', 'The items stay as they are and are no longer synced.', list_detach),
     Verb('transcript', 'create', 'Create a Transcript', (), TranscriptCreateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm a transcription job.', api_read),
     Verb('transcript', 'speakers', 'Name Transcript speakers', (), TranscriptSpeakersInput, TranscriptCreateOutput, 'staff', 'Preview and confirm speaker names.', api_read),
     Verb('transcript', 'translate', 'Translate a Transcript', (), TranscriptTranslateInput, TranscriptCreateOutput, 'staff', 'Preview and confirm translation.', api_read),

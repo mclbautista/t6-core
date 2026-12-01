@@ -505,6 +505,14 @@ _MIGRATIONS = (
         state TEXT NOT NULL, options TEXT NOT NULL, timeline TEXT, label TEXT, job_id INTEGER, markers TEXT, colors TEXT, summary TEXT,
         notify_ref INTEGER, color_ref INTEGER
     )"""),
+    # `/tlsync` and `/tloff` (#752, spec #739): a removed marker is struck through (`marker_removed_at`), a detached item is no longer synced
+    # (`timeline_detached_at`), and one row per `/tlsync` says which Resolve reads it waits for. Numbered 75 on purpose: renumber at merge.
+    (75, False, """ALTER TABLE list_items ADD COLUMN marker_removed_at REAL;
+    ALTER TABLE list_items ADD COLUMN timeline_detached_at REAL;
+    CREATE TABLE list_tl_syncs (
+        id TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES packages(id), actor TEXT NOT NULL, chat_id INTEGER, topic_id INTEGER,
+        state TEXT NOT NULL, jobs TEXT NOT NULL, labels TEXT NOT NULL, summary TEXT, notify_ref INTEGER
+    )"""),
 )
 
 

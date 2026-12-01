@@ -8,7 +8,7 @@ to this module and never to a caller.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from html import escape
 
@@ -22,6 +22,7 @@ __all__ = [
     "color_counts",
     "is_done",
     "marker_item",
+    "match_markers",
     "parse_items",
     "parse_make",
     "parse_numbers",
@@ -74,6 +75,8 @@ class ListItemView:
     text: str
     ticked: bool
     dropped: bool = False
+    removed: bool = False
+    """The marker this item came from is gone from the timeline (`/tlsync`, #752): shown struck through, kept with its tick."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,8 +143,8 @@ def parse_numbers(text: str) -> list[int] | None:
 
 
 def progress(view: ListView) -> tuple[int, int]:
-    """Ticked and counted items. A dropped item is not counted."""
-    live = [item for item in view.items if not item.dropped]
+    """Ticked and counted items. A dropped item and an item whose marker was removed are not counted: neither is work to do."""
+    live = [item for item in view.items if not item.dropped and not item.removed]
     return sum(item.ticked for item in live), len(live)
 
 
@@ -157,9 +160,46 @@ def render_copy(view: ListView) -> str:
     title = escape(f"{view.code} · {view.name}", quote=False)
     header = f"<b>{title}</b> · {ticked}/{total}" + (" · ✅ Done" if is_done(view) else "")
     lines = [header, ""]
-    lines += [f"{item.number}. {'☑' if item.ticked else '☐'} {escape(item.text, quote=False)}" for item in view.items if not item.dropped]
+    lines += [f"{item.number}. {'☑' if item.ticked else '☐'} {_text(item)}" for item in view.items if not item.dropped]
     lines += ["", f"<i>{escape(FOOTER, quote=False)}</i>"]
     return "\n".join(lines)
+
+
+def _text(item: ListItemView) -> str:
+    text = escape(item.text, quote=False)
+    return f"<s>{text}</s>" if item.removed else text
+
+
+def match_markers(items: Sequence[tuple[int, str, int, bool]], markers: Sequence[tuple[str, int]]) -> dict[int, int]:
+    """Pair the items of one timeline with the markers read from it again (`/tlsync`, #752). `items` are `(number, marker name,
+    marker frame, removed)` as they were read last; `markers` are `(name, frame)` as read now. Returns item number -> index in
+    `markers`; an item with no pair is not in the result, a marker nobody took is new.
+
+    Order of trust: the same name and frame; then the same non-empty name (a moved marker: the nearest frame wins when a name is
+    shared); then the same frame (a renamed marker). Items still on the timeline are paired before removed ones, so a marker that
+    comes back goes to its struck item only when no live item wants it. Never matches on the item text."""
+    order = sorted(items, key=lambda item: (item[3], item[0]))
+    free = set(range(len(markers)))
+    pairs: dict[int, int] = {}
+
+    def take(number: int, index: int) -> None:
+        pairs[number] = index
+        free.discard(index)
+
+    exact = {marker: index for index, marker in enumerate(markers)}
+    for number, name, frame, _ in order:
+        index = exact.get((name, frame))
+        if index in free:
+            take(number, index)
+    for number, name, frame, _ in order:
+        same = [index for index in free if markers[index][0] == name]
+        if number not in pairs and name.strip() and same:
+            take(number, min(same, key=lambda index: (abs(markers[index][1] - frame), index)))
+    for number, _, frame, _ in order:
+        same = [index for index in sorted(free) if markers[index][1] == frame]
+        if number not in pairs and same:
+            take(number, same[0])
+    return pairs
 
 
 def marker_item(origin: MarkerOrigin) -> ParsedItem:

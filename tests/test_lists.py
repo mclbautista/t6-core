@@ -351,6 +351,179 @@ class ListTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT * FROM timelines').fetchall(), before)
             self.assertEqual(db.execute("SELECT kind, state FROM internal_jobs").fetchall(), [('resolve.markers', 'done')])
 
+    # `/tlsync` and `/tloff` (#752): the list follows the Timeline only when asked.
+
+    @staticmethod
+    def mk(frame: int, color: str, name: str, note: str = '') -> ResolveMarker:
+        return ResolveMarker(frame=frame, color=color, name=name, note=note, duration=1, timecode=f'01:00:{frame // 24:02d}:{frame % 24:02d}')
+
+    def attach(self, reader: FakeMarkerReader, copy: int, color: int = 0) -> None:
+        """`/tl`, pick the one Timeline, pick the color at index `color` (Cyan first): items 2, 3, 4 of the standard reader."""
+        n = self.updates + 1000
+        self.command(7, 'tl', '', reply_to=copy, key=f'tl-{n}')
+        self.worker.tick()
+        read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
+        self.tap(7, f'list-tl:{read}:0', f'pick-{n}')
+        self.resolve_worker(reader).run_once()
+        self.worker.tick()
+        self.tap(7, f'list-tc:{read}:{color}', f'color-{n}')
+        self.worker.tick()
+
+    def sync(self, reader: FakeMarkerReader, copy: int, who: int = 8, key: str | None = None) -> Any:
+        response = self.command(who, 'tlsync', '', reply_to=copy, key=key)
+        self.worker.tick()
+        self.resolve_worker(reader).run_once()
+        self.worker.tick()
+        self.worker.tick()
+        return response
+
+    def items(self) -> list[tuple[Any, ...]]:
+        with self.registry._transaction() as db:
+            return db.execute('SELECT number, text, ticked_at IS NOT NULL, marker_removed_at IS NOT NULL, marker_frame FROM list_items ORDER BY number').fetchall()
+
+    def test_tlsync_adds_new_markers_strikes_removed_ones_and_follows_a_moved_one(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.attach(reader, copy)
+        self.command(7, 'done', '2 3', reply_to=copy)
+        reads = len(reader.reads)
+        self.worker.tick()
+        self.assertEqual(len(reader.reads), reads)  # nothing reads Resolve until someone asks
+        # In Resolve: the first Fix flicker moved from frame 48 to 72, the unnamed Roto edge marker is gone, a Cyan and a Red marker are new.
+        reader.add(REF, STAMP, 'Ep1 v3', [self.mk(72, 'Cyan', 'Fix flicker'), self.mk(96, 'Red', 'Wrong plate'), self.mk(240, 'Cyan', 'Fix flicker'),
+                                          self.mk(300, 'Cyan', 'New shot'), self.mk(310, 'Red', 'Other plate')])
+        self.assertEqual(self.sync(reader, copy, key='sync-1').body['outcome'], 'accepted')
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Synced Ep1 v3: 1 added, 1 removed, 1 changed.')
+        self.assertEqual(self.gateway.sent('/react')[-1]['message_id'], 500)
+        self.assertEqual(self.items(), [(1, 'shot a', 0, 0, None), (2, '01:00:03:00 · Fix flicker', 1, 0, 72), (3, '01:00:05:00 · Roto edge', 1, 1, 120),
+                                        (4, '01:00:10:00 · Fix flicker', 0, 0, 240), (5, '01:00:12:12 · New shot', 0, 0, 300)])
+        self.assertEqual(self.gateway.sent('/edit')[-1]['text'].splitlines()[:7],
+                         ['<b>TLR · VFX shots</b> · 1/4', '', '1. ☐ shot a', '2. ☑ 01:00:03:00 · Fix flicker', '3. ☑ <s>01:00:05:00 · Roto edge</s>',
+                          '4. ☐ 01:00:10:00 · Fix flicker', '5. ☐ 01:00:12:12 · New shot'])
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT action, actor, item_number FROM list_history WHERE id > (SELECT MAX(id) FROM list_history WHERE action = 'tick') ORDER BY id").fetchall(),
+                             [('marker_moved', OTHER, 2), ('marker_removed', OTHER, 3), ('add', OTHER, 5), ('sync', OTHER, None)])
+            self.assertEqual(db.execute("SELECT detail FROM list_history WHERE action = 'marker_moved'").fetchone()[0], '01:00:02:00 → 01:00:03:00')
+        # A second sync with nothing new changes nothing.
+        self.sync(reader, copy, key='sync-2')
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Ep1 v3 is up to date.')
+        self.assertEqual(len(self.items()), 5)
+
+    def test_a_struck_item_keeps_its_tick_comes_back_with_its_marker_and_a_dropped_item_stays_dropped(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.attach(reader, copy)
+        full = list(reader._timelines[(REF, STAMP)].markers)
+        with self.registry._transaction() as db:
+            db.execute('UPDATE list_items SET dropped_at = 5 WHERE number = 4')
+        reader.add(REF, STAMP, 'Ep1 v3', [full[0]])  # only Fix flicker at 48 is left
+        self.sync(reader, copy, key='sync-1')
+        self.assertEqual([row[3] for row in self.items()], [0, 0, 1, 0])  # Roto edge struck; the dropped item is neither struck nor counted twice
+        reader.add(REF, STAMP, 'Ep1 v3', full)
+        self.sync(reader, copy, key='sync-2')
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Synced Ep1 v3: 1 back.')
+        self.assertEqual([row[3] for row in self.items()], [0, 0, 0, 0])
+        self.assertEqual(len(self.items()), 4)  # the dropped item's marker is not added again
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT item_number FROM list_history WHERE action IN ('marker_removed', 'marker_back') ORDER BY id").fetchall(), [(3,), (3,)])
+
+    def test_the_text_of_an_item_that_was_edited_is_kept_when_its_marker_moves(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.attach(reader, copy)
+        with self.registry._transaction() as db:
+            db.execute("UPDATE list_items SET text = 'Fix the flicker in the sky' WHERE number = 2")
+        reader.add(REF, STAMP, 'Ep1 v3', [self.mk(72, 'Cyan', 'Fix flicker'), self.mk(120, 'Cyan', '', 'Roto edge'), self.mk(240, 'Cyan', 'Fix flicker')])
+        self.sync(reader, copy)
+        self.assertEqual(self.items()[1], (2, 'Fix the flicker in the sky', 0, 0, 72))
+
+    def test_a_failed_read_is_told_and_changes_nothing(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        self.attach(self.reader(), copy)
+        before = self.items()
+        self.sync(FakeMarkerReader(), copy)  # Resolve has no timeline with that stamp
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Could not read Ep1 v3: No timeline of the Resolve project carries that stamp')
+        self.assertEqual(self.items(), before)
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM list_history WHERE action = 'sync'").fetchone()[0], 0)
+
+    def test_tlsync_is_refused_on_a_list_with_no_timeline_and_the_same_key_syncs_once(self) -> None:
+        copy = self.make('TLR VFX shots\n- shot a')
+        self.command(8, 'tlsync', '', reply_to=copy, key='s-1')
+        self.command(8, 'tloff', '', reply_to=copy, key='o-1')
+        self.assertEqual(self.replies(), ['/tlsync: This list has no Timeline attached. Reply /tl to it to import one.', '/tloff: This list has no Timeline attached.'])
+        self.command(8, 'tlsync', '', key='s-2')
+        self.assertEqual(self.replies()[-1], 'Reply to a list with /add, /done or /undo.')
+        self.stamped()
+        reader = self.reader()
+        self.attach(reader, copy)
+        self.sync(reader, copy, key='s-3')
+        self.command(8, 'tlsync', '', reply_to=copy, key='s-3')  # the same command again
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM list_tl_syncs').fetchone()[0], 1)
+        self.command(STRANGER, 'tlsync', '', reply_to=copy, key='s-4')
+        self.assertEqual(self.replies()[-1], "I don't know you yet. Ask a coordinator to add you before you use lists.")
+
+    def test_tloff_detaches_the_timeline_and_keeps_the_items(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.attach(reader, copy)
+        self.command(7, 'done', '2', reply_to=copy)
+        before = self.items()
+        self.assertEqual(self.command(8, 'tloff', '', reply_to=copy, key='off-1').body['outcome'], 'accepted')
+        self.worker.tick()
+        self.assertEqual(self.items(), before)
+        self.assertEqual(self.gateway.sent('/react')[-1]['message_id'], 500)
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT action, actor, item_number, detail FROM list_history WHERE action = 'detach'").fetchall(), [('detach', OTHER, None, f'timeline {STAMP}')])
+        reads = len(reader.reads)
+        self.command(8, 'tlsync', '', reply_to=copy, key='sync-after')
+        self.assertEqual(self.replies()[-1], '/tlsync: This list has no Timeline attached. Reply /tl to it to import one.')
+        self.assertEqual(len(reader.reads), reads)
+        self.command(8, 'tloff', '', reply_to=copy, key='off-2')
+        self.assertEqual(self.replies()[-1], '/tloff: This list has no Timeline attached.')
+        self.attach(reader, copy)  # attached again: the detached items do not count as already on the list
+        self.assertEqual(len(self.items()), 7)
+
+    def test_a_sync_in_flight_when_the_timeline_is_detached_changes_nothing(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.attach(reader, copy)
+        before = self.items()
+        self.command(8, 'tlsync', '', reply_to=copy, key='sync-1')
+        self.command(8, 'tloff', '', reply_to=copy, key='off-1')
+        reader.add(REF, STAMP, 'Ep1 v3', [])
+        self.resolve_worker(reader).run_once()
+        self.worker.tick()
+        self.worker.tick()
+        self.assertEqual(self.items(), before)
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Ep1 v3 is up to date.')
+
+    def test_tlsync_leaves_a_closed_list_alone(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.attach(reader, copy)
+        before = self.items()
+        self.command(8, 'tlsync', '', reply_to=copy, key='sync-1')
+        with self.registry._transaction() as db:
+            db.execute("UPDATE packages SET state = 'closed'")
+        reader.add(REF, STAMP, 'Ep1 v3', [])
+        self.resolve_worker(reader).run_once()
+        self.worker.tick()
+        self.worker.tick()
+        self.assertEqual(self.items(), before)
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'This list is closed, so nothing changed.')
+
+    def test_tlsync_is_in_the_verb_catalogue(self) -> None:
+        self.assertTrue({('list', 'sync'), ('list', 'detach')} <= {(verb.noun, verb.verb) for verb in VERBS})
+
     def test_only_command_input_is_stored_from_a_chat(self) -> None:
         self.make('TLR VFX shots\n- shot a')
         with self.registry._transaction() as db:

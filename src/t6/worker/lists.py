@@ -29,7 +29,7 @@ class ListCopies:
         self.lists = Lists(registry)
 
     def tick(self) -> None:
-        for step in (self._drafts, self._post, self._message_ids, self._edit, self._acks, self._tl_timelines, self._tl_colors, self._tl_done):
+        for step in (self._drafts, self._post, self._message_ids, self._edit, self._acks, self._tl_timelines, self._tl_colors, self._tl_done, self._sync, self._sync_told):
             step()
 
     def _drafts(self) -> None:
@@ -144,6 +144,43 @@ class ListCopies:
             with self.registry._transaction() as db:
                 db.execute('UPDATE list_tl_reads SET state = ?, markers = ?, colors = ?, color_ref = ? WHERE id = ?',
                            (state, json.dumps(markers), json.dumps(colors), ref, read))
+                LinkedChats._track(db, ref, chat, topic)
+
+    def _sync(self) -> None:
+        """When the Resolve worker has answered every read of a `/tlsync`, let the list follow the Timeline. A read that failed is told in
+        the chat with the reason and leaves that Timeline's items as they were."""
+        with self.registry._transaction() as db:
+            syncs = db.execute("SELECT id, jobs FROM list_tl_syncs WHERE state = 'reading'").fetchall()
+        jobs = InternalJobQueue(self.registry)
+        for sync, planned in syncs:
+            reads: dict[str, list[dict[str, Any]] | str] = {}
+            for stamp, job_id in json.loads(planned).items():
+                job = jobs.get(job_id, queue=RESOLVE_QUEUE) if job_id is not None else None
+                if job_id is None:
+                    reads[stamp] = 'It is not stamped any more.'
+                elif job is None or job.state not in ('done', 'dead'):
+                    break
+                else:
+                    outcome: dict[str, Any] = cast(Any, job.result)['value'] if isinstance(job.result, dict) and isinstance(job.result.get('value'), dict) else {}
+                    result = outcome.get('result')
+                    if job.state == 'done' and isinstance(result, dict) and isinstance(result.get('markers'), list):
+                        reads[stamp] = result['markers']
+                    else:
+                        reads[stamp] = str(outcome.get('reason') or 'Resolve did not answer.')
+            else:
+                self.lists.finish_sync(sync, reads)
+
+    def _sync_told(self) -> None:
+        """Say in the chat what a `/tlsync` did."""
+        with self.registry._transaction() as db:
+            syncs = db.execute("SELECT id, chat_id, topic_id, summary FROM list_tl_syncs WHERE state = 'applied'").fetchall()
+        for sync, chat, topic, summary in syncs:
+            try:
+                ref = self.gateway.notify(chat, escape(str(summary), quote=False), [], f'list:sync:{sync}', topic)
+            except GatewayRejected:
+                continue
+            with self.registry._transaction() as db:
+                db.execute("UPDATE list_tl_syncs SET state = 'closed', notify_ref = ? WHERE id = ?", (ref, sync))
                 LinkedChats._track(db, ref, chat, topic)
 
     def _tl_done(self) -> None:

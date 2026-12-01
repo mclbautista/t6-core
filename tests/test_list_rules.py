@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from t6.domain.list_rules import ListItemView, ListView, MarkerOrigin, ParsedItem, color_counts, marker_item, is_done, parse_items, parse_make, parse_numbers, progress, render_copy, split_code
+from t6.domain.list_rules import ListItemView, ListView, MarkerOrigin, ParsedItem, color_counts, marker_item, match_markers, is_done, parse_items, parse_make, parse_numbers, progress, render_copy, split_code
 from t6.resolve.markers import frame_timecode
 
 
@@ -49,6 +49,24 @@ class ListRulesTests(unittest.TestCase):
         self.assertEqual(marker_item(replace(origin, name='', note='', timecode=None)).text, 'Marker')
         self.assertEqual(marker_item(origin).origin, origin)
         self.assertEqual(color_counts(['Red', 'Cyan', 'Cyan', 'Blue', 'Red', 'Cyan']), [('Cyan', 3), ('Red', 2), ('Blue', 1)])
+
+    def test_a_removed_marker_is_struck_through_and_not_counted(self) -> None:
+        view = ListView('TLR', 'x', (ListItemView(1, 'a', True), ListItemView(2, 'b <b>', True, removed=True), ListItemView(3, 'c', False, dropped=True), ListItemView(4, 'd', False)))
+        self.assertEqual(progress(view), (1, 2))
+        self.assertIn('2. ☑ <s>b &lt;b&gt;</s>\n', render_copy(view))
+        self.assertNotIn('3.', render_copy(view))
+
+    def test_markers_match_by_name_then_frame_and_never_by_text(self) -> None:
+        # (number, name, frame, removed) against (name, frame) read again
+        self.assertEqual(match_markers([(1, 'Fix', 48, False), (2, 'Fix', 240, False)], [('Fix', 240), ('Fix', 48)]), {1: 1, 2: 0})  # same name and frame
+        self.assertEqual(match_markers([(1, 'Fix', 48, False)], [('Fix', 96)]), {1: 0})  # moved, same name
+        self.assertEqual(match_markers([(1, 'Fix', 48, False), (2, 'Fix', 240, False)], [('Fix', 60), ('Fix', 250)]), {1: 0, 2: 1})  # shared name: nearest frame
+        self.assertEqual(match_markers([(1, 'Fix', 48, False)], [('Fixed', 48)]), {1: 0})  # renamed, same frame
+        self.assertEqual(match_markers([(1, 'Fix', 48, False)], [('Other', 60)]), {})  # nothing in common
+        self.assertEqual(match_markers([(1, '', 48, False)], [('', 60)]), {})  # an unnamed marker that moved is a new marker
+        self.assertEqual(match_markers([(1, '', 48, False)], [('', 48)]), {1: 0})
+        self.assertEqual(match_markers([(1, 'Fix', 48, True), (2, 'Fix', 48, False)], [('Fix', 48)]), {2: 0})  # a live item before a struck one
+        self.assertEqual(match_markers([(1, 'Fix', 48, False)], [('Fix', 48), ('Fix', 52)]), {1: 0})  # the second marker is new
 
     def test_timecode_of_a_marker_frame(self) -> None:
         self.assertEqual(frame_timecode('01:00:00:00', 36, 24), '01:00:01:12')
