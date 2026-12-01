@@ -23,6 +23,7 @@ __all__ = [
     "ParsedItem",
     "ParsedMake",
     "color_counts",
+    "item_text",
     "is_done",
     "marker_item",
     "parse_items",
@@ -90,6 +91,8 @@ class ListItemView:
     text: str
     ticked: bool
     dropped: bool = False
+    link: str | None = None
+    """The panel link of this item (`t6.domain.panel_links.panel_url`), or None when the panel is off. Set by the caller; the renderer only shows it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +185,12 @@ def render_moved(view: ListView, url: str | None) -> str:
     return f"<b>{title}</b>\n" + (f'<a href="{escape(url)}">Moved ↓</a>' if url else "Moved ↓")
 
 
+def item_text(item: ListItemView) -> str:
+    """The HTML of one item's text: a link to the panel when the item has one."""
+    text = escape(item.text, quote=False)
+    return f'<a href="{escape(item.link)}">{text}</a>' if item.link else text
+
+
 def render_copy(view: ListView, limit: int = DEFAULT_LIMIT) -> str:
     """The HTML text of one copy of an open list: header, numbered items, footer.
 
@@ -200,7 +209,7 @@ def render_copy(view: ListView, limit: int = DEFAULT_LIMIT) -> str:
     live = [item for item in view.items if not item.dropped]
 
     def line(item: ListItemView) -> str:
-        return f"{item.number}. {'☑' if item.ticked else '☐'} {escape(item.text, quote=False)}"
+        return f"{item.number}. {'☑' if item.ticked else '☐'} {item_text(item)}"
 
     def build(body: list[str]) -> str:
         return "\n".join([header, "", *body, "", footer])

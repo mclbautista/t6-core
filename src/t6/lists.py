@@ -419,6 +419,15 @@ class Lists:
                       for number, text, ticked_at, dropped_at in db.execute('SELECT number, text, ticked_at, dropped_at FROM list_items WHERE list_id = ? ORDER BY number', (list_id,)))
         return ListView(row[1], row[0], items, closed=row[2] == 'closed'), int(row[3])
 
+    def item(self, list_id: str, number: int) -> dict[str, Any] | None:
+        """One item as the panel shows it: the list's code, name and state, the item's text and whether it is ticked or dropped. None when there is no such item."""
+        with self.registry._transaction() as db:
+            row = db.execute("SELECT d.code, l.name, p.state, i.text, i.ticked_at, i.dropped_at FROM list_items i JOIN packages p ON p.id = i.list_id JOIN lists l ON l.package_id = p.id "
+                             "JOIN deliverables d ON d.id = p.deliverable_id WHERE i.list_id = ? AND i.number = ?", (list_id, number)).fetchone()
+        if row is None:
+            return None
+        return {'code': row[0], 'name': row[1], 'closed': row[2] == 'closed', 'number': number, 'text': row[3], 'ticked': row[4] is not None, 'dropped': row[5] is not None}
+
     def index_rows(self, now: float, *, projects: list[str] | None = None, person: str | None = None) -> list[ListRow]:
         """Every open list of `projects`, or every open list `person` owns or ticked an item in, as the `/lists` index shows it."""
         start = day_start(now)

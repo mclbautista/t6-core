@@ -520,6 +520,13 @@ _MIGRATIONS = (
         state TEXT NOT NULL, options TEXT NOT NULL, timeline TEXT, label TEXT, job_id INTEGER, markers TEXT, colors TEXT, summary TEXT,
         notify_ref INTEGER, color_ref INTEGER
     )"""),
+    # Panel links (spec #739, #749): a token maps to where to act. `kind` is `item` (one item of a copy) or, for #750, `lists` (a /lists line that wakes a list in a chat).
+    (75, False, """CREATE TABLE list_tokens (
+        token TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'item', copy_id INTEGER, chat_id INTEGER NOT NULL, topic_id INTEGER,
+        list_id TEXT NOT NULL REFERENCES packages(id), item_number INTEGER, revision INTEGER NOT NULL DEFAULT 0,
+        created_at REAL NOT NULL, expires_at REAL NOT NULL, replaced_at REAL
+    );
+    CREATE INDEX list_tokens_by_copy ON list_tokens (copy_id, revision)"""),
 )
 
 
