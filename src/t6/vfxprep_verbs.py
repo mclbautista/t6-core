@@ -242,6 +242,56 @@ def vfxprep_activity(inputs: VfxPrepActivityInput, open_notion: Callable[..., An
     return _read(lambda store: store.activity(inputs.package, inputs.limit), lambda found: VfxPrepActivityOutput(**found))
 
 
+# -- vfxprep read (#787) -----------------------------------------------------------------------------------------------------
+
+
+class VfxPrepReadInput(BaseModel):
+    package: str
+    turnover: str
+    project_file: str | None = None
+    xml: str | None = None
+    sequence: str | None = None
+    idempotency_key: str | None = None
+    confirm: str | None = None
+
+
+class ReadShotView(BaseModel):
+    code: str
+    id: str | None
+    action: Literal['created', 'updated', 'carried', 'unchanged']
+
+
+class StoppedShotView(BaseModel):
+    index: int
+    code: str | None
+    source: str
+    difference: str
+
+
+class VfxPrepReadOutput(BaseModel):
+    package_id: str
+    sources: dict[str, dict[str, str]]
+    probe: dict[str, Any] | None
+    sequence: dict[str, Any]
+    against: str | None
+    previous_package: str | None
+    shots: list[ReadShotView]
+    stopped: list[StoppedShotView]
+    diff: dict[str, Any] | None
+    copies: dict[str, dict[str, str]]
+
+
+def vfxprep_read(inputs: VfxPrepReadInput, open_notion: Callable[..., Any]) -> 'Outcome':
+    import os
+    from t6.verbs import Refused, _actor, _people
+    from t6.vfxprep_read import VfxprepRead
+    if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
+        return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
+    people = _people()
+    return VfxprepRead(people.registry, people.tokens, people).read(inputs.model_dump(exclude={'idempotency_key', 'confirm'}), actor=_actor.get(),
+                                                                    idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
+
+
 # -- catalogue ---------------------------------------------------------------------------------------------------------------
 
 
@@ -260,4 +310,6 @@ def entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
              'Shots in record order, each with its plates.', vfxprep_shots, read_only=True),
         verb('vfxprep', 'activity', 'Read the activity of a vfx_prep Package', (), VfxPrepActivityInput, VfxPrepActivityOutput, 'reader',
              'Newest first; includes grants, revokes and expiries.', vfxprep_activity, read_only=True),
+        verb('vfxprep', 'read', 'Read the Premiere graphics into the shot list', (), VfxPrepReadInput, VfxPrepReadOutput, 'person',
+             'Needs the vfxprep_write grant. Copies the project file and XML from the turnover folder, cross-checks them, writes the shots, diffs the last cut.', vfxprep_read),
     )

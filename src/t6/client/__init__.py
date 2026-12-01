@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, TypeAdapter
-from t6.vfxprep_verbs import VfxPrepActivityInput, VfxPrepListInput, VfxPrepPackageInput, VfxPrepPrepareInput
+from t6.vfxprep_verbs import VfxPrepActivityInput, VfxPrepListInput, VfxPrepPackageInput, VfxPrepPrepareInput, VfxPrepReadInput
 from t6.verbs import (
     Ambiguous, Done, NeedsPerson, Outcome, Preview, Refused,
     AbangRequestInput, AbangCancelInput, AbangAcceptInput,
@@ -733,3 +733,6 @@ class Client:
 
     def vfxprep_activity(self, inputs: VfxPrepActivityInput) -> Result:
         return self.call('vfxprep', 'activity', inputs)
+
+    def vfxprep_read(self, inputs: VfxPrepReadInput) -> Result:
+        return self.call('vfxprep', 'read', inputs)
