@@ -189,6 +189,23 @@ class DriveVerbTests(unittest.TestCase):
         listed = {d['id']: d['last_movement_on'] for d in self.read('list')['drives']}
         self.assertEqual(listed, {a: '2026-11-01', b: '2026-11-09', c: None})
 
+    def test_drive_list_reads_each_drives_events_once_for_the_holder_and_the_last_movement(self) -> None:
+        self.write('receive', {'drive': self.drives[0], 'project': self.projects[0], 'on': '2026-11-09'})
+        read: list[str] = []
+        real = SqliteDriveStore.list_events
+        def counting(store: SqliteDriveStore, drive_id: str) -> Any:
+            read.append(drive_id)
+            return real(store, drive_id)
+        with patch.object(SqliteDriveStore, 'list_events', counting):
+            listed = self.read('list')['drives']
+        self.assertEqual(sorted(read), sorted(self.drives))
+        self.assertEqual({d['id']: d['last_movement_on'] for d in listed}[self.drives[0]], '2026-11-09')
+
+    def test_the_overdue_output_names_the_threshold_without_being_told(self) -> None:
+        from t6.verbs import DriveOverdueOutput
+        from t6.vocabulary import OVERDUE_DAYS
+        self.assertEqual(DriveOverdueOutput(overdue=[], practice=False).threshold_days, OVERDUE_DAYS)
+
     def test_drive_list_last_movement_is_none_for_a_drive_without_movements(self) -> None:
         self.assertEqual([d['last_movement_on'] for d in self.read('list')['drives']], [None, None, None])
 

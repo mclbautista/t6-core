@@ -4,8 +4,7 @@ from datetime import date
 
 from t6.drives import CustodyKind, Drive, DriveStore
 from t6.verbs import DriveOverdueItem
-
-OVERDUE_DAYS = 30
+from t6.vocabulary import OVERDUE_DAYS as OVERDUE_DAYS
 
 
 def overdue_drives(store: DriveStore, drives: Iterable[Drive], today: date) -> list[DriveOverdueItem]:

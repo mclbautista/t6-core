@@ -31,7 +31,7 @@ from t6.list_models import (
     ListTickInput, ListTimelineInput, ListUpInput,
 )
 from t6.schedule.contract import ScheduleResult
-from t6.vocabulary import DRIVE_ROLES, DriveRole, MediaKind, MediaRole, PersonKind
+from t6.vocabulary import DRIVE_ROLES, OVERDUE_DAYS, DriveRole, MediaKind, MediaRole, PersonKind
 from t6.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
 
 if TYPE_CHECKING:
@@ -3540,7 +3540,12 @@ class DriveOverdueItem(BaseModel):
 
 class DriveOverdueOutput(DrivePracticeOutput):
     overdue: list[DriveOverdueItem]
-    threshold_days: int
+    threshold_days: int = OVERDUE_DAYS
+
+
+def null_fields_of(model: type[BaseModel]) -> frozenset[str]:
+    """The input fields whose explicit null is sent to the API, not dropped."""
+    return getattr(model, 'null_fields', frozenset())
 
 
 def drive_read(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
@@ -4564,7 +4569,7 @@ def run(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
               LegacyPersonGetInput(person_id=args.person_id, data_sources=args.data_sources) if entry.handler is person_get and args.data_sources else
               LegacyDepartmentsInput(data_sources=args.data_sources, include_misc=args.include_misc) if entry.handler is departments and args.data_sources else
               entry.input_model.model_validate({name: getattr(args, name) for name in entry.input_model.model_fields
-                                                if getattr(args, name) is not None or name not in getattr(entry.input_model, 'null_fields', frozenset())}))
+                                                if getattr(args, name) is not None or name not in null_fields_of(entry.input_model)}))
     assert entry.handler is not None
     from t6.client import APIError, Client, Unavailable, cli_timeout
     try:

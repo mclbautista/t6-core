@@ -19,6 +19,7 @@ from t6.list_models import (
 from t6.vfxprep_verbs import (VfxPrepActivityInput, VfxPrepCheckInput, VfxPrepExportInput, VfxPrepListInput, VfxPrepMarkInput, VfxPrepNestInput, VfxPrepPackageInput,
                               VfxPrepPrepareInput, VfxPrepReadInput, VfxPrepRecoveryInput, VfxPrepRenameInput)
 from t6.verbs import (
+    null_fields_of,
     Ambiguous, Done, NeedsPerson, Outcome, Preview, Refused,
     AbangRequestInput, AbangCancelInput, AbangAcceptInput,
     VersionAddInput, VersionLockInput, VersionFindInput, VersionGetInput,
@@ -121,8 +122,7 @@ class Client:
             payload = dict(inputs) if isinstance(inputs, dict) else inputs.model_dump(mode='json', exclude_none=True, by_alias=True)
             # A field in `null_fields` set to None means "clear it", so it is sent; every other None is dropped.
             if isinstance(inputs, BaseModel):
-                null_fields: frozenset[str] = getattr(type(inputs), 'null_fields', frozenset())
-                for name in null_fields & inputs.model_fields_set:
+                for name in null_fields_of(type(inputs)) & inputs.model_fields_set:
                     if getattr(inputs, name) is None:
                         payload[name] = None
             for name in ('data_sources', 'file'):

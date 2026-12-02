@@ -15,4 +15,5 @@ PersonKind = Literal['staff', 'freelancer', 'client', 'vendor']
 MEDIA_KINDS: tuple[str, ...] = get_args(MediaKind)
 MEDIA_ROLES: tuple[str, ...] = get_args(MediaRole)
 DRIVE_ROLES: tuple[str, ...] = get_args(DriveRole)
+OVERDUE_DAYS = 30  # a Drive out more than this many Manila days is overdue
 PERSON_KINDS: tuple[str, ...] = get_args(PersonKind)
