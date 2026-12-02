@@ -48,8 +48,8 @@ class Harness:
             db.execute("INSERT INTO person_permissions VALUES (?, 'admin')", (OWNER,))
         directory = tempfile.TemporaryDirectory()
         test.addCleanup(directory.cleanup)
-        self.api = VerbAPI(People(self.registry, PreviewTokens('test'), {'munki': frozenset({'fleet'}), 'reports': frozenset({'agent_usage'})}), None,
-                           {'staff': STAFF, 'owner': OWNER, 'munki': 'munki', 'gateway': 'gateway', 'mcp': 'mcp', 'reports': 'reports', 'agent-a': agent_identity('edit-a')},
+        self.api = VerbAPI(People(self.registry, PreviewTokens('test'), {'munki': frozenset({'fleet'}), 'reports': frozenset({'agent_usage'}), 'fleet-page': frozenset({'agent_usage'})}), None,
+                           {'staff': STAFF, 'owner': OWNER, 'munki': 'munki', 'gateway': 'gateway', 'mcp': 'mcp', 'reports': 'reports', 'fleet-page': 'fleet-page', 'agent-a': agent_identity('edit-a')},
                            lambda *args: None, request_log=request_log, privacy_registry=Registry(people=[]))
 
     def call(self, path: str, body: Any = None, secret: str = 'staff', **headers: str) -> Any:
@@ -188,6 +188,14 @@ class AgentUsageTests(unittest.TestCase):
         body = self.h.call('/v1/agent/usage', secret='reports').body
         self.assertEqual(body['outcome'], 'done')
         self.assertEqual(body['result'], {'weeks': 12, 'usage': [{'week': '2026-11-30', 'verb': 'agent.list', 'identity': STAFF, 'count': 1}]})
+
+    def test_the_fleet_page_service_reads_agent_usage_and_agent_list_but_writes_nothing(self) -> None:
+        """The fleet page's own service identity is `fleet-page` (t6-fleet#1): granted `agent_usage`, it reads both agent verbs."""
+        VerbCalls(self.h.registry).record('agent.list', 'done', identity=STAFF)
+        self.assertEqual(self.h.call('/v1/agent/usage', secret='fleet-page').body['outcome'], 'done')
+        self.assertEqual(self.h.call('/v1/agent/list', secret='fleet-page').body['outcome'], 'done')
+        body = self.h.call('/v1/person/grant', {'person_id': STAFF, 'permission': 'admin'}, secret='fleet-page').body
+        self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))
 
     def test_agent_usage_allows_nothing_else(self) -> None:
         """#872: a service with only `agent_usage` is refused on every write verb and on every `admin` verb but `agent usage`."""

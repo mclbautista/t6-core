@@ -72,7 +72,7 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
 
 `agent_usage` (#872) is a read permission that allows `agent usage` and nothing else; `admin` includes it. The fleet page's service
-(mclbautista/t6-fleet#1) is the one service meant to hold it, through `T6_API_SERVICE_PERMISSIONS`. Not `admin`, which is far
+`fleet-page` (mclbautista/t6-fleet#1) is the one service meant to hold it, through `T6_API_SERVICE_PERMISSIONS`. Not `admin`, which is far
 broader, and not `fleet`, which also allows `machine sync`, a write.
 
 Staff roles (spec #856 D14):
