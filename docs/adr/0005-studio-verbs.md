@@ -59,3 +59,22 @@ The guard that replaces the preview:
 - Every change writes a row to `list_history`, which is only appended to. Item numbers never change.
 
 Reads of lists (`list history`, `list lists`) are ordinary read verbs. No other noun may skip the preview without a new note here.
+
+## Role-to-verb table
+
+Each verb declares one role in `t6.verbs` (`Verb.role`); `t6 commands` lists every verb with its role. A role is `reader` (any active
+staff Person and every named service), `person` (any active Person), `staff` (an active staff Person), or a permission (`admin` is
+the owner). A change to a row is a change to the verb's declaration and to this table. Rows added with spec #856:
+
+| Verb | Role | Who |
+| --- | --- | --- |
+| `agent list` | `reader` | Every Mac's T6 agent from its last heartbeat. Also a `t6 mcp` tool. Read by the fleet page and the Ansible inventory through a service identity. |
+| `agent usage` | `admin` | The owner only: weekly calls per verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). |
+
+Staff roles (spec #856 D14):
+
+| Staff role | Verbs |
+| --- | --- |
+| Assistant editors | `/vfxprep` in Telegram: the `vfxprep` reads (`reader`) and writes (`staff`). A write needs the owner or a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
+| Online editors, TOC and colorists | The read-only fleet status: `agent list` (`reader`). No record links a person to a Mac, so they see every agent Mac. |
+| The owner | Everything above, and `agent usage` (`admin`). |

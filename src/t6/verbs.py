@@ -2043,6 +2043,59 @@ class MachineFactsInput(BaseModel):
         return names
 
 
+class AgentListInput(ReadInput):
+    pass
+
+
+class AgentAdapter(BaseModel):
+    """One app adapter as the agent last reported it (spec #856 D3, D6)."""
+
+    name: str
+    kinds: list[str]
+    ready: bool
+    reason: str | None
+    app_version: str | None
+    mcp_up: bool
+
+
+class AgentPause(BaseModel):
+    who: str
+    when: str
+
+
+class Agent(BaseModel):
+    """A Mac's agent from its last heartbeat. `observed` is false once no heartbeat came for 90 s; the rest is then stale."""
+
+    host: str
+    agent_version: str
+    adapters: list[AgentAdapter]
+    projects: dict[str, list[str]]
+    pause: AgentPause | None
+    current_job: int | None
+    last_seen: AwareDatetime
+    observed: bool
+
+
+class AgentListOutput(BaseModel):
+    agents: list[Agent]
+
+
+class AgentUsageInput(ReadInput):
+    pass
+
+
+class VerbUsage(BaseModel):
+    week: str
+    verb: str
+    identity: str
+    count: int
+
+
+class AgentUsageOutput(BaseModel):
+    weeks: int
+    usage: list[VerbUsage]
+
+
 class MachineSyncInput(BaseModel):
     machines: list[MachineFactsInput]
     confirm: str | None = None
@@ -3911,6 +3964,8 @@ VERBS: tuple[Verb, ...] = (
     Verb("llm", "decide", "Ask the Decisions provider for match, maybe or no on each candidate", (), LLMDecideInput, LLMDecideOutput, "llm", "Server policy and masking apply.", llm_decide_api_only),
     Verb("llm", "filter", "Ask the Decisions provider whether one message passes a named filter rule", (), LLMFilterInput, LLMFilterOutput, "llm", "Server policy and masking apply. The verdict is advice; a refusal means go on.", llm_filter_api_only),
     Verb("person", "add", "Register a Person", (), PersonAddInput, PersonWriteOutput, "operator", "A page belongs to one Person.", person_write),
+    Verb("agent", "list", "List each Mac's T6 agent from its last heartbeat", (), AgentListInput, AgentListOutput, "reader", "Every host with agent version, adapters ready or not and why, each app's MCP, open projects, pause, current job, last seen and observed (false after 90 s without a heartbeat). Reads only.", api_read, read_only=True),
+    Verb("agent", "usage", "Count the API verb calls per week", (), AgentUsageInput, AgentUsageOutput, "admin", "The owner only. Calls per week (its Monday), verb and identity for the last 12 weeks, from the verb-call table (kept 90 days).", api_read, read_only=True),
     Verb("machine", "list", "List the Machines and their fleet facts", (), MachineListInput, MachineListOutput, "reader", "Read the Bays rows as Machines.", api_read, read_only=True),
     Verb("machine", "sync", "Write fleet facts to the Machines' Bays rows", (), MachineSyncInput, MachineSyncOutput, "fleet", "Preview each Machine's row and old and new facts, then confirm. Never creates a row.", api_write),
     Verb("machine", "edit", "Edit other Bays properties on the Machines' rows", (), MachineEditInput, MachineEditOutput, "bays_edit", "Preview each Machine's row and old and new values for the editable properties, then confirm. Never creates a row; nothing is cleared.", api_write),
