@@ -262,10 +262,10 @@ class TrieMatcherEquivalenceTests(unittest.TestCase):
             ]
         }
         first = Session(reg, options=MaskOptions())
-        started = time.perf_counter()
+        started = time.process_time()
         second = Session(reg, options=MaskOptions())
         masked = mask_reply(second, payload)
-        elapsed = time.perf_counter() - started
+        elapsed = time.process_time() - started
         self.assertIs(first._matcher, second._matcher)
         self.assertIs(second._matcher, second._finder)
         self.assertEqual(masked["projects"][0]["name"], "[project 1]")
