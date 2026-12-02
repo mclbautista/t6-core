@@ -22,7 +22,7 @@ from t6.domain.panel_links import panel_url
 from t6.list_tokens import DEFAULT_TTL_SECONDS, ListTokens
 from t6.lists import Lists
 from t6.registry.sqlite import SqliteProjectRegistry
-from t6.resolve.stamp_jobs import QUEUE as RESOLVE_QUEUE
+from t6.resolve.marker_jobs import QUEUE as RESOLVE_QUEUE
 from t6.worker.gateway import GatewayClient, GatewayRejected
 from t6.worker.internal_queue import InternalJobQueue
 from t6.worker.linked_chats import LinkedChats

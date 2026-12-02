@@ -31,7 +31,12 @@ class VerbTests(unittest.TestCase):
         root = help_text([])
         aliases = {alias.split()[-1] for entry in catalogue for alias in entry["aliases"]}
         aliases.add("update")  # internal parser that "camera enrich" routes to; the old name itself fails (#231)
+        # `t6 agent run | pause | resume | status` (#860) are local commands on the Mac, not API verbs, sharing the
+        # `agent` noun with the `agent list` / `agent usage` verbs (#859).
+        local = {("agent", verb) for verb in ("run", "pause", "resume", "status")}
+        self.assertFalse(local & pairs)
         from_help: set[tuple[str, str]] = set()
+        local_in_help: set[tuple[str, str]] = set()
         for noun in {noun for noun, _ in pairs}:
             self.assertRegex(root, rf"\b{re.escape(noun.split()[0])}\b")
             noun_pairs = {(n, verb) for n, verb in pairs if n == noun}
@@ -42,6 +47,9 @@ class VerbTests(unittest.TestCase):
             self.assertIsNotNone(match)
             assert match is not None
             for verb in match.group(1).split(","):
+                if (noun, verb) in local:
+                    local_in_help.add((noun, verb))
+                    continue
                 nested = [v for n, v in noun_pairs if v.startswith(verb + " ")]
                 if (noun, verb) in noun_pairs:
                     from_help.add((noun, verb))
@@ -50,6 +58,7 @@ class VerbTests(unittest.TestCase):
                 elif verb not in aliases or (noun, verb) in pairs:
                     from_help.add((noun, verb))
         self.assertEqual(from_help, pairs)
+        self.assertEqual(local_in_help, local)
 
         for noun, verb in pairs:
             output = io.StringIO()

@@ -1,0 +1,227 @@
+"""The verb-call table and the `agent list` / `agent usage` read verbs (#859, spec #856 D18, D20, D14)."""
+import json
+import re
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from t6.domain.studio_time import MANILA
+from t6.mcp import MCPServer
+from t6.person import People
+from t6.preview import PreviewTokens
+from t6.privacy import Registry
+from t6.resolve.agent_heartbeats import AgentHeartbeats
+from t6.resolve.agent_jobs import agent_identity
+from t6.server.app import Request
+from t6.server.verbs import VerbAPI
+from t6.verb_calls import KEEP_DAYS, VerbCalls
+from test_person import MemoryRegistry
+
+ROOT = Path(__file__).resolve().parents[1]
+STAFF, OWNER = 't6n_' + '1' * 32, 't6n_' + '2' * 32
+HEARTBEAT: dict[str, Any] = {
+    'agent_version': '0.1.0',
+    'adapters': [{'name': 'resolve', 'kinds': ['resolve.plan', 'resolve.apply'], 'ready': True, 'reason': None, 'app_version': '20.2', 'mcp_up': True},
+                 {'name': 'premiere', 'kinds': ['premiere.probe'], 'ready': False, 'reason': 'Premiere is not running', 'app_version': None, 'mcp_up': False}],
+    'projects': {'resolve': ['Local/Show/Ep1'], 'premiere': []},
+    'pause': None,
+    'current_job': None,
+}
+
+
+def at(text: str) -> float:
+    """A Manila wall-clock time as the registry clock reads it."""
+    return datetime.fromisoformat(text).replace(tzinfo=MANILA).timestamp()
+
+
+class Harness:
+    def __init__(self, test: unittest.TestCase, request_log: Any = None) -> None:
+        self.registry = MemoryRegistry()
+        test.addCleanup(self.registry.db.close)
+        self.now = at('2026-12-03T10:00:00')
+        self.registry._clock = lambda: self.now
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO persons VALUES (?, 'staff', '[]', '[]', 42, 0, 1)", (STAFF,))
+            db.execute("INSERT INTO persons VALUES (?, 'staff', '[]', '[]', 43, 0, 1)", (OWNER,))
+            db.execute("INSERT INTO person_permissions VALUES (?, 'admin')", (OWNER,))
+        directory = tempfile.TemporaryDirectory()
+        test.addCleanup(directory.cleanup)
+        self.api = VerbAPI(People(self.registry, PreviewTokens('test'), {'munki': frozenset({'fleet'})}), None,
+                           {'staff': STAFF, 'owner': OWNER, 'munki': 'munki', 'gateway': 'gateway', 'mcp': 'mcp', 'agent-a': agent_identity('edit-a')},
+                           lambda *args: None, request_log=request_log, privacy_registry=Registry(people=[]))
+
+    def call(self, path: str, body: Any = None, secret: str = 'staff', **headers: str) -> Any:
+        headers['Authorization'] = 'Bearer ' + secret
+        data = body if isinstance(body, bytes) else json.dumps(body or {}).encode()
+        return self.api(Request('POST', path, headers, data))
+
+    def rows(self) -> list[tuple[str, str, str, str]]:
+        return [tuple(row) for row in self.registry.db.execute('SELECT day, verb, identity, outcome FROM verb_calls ORDER BY rowid')]
+
+
+class VerbCallTableTests(unittest.TestCase):
+    """D18: one row per API verb call (day, verb, identity, outcome), refusals included, kept 90 days."""
+
+    def setUp(self) -> None:
+        self.h = Harness(self)
+
+    def test_a_done_call_adds_one_row_with_the_studio_day(self) -> None:
+        self.h.now = at('2026-12-03T23:30:00')  # 15:30 UTC, still 3 December in Manila
+        self.assertEqual(self.h.call('/v1/agent/list').body['outcome'], 'done')
+        self.assertEqual(self.h.rows(), [('2026-12-03', 'agent.list', STAFF, 'done')])
+
+    def test_refusals_and_errors_add_one_row_each(self) -> None:
+        self.h.call('/v1/agent/usage')
+        self.h.call('/v1/agent/list', secret='wrong')
+        self.h.call('/v1/agent/list', b'[1]')
+        self.assertEqual(self.h.rows(), [('2026-12-03', 'agent.usage', STAFF, 'refused:permission'),
+                                         ('2026-12-03', 'agent.list', '-', 'refused:unauthorized'),
+                                         ('2026-12-03', 'agent.list', STAFF, 'error:422')])
+
+    def test_the_gateway_on_behalf_of_a_person_records_the_person(self) -> None:
+        self.h.call('/v1/agent/list', secret='gateway', **{'X-Telegram-User-Id': '42'})
+        self.assertEqual(self.h.rows(), [('2026-12-03', 'agent.list', STAFF, 'done')])
+
+    def test_rows_are_written_with_or_without_the_request_log(self) -> None:
+        lines: list[str] = []
+        logged = Harness(self, request_log=lines.append)
+        logged.call('/v1/agent/list', secret='munki')
+        self.assertEqual(logged.rows(), [('2026-12-03', 'agent.list', 'munki', 'done')])
+        self.assertEqual(len(lines), 1)
+
+    def test_agent_routes_and_other_non_verb_paths_add_no_row(self) -> None:
+        self.assertEqual(self.h.call('/v1/agent/heartbeat', HEARTBEAT, secret='agent-a').status, 200)
+        self.h.call('/v1/commands')
+        self.h.call('/v1/Jane-Doe/secret-path')
+        self.assertEqual(self.h.rows(), [])
+
+    def test_no_row_is_older_than_90_days(self) -> None:
+        self.assertEqual(KEEP_DAYS, 90)
+        self.h.now = at('2026-09-01T12:00:00')
+        self.h.call('/v1/agent/list')
+        self.h.now = at('2026-09-04T12:00:00')
+        self.h.call('/v1/agent/list')
+        self.h.now = at('2026-12-02T12:00:00')  # 2026-09-03 is 90 days back: 1 September goes, 4 September stays
+        self.h.call('/v1/agent/list')
+        self.assertEqual([row[0] for row in self.h.rows()], ['2026-09-04', '2026-12-02'])
+        self.h.now = at('2026-12-04T12:00:00')
+        VerbCalls(self.h.registry).prune()
+        self.assertEqual([row[0] for row in self.h.rows()], ['2026-12-02'])
+
+
+class AgentListTests(unittest.TestCase):
+    """D20: `agent list`, role reader, every host from its last heartbeat."""
+
+    def setUp(self) -> None:
+        self.h = Harness(self)
+
+    def test_every_host_with_its_heartbeat_last_seen_and_observed(self) -> None:
+        heartbeats = AgentHeartbeats(self.h.registry)
+        heartbeats.record(agent_identity('edit-b'), {**HEARTBEAT, 'pause': {'who': STAFF, 'when': '2026-12-03T09:00:00+08:00'}, 'current_job': 7})
+        self.h.now += 60
+        heartbeats.record(agent_identity('edit-a'), HEARTBEAT)
+        self.h.now += 60
+        response = self.h.call('/v1/agent/list')
+        self.assertEqual(response.body['outcome'], 'done')
+        agents = response.body['result']['agents']
+        self.assertEqual([(a['host'], a['observed'], a['last_seen']) for a in agents],
+                         [('edit-a', True, '2026-12-03T10:01:00+08:00'), ('edit-b', False, '2026-12-03T10:00:00+08:00')])
+        self.assertEqual(agents[0]['adapters'], HEARTBEAT['adapters'])
+        self.assertEqual(agents[0]['projects'], HEARTBEAT['projects'])
+        self.assertEqual(agents[0]['agent_version'], '0.1.0')
+        self.assertEqual((agents[1]['pause'], agents[1]['current_job']), ({'who': STAFF, 'when': '2026-12-03T09:00:00+08:00'}, 7))
+
+    def test_no_heartbeat_yet_is_an_empty_list(self) -> None:
+        self.assertEqual(self.h.call('/v1/agent/list').body['result'], {'agents': []})
+
+    def test_a_reader_service_may_list_and_an_agent_identity_may_not(self) -> None:
+        self.assertEqual(self.h.call('/v1/agent/list', secret='munki').body['outcome'], 'done')
+        self.assertEqual(self.h.call('/v1/agent/list', secret='agent-a').status, 404)
+
+    def test_agent_list_is_a_read_only_mcp_tool(self) -> None:
+        names = {tool['name'] for tool in MCPServer(None).tools()}
+        self.assertIn('agent__list', names)
+
+
+class AgentUsageTests(unittest.TestCase):
+    """`agent usage`: the owner's weekly counts per verb and identity for the last 12 weeks."""
+
+    def setUp(self) -> None:
+        self.h = Harness(self)
+
+    def test_refused_for_anyone_but_the_owner(self) -> None:
+        for secret in ('staff', 'munki', 'gateway'):
+            with self.subTest(secret=secret):
+                body = self.h.call('/v1/agent/usage', secret=secret).body
+                self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))
+        body = self.h.call('/v1/agent/usage', secret='gateway', **{'X-Telegram-User-Id': '42'}).body
+        self.assertEqual(body['outcome'], 'refused')
+        self.assertEqual(self.h.call('/v1/agent/usage', secret='owner').body['outcome'], 'done')
+        self.assertEqual(self.h.call('/v1/agent/usage', secret='gateway', **{'X-Telegram-User-Id': '43'}).body['outcome'], 'done')
+
+    def test_weekly_counts_per_verb_and_identity_for_the_last_12_weeks(self) -> None:
+        calls = VerbCalls(self.h.registry)
+        self.h.now = at('2026-09-10T12:00:00')  # 13 weeks before this week: left out
+        calls.record('agent.list', 'done', identity=STAFF)
+        self.h.now = at('2026-09-14T12:00:00')  # Monday, 11 weeks before 30 November: the oldest week shown
+        calls.record('agent.list', 'done', identity=STAFF)
+        self.h.now = at('2026-11-30T09:00:00')  # Monday of this week
+        calls.record('agent.list', 'done', identity=STAFF)
+        calls.record('agent.list', 'refused:permission', identity=STAFF)
+        calls.record('agent.list', 'done', identity='munki')
+        self.h.now = at('2026-12-02T09:00:00')
+        calls.record('machine.sync', 'preview', identity='munki')
+        self.h.now = at('2026-12-03T10:00:00')
+        body = self.h.call('/v1/agent/usage', secret='owner').body
+        self.assertEqual(body['result'], {'weeks': 12, 'usage': [
+            {'week': '2026-11-30', 'verb': 'agent.list', 'identity': 'munki', 'count': 1},
+            {'week': '2026-11-30', 'verb': 'agent.list', 'identity': STAFF, 'count': 2},
+            {'week': '2026-11-30', 'verb': 'machine.sync', 'identity': 'munki', 'count': 1},
+            {'week': '2026-09-14', 'verb': 'agent.list', 'identity': STAFF, 'count': 1},
+        ]})
+
+    def test_agent_usage_is_a_read(self) -> None:
+        self.assertNotIn('idempotency_key', MCPServer(None).entries['agent__usage'].input_model.model_fields)
+
+    def test_agent_usage_is_an_mcp_tool_that_only_admin_can_call(self) -> None:
+        """Owner decision 2026-12-03 (#856): `t6 mcp` lists `agent usage`; the API still refuses every caller without `admin`."""
+        self.assertIn('agent__usage', {tool['name'] for tool in MCPServer(None).tools()})
+        body = self.h.call('/v1/agent/usage', secret='mcp', **{'X-T6-MCP': '1'}).body
+        self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))
+        body = self.h.call('/v1/agent/usage', secret='staff', **{'X-T6-MCP': '1'}).body
+        self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))
+        self.assertEqual(self.h.call('/v1/agent/usage', secret='owner', **{'X-T6-MCP': '1'}).body['outcome'], 'done')
+
+
+class RoleToVerbTableTests(unittest.TestCase):
+    """ADR 0005's role-to-verb table lists both verbs with their roles, and the D14 role rows."""
+
+    def table(self) -> dict[str, str]:
+        text = (ROOT / 'docs' / 'adr' / '0005-studio-verbs.md').read_text()
+        section = text[text.index('## Role-to-verb table'):]
+        rows = re.findall(r'^\| `([^`]+)` \| `([^`]+)` \|', section, re.MULTILINE)
+        return dict(rows)
+
+    def test_both_agent_verbs_are_listed_with_the_role_they_are_declared_with(self) -> None:
+        from t6.verbs import VERBS
+        table = self.table()
+        for name in ('agent list', 'agent usage'):
+            with self.subTest(verb=name):
+                entry = next(v for v in VERBS if f'{v.noun} {v.verb}' == name)
+                self.assertEqual(table[name], entry.role)
+        self.assertEqual(table['agent usage'], 'admin')
+        self.assertEqual(table['agent list'], 'reader')
+
+    def test_the_d14_staff_roles_have_rows(self) -> None:
+        text = (ROOT / 'docs' / 'adr' / '0005-studio-verbs.md').read_text()
+        section = re.sub(r'\s+', ' ', text[text.index('## Role-to-verb table'):])
+        for who in ('Assistant editors', 'Online editors, TOC and colorists', 'The owner'):
+            with self.subTest(who=who):
+                self.assertIn(who, section)
+        self.assertIn('`vfxprep', section)
+
+
+if __name__ == '__main__':
+    unittest.main()

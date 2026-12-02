@@ -17,7 +17,8 @@ from t6.person import People
 from t6.preview import PreviewTokens
 from t6.registry.sqlite import SqliteProjectRegistry, _audit
 from t6.resolve.agent_jobs import APPLY, PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
-from t6.verbs import Outcome, Refused
+from t6.resolve.agent_hosts import HostNames, pick_host
+from t6.verbs import NeedsPerson, Outcome, Refused
 from t6.vfxprep_plans import PlanRefusal, marker_operations, nest_operations, rename_operations, validate_operations
 from t6.vfxprep_stored import package_profile, package_spec, stored_shots, vfx_prep_package
 from t6.vfxprep_rules import SheetError, decode_sheet
@@ -30,20 +31,28 @@ UNDOABLE = ('vfxprep_mark', 'vfxprep_nest', 'vfxprep_rename')
 
 
 class VfxprepWrites:
-    def __init__(self, registry: SqliteProjectRegistry, tokens: PreviewTokens, people: People, jobs: ResolveAgentJobs | None = None) -> None:
+    def __init__(self, registry: SqliteProjectRegistry, tokens: PreviewTokens, people: People, jobs: ResolveAgentJobs | None = None,
+                 names: HostNames | None = None) -> None:
         self.registry, self.tokens, self.people = registry, tokens, people
         self.jobs = jobs or ResolveAgentJobs(registry)
+        self.names = names  # maps Resolve project names and hosts for the host pick (#862); without it, Media locations and host names only
 
     def write(self, verb: str, values: dict[str, Any], *, actor: str, idempotency_key: str | None = None, confirm: str | None = None) -> Outcome:
         """`values`: `package`, `host`, `resolve_project`, `plan_job`, `turnover`, and by verb `sheet` (rename, the CSV text) or `apply_job` (undo:
         the job to reverse; restore: the job whose restore point to import). `plan_job` is a fresh plan of the current state. `mark` and `nest` take
-        no shot list: they use the shots `vfxprep read` stored."""
+        no shot list: they use the shots `vfxprep read` stored. Without `host`, the Mac with the Package's Project open is picked from the agents'
+        heartbeats (`t6.resolve.agent_hosts`); none or several is `NeedsPerson` with the Macs as `choices`."""
         if verb not in VERBS:
             return Refused(rule='verb', reason='Unknown vfxprep write verb')
         package = values.get('package')
-        if not isinstance(package, str) or any(not isinstance(values.get(k), str) or not values[k].strip() for k in ('host', 'resolve_project', 'turnover')) \
-                or not isinstance(values.get('plan_job'), int):
-            return Refused(rule='input', reason='Package, host, resolve_project, plan_job and turnover are required')
+        if not isinstance(package, str) or any(not isinstance(values.get(k), str) or not values[k].strip() for k in ('resolve_project', 'turnover')) \
+                or not isinstance(values.get('plan_job'), int) or (values.get('host') is not None and (not isinstance(values['host'], str) or not values['host'].strip())):
+            return Refused(rule='input', reason='Package, resolve_project, plan_job and turnover are required')
+        if values.get('host') is None:
+            picked = self._pick_host(verb, package, actor)
+            if not isinstance(picked, str):
+                return picked
+            values = {**values, 'host': picked}
         request = verbflow.begin(self.tokens, 'vfxprep ' + verb, actor, values, idempotency_key, confirm)
         if isinstance(request, Refused):
             return request
@@ -92,6 +101,20 @@ class VfxprepWrites:
             _audit(db, package, 'vfxprep_' + verb, actor, self.registry._clock(), None, {'host': host, 'apply_job': job, 'operations': len(operations)},
                    summary=f'vfxprep {verb}: {len(operations)} operations queued on {host}')
             return verbflow.finish(db, request, result)
+
+    def _pick_host(self, verb: str, package: str, actor: str) -> str | Outcome:
+        """The host for a write sent without one. The grant is asked first, so a person without it learns nothing of the Macs."""
+        refusal = self.people.vfxprep_owner_refusal(actor) if verb == 'restore' else self.people.vfxprep_write_refusal(actor, package)
+        if refusal:
+            return refusal
+        with self.registry._transaction() as db:
+            row = db.execute('SELECT d.project_id FROM packages p JOIN deliverables d ON d.id = p.deliverable_id WHERE p.id = ?', (package,)).fetchone()
+        if row is None:
+            return Refused(rule='package', reason='No vfx_prep Package with that ID')
+        picked = pick_host(self.registry, row[0], self.names)
+        if isinstance(picked, str):
+            return picked
+        return NeedsPerson(reason='Not exactly one observed Mac has this Project open in Resolve; choose the Mac', choices=picked)
 
     def _recovery(self, db: Any, verb: str, values: dict[str, Any], state: dict[str, Any]) -> list[dict[str, Any]]:
         """undo or restore: from the finished (or validation-failed) apply job `apply_job`, of this host and turnover, and the state its plan read."""

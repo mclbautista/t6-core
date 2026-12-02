@@ -64,6 +64,15 @@ class Preview(BaseModel):
 class NeedsPerson(BaseModel):
     outcome: Literal["needs_person"] = "needs_person"
     reason: str
+    choices: list[dict[str, str]] | None = None
+    """What the person picks from, when the verb offers choices: each `{<input>: value, 'label': name staff know}` (e.g. `host`, #862)."""
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_choices(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("choices") is None:
+            data.pop("choices", None)
+        return data
 
 
 class Refused(BaseModel):
@@ -2043,6 +2052,59 @@ class MachineFactsInput(BaseModel):
         return names
 
 
+class AgentListInput(ReadInput):
+    pass
+
+
+class AgentAdapter(BaseModel):
+    """One app adapter as the agent last reported it (spec #856 D3, D6)."""
+
+    name: str
+    kinds: list[str]
+    ready: bool
+    reason: str | None
+    app_version: str | None
+    mcp_up: bool
+
+
+class AgentPause(BaseModel):
+    who: str
+    when: str
+
+
+class Agent(BaseModel):
+    """A Mac's agent from its last heartbeat. `observed` is false once no heartbeat came for 90 s; the rest is then stale."""
+
+    host: str
+    agent_version: str
+    adapters: list[AgentAdapter]
+    projects: dict[str, list[str]]
+    pause: AgentPause | None
+    current_job: int | None
+    last_seen: AwareDatetime
+    observed: bool
+
+
+class AgentListOutput(BaseModel):
+    agents: list[Agent]
+
+
+class AgentUsageInput(ReadInput):
+    pass
+
+
+class VerbUsage(BaseModel):
+    week: str
+    verb: str
+    identity: str
+    count: int
+
+
+class AgentUsageOutput(BaseModel):
+    weeks: int
+    usage: list[VerbUsage]
+
+
 class MachineSyncInput(BaseModel):
     machines: list[MachineFactsInput]
     confirm: str | None = None
@@ -2358,6 +2420,8 @@ class TimelineLinkInput(BaseModel):
     project: str
     timeline: str
     stamp: str | None = None
+    host: str | None = None
+    """The Mac whose agent writes the stamp; without it, the one Mac with the Project open in Resolve (#863)."""
     idempotency_key: str | None = None
     confirm: str | None = None
 
@@ -2372,12 +2436,15 @@ class TimelineWriteOutput(BaseModel):
     idempotency_key: str
     stamp_state: StampState
     stamp_job: int | None = None
+    host: str | None = None
 
 
 class TimelineRestampInput(BaseModel):
     project: str
     timeline: str
     stamp: str
+    host: str | None = None
+    """The Mac whose agent writes the new stamp; without it, the one Mac with the Project open in Resolve (#863)."""
     idempotency_key: str | None = None
     confirm: str | None = None
 
@@ -2405,20 +2472,22 @@ class TimelineListOutput(BaseModel):
 
 def timeline_write(inputs: TimelineLinkInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.timeline import TimelineStore
+    from t6.vfxprep_verbs import _host_names
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
-    return TimelineStore(people.registry, people.tokens).write(
+    return TimelineStore(people.registry, people.tokens, names=_host_names.get()).write(
         inputs.model_dump(exclude={'confirm', 'idempotency_key'}), actor=_actor.get(),
         idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 
 
 def timeline_restamp(inputs: TimelineRestampInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.timeline import TimelineStore
+    from t6.vfxprep_verbs import _host_names
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
-    return TimelineStore(people.registry, people.tokens).restamp(
+    return TimelineStore(people.registry, people.tokens, names=_host_names.get()).restamp(
         inputs.model_dump(exclude={'confirm', 'idempotency_key'}), actor=_actor.get(),
         idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 
@@ -3851,8 +3920,8 @@ VERBS: tuple[Verb, ...] = (
     Verb('media', 'unlink', 'Unlink a Media location', (), MediaUnlinkInput, MediaWriteOutput, 'coordinator', 'Preview and confirm the unlink.', media_write),
     Verb('frameio', 'project link', 'Link a Frame.io project to a Project', (), FrameioProjectInput, MediaWriteOutput, 'staff', 'One Frame.io project belongs to one Project. Preview and confirm.', frameio_project_link),
     Verb('frameio', 'project unlink', 'Unlink a Frame.io project from a Project', (), FrameioProjectInput, MediaWriteOutput, 'staff', 'Moving is unlink then link. Preview and confirm.', frameio_project_unlink),
-    Verb('timeline', 'link', 'Link a Resolve timeline and stamp it by code', (), TimelineLinkInput, TimelineWriteOutput, 'staff', 'The Resolve worker writes the stamp; one Timeline per stamp. Without --stamp t6 creates the stamp and the preview shows it. Confirm records the Timeline pending and queues one stamp job; the job marks it stamped or failed with the reason. Linking a failed Timeline again queues it again. Preview and confirm.', timeline_write),
-    Verb('timeline', 'restamp', 'Give a duplicated timeline a new stamp', (), TimelineRestampInput, TimelineRestampOutput, 'staff', 'For a copy carrying the stamp of a Timeline of the Project: t6 creates a new stamp, records the copy as a pending Timeline and queues one stamp job that replaces the old stamp on it. The canonical Timeline keeps its stamp. Preview and confirm.', timeline_restamp),
+    Verb('timeline', 'link', 'Link a Resolve timeline and stamp it by code', (), TimelineLinkInput, TimelineWriteOutput, 'staff', 'The T6 agent on the Mac with the Project open in Resolve writes the stamp (--host names the Mac when not exactly one has it open: NeedsPerson); one Timeline per stamp. Without --stamp t6 creates the stamp and the preview shows it. Confirm records the Timeline pending and queues a plan, then an apply with one timeline.stamp operation after a restore point; the apply marks it stamped or failed with the reason. Linking a failed Timeline again queues it again. Preview and confirm.', timeline_write),
+    Verb('timeline', 'restamp', 'Give a duplicated timeline a new stamp', (), TimelineRestampInput, TimelineRestampOutput, 'staff', 'For a copy carrying the stamp of a Timeline of the Project: t6 creates a new stamp, records the copy as a pending Timeline and queues the stamp through the T6 agent on the Mac with the Project open (--host otherwise), replacing the old stamp on it. The canonical Timeline keeps its stamp. Preview and confirm.', timeline_restamp),
     Verb('timeline', 'list', 'List Timelines of a Project', (), TimelineListInput, TimelineListOutput, 'reader', 'Read Timelines with their canonical copy and stamp state (pending, stamped, failed with the reason).', timeline_list, read_only=True),
     Verb('media', 'list', 'List Media locations', (), MediaListInput, MediaListOutput, 'reader', 'Read Media locations.', media_list, read_only=True),
     Verb('bay', 'book', 'Book a Bay', (), BayBookInput, BookingOutput, 'bookings', 'Overlaps require force.', booking_write),
@@ -3911,6 +3980,8 @@ VERBS: tuple[Verb, ...] = (
     Verb("llm", "decide", "Ask the Decisions provider for match, maybe or no on each candidate", (), LLMDecideInput, LLMDecideOutput, "llm", "Server policy and masking apply.", llm_decide_api_only),
     Verb("llm", "filter", "Ask the Decisions provider whether one message passes a named filter rule", (), LLMFilterInput, LLMFilterOutput, "llm", "Server policy and masking apply. The verdict is advice; a refusal means go on.", llm_filter_api_only),
     Verb("person", "add", "Register a Person", (), PersonAddInput, PersonWriteOutput, "operator", "A page belongs to one Person.", person_write),
+    Verb("agent", "list", "List each Mac's T6 agent from its last heartbeat", (), AgentListInput, AgentListOutput, "reader", "Every host with agent version, adapters ready or not and why, each app's MCP, open projects, pause, current job, last seen and observed (false after 90 s without a heartbeat). Reads only.", api_read, read_only=True),
+    Verb("agent", "usage", "Count the API verb calls per week", (), AgentUsageInput, AgentUsageOutput, "admin", "The owner only. Calls per week (its Monday), verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). Also a `t6 mcp` tool; the API refuses any caller without `admin`, the `mcp` service included unless it is granted `admin`.", api_read, read_only=True),
     Verb("machine", "list", "List the Machines and their fleet facts", (), MachineListInput, MachineListOutput, "reader", "Read the Bays rows as Machines.", api_read, read_only=True),
     Verb("machine", "sync", "Write fleet facts to the Machines' Bays rows", (), MachineSyncInput, MachineSyncOutput, "fleet", "Preview each Machine's row and old and new facts, then confirm. Never creates a row.", api_write),
     Verb("machine", "edit", "Edit other Bays properties on the Machines' rows", (), MachineEditInput, MachineEditOutput, "bays_edit", "Preview each Machine's row and old and new values for the editable properties, then confirm. Never creates a row; nothing is cleared.", api_write),
@@ -4235,6 +4306,7 @@ def add_parsers(commands: Any) -> None:
             if entry.handler is not timeline_list:
                 parser.add_argument('timeline')
                 parser.add_argument('--stamp', required=entry.handler is timeline_restamp)
+                parser.add_argument('--host')
                 parser.add_argument('--idempotency-key')
                 parser.add_argument('--confirm')
             parser.set_defaults(registered_verb=entry)

@@ -11,8 +11,9 @@ from t6.client import APIError, Client
 from t6.person import People
 from t6.preview import PreviewTokens
 from t6.queue_dismiss import JobDismissals
+from t6.resolve.agent_heartbeats import UNOBSERVED_SECONDS, AgentHeartbeats
 from t6.resolve.agent_jobs import FingerprintMismatch, Invalid, ProjectBusy, ProjectOpenElsewhere, ResolveAgentJobs, agent_host, agent_identity, fingerprint
-from t6.server.app import Request
+from t6.server.app import Request, Response
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
 from test_person import MemoryRegistry
@@ -103,7 +104,14 @@ class Flow:
                             operations=OPS, turnover='/Turnover', key=key)
 
     def post(self, path: str, data: dict[str, Any], secret: str) -> int:
-        return self.api(Request('POST', path, {'Authorization': 'Bearer ' + secret}, json.dumps(data).encode())).status
+        return self.respond(path, data, secret).status
+
+    def respond(self, path: str, data: dict[str, Any], secret: str) -> Response:
+        return self.api(Request('POST', path, {'Authorization': 'Bearer ' + secret}, json.dumps(data).encode()))
+
+    def set_clock(self, now: float) -> None:
+        self.registry._clock = lambda: now
+        self.jobs.queue._clock = self.registry._clock
 
 
 class AgentIdentityTests(unittest.TestCase):
@@ -379,6 +387,159 @@ class WriteLeaseTests(unittest.TestCase):
         record = self.flow.jobs.job(stale)
         assert record
         self.assertEqual((record.state, outcome(record)['rule']), ('dead', 'project_open_elsewhere'))
+
+
+HEARTBEAT: dict[str, Any] = {
+    'agent_version': '0.1.0',
+    'adapters': [{'name': 'resolve', 'kinds': ['resolve.plan', 'resolve.apply'], 'ready': True, 'reason': None, 'app_version': '20.2', 'mcp_up': True},
+                 {'name': 'premiere', 'kinds': ['premiere.probe'], 'ready': False, 'reason': 'Premiere is not running', 'app_version': None, 'mcp_up': False}],
+    'projects': {'resolve': ['Local/Show/Ep1'], 'premiere': []},
+    'pause': None,
+    'current_job': None,
+}
+
+
+class RouteTests(unittest.TestCase):
+    """D17: the routes move to `/v1/agent/*`; `/v1/resolve/agent/*` stays an alias."""
+
+    def setUp(self) -> None:
+        self.flow = Flow(self)
+
+    def test_the_client_uses_the_new_paths(self) -> None:
+        paths: list[str] = []
+        client = self.flow.a.client
+        original = client._request
+
+        def recording(path: str, inputs: Any = None, **kw: Any) -> Any:
+            paths.append(path)
+            return original(path, inputs, **kw)
+        client._request = recording  # type: ignore[method-assign]
+        client.agent_claim()
+        client.agent_heartbeat(HEARTBEAT)
+        self.assertEqual(paths, ['/v1/agent/claim', '/v1/agent/heartbeat'])
+
+    def test_old_and_new_paths_answer_the_same(self) -> None:
+        for prefix in ('/v1/agent/', '/v1/resolve/agent/'):
+            with self.subTest(prefix=prefix):
+                flow = Flow(self)
+                job = flow.enqueue('enqueue_plan', host='edit-a', resolve_project=REF, key='p')
+                self.assertEqual(flow.respond(prefix + 'claim', {}, 'secret-b').body, {'job': None})
+                claimed = cast(Any, flow.respond(prefix + 'claim', {'kinds': ['resolve.plan']}, 'secret-a').body)['job']
+                self.assertEqual((claimed['job_id'], claimed['kind']), (job, 'resolve.plan'))
+                ticket = {'job_id': job, 'token': claimed['token']}
+                self.assertEqual(flow.respond(prefix + 'extend', ticket, 'secret-a').body, {'accepted': True})
+                self.assertEqual(flow.post(prefix + 'check', {**ticket, 'state': STATE}, 'secret-a'), 400)  # only an apply job is checked
+                self.assertEqual(flow.respond(prefix + 'report', {**ticket, 'data': {'resolve_version': '20', 'state': STATE}}, 'secret-a').body, {'accepted': True})
+                self.assertEqual(flow.post(prefix + 'fail', {**ticket, 'reason': 'late'}, 'secret-a'), 409)
+                self.assertEqual(flow.respond(prefix + 'heartbeat', HEARTBEAT, 'secret-a').body, {'accepted': True})
+                self.assertEqual(flow.post(prefix + 'claim', {'kinds': ['nope']}, 'secret-a'), 400)
+                self.assertEqual(flow.post(prefix + 'nope', {}, 'secret-a'), 404)
+                for other in ('resolve-secret', 'mcp-secret'):
+                    self.assertEqual(flow.post(prefix + 'claim', {}, other), 403)
+                    self.assertEqual(flow.post(prefix + 'heartbeat', HEARTBEAT, other), 403)
+                self.assertEqual(flow.post(prefix + 'claim', {}, 'wrong'), 401)
+
+    def test_an_agent_identity_gets_403_anywhere_else(self) -> None:
+        for path in ('/v1/resolve/claim', '/v1/project/list', '/v1/transcribe/claim', '/tap', '/v1/commands', '/v1/agentx/claim', '/v1/resolve/agentclaim'):
+            self.assertEqual(self.flow.post(path, {}, 'secret-a'), 403, path)
+
+
+class ClaimKindsTests(unittest.TestCase):
+    """D5: a claim carries the agent's ready kinds."""
+
+    def setUp(self) -> None:
+        self.flow = Flow(self)
+
+    def test_a_claim_for_resolve_plan_never_returns_a_premiere_probe(self) -> None:
+        probe = self.flow.enqueue('enqueue_probe', host='edit-a', turnover='/Turnover', key='probe')
+        plan = self.flow.enqueue('enqueue_plan', host='edit-a', resolve_project=REF, key='plan')
+        claimed = self.flow.a.client.agent_claim(kinds=['resolve.plan'])
+        assert claimed
+        self.assertEqual((claimed['job_id'], claimed['kind']), (plan, 'resolve.plan'))
+        self.assertIsNone(self.flow.a.client.agent_claim(kinds=['resolve.plan']))
+        self.assertIsNone(self.flow.a.client.agent_claim(kinds=['resolve.plan', 'resolve.apply']))
+        self.assertEqual(self.flow.record(probe).state, 'queued')
+        claimed = self.flow.a.client.agent_claim(kinds=['premiere.probe'])
+        assert claimed
+        self.assertEqual(claimed['job_id'], probe)
+
+    def test_no_ready_kinds_claims_nothing(self) -> None:
+        job = self.flow.enqueue('enqueue_plan', host='edit-a', resolve_project=REF, key='plan')
+        self.assertIsNone(self.flow.a.client.agent_claim(kinds=[]))
+        self.assertEqual(self.flow.record(job).state, 'queued')
+
+    def test_a_claim_without_kinds_asks_for_every_kind(self) -> None:
+        job = self.flow.enqueue('enqueue_probe', host='edit-a', turnover='/Turnover', key='probe')
+        claimed = self.flow.a.client.agent_claim()
+        assert claimed
+        self.assertEqual(claimed['job_id'], job)
+
+    def test_an_unknown_kind_is_refused_and_nothing_is_claimed(self) -> None:
+        job = self.flow.enqueue('enqueue_plan', host='edit-a', resolve_project=REF, key='plan')
+        for bad in (['resolve.plan', 'resolve.render'], ['resolve.stamp'], 'resolve.plan', [1], {'resolve.plan': True}):
+            with self.subTest(kinds=bad), self.assertRaises(APIError) as caught:
+                self.flow.a.client._agent('claim', {'kinds': bad})
+            self.assertEqual(caught.exception.status, 400)
+        self.assertEqual(self.flow.record(job).state, 'queued')
+        with self.assertRaises(Invalid):
+            self.flow.jobs.claim(agent_identity('edit-a'), ['premiere.render'])
+
+
+class HeartbeatTests(unittest.TestCase):
+    """D6, D19: the latest heartbeat per host, `last_seen` from the server clock, unobserved after 90 s."""
+
+    def setUp(self) -> None:
+        self.flow = Flow(self)
+        self.heartbeats = AgentHeartbeats(self.flow.registry)
+
+    def test_a_heartbeat_is_stored_with_the_server_clock(self) -> None:
+        self.flow.set_clock(1_000.0)
+        self.flow.a.client.agent_heartbeat(HEARTBEAT)
+        self.assertEqual(self.heartbeats.latest(), [{'host': 'edit-a', 'last_seen': 1_000.0, 'observed': True, **HEARTBEAT}])
+
+    def test_a_heartbeat_replaces_the_hosts_previous_row(self) -> None:
+        self.flow.set_clock(1_000.0)
+        self.flow.a.client.agent_heartbeat(HEARTBEAT)
+        self.flow.b.client.agent_heartbeat(HEARTBEAT)
+        self.flow.set_clock(1_030.0)
+        paused = {**HEARTBEAT, 'pause': {'who': 'p_editor', 'when': '2026-12-03T10:00:00+08:00'}, 'current_job': 7, 'projects': {'resolve': [], 'premiere': ['Ep2.prproj']}}
+        self.flow.a.client.agent_heartbeat(paused)
+        self.assertEqual(self.heartbeats.latest(), [{'host': 'edit-a', 'last_seen': 1_030.0, 'observed': True, **paused},
+                                                    {'host': 'edit-b', 'last_seen': 1_000.0, 'observed': True, **HEARTBEAT}])
+        self.assertEqual(self.flow.registry.db.execute('SELECT COUNT(*) FROM agent_heartbeats').fetchone()[0], 2)
+
+    def test_a_host_with_no_heartbeat_for_90_s_reads_as_unobserved(self) -> None:
+        self.assertEqual(UNOBSERVED_SECONDS, 90)
+        self.flow.set_clock(1_000.0)
+        self.flow.a.client.agent_heartbeat(HEARTBEAT)
+        self.flow.set_clock(1_090.0)
+        self.assertEqual([row['observed'] for row in self.heartbeats.latest()], [True])
+        self.flow.set_clock(1_090.5)
+        self.assertEqual([(row['host'], row['observed']) for row in self.heartbeats.latest()], [('edit-a', False)])
+        self.assertIsNone(self.heartbeats.get('edit-b'))
+        row = self.heartbeats.get('edit-a')
+        assert row
+        self.assertFalse(row['observed'])
+
+    def test_a_bad_heartbeat_is_refused_and_the_previous_row_kept(self) -> None:
+        self.flow.set_clock(1_000.0)
+        self.flow.a.client.agent_heartbeat(HEARTBEAT)
+        self.flow.set_clock(1_030.0)
+        adapter = HEARTBEAT['adapters'][0]
+        for bad in ({**HEARTBEAT, 'agent_version': ''}, {k: v for k, v in HEARTBEAT.items() if k != 'adapters'},
+                    {**HEARTBEAT, 'adapters': [{**adapter, 'ready': 'yes'}]}, {**HEARTBEAT, 'adapters': [{**adapter, 'kinds': 'resolve.plan'}]},
+                    {**HEARTBEAT, 'adapters': [{**adapter, 'mcp_up': None}]}, {**HEARTBEAT, 'adapters': [{k: v for k, v in adapter.items() if k != 'name'}]},
+                    {**HEARTBEAT, 'projects': {'resolve': 'Ep1'}}, {**HEARTBEAT, 'pause': {'who': 'p_editor'}}, {**HEARTBEAT, 'pause': True},
+                    {**HEARTBEAT, 'current_job': 'seven'}, {**HEARTBEAT, 'current_job': True}, {**HEARTBEAT, 'extra': 1}):
+            with self.subTest(bad=bad), self.assertRaises(APIError) as caught:
+                self.flow.a.client.agent_heartbeat(bad)
+            self.assertEqual(caught.exception.status, 400)
+        self.assertEqual(self.heartbeats.get('edit-a'), {'host': 'edit-a', 'last_seen': 1_000.0, 'observed': True, **HEARTBEAT})
+
+    def test_only_an_agent_identity_sends_a_heartbeat_and_only_for_its_own_host(self) -> None:
+        self.assertEqual(self.flow.post('/v1/agent/heartbeat', {**HEARTBEAT, 'host': 'edit-b'}, 'secret-a'), 400)
+        self.flow.a.client.agent_heartbeat(HEARTBEAT)
+        self.assertEqual([row['host'] for row in self.heartbeats.latest()], ['edit-a'])
 
 
 if __name__ == '__main__':

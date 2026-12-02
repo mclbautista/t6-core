@@ -1,7 +1,7 @@
 # 2. The consumer contract: every app uses t6-core
 
 Date: 2026-11-13. Status: accepted; amended 2026-11-14, 2026-11-16 and 2026-11-22. Source: specs #115, #178 and #577.
-Amendment of rule 10 (many Resolve agents, #777, spec #771): proposed, awaiting owner acceptance.
+Amendment of rule 10 (many agents, hand writes through Resolve's MCP; #777, #857, spec #856): accepted 2026-12-03 by the owner in a comment on #857.
 
 ## Context
 
@@ -70,21 +70,33 @@ Every app follows these ten rules. Each has its reason.
     stamp marker on a timeline's first frame. It may add that marker, update
     its custom data and read it back. It never deletes a marker, writes
     nothing else in Resolve and never saves a project it did not have to
-    change. Only the Resolve worker writes: it runs on one Mac with Resolve
-    Studio and is the only holder of Resolve scripting access. It writes
-    through the Resolve scripting API; the project server database stays
-    read-only. Owner, 2026-11-22: stamping "should be done by code". *Why:*
-    stamps typed by hand get skipped or mistyped, and nothing checks them.
+    change. It writes through the Resolve scripting API; the project server
+    database stays read-only. Owner, 2026-11-22: stamping "should be done by
+    code". *Why:* stamps typed by hand get skipped or mistyped, and nothing
+    checks them.
 
-    Amendment, proposed (awaiting owner acceptance; #777, spec #771): the
-    exception above is widened for vfxprep, which needs markers, nested
-    timelines, start timecodes and renames from any fleet Mac with Resolve
-    Studio. Any fleet Resolve agent may write Resolve, only through registered
-    verbs (ADR 0005), only behind a person's confirm and an automatic backtrack
-    point: a backup of the project and the timeline before the write, recorded
-    as a restore point. The stamp-only limit above no longer applies to the
-    verbs the registry lists; the project server database stays read-only. The
-    red lines stay absolute, with no exception and no confirm that lifts them:
+    Amendment (#777, #857, specs #771 and #856): the exception above is
+    widened for vfxprep, which needs markers, nested timelines, start
+    timecodes and renames from any fleet Mac with Resolve Studio. Any fleet
+    agent may write Resolve, only through registered verbs (ADR 0005), only
+    behind a person's Confirm and an automatic restore point: a backup of the
+    project and the timeline before the write (`.drp`, `.drt` and `.otio`),
+    recorded as the restore point. There is no single writer: the T6 agent on
+    each Mac (`agent:<host>`) writes for its own Mac, and the Resolve worker
+    retires (spec #856, D12). Schedules and state rules never write; a write
+    they would start becomes a preview for a named person. The stamp-only
+    limit above no longer applies to the verbs the registry lists; the
+    project server database stays read-only.
+
+    A person may also write Resolve by hand through Resolve's built-in MCP
+    (Studio 21.1 or later; spec #856, D13). Those writes are the person's own,
+    outside T6: T6 does not start, check or record them, and no T6 job runs
+    through an MCP (D8). While a person's MCP session holds Resolve's one
+    scripting connection, the agent's Resolve adapter is not ready and claims
+    no Resolve job.
+
+    The red lines stay absolute, with no exception and no confirm that lifts
+    them:
 
     - Never change or delete a user marker or a user's timeline without the
       owner's confirm.
@@ -93,8 +105,9 @@ Every app follows these ten rules. Each has its reason.
     - Never write the project server's PostgreSQL directly.
 
     Every write records the host, its Resolve version and the restore point.
-    *Why:* the studio needs more than one write and more than one Mac, and a
-    confirm plus a restore point keeps each write reversible.
+    *Why:* the studio needs more than one write and more than one Mac, a
+    Confirm plus a restore point keeps each write reversible, and a person
+    working by hand needs nothing extra installed.
 
 ## Consequences
 
@@ -111,8 +124,9 @@ Every app follows these ten rules. Each has its reason.
 
 ## Superseded
 
-The original wording of rules 1, 3, 5 and 9 is retained here for history;
-the amended rules above and ADRs 0003 and 0006 take precedence.
+The original wording of rules 1, 3, 5 and 9, and of the single-writer
+sentence of the rule 10 exception, is retained here for history; the amended
+rules above and ADRs 0003 and 0006 take precedence.
 
 1. **Scope.** All repo code that touches Notion, LLMs, privacy, Frame.io,
    Resolve or the fleet goes through t6-core. Hermes skills use the `t6` CLI.
@@ -128,3 +142,6 @@ the amended rules above and ADRs 0003 and 0006 take precedence.
 9. **Frame.io.** Only the Frame.io worker holds the token. It serves a small
    read API on the LAN and tailnet, and a token-free `t6.frameio` client calls
    it. *Why:* one holder of the credential.
+10. **Resolve** (exception, 2026-11-22, single writer). Only the Resolve
+    worker writes: it runs on one Mac with Resolve Studio and is the only
+    holder of Resolve scripting access.

@@ -6,7 +6,7 @@ import math
 import os
 import secrets
 from dataclasses import dataclass
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, cast
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -29,7 +29,7 @@ from t6.verbs import (
     DriveMappingProposeInput, DriveMappingApplyInput, DriveProjectsInput, DriveProjectMovementsInput, DriveProjectWeeklyInput, DriveOverdueInput, MovementListInput, MovementCorrectInput,
     ContactCreateInput, ContactFindInput, MovementPhotoAddInput, MovementPhotoRefInput, DriveRecycleInput, DriveReloadInput, DriveReceiveInput, DriveReleaseInput, DriveReturnInput, DriveRetireInput, DriveAssignInput, DriveUnassignInput,
     DriveAddInput, DriveEditInput, DrivePromoteSerialInput, DriveListInput, DriveGetInput, DriveFindInput, DriveCatalogSnapshotInput, DriveCatalogSnapshotsInput, DriveCatalogDiffInput, DriveCatalogAtInput, DriveShipmentsInput, DriveShipmentInput, DriveExceptionsInput,
-    MachineEditInput, MachineListInput, MachineSyncInput,
+    AgentListInput, AgentUsageInput, MachineEditInput, MachineListInput, MachineSyncInput,
     SwingAssignInput, SwingUnassignInput, SwingReturnInput, SwingOverdueInput,
     BayBookInput, BayListInput, BayDriftInput, BayScanListInput, BayScanReportInput, BookingMoveInput, BookingExtendInput, BookingCancelInput, BookingGetInput, BookingListInput,
     DeliverableDeliverInput, PackagePrepareInput, PackageCheckInput, PackageHandoffInput, PackageAcceptInput, PackageRejectInput, PackageListInput, PackageGetInput, QueueDismissInput, QueueFailedInput,
@@ -171,15 +171,21 @@ class Client:
         return cast(dict[str, Any] | Unavailable, self._request('/tap', payload, idempotency_key=idempotency_key))
 
     def _agent(self, action: str, body: dict[str, Any]) -> dict[str, Any]:
-        """One call of a Resolve agent route. `APIError.status` is 409 for a lost claim or a fingerprint that does not match, 403 for an identity that is not `agent:<host>`."""
-        answer = self._request('/v1/resolve/agent/' + action, body)
+        """One call of an agent route (`/v1/agent/<action>`). `APIError.status` is 409 for a lost claim or a fingerprint that does not match, 403 for an identity that is not `agent:<host>`."""
+        answer = self._request('/v1/agent/' + action, body)
         if isinstance(answer, Unavailable):
             raise APIError(answer.reason)
         return cast(dict[str, Any], answer)
 
-    def agent_claim(self) -> dict[str, Any] | None:
-        """Claim this host's oldest job: `{job_id, kind, payload, dedupe_key, token, attempt}`, or None when there is none. Kinds: `resolve.plan`, `resolve.apply`, `premiere.probe`."""
-        return cast(dict[str, Any] | None, self._agent('claim', {})['job'])
+    def agent_claim(self, kinds: Sequence[str] | None = None) -> dict[str, Any] | None:
+        """Claim this host's oldest job of one of `kinds`, the agent's ready kinds (None: every kind): `{job_id, kind, payload, dedupe_key, token, attempt}`,
+        or None when there is none. Kinds: `resolve.plan`, `resolve.apply`, `premiere.probe`; an unknown kind is refused (`APIError.status` 400)."""
+        return cast(dict[str, Any] | None, self._agent('claim', {} if kinds is None else {'kinds': list(kinds)})['job'])
+
+    def agent_heartbeat(self, report: dict[str, Any]) -> None:
+        """Replace this host's heartbeat: `{agent_version, adapters: [{name, kinds, ready, reason, app_version, mcp_up}], projects: {resolve, premiere},
+        pause: {who, when} | None, current_job: int | None}`. The server stamps `last_seen` with its own clock."""
+        self._agent('heartbeat', report)
 
     def agent_extend(self, job_id: int, token: str) -> None:
         self._agent('extend', {'job_id': job_id, 'token': token})
@@ -411,6 +417,12 @@ class Client:
 
     def person_create(self, inputs: PersonCreateInput) -> Result:
         return self.call('person', 'create', inputs)
+
+    def agent_list(self) -> Result:
+        return self.call('agent', 'list', AgentListInput())
+
+    def agent_usage(self) -> Result:
+        return self.call('agent', 'usage', AgentUsageInput())
 
     def machine_list(self, inputs: MachineListInput) -> Result:
         return self.call('machine', 'list', inputs)

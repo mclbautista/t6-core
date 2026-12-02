@@ -34,6 +34,43 @@ from t6.registry.sqlite import _audit
 from t6.verbs import VERBS, Done, Preview, Refused, catalogue, invoke
 from t6.vocabulary import PERSON_KINDS
 
+AGENT_ACTIONS = ('claim', 'extend', 'check', 'report', 'fail', 'heartbeat')  # `/v1/agent/<action>`, for `agent:<host>` identities only (#858)
+
+
+class HostNames:
+    """`t6.resolve.agent_hosts.HostNames` read through the server (#862): `project resolve` for an open Resolve project's name, and the Machine
+    name from `machine list` for a host. Each answer is read once per verb call; a read that fails answers None."""
+
+    def __init__(self, api: 'VerbAPI') -> None:
+        self.api = api
+        self.projects: dict[str, str | None] = {}
+        self.machines: list[dict[str, Any]] | None = None
+
+    def project_of(self, resolve_project: str) -> str | None:
+        """The Project `project resolve` finds for sure in the Resolve project's name (the last part of `<database>/<folder>/<project>`)."""
+        if resolve_project not in self.projects:
+            from t6.verbs import ProjectResolveInput
+            name, match = resolve_project.rsplit('/', 1)[-1].replace('_', ' '), None  # `EXS_Ep1`: the code must stand as a word
+            for in_text in (True, False):  # a Project Code in the name first, then the name itself
+                found = self.api._typed_read('project', 'resolve', ProjectResolveInput(text=name, in_text=in_text))
+                match = found.result['match'] if isinstance(found, Done) and not found.result['needs_review'] else None
+                if match:
+                    break
+            self.projects[resolve_project] = match.get('t6_id') if match else None
+        return self.projects[resolve_project]
+
+    def machine_name(self, host: str) -> str | None:
+        """The Bays row's name for the host, matched on its hostname or name as `machine sync` matches them."""
+        from t6.fleet.rules import exact_key, match_key
+        if self.machines is None:
+            listed = self.api._machine('list', None, '')
+            self.machines = listed.result['machines'] if isinstance(listed, Done) else []
+        for key in (exact_key, match_key):
+            found = [m['name'] for m in self.machines if m['name'] and any(key(value) == key(host) for value in (m['hostname'], m['name']) if value)]
+            if len(found) == 1:
+                return str(found[0])
+        return None
+
 
 class VerbAPI:
     def __init__(self, people: People, queue: Any, secrets: Mapping[str, str],
@@ -143,19 +180,27 @@ class VerbAPI:
         self._privacy_registry, self.privacy_list = value, None
 
     def __call__(self, request: Request) -> Response:
-        """Answer a request and write its one request log line (see `request_line`); `/health` is not logged."""
+        """Answer a request, write its one request log line (see `request_line`) and, for a verb, its verb-call row; `/health` is neither."""
         path = urlsplit(request.path).path
-        if self.request_log is None or path == '/health':
+        if path == '/health':
             return self._handle(request, {})
         seen: dict[str, str] = {}
         started = time.monotonic()
         try:
             response = self._handle(request, seen)
         except Exception:
-            self.request_log(request_line(path, seen.get('identity'), Response(500), time.monotonic() - started, self.routes))
+            self._called(path, seen.get('identity'), Response(500), started)
             raise
-        self.request_log(request_line(path, seen.get('identity'), response, time.monotonic() - started, self.routes, reason_code=seen.get('reason_code')))
+        self._called(path, seen.get('identity'), response, started, seen.get('reason_code'))
         return response
+
+    def _called(self, path: str, identity: str | None, response: Response, started: float, reason_code: str | None = None) -> None:
+        """Write the request log line and, for a verb, the verb-call row (#859): both from the same verb and outcome, once per call."""
+        if path in self.routes:
+            from t6.verb_calls import VerbCalls
+            VerbCalls(self.people.registry).record(*request_outcome(path, response, self.routes, reason_code=reason_code), identity=identity)
+        if self.request_log is not None:
+            self.request_log(request_line(path, identity, response, time.monotonic() - started, self.routes, reason_code=reason_code))
 
     def _last_privacy_rebuild(self) -> dict[str, JsonValue] | None:
         from t6.domain.studio_time import MANILA
@@ -215,8 +260,10 @@ class VerbAPI:
         if actor is None:
             return Response(401, {'error': 'unauthorized'})
         seen['identity'] = actor
-        if agent_host(actor) is not None and not path.startswith('/v1/resolve/agent/'):
-            return Response(403)  # a Resolve agent identity opens its own routes and nothing else
+        if agent_host(actor) is not None and not path.startswith(('/v1/agent/', '/v1/resolve/agent/')):
+            return Response(403)  # an agent identity opens its own routes and nothing else (spec #856 D17)
+        if path.startswith('/v1/agent/') and (agent_host(actor) is not None or path.removeprefix('/v1/agent/') in AGENT_ACTIONS):
+            return Response(405) if request.method != 'POST' else self._agent_route(path.removeprefix('/v1/agent/'), request, actor)
         if path.startswith('/v1/transcribe/'):
             return self._transcribe_route(path, request, actor)
         if path.startswith('/v1/resolve/'):
@@ -484,6 +531,8 @@ class VerbAPI:
         elif (entry.noun, entry.verb) == ('machine', 'edit'):
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._machine_edit(inputs, actor)
+        elif entry.noun == 'agent':
+            outcome = self.people.authorize(actor, entry.role) or self._agent_read(entry.verb)
         elif entry.noun == 'machine':
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._machine(entry.verb, inputs, actor)
@@ -510,6 +559,14 @@ class VerbAPI:
         elif entry.handler is None:
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._legacy_read(entry.noun, entry.verb, inputs, seen=seen)
+        elif entry.noun in ('vfxprep', 'timeline') and getattr(inputs, 'host', 'given') is None:
+            # A Resolve write without a host: the pick reads `project resolve` and `machine list` through this server (#862, #863).
+            from t6.vfxprep_verbs import _host_names
+            names = _host_names.set(HostNames(self))
+            try:
+                outcome = invoke(entry, inputs, actor=actor, people=self.people, open_notion=self.open_notion, frameio=self.frameio, notion_source=self.notion_source)
+            finally:
+                _host_names.reset(names)
         else:
             outcome = invoke(entry, inputs, actor=actor, people=self.people, open_notion=self.open_notion, frameio=self.frameio, notion_source=self.notion_source)
         if entry.noun == 'project' and entry.verb in ('link-chat', 'unlink-chat') and isinstance(outcome, Preview):
@@ -662,13 +719,14 @@ class VerbAPI:
             return Response(400, {'error': 'invalid request'})
 
     def _resolve_route(self, path: str, request: Request, actor: str) -> Response:
-        """The Resolve worker's `resolve.stamp` jobs: claim, extend, report, fail. Only the `resolve` identity is let in."""
-        from t6.resolve.stamp_jobs import ClaimLost, Forbidden, Invalid, NotFound, ResolveStampJobs
+        """The legacy Resolve worker's `resolve.markers` jobs: claim, extend, report, fail. Only the `resolve` identity is let in. The stamp
+        is the agent's `timeline.stamp` now (#863)."""
+        from t6.resolve.marker_jobs import ClaimLost, Forbidden, Invalid, NotFound, ResolveMarkerJobs
         if request.method != 'POST':
             return Response(405)
         if path.startswith('/v1/resolve/agent/'):
             return self._agent_route(path.removeprefix('/v1/resolve/agent/'), request, actor)
-        jobs = ResolveStampJobs(self.people.registry)
+        jobs = ResolveMarkerJobs(self.people.registry)
         try:
             body = json.loads(request.body)
             if not isinstance(body, dict):
@@ -700,9 +758,10 @@ class VerbAPI:
             return Response(400, {'error': 'invalid request'})
 
     def _agent_route(self, action: str, request: Request, actor: str) -> Response:
-        """The fleet Resolve agents' jobs (#786): claim, extend, check, report, fail. Only an `agent:<host>` identity is let in, and it
-        sees its own host's jobs only."""
+        """The fleet agents' routes (#786, #858): claim (by ready kinds), extend, check, report, fail, heartbeat, at `/v1/agent/*` and
+        the alias `/v1/resolve/agent/*`. Only an `agent:<host>` identity is let in, and it sees its own host's jobs only."""
         from t6.resolve import agent_jobs as agent
+        from t6.resolve.agent_heartbeats import AgentHeartbeats
         if agent.agent_host(actor) is None:
             return Response(403)
         jobs = agent.ResolveAgentJobs(self.people.registry)
@@ -710,11 +769,14 @@ class VerbAPI:
             body = json.loads(request.body)
             if not isinstance(body, dict):
                 raise ValueError('Expected an object')
+            if action == 'heartbeat':
+                AgentHeartbeats(self.people.registry).record(actor, body)
+                return Response(200, {'accepted': True})
             if action == 'claim':
-                claim = jobs.claim(actor)
+                claim = jobs.claim(actor, body.get('kinds'))
                 job = None if claim is None else {'job_id': claim.job_id, 'kind': claim.kind, 'payload': dict(claim.payload), 'dedupe_key': claim.dedupe_key, 'token': claim.token, 'attempt': claim.attempt}
                 return Response(200, {'job': cast(JsonValue, job)})
-            if action not in ('extend', 'check', 'report', 'fail'):
+            if action not in AGENT_ACTIONS:
                 return Response(404)
             job_id = body.get('job_id')
             if not isinstance(job_id, int):
@@ -1064,6 +1126,16 @@ class VerbAPI:
         listed = BayScans(self.people.registry).list()
         assert isinstance(listed, Done)
         return Done(result=drift(listed.result['bays'], inventory, {link.ref: link.project_id for link in links}, only))
+
+    def _agent_read(self, verb: str) -> Any:
+        """`agent list`: every host from its last heartbeat (#858). `agent usage`: the verb-call table's weekly counts (#859)."""
+        if verb == 'usage':
+            from t6.verb_calls import USAGE_WEEKS, VerbCalls
+            return Done(result={'weeks': USAGE_WEEKS, 'usage': cast(JsonValue, VerbCalls(self.people.registry).weekly())})
+        from t6.domain.studio_time import MANILA
+        from t6.resolve.agent_heartbeats import AgentHeartbeats
+        agents = [{**row, 'last_seen': datetime.fromtimestamp(row['last_seen'], MANILA).isoformat()} for row in AgentHeartbeats(self.people.registry).latest()]
+        return Done(result={'agents': agents})
 
     def _machine(self, verb: str, inputs: Any, actor: str) -> Any:
         """`machine list` reads the Bays rows; `machine sync` previews, then on confirm writes the fleet facts (`t6.fleet`)."""
@@ -2182,9 +2254,16 @@ def request_line(path: str, identity: str | None, response: Response, seconds: f
     `outcome` is `done`, `preview`, `refused:<rule>` (or `refused:<rule>:<reason_code>` for fixed read codes) or `error:<HTTP status>`. The line holds no input,
     result, secret, name or path: the verb comes from the route table, never from the request text.
     """
+    verb, outcome = request_outcome(path, response, routes, reason_code=reason_code)
+    stamp = datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+    return f't6.server: request time={stamp} identity={identity or "-"} verb={verb} outcome={outcome} ms={round(seconds * 1000)}'
+
+
+def request_outcome(path: str, response: Response, routes: Mapping[str, Any], *, reason_code: str | None = None) -> tuple[str, str]:
+    """The `verb` and `outcome` of the request line, also the verb-call row's (#859)."""
     entry = routes.get(path)
     verb = '.'.join(part for part in (entry.noun, entry.verb.replace(' ', '.')) if part) if entry else \
-        'transcribe' if path.startswith('/v1/transcribe/') else 'resolve' if path.startswith('/v1/resolve/') else _FIXED_PATHS.get(path, 'unknown')
+        'transcribe' if path.startswith('/v1/transcribe/') else 'agent' if path.startswith('/v1/agent/') else 'resolve' if path.startswith('/v1/resolve/') else _FIXED_PATHS.get(path, 'unknown')
     body = response.body if isinstance(response.body, Mapping) else {}
     kind = body.get('outcome')
     if response.status == 401:
@@ -2197,8 +2276,7 @@ def request_line(path: str, identity: str | None, response: Response, seconds: f
         outcome = f'refused:{rule}:{code[0]}' if code else f'refused:{rule}'
     else:
         outcome = f'error:{response.status}'
-    stamp = datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
-    return f't6.server: request time={stamp} identity={identity or "-"} verb={verb} outcome={outcome} ms={round(seconds * 1000)}'
+    return verb, outcome
 
 
 def secrets_from_env(environ: Mapping[str, str]) -> dict[str, str]:
