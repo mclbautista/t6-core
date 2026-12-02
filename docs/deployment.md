@@ -440,7 +440,7 @@ It leaves the Item in Inbox, open and pre-picked, until the custodian approves.
 
 `drive overdue` is a reader verb returning the same oldest-first rows: Drive ID,
 label, accepted serial, person, release date and days out. Only T6-owned Drives
-whose last custody event is a dated release more than 14 Manila days ago count.
+whose last custody event is a dated release more than 30 Manila days ago count; the output also carries `threshold_days`.
 Reads include `practice`, and reminder messages carry “Practice” while it is on.
 
 **Cutover is a config setting (ADR 0010, decided 2026-11-24).** Set
