@@ -150,6 +150,7 @@ class FakeResolve:
         self.project_open = True                # test switch: False is no open project (GetCurrentProject returns None)
         self.read_only = False                  # test switch: the project is open read-only (#579 results 2026-12-03, below)
         self.saves = 0                          # how many times ProjectManager.SaveProject saved
+        self.drop_marker_data = False           # test switch: AddMarker / UpdateMarkerCustomData answer True but keep no customData (a read-back mismatch)
         self._uuids = 0
         if main_timeline:
             self._make_timeline(main_timeline, main_start_tc)
@@ -548,7 +549,7 @@ class Timeline(_Cached):
         if not isinstance(frame_id, int) or frame_id < 0 or frame_id in self._d.markers:
             return False                                    # one marker per frame
         self._d.markers[frame_id] = {"color": color, "name": name, "note": note,
-                                     "duration": duration, "customData": custom_data}
+                                     "duration": duration, "customData": "" if self._host.drop_marker_data else custom_data}
         return True
 
     def GetMarkers(self) -> dict[int, dict[str, Any]]:
@@ -563,7 +564,7 @@ class Timeline(_Cached):
     def UpdateMarkerCustomData(self, frame_id: int, custom_data: str) -> bool:
         if frame_id not in self._d.markers:
             return False
-        self._d.markers[frame_id]["customData"] = custom_data
+        self._d.markers[frame_id]["customData"] = "" if self._host.drop_marker_data else custom_data
         return True
 
     def GetUniqueId(self) -> str:

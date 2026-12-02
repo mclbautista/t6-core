@@ -213,6 +213,62 @@ class StampThroughAgentTests(unittest.TestCase):
         self.assertEqual((self.first_frame('Ep1 v1 copy') or {})['customData'], STAMP)
         self.assertEqual(self.timeline(done.result['stamp'])[:2], ('failed', 'That is the canonical Timeline; T6 does not re-stamp it'))
 
+    def marker(self, stamp: str) -> dict[str, Any]:
+        return {'color': 'Blue', 'name': 'T6', 'note': 'T6 Timeline stamp', 'duration': 1, 'customData': stamp}
+
+    def markers(self) -> dict[str, dict[int, dict[str, Any]]]:
+        return {t.name: {f: dict(m) for f, m in t.markers.items()} for t in self.resolve.project.timelines}
+
+    def assert_refused(self, stamp: str, reason: str, before: dict[str, dict[int, dict[str, Any]]]) -> None:
+        """The plan ran, the apply failed with `reason`, no marker changed and the project was not saved."""
+        self.assertEqual(self.run_agent(), ['done', 'failed'])
+        self.assertEqual(self.timeline(stamp)[:2], ('failed', reason))
+        self.assertEqual(self.markers(), before)
+        self.assertEqual(self.resolve.saves, 0)
+
+    def test_a_timeline_carrying_a_different_stamp_is_refused_and_nothing_is_written(self) -> None:
+        other = 't6t_' + 'b' * 32
+        self.resolve.project.timelines[0].markers[0] = self.marker(other)
+        before = self.markers()
+        self.confirm(self.store.write, {'project': self.project, 'timeline': 'Ep1 v1', 'stamp': STAMP}, 'one')
+        self.assert_refused(STAMP, 'The timeline carries a different stamp', before)
+
+    def test_a_stamp_already_on_another_timeline_is_refused_and_nothing_is_written(self) -> None:
+        self.resolve._make_timeline('Ep1 v2', '01:00:00:00').markers[0] = self.marker(STAMP)
+        before = self.markers()
+        self.confirm(self.store.write, {'project': self.project, 'timeline': 'Ep1 v1', 'stamp': STAMP}, 'one')
+        self.assert_refused(STAMP, 'The stamp is already on another timeline of the Resolve project', before)
+
+    def test_two_timelines_of_one_name_is_refused_and_nothing_is_written(self) -> None:
+        self.resolve._make_timeline('Ep1 v1', '02:00:00:00')
+        before = self.markers()
+        self.confirm(self.store.write, {'project': self.project, 'timeline': 'Ep1 v1', 'stamp': STAMP}, 'one')
+        self.assert_refused(STAMP, 'More than one timeline of that name; give its Resolve ID', before)
+
+    def test_no_timeline_of_that_name_or_resolve_id_is_refused_and_nothing_is_written(self) -> None:
+        before = self.markers()
+        self.confirm(self.store.write, {'project': self.project, 'timeline': 'Ep1 v9', 'stamp': STAMP}, 'one')
+        self.assert_refused(STAMP, 'No timeline of that name or Resolve ID in the Resolve project', before)
+
+    def test_restamp_of_a_timeline_that_is_not_a_duplicate_is_refused_and_nothing_is_written(self) -> None:
+        self.confirm(self.store.write, {'project': self.project, 'timeline': 'Ep1 v1', 'stamp': STAMP}, 'one')
+        self.run_agent()
+        copy = self.resolve._make_timeline('Ep1 v1 copy', '01:00:00:00')
+        copy.markers[0] = self.marker(STAMP)
+        del self.resolve.project.timelines[0].markers[0]  # the canonical no longer carries the stamp: the copy is not a duplicate
+        saves, before = self.resolve.saves, self.markers()
+        done = self.confirm(self.store.restamp, {'project': self.project, 'timeline': 'Ep1 v1 copy', 'stamp': STAMP}, 're')
+        self.assertEqual(self.run_agent(), ['done', 'failed'])
+        self.assertEqual(self.timeline(done.result['stamp'])[:2], ('failed', 'Only a duplicate is re-stamped; no other timeline carries that stamp'))
+        self.assertEqual((self.markers(), self.resolve.saves), (before, saves))
+
+    def test_a_read_back_mismatch_fails_the_job_and_the_project_is_not_saved(self) -> None:
+        self.resolve.drop_marker_data = True  # Resolve answers True to the write but the marker keeps no customData
+        self.confirm(self.store.write, {'project': self.project, 'timeline': 'Ep1 v1', 'stamp': STAMP}, 'one')
+        self.assertEqual(self.run_agent(), ['done', 'failed'])
+        self.assertEqual(self.timeline(STAMP)[:2], ('failed', "Read-back mismatch: the first-frame marker holds '' (GetMarkers) and '' (GetMarkerCustomData)"))
+        self.assertEqual(self.resolve.saves, 0)
+
     def test_no_mac_with_the_project_open_needs_a_person(self) -> None:
         self.beat(HOST, 'Local/Other/Ep9')
         answer = self.store.write({'project': self.project, 'timeline': 'Ep1 v1', 'stamp': STAMP}, actor='alice', idempotency_key='one')

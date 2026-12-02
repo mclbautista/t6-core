@@ -182,7 +182,16 @@ class AgentUsageTests(unittest.TestCase):
         ]})
 
     def test_agent_usage_is_a_read(self) -> None:
-        self.assertNotIn('idempotency_key', MCPServer(None).entries['agent__usage'].input_model.model_fields)
+        from t6.verbs import VERBS
+        entry = next(v for v in VERBS if (v.noun, v.verb) == ('agent', 'usage'))
+        self.assertNotIn('idempotency_key', entry.input_model.model_fields)
+
+    def test_agent_usage_is_not_an_mcp_tool(self) -> None:
+        """Owner only (#859): `t6 mcp` serves every caller, so it neither lists nor calls `agent usage`."""
+        server = MCPServer(None)
+        self.assertNotIn('agent__usage', {tool['name'] for tool in server.tools()})
+        answer = server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'agent__usage', 'arguments': {}}})
+        self.assertEqual((answer or {}).get('error', {}).get('code'), -32602)
 
 
 class RoleToVerbTableTests(unittest.TestCase):
