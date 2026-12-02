@@ -3,7 +3,7 @@
 Research date: 2026-11-14. Scope: [issue #185](https://github.com/mclbautista/t6-core/issues/185),
 a fact check under [spec #178](https://github.com/mclbautista/t6-core/issues/178).
 
-**Status: updated 2026-11-22 (#579), see the last two sections.** The 2026-11-14 text below is kept as written.
+**Status: complete 2026-12-03 (#579), see the last section.** All four #579 questions are answered there. The 2026-11-14 text below is kept as written.
 
 **Status on 2026-11-14: partly done.** Question 3 (reading markers without Resolve open) is
 answered from the project server's database catalog. Questions 1 and 2 need
@@ -132,3 +132,65 @@ Scripted test on the 175 Mac mini (`202A-Mac-Mini-M4`), `GetProductName()` "DaVi
 Left on the project server: the marker `t6t_TEST579B` on the first frame of `test_joshua` / "Timeline 1". The worker's rule is never to delete a marker, so it was not removed.
 
 Open: a project locked by another user, restore, and an editor using the project at the same time.
+
+## Results 2026-12-03 (#579, second client, restore, copies)
+
+Scripted tests over SSH, with the owner's OK in chat on 2026-12-03:
+- **The 175 Mac mini** (`202A-Mac-Mini-M4`): "DaVinci Resolve Studio" 20.0.0.49, connected to the network project server.
+- **A second client, the 180 Mac** (`202-Tim-M2-Max-9`): "DaVinci Resolve Studio" 20.3.1.6. It had no Python, so a standalone CPython 3.12 was copied to a temporary folder.
+
+Only `test_joshua` and the copies the owner made were touched. Every test timeline and marker was removed afterwards, and `ArchiveProject` was not called. These results are the input to the T6 agent's `timeline.stamp` (#863) and the Resolve adapter (#860) under spec #856. The single Resolve worker that the earlier sections assume is being retired (#861).
+
+### Question 1: project server write and read, with a project the script loads
+
+- **A write that is never saved survives a close and a load.** `AddMarker(0, "Blue", "T6", "T6 Timeline stamp", 1, stamp)` on a new timeline, with no save, then `ProjectManager.CloseProject(project)` (True, 0.26 s), then `LoadProject("test_joshua")` (4.3 s). The timeline and its stamp were there. The project server keeps the write. Even so, call `ProjectManager.SaveProject()` after a write.
+- **A project the script loads itself takes writes too.** On a project opened with `LoadProject`, `AddMarker` returned True and read back exactly. `ProjectManager.SaveProject()` returned True, and the stamp survived another close and load.
+- **After `CloseProject`, Resolve opens "Untitled Project".** `GetCurrentProject()` is never `None` after a close.
+- **`CreateEmptyTimeline` sets a start frame of 86400 (01:00:00:00), but frame id 0 is still the first frame,** as in 21.1.
+
+### Question 2: a project open on another Mac
+
+- **Loading a project that another Mac has open blocks the script.** On the 175 Mac, `LoadProject` of a project the 180 Mac had open put a modal "project in use, open read-only?" prompt on screen. The scripting call did not return until the script was killed. Resolve was left on "Untitled Project" with no current page (`GetCurrentPage()` `None`) until the owner cancelled the prompt.
+- **In a read-only session, writes look like they work but go nowhere.** The 180 Mac held `test_joshua` read-only while the 175 Mac had it open:
+  - `AddMarker` and `CreateEmptyTimeline` returned True, but the changes showed only in that session. The 175 Mac never saw them.
+  - `ProjectManager.SaveProject()` did not return.
+  - `DeleteMarkerAtFrame` and `DeleteMarkerByCustomData` returned `None` and changed nothing.
+  - `GetCurrentDatabase()` returned `None`.
+- **In a read-only session, `GetMarkerCustomData(0)` returned `None`** while `GetMarkers()[0]["customData"]` and `GetMarkerByCustomData(stamp)` still returned the stamp. A reader that relies only on `GetMarkerCustomData` would report a stamped timeline as unstamped.
+- **An unsaved read-only change can travel in a copy.** A probe marker that existed only in the read-only session came along when the owner copied that open project. It was removed from the copy afterwards.
+
+### Question 3: restore and copies
+
+- **Timeline restore.** `Timeline.Export(path, resolve.EXPORT_DRT)` (True, 16 KB), then `MediaPool.ImportTimelineFromFile(path, {"timelineName": ..., "importSourceClips": False})`. The imported timeline kept its stamp and got a new unique id, so the project then held a duplicate stamp. Resolve ignored `timelineName` and named the timeline after the file.
+- **Project restore.** `ProjectManager.ExportProject("test_joshua", path, False)` (True, 41 KB `.drp`), then `ImportProject(path, "<temporary name>")` (True). In the restored project all 6 timelines kept their stamps and all 6 unique ids changed. The temporary project was closed and deleted with `DeleteProject` (True).
+- **Copies between databases.** The owner copied `test_joshua` from the network project server to a local disk database on the 180 Mac, then back to the network server, twice. Every copy kept `t6t_TEST579B` on Timeline 1, and every copy has a new project unique id and a new timeline unique id. Three network projects now carry the same stamp. **The stamp alone does not say which project copy a reading came from.** A reading needs the Mac, the database and the project unique id as well (#381's design).
+
+### Question 4: a write while an editor uses Resolve
+
+Under spec #856 the agent runs in the editor's own Resolve session, so this is answered by the agent's Pause and `ready()` check (#860). Two facts from these tests:
+- loading any project closes the one the editor has open;
+- loading a project that is open elsewhere raises a modal prompt on the editor's screen.
+
+### Idempotency
+
+The T6 stamp rule (`src/t6/resolve/timelines.py`) was applied twice to test timelines, with these results:
+- **The same stamp** reported "already" on both runs and changed nothing.
+- **A different stamp** was refused.
+- **Duplicates** were re-stamped through `UpdateMarkerCustomData` on the first run, and the second run found none.
+- **Deleting the test timelines** (`MediaPool.DeleteTimelines`) removed 5 on the first run and none on the second.
+
+### Rules for the agent's Resolve writes (#860, #863)
+
+1. **Never call `LoadProject` on a project that may be open on another Mac.** It raises a modal prompt on that screen, and the call never returns. Stamp only the project that is already open, or check first that no other client holds it.
+2. **Run every scripting call under a time limit.** On timeout, fail the job with a reason such as `resolve_blocked`, and do not retry silently.
+3. **Detect a read-only session before writing.** In one, writes return True but are never saved, and deletes return `None`. A write in a read-only session is a failed job, not a success.
+4. **Read a stamp both ways.** Read `GetMarkers()[0]["customData"]` as well as `GetMarkerCustomData(0)`. A `None` from one of them is never `no_stamp`.
+5. **Save after writing.** Call `ProjectManager.SaveProject()` after a write. Close the project only when the agent opened it, and expect "Untitled Project" afterwards.
+6. **Identify timelines by the stamp, never by Resolve's unique id.** Duplicates, imports, restores and copies all change the unique id and keep the stamp. Because the same stamp can sit in several projects and databases, a reading also records the Mac, the database and the project unique id.
+
+Left behind:
+- the stamp `t6t_TEST579B` on Timeline 1 of `test_joshua` and of the owner's two copies of it on the network server (`test_joshua copy`, `test_joshua (Copy)`);
+- the temporary CPython folder on the 180 Mac, which is removed when testing ends.
+
+None of these stamps are in the T6 `timelines` ledger. On 2026-12-03 that ledger held one row, a #266 test link.
+
