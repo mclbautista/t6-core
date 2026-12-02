@@ -37,6 +37,9 @@ TIMELINE_PREFIX = 'list-tl:'
 COLOR_PREFIX = 'list-tc:'
 """Callback data of a `/tl` marker color button: `list-tc:<read>:<n>`."""
 
+HOST_PREFIX = 'list-th:'
+"""Callback data of a `/tl` Mac button, when more than one Mac has the Project open (#870): `list-th:<read>:<n>`."""
+
 _USAGE = {
     'list': 'Usage: /list CODE name, then one item per line',
     'add': 'Usage: reply /add to a list, with one item per line',
@@ -167,15 +170,22 @@ def handle_destination_tap(api: VerbAPI, data: str, person: str, key: object) ->
 
 
 def handle_timeline_tap(api: VerbAPI, data: str, person: str, key: object) -> Response:
-    """A `/tl` button. A Timeline button queues the read of its markers (only the Person who typed `/tl` may tap, once); a color
-    button imports the markers of that color through the `list import` verb."""
-    prefix = TIMELINE_PREFIX if data.startswith(TIMELINE_PREFIX) else COLOR_PREFIX
+    """A `/tl` button. A Timeline button queues the read of its markers on the Mac with the Project open (only the Person who typed `/tl`
+    may tap, once); with no such Mac it is refused at once in the chat, with several a Mac button queues it there. A color button imports
+    the markers of that color through the `list import` verb."""
+    prefix = next(p for p in (TIMELINE_PREFIX, HOST_PREFIX, COLOR_PREFIX) if data.startswith(p))
     parts = data.removeprefix(prefix).split(':')
     if len(parts) != 2 or not parts[1].isdigit() or not isinstance(key, str) or not key:
         return Response(200, {'outcome': 'rejected'})
     lists = Lists(api.people.registry)
     if prefix == TIMELINE_PREFIX:
-        return Response(200, {'outcome': 'accepted' if lists.pick_timeline(parts[0], int(parts[1]), person) else 'rejected'})
+        timeline = lists.pick_timeline(parts[0], int(parts[1]), person)
+        if isinstance(timeline, Refused):
+            chat = lists.read_chat(parts[0])
+            return api._refused_command(chat[0] if chat else None, chat[1] if chat else None, key, f'/tl: {timeline.reason}')
+        return Response(200, {'outcome': 'accepted' if timeline else 'rejected'})
+    if prefix == HOST_PREFIX:
+        return Response(200, {'outcome': 'accepted' if lists.pick_mac(parts[0], int(parts[1]), person) else 'rejected'})
     picked = lists.read_color(parts[0], int(parts[1]), person)
     if picked is None:
         return Response(200, {'outcome': 'rejected'})

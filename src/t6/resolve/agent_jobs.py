@@ -4,12 +4,14 @@ Each fleet Mac with Resolve Studio runs an agent with its own service identity `
 The agent never opens the database: it claims its own host's jobs through `/v1/agent/*` (`claim`, `extend`, `check`,
 `report`, `fail`; `/v1/resolve/agent/*` is an alias until #861), which call this module. A claim carries the agent's ready kinds (spec #856 D5). Nothing here writes Resolve; the agent does, behind a person's confirm.
 
-A verb (a later ticket) queues three kinds of job with the `enqueue_*` methods inside its own transaction:
+A verb queues four kinds of job with the `enqueue_*` methods inside its own transaction:
 
 - `resolve.plan`: read the Resolve project; the report is its state, the plan is built from it, and `fingerprint` of the state is kept.
 - `resolve.apply`: apply exact operations. It carries the plan's fingerprint. Before it writes, the agent sends the state it re-read to
   `check`; a state whose fingerprint differs refuses the job for good. A report is accepted only after a `check` that passed.
 - `premiere.probe`: read-only on an assistant editor's Premiere Mac; the report is its structure and the XML export's path.
+- `resolve.markers` (#870): read-only, the read behind `/tl` and `/tlsync`: the markers of the timeline carrying a stamp, in the Resolve project
+  already open on the Mac. The report is the timeline and its markers (`markers_shape`); `t6.worker.lists` reads it.
 
 A Timeline stamp (#863, spec #856 D12) is a chain: `enqueue_stamp` queues a plan that carries `timeline_stamp`; its report queues the apply
 with the plan's fingerprint and the one `timeline.stamp` operation, and the apply's end marks the Timeline stamped (with the Resolve unique id
@@ -41,9 +43,9 @@ from t6.vfxprep_record import record_applied
 from t6.worker.internal_queue import InternalJobQueue, JobRecord
 
 IDENTITY_PREFIX = 'agent:'
-PLAN, APPLY, PROBE = 'resolve.plan', 'resolve.apply', 'premiere.probe'
+PLAN, APPLY, PROBE, MARKERS = 'resolve.plan', 'resolve.apply', 'premiere.probe', 'resolve.markers'
 STAMP_OP = 'timeline.stamp'
-KINDS = (PLAN, APPLY, PROBE)
+KINDS = (PLAN, APPLY, PROBE, MARKERS)
 LEASE_SECONDS = 300
 QUEUED_HOLD_SECONDS = 900
 RESTORE_FILES = ('drp', 'drt', 'otio')
@@ -179,6 +181,12 @@ class ResolveAgentJobs:
         """Queue a read-only Premiere probe on `host`; the XML export goes into `turnover`."""
         return self._submit(db, PROBE, host, key, {'turnover': _text(turnover, 'turnover')})
 
+    def enqueue_markers(self, db: sqlite3.Connection, *, host: str, project: str, resolve_project: str, stamp: str, read: str) -> int:
+        """Queue a read of the markers of the timeline carrying `stamp` on `host`, the Mac with the project open; its job id. `read` is the
+        `/tl` or `/tlsync` read the answer belongs to; the same read and stamp give the same job. The job writes nothing to Resolve."""
+        return self._submit(db, MARKERS, host, f'markers:{read}:{_text(stamp, "stamp")}',
+                            {'project': project, 'resolve_project': _text(resolve_project, 'resolve_project'), 'stamp': stamp, 'read': read})
+
     def lease_holder(self, db: sqlite3.Connection, resolve_project: str, *, not_host: str | None = None, not_job: int | None = None) -> str | None:
         """The host that holds the write lease on the project: a queued apply job (for `QUEUED_HOLD_SECONDS`) or a claimed one with a live lease.
         `not_host` and `not_job` leave out that host's jobs and that job, to ask who else holds it."""
@@ -261,7 +269,7 @@ class ResolveAgentJobs:
 
     def report(self, job_id: int, token: object, data: object, actor: str) -> None:
         """The agent finished. `data` by kind: plan `{resolve_version, state}`; apply `{resolve_version, restore_point: {drp, drt, otio}, validation: {ok, ...}}`;
-        probe `{premiere_version, structure, xml}`. The job ends with the host from the identity added."""
+        probe `{premiere_version, structure, xml}`; markers `{uuid, name, stamp, markers}` (`markers_shape`). The job ends with the host from the identity added."""
         if not isinstance(data, dict):
             raise Invalid('data')
         with self.registry._transaction() as db:
@@ -276,6 +284,10 @@ class ResolveAgentJobs:
                     raise Invalid('the re-read state was not checked against the fingerprint')
                 result = {'resolve_version': _text(data.get('resolve_version'), 'resolve_version'), 'restore_point': _restore_point(data.get('restore_point')),
                           'validation': _validation(data.get('validation'))}
+            elif job.kind == MARKERS:
+                if not markers_shape(data, job):
+                    raise Invalid('a markers report needs uuid, name, the job\'s stamp and markers')
+                result = dict(data)
             else:
                 if not isinstance(data.get('structure'), dict):
                     raise Invalid('structure')
@@ -345,6 +357,17 @@ def _settle_timeline(db: sqlite3.Connection, stamp: object, uuid: str | None, re
         db.execute("UPDATE timelines SET stamp_state='stamped', stamp_reason=NULL, resolve_uuid=? WHERE id=? AND stamp_state='pending'", (uuid, stamp))
     else:
         db.execute("UPDATE timelines SET stamp_state='failed', stamp_reason=? WHERE id=? AND stamp_state='pending'", (reason, stamp))
+
+
+def markers_shape(data: object, job: JobRecord) -> bool:
+    """A markers report: the timeline's `uuid`, `name` and `stamp` (the job's) and a list of markers with their frame,
+    color, name, note, duration and timecode."""
+    if not isinstance(data, dict) or set(data) != {'uuid', 'name', 'stamp', 'markers'} or data['stamp'] != job.payload['stamp'] \
+            or not isinstance(data['uuid'], str) or not isinstance(data['name'], str) or not isinstance(data['markers'], list):
+        return False
+    text, number = ('color', 'name', 'note', 'timecode'), ('frame', 'duration')
+    return all(isinstance(m, dict) and set(m) == {*text, *number} and all(isinstance(m[k], str) for k in text)
+               and all(type(m[k]) is int for k in number) for m in data['markers'])
 
 
 def _kinds(value: object) -> tuple[str, ...]:

@@ -9,6 +9,7 @@ The report: `agent_version`; `adapters`, each `{name, kinds, ready, reason, app_
 from __future__ import annotations
 
 import json
+import sqlite3
 from typing import Any
 
 from t6.domain.events import JsonValue
@@ -84,10 +85,13 @@ class AgentHeartbeats:
                        'ON CONFLICT (host) DO UPDATE SET last_seen = excluded.last_seen, report = excluded.report',
                        (host, self.registry._clock(), json.dumps(report)))
 
-    def latest(self) -> list[dict[str, Any]]:
-        """Every host's last heartbeat by host name: `{host, last_seen, observed, **report}`."""
-        with self.registry._transaction() as db:
+    def latest(self, db: sqlite3.Connection | None = None) -> list[dict[str, Any]]:
+        """Every host's last heartbeat by host name: `{host, last_seen, observed, **report}`; read in `db` when the caller is in a transaction."""
+        if db is not None:
             rows = db.execute('SELECT host, last_seen, report FROM agent_heartbeats ORDER BY host').fetchall()
+        else:
+            with self.registry._transaction() as own:
+                rows = own.execute('SELECT host, last_seen, report FROM agent_heartbeats ORDER BY host').fetchall()
         now = self.registry._clock()
         return [{'host': host, 'last_seen': seen, 'observed': now - seen <= UNOBSERVED_SECONDS, **json.loads(report)} for host, seen, report in rows]
 

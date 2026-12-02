@@ -194,7 +194,7 @@ class PlanAndApplyTests(ResolveJobCase):
     def test_a_kind_no_adapter_runs_is_never_claimed(self) -> None:
         self.api.queue("premiere.probe", {"host": "edit-a", "turnover": str(self.tmp)})
         self.assertIsNone(self.run_once())
-        self.assertEqual(self.api.calls, [("claim", ["resolve.plan", "resolve.apply"])])
+        self.assertEqual(self.api.calls, [("claim", ["resolve.plan", "resolve.apply", "resolve.markers"])])
         self.assertNotIn(1, self.api.ended)
 
     def test_main_restored_even_if_started_elsewhere_in_read(self) -> None:

@@ -2097,7 +2097,7 @@ class VerbAPI:
             return self._dispatch(self.routes['/v1/drive/approve'], drive_values, keeper[0])
         if self.tap_app is None:
             return Response(503, {'error': 'tap service not configured'})
-        from t6.server.list_commands import COLOR_PREFIX, DESTINATION_PREFIX, LIST_COMMANDS, MENU_PREFIX, TIMELINE_PREFIX, handle_command, handle_destination_tap, handle_menu_tap, handle_timeline_tap
+        from t6.server.list_commands import COLOR_PREFIX, DESTINATION_PREFIX, HOST_PREFIX, LIST_COMMANDS, MENU_PREFIX, TIMELINE_PREFIX, handle_command, handle_destination_tap, handle_menu_tap, handle_timeline_tap
         if body.get('kind') == 'command' and body.get('command') in LIST_COMMANDS:
             # Anyone in a linked chat may type a list command; the Person is found and refused there, with one line.
             return handle_command(self, body, request.header('idempotency-key') or body.get('idempotency_key'))
@@ -2149,7 +2149,7 @@ class VerbAPI:
             return handle_destination_tap(self, data, person[0], request.header('idempotency-key') or body.get('idempotency_key'))
         if isinstance(data, str) and data.startswith(MENU_PREFIX):
             return handle_menu_tap(self, data, person[0])
-        if isinstance(data, str) and data.startswith((TIMELINE_PREFIX, COLOR_PREFIX)):
+        if isinstance(data, str) and data.startswith((TIMELINE_PREFIX, HOST_PREFIX, COLOR_PREFIX)):
             return handle_timeline_tap(self, data, person[0], request.header('idempotency-key') or body.get('idempotency_key'))
         if isinstance(data, str) and data.startswith('abang-dest:'):
             parts = data.split(':')
