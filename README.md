@@ -2153,7 +2153,7 @@ input, result, secret or name. See [deployment](docs/deployment.md#request-log).
 Each call of a verb (a `/v1/<noun>/<verb>` route, not `/v1/agent/*` agent routes, `/v1/commands` or `/tap`) also adds one row to
 `verb_calls` with the same verb and outcome, refusals included: `(day, verb, identity, outcome)`, the day in Manila. Each insert deletes
 the rows older than 90 days (#859). `agent usage` (permission `admin`, the owner) reads it as weekly counts per verb and identity for the
-last 12 weeks.
+last 12 weeks. It is also a `t6 mcp` tool, but the API refuses it to the `mcp` service unless `T6_API_SERVICE_PERMISSIONS` grants it `admin`.
 
 For gateway tap delivery, bind its secret to `gateway` in `T6_API_SECRETS` and
 set the gateway's `t6core.push_url` to `http://<t6-api-lan-address>:8081/tap`.

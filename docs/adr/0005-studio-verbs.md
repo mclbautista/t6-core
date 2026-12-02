@@ -69,7 +69,7 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | Verb | Role | Who |
 | --- | --- | --- |
 | `agent list` | `reader` | Every Mac's T6 agent from its last heartbeat. Also a `t6 mcp` tool. Read by the fleet page and the Ansible inventory through a service identity. |
-| `agent usage` | `admin` | The owner only: weekly calls per verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). |
+| `agent usage` | `admin` | The owner only: weekly calls per verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). Also a `t6 mcp` tool; the API refuses it to any caller without `admin`, the `mcp` service included. |
 
 Staff roles (spec #856 D14):
 

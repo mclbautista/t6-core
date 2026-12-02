@@ -11,6 +11,7 @@ from t6.domain.studio_time import MANILA
 from t6.mcp import MCPServer
 from t6.person import People
 from t6.preview import PreviewTokens
+from t6.privacy import Registry
 from t6.resolve.agent_heartbeats import AgentHeartbeats
 from t6.resolve.agent_jobs import agent_identity
 from t6.server.app import Request
@@ -48,8 +49,8 @@ class Harness:
         directory = tempfile.TemporaryDirectory()
         test.addCleanup(directory.cleanup)
         self.api = VerbAPI(People(self.registry, PreviewTokens('test'), {'munki': frozenset({'fleet'})}), None,
-                           {'staff': STAFF, 'owner': OWNER, 'munki': 'munki', 'gateway': 'gateway', 'agent-a': agent_identity('edit-a')},
-                           lambda *args: None, request_log=request_log)
+                           {'staff': STAFF, 'owner': OWNER, 'munki': 'munki', 'gateway': 'gateway', 'mcp': 'mcp', 'agent-a': agent_identity('edit-a')},
+                           lambda *args: None, request_log=request_log, privacy_registry=Registry(people=[]))
 
     def call(self, path: str, body: Any = None, secret: str = 'staff', **headers: str) -> Any:
         headers['Authorization'] = 'Bearer ' + secret
@@ -182,16 +183,16 @@ class AgentUsageTests(unittest.TestCase):
         ]})
 
     def test_agent_usage_is_a_read(self) -> None:
-        from t6.verbs import VERBS
-        entry = next(v for v in VERBS if (v.noun, v.verb) == ('agent', 'usage'))
-        self.assertNotIn('idempotency_key', entry.input_model.model_fields)
+        self.assertNotIn('idempotency_key', MCPServer(None).entries['agent__usage'].input_model.model_fields)
 
-    def test_agent_usage_is_not_an_mcp_tool(self) -> None:
-        """Owner only (#859): `t6 mcp` serves every caller, so it neither lists nor calls `agent usage`."""
-        server = MCPServer(None)
-        self.assertNotIn('agent__usage', {tool['name'] for tool in server.tools()})
-        answer = server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'agent__usage', 'arguments': {}}})
-        self.assertEqual((answer or {}).get('error', {}).get('code'), -32602)
+    def test_agent_usage_is_an_mcp_tool_that_only_admin_can_call(self) -> None:
+        """Owner decision 2026-12-03 (#856): `t6 mcp` lists `agent usage`; the API still refuses every caller without `admin`."""
+        self.assertIn('agent__usage', {tool['name'] for tool in MCPServer(None).tools()})
+        body = self.h.call('/v1/agent/usage', secret='mcp', **{'X-T6-MCP': '1'}).body
+        self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))
+        body = self.h.call('/v1/agent/usage', secret='staff', **{'X-T6-MCP': '1'}).body
+        self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))
+        self.assertEqual(self.h.call('/v1/agent/usage', secret='owner', **{'X-T6-MCP': '1'}).body['outcome'], 'done')
 
 
 class RoleToVerbTableTests(unittest.TestCase):
