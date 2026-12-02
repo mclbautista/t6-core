@@ -4,7 +4,7 @@ Each fleet Mac with Resolve Studio runs an agent with its own service identity `
 The agent never opens the database: it claims its own host's jobs through `/v1/agent/*` (`claim`, `extend`, `check`,
 `report`, `fail`), which call this module. A claim carries the agent's ready kinds (spec #856 D5). Nothing here writes Resolve; the agent does, behind a person's confirm.
 
-A verb queues four kinds of job with the `enqueue_*` methods inside its own transaction:
+A verb queues five kinds of job with the `enqueue_*` methods inside its own transaction:
 
 - `resolve.plan`: read the Resolve project; the report is its state, the plan is built from it, and `fingerprint` of the state is kept.
 - `resolve.apply`: apply exact operations. It carries the plan's fingerprint. Before it writes, the agent sends the state it re-read to
@@ -12,6 +12,9 @@ A verb queues four kinds of job with the `enqueue_*` methods inside its own tran
 - `premiere.probe`: read-only on an assistant editor's Premiere Mac; the report is its structure and the XML export's path.
 - `resolve.markers` (#870): read-only, the read behind `/tl` and `/tlsync`: the markers of the timeline carrying a stamp, in the Resolve project
   already open on the Mac. The report is the timeline and its markers (`markers_shape`); `t6.worker.lists` reads it.
+- `resolve.observe` (#381): read-only; the agent reads the stamps of the one project open in Resolve. The report names the Mac's serial, which
+  is tied to a Bay (`bay_of`, as a bay scan report is), and is kept as that Bay's latest observation (`t6.bay_stamps`). It is queued on
+  a schedule for each host whose heartbeat shows an open Resolve project (`enqueue_observations`) and on demand by `bay stamps refresh`.
 
 A Timeline stamp (#863, spec #856 D12) is a chain: `enqueue_stamp` queues a plan that carries `timeline_stamp`; its report queues the apply
 with the plan's fingerprint and the one `timeline.stamp` operation, and the apply's end marks the Timeline stamped (with the Resolve unique id
@@ -33,7 +36,8 @@ import hashlib
 import json
 import re
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from t6.domain.events import JsonValue
@@ -43,9 +47,9 @@ from t6.vfxprep_record import record_applied
 from t6.worker.internal_queue import InternalJobQueue, JobRecord
 
 IDENTITY_PREFIX = 'agent:'
-PLAN, APPLY, PROBE, MARKERS = 'resolve.plan', 'resolve.apply', 'premiere.probe', 'resolve.markers'
+PLAN, APPLY, PROBE, MARKERS, OBSERVE = 'resolve.plan', 'resolve.apply', 'premiere.probe', 'resolve.markers', 'resolve.observe'
 STAMP_OP = 'timeline.stamp'
-KINDS = (PLAN, APPLY, PROBE, MARKERS)
+KINDS = (PLAN, APPLY, PROBE, MARKERS, OBSERVE)
 LEASE_SECONDS = 300
 QUEUED_HOLD_SECONDS = 900
 RESTORE_FILES = ('drp', 'drt', 'otio')
@@ -120,9 +124,14 @@ def _text(value: object, what: str) -> str:
     return value.strip()
 
 
+BayOf = Callable[[str], tuple[str | None, str]]
+"""The Bay a machine serial belongs to, or why none does (`t6.bay_scan.bay_for_serial` over the Bays rows)."""
+
+
 class ResolveAgentJobs:
-    def __init__(self, registry: SqliteProjectRegistry) -> None:
+    def __init__(self, registry: SqliteProjectRegistry, bay_of: BayOf | None = None) -> None:
         self.registry = registry
+        self.bay_of = bay_of  # ties an observation to its Bay; without it an observation is refused (rule `config`)
         self.queue = InternalJobQueue(registry, clock=registry._clock, max_attempts=1)  # one try: an expired lease buries the job
 
     # Queued by verbs, inside their own transaction.
@@ -186,6 +195,22 @@ class ResolveAgentJobs:
         `/tl` or `/tlsync` read the answer belongs to; the same read and stamp give the same job. The job writes nothing to Resolve."""
         return self._submit(db, MARKERS, host, f'markers:{read}:{_text(stamp, "stamp")}',
                             {'project': project, 'resolve_project': _text(resolve_project, 'resolve_project'), 'stamp': stamp, 'read': read})
+
+    def enqueue_observe(self, db: sqlite3.Connection, *, host: str, key: str) -> int:
+        """Queue a read of the open Resolve project's stamps on `host`; its job id. A job of this host that is queued or claimed is
+        returned instead of a second one, and the same `key` gives the same job."""
+        agent_identity(host)
+        live = self.queue.find(OBSERVE, states=['queued', 'claimed'], payload={'host': host}, db=db)
+        return live[0].job_id if live else self._submit(db, OBSERVE, host, key, {})
+
+    def enqueue_observations(self, slot: str) -> list[int]:
+        """The scheduled reads (spec #856 D11, read kinds only): one `resolve.observe` for each observed host whose heartbeat shows an open Resolve
+        project and an adapter that runs the kind. `slot` names the run, so a repeat of the same slot queues nothing new."""
+        from t6.resolve.agent_heartbeats import AgentHeartbeats  # it imports this module
+        hosts = [row['host'] for row in AgentHeartbeats(self.registry).latest()
+                 if row['observed'] and row['projects']['resolve'] and any(OBSERVE in adapter['kinds'] for adapter in row['adapters'])]
+        with self.registry._transaction() as db:
+            return [self.enqueue_observe(db, host=host, key=f'observe:{host}:{slot}') for host in hosts]
 
     def lease_holder(self, db: sqlite3.Connection, resolve_project: str, *, not_host: str | None = None, not_job: int | None = None) -> str | None:
         """The host that holds the write lease on the project: a queued apply job (for `QUEUED_HOLD_SECONDS`) or a claimed one with a live lease.
@@ -272,9 +297,14 @@ class ResolveAgentJobs:
         probe `{premiere_version, structure, xml}`; markers `{uuid, name, stamp, markers}` (`markers_shape`). The job ends with the host from the identity added."""
         if not isinstance(data, dict):
             raise Invalid('data')
+        found = self.queue.get(job_id)  # read before the transaction: the Bay lookup may read Notion
+        bay = self._bay(data) if found is not None and found.kind == OBSERVE else None
         with self.registry._transaction() as db:
             job = self._held(db, job_id, token, actor)
             host = str(job.payload['host'])
+            if job.kind == OBSERVE:
+                self._observed(db, job, host, data, bay)
+                return
             if job.kind == PLAN:
                 if not isinstance(data.get('state'), dict):
                     raise Invalid('state')
@@ -303,6 +333,24 @@ class ResolveAgentJobs:
                     self._record(db, job, host, result)
                 elif job.kind == PLAN and 'timeline_stamp' in job.payload:
                     self._stamp_planned(db, job, str(result['fingerprint']))
+
+    def _bay(self, data: dict[str, Any]) -> tuple[str | None, str]:
+        serial = data.get('serial')
+        if self.bay_of is None or not isinstance(serial, str) or not serial.strip():
+            return None, 'The Bay lookup is not configured' if self.bay_of is None else 'The report has no serial'
+        return self.bay_of(serial)
+
+    def _observed(self, db: sqlite3.Connection, job: JobRecord, host: str, data: dict[str, Any], bay: tuple[str | None, str] | None) -> None:
+        """A `resolve.observe` report: validate it, tie it to its Bay by the serial and keep it. A serial that maps to no Bay ends the job
+        refused (rule `no_bay`) and stores nothing."""
+        from t6.bay_stamps import BayStamps
+        result: dict[str, JsonValue] = {'job_id': job.job_id, 'host': host, **_observation(data)}
+        bay_id, why = bay if bay is not None else (None, 'No Bay')
+        if bay_id is None:
+            self.queue.finish(job.job_id, {'outcome': 'refused', 'rule': 'no_bay', 'reason': why, 'host': host}, state='dead', db=db)
+            return
+        BayStamps(self.registry).record(db, bay_id, host, result, self.registry._clock())
+        self.queue.finish(job.job_id, {'outcome': 'done', 'result': {**result, 'bay_id': bay_id}}, state='done', db=db)
 
     def _stamp_planned(self, db: sqlite3.Connection, plan: JobRecord, fingerprint: str) -> None:
         """The plan of a Timeline stamp reported: queue its apply, or fail the Timeline when another write holds the project."""
@@ -388,6 +436,53 @@ def _done(job: JobRecord | None) -> dict[str, Any] | None:
     value = job.result.get('value')
     result = value.get('result') if isinstance(value, dict) else None
     return result if isinstance(result, dict) else None
+
+
+def _observation(data: dict[str, Any]) -> dict[str, JsonValue]:
+    """A `resolve.observe` report: `{serial, observed_at, result, reason, resolve_version, project, timelines}`. `observed` has a project and
+    timelines, each with a stamp (`stamped`) or the explicit result `no_stamp`; `not_inspected` has one of the agent's three reasons; `failed`
+    has a reason. Nothing else is accepted, so an empty read is never taken for a clean one."""
+    result, reason = data.get('result'), data.get('reason')
+    if result not in ('observed', 'not_inspected', 'failed'):
+        raise Invalid('result is observed, not_inspected or failed')
+    try:
+        observed_at = datetime.fromisoformat(_text(data.get('observed_at'), 'observed_at'))
+    except ValueError:
+        raise Invalid('observed_at') from None
+    if observed_at.tzinfo is None:
+        raise Invalid('observed_at needs a UTC offset')
+    version = data.get('resolve_version')
+    body: dict[str, JsonValue] = {'serial': _text(data.get('serial'), 'serial').strip(), 'observed_at': observed_at.isoformat(), 'result': result,
+                                  'reason': None, 'resolve_version': None if version is None else _text(version, 'resolve_version'),
+                                  'project': None, 'timelines': []}
+    if result == 'observed':
+        project = data.get('project')
+        if not isinstance(project, dict) or project.get('matched_by') != ('unique_id' if project.get('unique_id') else 'name'):
+            raise Invalid('project needs name, unique_id and matched_by')
+        timelines = data.get('timelines')
+        if reason is not None or not isinstance(timelines, list):
+            raise Invalid('an observed report has timelines and no reason')
+        body['project'] = {'name': _text(project.get('name'), 'project name'), 'unique_id': _optional_text(project.get('unique_id'), 'project unique_id'),
+                           'matched_by': str(project['matched_by'])}
+        body['timelines'] = [_timeline(timeline) for timeline in timelines]
+    else:
+        reasons = ('resolve_not_running', 'no_project_open', 'scripting_unavailable')
+        if not isinstance(reason, str) or not reason.strip() or (result == 'not_inspected' and reason not in reasons) or data.get('project') is not None or data.get('timelines'):
+            raise Invalid('a report that read nothing has a reason, no project and no timelines')
+        body['reason'] = reason.strip()[:300]
+    return body
+
+
+def _optional_text(value: object, what: str) -> str | None:
+    return None if value is None else _text(value, what)
+
+
+def _timeline(value: object) -> dict[str, JsonValue]:
+    if not isinstance(value, dict) or value.get('result') not in ('stamped', 'no_stamp') or (value.get('stamp') is None) != (value.get('result') == 'no_stamp'):
+        raise Invalid('each timeline needs name, unique_id and a stamp or the result no_stamp')
+    stamp = _optional_text(value.get('stamp'), 'stamp')
+    return {'name': _text(value.get('name'), 'timeline name'), 'unique_id': _text(value.get('unique_id'), 'timeline unique_id'),
+            'stamp': stamp, 'result': str(value['result'])}
 
 
 def _restore_point(value: object) -> dict[str, JsonValue]:

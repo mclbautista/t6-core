@@ -18,7 +18,7 @@ from . import backtrack, operations
 from .session import Refused, ResolveBlocked, Session
 from .state import read_state
 
-PLAN, APPLY, MARKERS = "resolve.plan", "resolve.apply", "resolve.markers"
+PLAN, APPLY, MARKERS, OBSERVE = "resolve.plan", "resolve.apply", "resolve.markers", "resolve.observe"
 NO_STAMPED = "No timeline of the Resolve project carries that stamp"
 DUPLICATE = "More than one timeline carries that stamp (a duplicate)"
 

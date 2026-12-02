@@ -31,7 +31,7 @@ from t6.verbs import (
     DriveAddInput, DriveEditInput, DrivePromoteSerialInput, DriveListInput, DriveGetInput, DriveFindInput, DriveCatalogSnapshotInput, DriveCatalogSnapshotsInput, DriveCatalogDiffInput, DriveCatalogAtInput, DriveShipmentsInput, DriveShipmentInput, DriveExceptionsInput,
     AgentListInput, AgentUsageInput, MachineEditInput, MachineListInput, MachineSyncInput,
     SwingAssignInput, SwingUnassignInput, SwingReturnInput, SwingOverdueInput,
-    BayBookInput, BayListInput, BayDriftInput, BayScanListInput, BayScanReportInput, BookingMoveInput, BookingExtendInput, BookingCancelInput, BookingGetInput, BookingListInput,
+    BayBookInput, BayListInput, BayDriftInput, BayScanListInput, BayStampsInput, BayStampsRefreshInput, BayScanReportInput, BookingMoveInput, BookingExtendInput, BookingCancelInput, BookingGetInput, BookingListInput,
     DeliverableDeliverInput, PackagePrepareInput, PackageCheckInput, PackageHandoffInput, PackageAcceptInput, PackageRejectInput, PackageListInput, PackageGetInput, QueueDismissInput, QueueFailedInput,
     ApprovalRequestInput, ApprovalGrantInput, ApprovalDenyInput,
     ConcernScanInput, ConcernObserveInput, ConcernCountsInput, ConcernListInput, ConcernChangesInput, ConcernForMessageInput, ConcernRecordMessageInput, ConcernGetInput, ConcernRaiseInput, ConcernNoteInput, ConcernResolveInput, ConcernReopenInput,
@@ -384,6 +384,12 @@ class Client:
 
     def bay_scan_list(self, inputs: BayScanListInput) -> Result:
         return self.call('bay', 'scan list', inputs)
+
+    def bay_stamps(self, inputs: BayStampsInput) -> Result:
+        return self.call('bay', 'stamps', inputs)
+
+    def bay_stamps_refresh(self, inputs: BayStampsRefreshInput) -> Result:
+        return self.call('bay', 'stamps refresh', inputs)
 
     def bay_drift(self, inputs: BayDriftInput) -> Result:
         return self.call('bay', 'drift', inputs)

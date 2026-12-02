@@ -149,6 +149,7 @@ class FakeResolve:
         self.running = True                     # test switch: False is Resolve closed (scriptapp returns None)
         self.project_open = True                # test switch: False is no open project (GetCurrentProject returns None)
         self.read_only = False                  # test switch: the project is open read-only (#579 results 2026-12-03, below)
+        self.project_unique_id: str | None = "fake-project-uuid"  # Project.GetUniqueId; None is a Resolve whose project has no unique ID
         self.saves = 0                          # how many times ProjectManager.SaveProject saved
         self.drop_marker_data = False           # test switch: AddMarker / UpdateMarkerCustomData answer True but keep no customData (a read-back mismatch)
         self._uuids = 0
@@ -313,6 +314,9 @@ class Project(_Cached):
 
     def GetName(self) -> str:
         return self._d.name
+
+    def GetUniqueId(self) -> str | None:
+        return self._host.project_unique_id
 
     def GetMediaPool(self) -> "MediaPool":
         return self._r._w(MediaPool, self._d)

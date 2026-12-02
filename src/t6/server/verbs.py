@@ -516,6 +516,17 @@ class VerbAPI:
         elif (entry.noun, entry.verb) == ('bay', 'scan report'):
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._bay_scan_report(inputs, actor)
+        elif (entry.noun, entry.verb) == ('bay', 'stamps'):
+            from t6.bay_stamps import BayStamps
+            refusal = self.people.authorize(actor, entry.role)
+            outcome = refusal or BayStamps(self.people.registry).read(inputs.project)
+            # The reply holds project and timeline names, so it is masked like `bay scan list`.
+            if isinstance(outcome, Done) and not self._reads_unmasked(actor):
+                outcome = self._masked_outcome(outcome)
+        elif (entry.noun, entry.verb) == ('bay', 'stamps refresh'):
+            from t6.bay_stamps import BayStamps
+            refusal = self.people.authorize(actor, entry.role)
+            outcome = refusal or BayStamps(self.people.registry).refresh(inputs.project, HostNames(self), inputs.idempotency_key)
         elif (entry.noun, entry.verb) == ('bay', 'drift'):
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._bay_drift(inputs)
@@ -723,7 +734,7 @@ class VerbAPI:
         from t6.resolve.agent_heartbeats import AgentHeartbeats
         if agent.agent_host(actor) is None:
             return Response(403)
-        jobs = agent.ResolveAgentJobs(self.people.registry)
+        jobs = agent.ResolveAgentJobs(self.people.registry, self._bay_of_serial)
         try:
             body = json.loads(request.body)
             if not isinstance(body, dict):
@@ -1046,21 +1057,37 @@ class VerbAPI:
     def _bay_scan_report(self, inputs: Any, actor: str) -> Any:
         """Tie a report to its Bay through the serial and the Bays rows, then keep it as that Bay's latest (`t6.bay_scan`)."""
         from t6.bay_scan import FORMAT_VERSION, BayScans, bay_for_serial
-        from t6.fleet import Fleet, FleetSafetyError
+        from t6.fleet import FleetSafetyError
         from t6.notion import NotionError
         report = inputs.report
         if report.format_version != FORMAT_VERSION:
             return Refused(rule='format_version', reason=f'This t6 reads bay scan report format {FORMAT_VERSION}, not {report.format_version}')
         try:
-            source = self.data_sources['bays']
-            if not self._has_custom_source() and 'T6_NOTION_TOKEN' not in os.environ:
-                raise KeyError('T6_NOTION_TOKEN')
-            machines = Fleet(self.notion_source, source).machines()
+            machines = self._bays_rows()
         except (ValueError, KeyError, OSError, NotionError, FleetSafetyError) as error:
             return Refused(rule='config', reason=f'The Bays rows cannot be read: {error}')
         scans = BayScans(self.people.registry)
         bay, why = bay_for_serial(report.serial, machines, scans.bound_pages())
         return scans.ingest(report, bay, actor=actor) if bay else Refused(rule='no_bay', reason=why)
+
+    def _bays_rows(self) -> list[Any]:
+        """The Bays rows read as Machines (serial and page ID); raises when they cannot be read."""
+        from t6.fleet import Fleet
+        source = self.data_sources['bays']
+        if not self._has_custom_source() and 'T6_NOTION_TOKEN' not in os.environ:
+            raise KeyError('T6_NOTION_TOKEN')
+        return list(Fleet(self.notion_source, source).machines())
+
+    def _bay_of_serial(self, serial: str) -> tuple[str | None, str]:
+        """The Bay a machine serial belongs to, or why none does: how an agent's `resolve.observe` report is tied to a Bay (ADR 0008 decision 4)."""
+        from t6.bay_scan import BayScans, bay_for_serial
+        from t6.fleet import FleetSafetyError
+        from t6.notion import NotionError
+        try:
+            machines = self._bays_rows()
+        except (ValueError, KeyError, OSError, NotionError, FleetSafetyError) as error:
+            return None, f'The Bays rows cannot be read: {error}'
+        return bay_for_serial(serial, machines, BayScans(self.people.registry).bound_pages())
 
     def _bay_drift(self, inputs: Any) -> Any:
         """Each Bay's last report against the project server's inventory. It reads and compares; nothing is written (`t6.bay_drift`)."""

@@ -15,7 +15,7 @@ from typing import Any
 
 HOME_VARIABLE = "T6_AGENT_HOME"
 DEFAULT_LIMITS = {"resolve.plan": 300.0, "resolve.apply": 1800.0, "premiere.probe": 600.0,  # D22: plan 5 min, apply 30 min, probe 10 min
-                  "resolve.markers": 300.0}  # a read, like a plan (#870)
+                  "resolve.markers": 300.0, "resolve.observe": 300.0}  # reads, like a plan (#870, #381)
 
 
 def default_home() -> Path:

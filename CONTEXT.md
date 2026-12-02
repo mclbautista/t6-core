@@ -202,6 +202,14 @@ report follow (#379, #380).
   reads.
 - **Drift** is a local copy that does not match the project server by the definition #374 settles. The drift report
   only reports; nothing is changed.
+- A **stamp observation** (#381) is what the T6 agent read from a Resolve running on a bay: the stamp of each timeline of the
+  one project open there (`t6t_...`, or `no_stamp`), with the project copy, the machine serial and `observed_at`. The agent's
+  read-only job kind `resolve.observe` produces it; it reads nothing but the open project and never writes, loads or saves. t6
+  ties it to a Bay through the serial and keeps the latest per Bay and project copy. `bay stamps <project>` shows each Bay as
+  `observed` or `stale` (read more than 3 days ago), `not_inspected: <reason>`, `failed: <reason>` (`scripting_not_ready` when
+  Resolve answered `None`) or `no_observation`, and copies nobody read as `not_inspected: other_copies`. None of these is `no_stamp`.
+  `bay stamps refresh <project>` queues a read on the Macs with the Project open; a schedule queues one for each Mac with an open
+  Resolve project. See `docs/bay-stamp-observation.md`.
 
 ## Timelines
 
@@ -642,7 +650,7 @@ through Resolve's built-in MCP; those writes are the person's own, outside T6.
   declares its job kinds and answers `ready()` and `run(job)`; its app's MCP status is
   reported apart and never blocks a job. `agent list` shows each Mac's adapters, ready
   or not and why.
-- **Ready kinds**: the job kinds whose Adapter is ready now. A claim asks only for these,
+- **Ready kinds**: the job kinds whose Adapter is ready now (the Resolve Adapter's are `resolve.plan`, `resolve.apply` and the read-only `resolve.observe`). A claim asks only for these,
   so a closed app or a busy scripting connection leaves the job queued, not failed.
   `agent list` shows them per Mac.
 - **Heartbeat**: what the Agent reports every 30 s: versions, each Adapter ready or not
