@@ -2,7 +2,6 @@
 import json
 import os
 import tempfile
-import threading
 import unittest
 from typing import Any
 from unittest.mock import patch
@@ -28,6 +27,7 @@ from test_resolve_agent import HEARTBEAT
 import test_vfxprep_writes as writes
 from test_vfxprep_plans import state
 from test_vfxprep_writes import HOST, REF
+from http_helper import start_test_server
 from test_person import MemoryRegistry
 
 OTHER = 'edit-b'
@@ -186,8 +186,7 @@ class ServerPickTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         server = make_server(('127.0.0.1', 0), api)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(server)
         self.addCleanup(server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)
