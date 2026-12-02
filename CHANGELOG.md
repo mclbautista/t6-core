@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Fixed
 
+- `client.movement_correct(MovementCorrectInput(movement=..., project=None))` now sends `project: null` and clears the Project (#852, spec t6-drives#69). The client dropped every None; an input model can now list fields in `null_fields` whose explicit None is sent, and only `MovementCorrectInput.project` does. The `t6 movement correct` CLI still leaves the Project alone unless a value is given. No other request payload changes.
 - One write job per Resolve project (#786, spec #771): a second `resolve.apply` on a project that holds a live one is refused whatever the host (`project_busy` from the holding host, `project_open_elsewhere` from another). The same key still returns the same job.
 - `t6 health` on an edge server (`T6_SERVER_MODE=edge`, the VPS) no longer asks the t6 API. It reports `api` as `{"reachable": null, "applicable": false, ...}` and `ok` follows the local checks only. Before, it returned `ok: false` and exit 1 on a clean VPS, because the VPS has no API variables by design. `--local` is unchanged.
 

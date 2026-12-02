@@ -20,7 +20,7 @@ import os
 from dataclasses import asdict, dataclass
 from datetime import date as IsoDate, datetime, timedelta, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Literal, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, get_args, get_origin
 from types import UnionType
 
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
@@ -2870,6 +2870,7 @@ def drive_projects(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcom
 
 
 class MovementCorrectInput(BaseModel):
+    null_fields: ClassVar[frozenset[str]] = frozenset({'project'})  # fields whose explicit null is sent, not dropped
     movement: str
     drive: str | None = None
     on: str | None = None
@@ -4562,7 +4563,8 @@ def run(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     inputs = (ConcernObserveInput.model_validate({**json.loads(args.file.read_text(encoding='utf-8')), 'dry_run': args.dry_run, 'idempotency_key': args.idempotency_key}) if entry.handler is concern_observe else
               LegacyPersonGetInput(person_id=args.person_id, data_sources=args.data_sources) if entry.handler is person_get and args.data_sources else
               LegacyDepartmentsInput(data_sources=args.data_sources, include_misc=args.include_misc) if entry.handler is departments and args.data_sources else
-              entry.input_model.model_validate({name: getattr(args, name) for name in entry.input_model.model_fields}))
+              entry.input_model.model_validate({name: getattr(args, name) for name in entry.input_model.model_fields
+                                                if getattr(args, name) is not None or name not in getattr(entry.input_model, 'null_fields', frozenset())}))
     assert entry.handler is not None
     from t6.client import APIError, Client, Unavailable, cli_timeout
     try:

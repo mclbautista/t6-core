@@ -119,6 +119,12 @@ class Client:
         key = None
         if inputs is not None:
             payload = dict(inputs) if isinstance(inputs, dict) else inputs.model_dump(mode='json', exclude_none=True, by_alias=True)
+            # A field in `null_fields` set to None means "clear it", so it is sent; every other None is dropped.
+            if isinstance(inputs, BaseModel):
+                null_fields: frozenset[str] = getattr(type(inputs), 'null_fields', frozenset())
+                for name in null_fields & inputs.model_fields_set:
+                    if getattr(inputs, name) is None:
+                        payload[name] = None
             for name in ('data_sources', 'file'):
                 value = getattr(inputs, name, None)
                 if isinstance(value, Path):
