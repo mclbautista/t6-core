@@ -11,6 +11,8 @@
         # only if the frame-0 marker's customData is stamp; with place, the main-timeline item of that name there goes first; never main
     {"op": "timeline.import", "file": path of a .drt, "names": [str], "main": name,   # names must be free; main becomes main again
      "expect": [{"name": str, "start_timecode": str, "markers": [offset, ...]}]}      # refused if an imported timeline differs
+    {"op": "timeline.stamp", "timeline": name or Resolve unique id, "stamp": "t6t_...", "replaces": "t6t_..." | null, "canonical": unique id | null}
+        # the T6 stamp on the first-frame marker (#863): add it, or with replaces re-stamp a duplicate; read back both ways, then save
 
 `frame` is the offset from the timeline start (as `AddMarker`); `record_frame` is absolute. Nothing is guessed: an operation that
 does not fit is refused before the first write, and one that fails when run stops the job.
@@ -81,6 +83,16 @@ def validate(operations: object) -> list[dict[str, Any]]:
                 if set(place) != {"track", "record_frame"}:
                     raise Refused("timeline.delete: place must be {track, record_frame} or null")
                 _need(place, "track", int), _need(place, "record_frame", int)
+        elif kind == "timeline.stamp":
+            _need(op, "timeline", str)
+            if not _need(op, "stamp", str).startswith("t6t_"):
+                raise Refused("timeline.stamp: stamp must be a t6t_ stamp")
+            if "replaces" not in op or "canonical" not in op:
+                raise Refused("timeline.stamp: replaces and canonical must be given (null for none)")
+            if op["replaces"] is not None and not _need(op, "replaces", str).startswith("t6t_"):
+                raise Refused("timeline.stamp: replaces must be a t6t_ stamp or null")
+            if op["canonical"] is not None:
+                _need(op, "canonical", str)
         elif kind == "timeline.import":
             _need(op, "file", str), _need(op, "main", str)
             names, expect = _need(op, "names", list), _need(op, "expect", list)
@@ -119,6 +131,8 @@ def apply_one(session: Session, op: dict[str, Any]) -> None:
         _timeline_delete(session, op)
     elif kind == "timeline.import":
         _timeline_import(session, op)
+    elif kind == "timeline.stamp":
+        _timeline_stamp(session, op)
     else:
         _create_nested(session, op)
 
@@ -176,6 +190,57 @@ def _timeline_delete(session: Session, op: dict[str, Any]) -> None:
             raise RuntimeError(f"Resolve did not delete the timeline {name!r}")
     finally:
         session.restore_main()
+
+
+def first_frame_stamp(timeline: Any) -> tuple[bool, str | None]:
+    """Whether the first frame holds a marker, and the stamp in it, read both ways (#579 rule 4): `GetMarkers()` and `GetMarkerCustomData`.
+    In a read-only session `GetMarkerCustomData` answers None while `GetMarkers()` still holds the stamp, so a None is never "no stamp"."""
+    marker = _markers(timeline).get(STAMP_FRAME)
+    listed = str((marker or {}).get("customData") or "") or None
+    direct = str(timeline.GetMarkerCustomData(STAMP_FRAME) or "") or None
+    if listed and direct and listed != direct:
+        raise RuntimeError(f"The first-frame marker reads {listed!r} and {direct!r}; nothing was written")
+    return marker is not None or direct is not None, listed or direct
+
+
+def _timeline_stamp(session: Session, op: dict[str, Any]) -> None:
+    """The rules of T6's stamp writer, on the project open in this session only (never `LoadProject`, #579 rule 1). The timeline is named
+    by name or unique id; the canonical Timeline is never the target; a stamp on another timeline is refused; a first-frame marker without
+    a stamp is never changed; only a duplicate is re-stamped (`replaces`); no marker is ever deleted. Read back both ways, then saved."""
+    if session.manager.GetCurrentDatabase() is None:  # a read-only session: writes look fine but are never saved (#579 rule 3)
+        raise RuntimeError("Resolve has the project open read-only; nothing was written")
+    stamp, replaces, canonical = op["stamp"], op["replaces"], op["canonical"]
+    seen = [(t, str(t.GetName()), str(t.GetUniqueId()), *first_frame_stamp(t)) for t in session.timelines()]
+    matches = [s for s in seen if op["timeline"] in (s[1], s[2])]
+    if not matches:
+        raise RuntimeError("No timeline of that name or Resolve ID in the Resolve project")
+    if len(matches) > 1:
+        raise RuntimeError("More than one timeline of that name; give its Resolve ID")
+    target, _, uuid, marked, current = matches[0]
+    if canonical is not None and uuid == canonical:
+        raise RuntimeError("That is the canonical Timeline; T6 does not re-stamp it")
+    others = [s for s in seen if s[2] != uuid]
+    if any(s[4] == stamp for s in others):
+        raise RuntimeError("The stamp is already on another timeline of the Resolve project")
+    if current == stamp:
+        return
+    if current is None:
+        if marked:
+            raise RuntimeError("The first frame has a marker without a stamp; T6 does not change it")
+        written = target.AddMarker(STAMP_FRAME, "Blue", "T6", "T6 Timeline stamp", 1, stamp)
+    elif replaces is None or current != replaces:
+        raise RuntimeError("The timeline carries a different stamp")
+    elif not any(s[4] == replaces for s in others):
+        raise RuntimeError("Only a duplicate is re-stamped; no other timeline carries that stamp")
+    else:
+        written = target.UpdateMarkerCustomData(STAMP_FRAME, stamp)
+    if not written:
+        raise RuntimeError("Resolve refused the marker write")
+    back = (_markers(target).get(STAMP_FRAME) or {}).get("customData"), target.GetMarkerCustomData(STAMP_FRAME)
+    if back != (stamp, stamp):
+        raise RuntimeError(f"Read-back mismatch: the first-frame marker holds {back[0]!r} (GetMarkers) and {back[1]!r} (GetMarkerCustomData)")
+    if not session.manager.SaveProject():
+        raise RuntimeError("The marker was written but Resolve did not save the project")
 
 
 def _timeline_import(session: Session, op: dict[str, Any]) -> None:
@@ -275,6 +340,12 @@ def verify(state: dict[str, Any], operations: list[dict[str, Any]], main_is_curr
             unplaced = place is None or not any(i["name"] == op["timeline"] and i["start"] == place["record_frame"]
                                                 for i in (main or {"tracks": {}})["tracks"].get(str(place["track"]), []))
             checks.append({"op": n, "check": "timeline deleted", "ok": gone and unplaced})
+        elif kind == "timeline.stamp":  # found by its stamp, never by name or unique id (#579 rule 6): on exactly one timeline
+            carriers = [t for t in state["timelines"] if str((t["markers"].get(str(STAMP_FRAME)) or {}).get("customData") or "") == op["stamp"]]
+            check: dict[str, Any] = {"op": n, "check": "stamp", "ok": len(carriers) == 1}
+            if len(carriers) == 1:
+                check.update(timeline=carriers[0]["name"], uuid=carriers[0].get("uuid"))
+            checks.append(check)
         elif kind == "timeline.import":
             ok = state["main"] == op["main"]
             for want in op["expect"]:

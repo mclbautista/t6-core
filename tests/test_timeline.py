@@ -1,4 +1,5 @@
-"""Timeline link, restamp and list against the in-memory t6 database, a fake Resolve reader and a fake Resolve worker."""
+"""Timeline link, restamp and list against the in-memory t6 database, a fake Resolve reader and a fake agent (#863: the stamp goes through
+the agent on the Mac with the project open; tests/test_timeline_stamp.py runs the real agent)."""
 import json
 import time
 import unittest
@@ -11,17 +12,20 @@ from t6.media import MediaStore
 from t6.preview import PreviewTokens
 from t6.registry import Registered
 from t6.queue_dismiss import JobDismissals
-from t6.resolve.stamp_jobs import LEASE_EXPIRED, ResolveStampJobs
+from t6.resolve.agent_heartbeats import AgentHeartbeats
+from t6.resolve.agent_jobs import LEASE_EXPIRED, ResolveAgentJobs, agent_identity
 from t6.resolve.testing import FakeTimelineReader
 from t6.resolve.timelines import ResolveTimeline
 from t6.timeline import TimelineStore
-from t6.verbs import Ambiguous, Done, Preview, Refused, catalogue
+from t6.verbs import Ambiguous, Done, NeedsPerson, Preview, Refused, catalogue
 from t6.version import VersionStore
 from test_person import MemoryRegistry
+from test_resolve_agent import HEARTBEAT
 
 RESOLVE_REF = 'db/folder/show'
 STAMP = 't6t_' + 'a' * 32
 OTHER_STAMP = 't6t_' + 'b' * 32
+HOST = 'edit-a'
 
 
 class Reader:
@@ -40,6 +44,11 @@ class TimelineTests(unittest.TestCase):
         self.resolve_media = self.link_resolve(self.project, RESOLVE_REF)
         self.resolve = FakeTimelineReader({RESOLVE_REF: [ResolveTimeline(uuid='u1', name='Ep1 v1', stamp=STAMP)]})
         self.store = TimelineStore(self.registry, self.tokens, self.resolve)
+        self.beat(HOST, RESOLVE_REF)
+
+    def beat(self, host: str, *resolve_projects: str) -> None:
+        """The agent on `host` reports the Resolve projects it has open (the host pick reads it)."""
+        AgentHeartbeats(self.registry).record(agent_identity(host), {**HEARTBEAT, 'projects': {'resolve': list(resolve_projects), 'premiere': []}})
 
     def register(self, page: str) -> str:
         project = self.registry.register(actor='setup', idempotency_key='setup-' + page, notion_page_id=page)
@@ -64,17 +73,25 @@ class TimelineTests(unittest.TestCase):
         return done
 
     def jobs(self) -> list[dict[str, Any]]:
-        return [json.loads(r[0]) for r in self.registry.db.execute("SELECT payload FROM internal_jobs WHERE kind='resolve.stamp' ORDER BY id")]
+        """The payloads of the stamp plans queued, oldest first."""
+        return [json.loads(r[0]) for r in self.registry.db.execute("SELECT payload FROM internal_jobs WHERE kind='resolve.plan' AND json_extract(payload, '$.timeline_stamp') IS NOT NULL ORDER BY id")]
 
     def work(self, failure: str | None = None) -> None:
-        """A fake Resolve worker: claim the next stamp job and report it written, or fail it with `failure`."""
-        jobs = ResolveStampJobs(self.registry)
-        claim = jobs.claim('resolve')
-        assert claim is not None
+        """A fake agent on HOST: run the next stamp plan, then its apply, and report the stamp written on Resolve ID 'u', or fail the apply with `failure`."""
+        jobs, actor, state = ResolveAgentJobs(self.registry), agent_identity(HOST), {'project': 'show', 'timelines': []}
+        plan = jobs.claim(actor, ['resolve.plan'])
+        assert plan is not None
+        jobs.report(plan.job_id, plan.token, {'resolve_version': '20.3', 'state': state}, actor)
+        apply = jobs.claim(actor, ['resolve.apply'])
+        assert apply is not None
+        operations: Any = apply.payload['operations']
+        self.assertEqual([op['op'] for op in operations], ['timeline.stamp'])
         if failure:
-            jobs.fail(claim.job_id, claim.token, failure, 'resolve')
-        else:
-            jobs.report(claim.job_id, claim.token, {'uuid': 'u', 'name': str(claim.payload['timeline']), 'stamp': str(claim.payload['stamp'])}, 'resolve')
+            jobs.fail(apply.job_id, apply.token, failure, actor)
+            return
+        jobs.check(apply.job_id, apply.token, state, actor)
+        jobs.report(apply.job_id, apply.token, {'resolve_version': '20.3', 'restore_point': {'drp': '/r/p.drp', 'drt': '/r/t.drt', 'otio': '/r/t.otio'},
+                                                'validation': {'ok': True, 'checks': [{'op': 0, 'check': 'stamp', 'ok': True, 'uuid': 'u'}]}}, actor)
 
     def state(self, stamp: str) -> tuple[str, str | None]:
         return next((t['stamp_state'], t['stamp_reason']) for t in self.store.list(self.project) if t['id'] == stamp)
@@ -89,7 +106,7 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(done.result['stamp_state'], 'pending')
         self.assertIsInstance(done.result['stamp_job'], int)
         self.assertEqual(self.state(STAMP), ('pending', None))
-        self.assertEqual(self.jobs(), [{'project': self.project, 'resolve_project': RESOLVE_REF, 'timeline': 'Ep1 v1', 'stamp': STAMP}])
+        self.assertEqual(self.jobs(), [{'host': HOST, 'resolve_project': RESOLVE_REF, 'timeline_stamp': STAMP, 'timeline': 'Ep1 v1'}])
         # A retried confirm returns the first result and queues nothing more; nor does linking the stamp again.
         self.assertEqual(self.store.write(values, actor='alice', idempotency_key='one', confirm=preview.token), done)
         again = self.link('Ep1 v1', STAMP, 'two')
@@ -112,7 +129,7 @@ class TimelineTests(unittest.TestCase):
         relinked = self.link('Unstamped', stamp, 'again')
         self.assertEqual((relinked.result['created'], relinked.result['stamp_state']), (False, 'pending'))
         self.assertEqual(self.state(stamp), ('pending', None))
-        self.assertEqual([j['stamp'] for j in self.jobs()], [STAMP, stamp, stamp])
+        self.assertEqual([j['timeline_stamp'] for j in self.jobs()], [STAMP, stamp, stamp])
         self.work()
         self.assertEqual(self.state(stamp), ('stamped', None))
 
@@ -134,13 +151,23 @@ class TimelineTests(unittest.TestCase):
         done = self.store.restamp(values, actor='alice', idempotency_key='re', confirm=preview.token)
         assert isinstance(done, Done), done
         self.assertEqual((done.result['timeline_id'], done.result['stamp_state']), (new, 'pending'))
-        self.assertEqual(self.jobs()[1], {'project': self.project, 'resolve_project': RESOLVE_REF, 'timeline': 'Ep1 v1 copy', 'stamp': new, 'replaces': STAMP, 'canonical': 'u'})
+        self.assertEqual(self.jobs()[1], {'host': HOST, 'resolve_project': RESOLVE_REF, 'timeline': 'Ep1 v1 copy', 'timeline_stamp': new, 'replaces': STAMP, 'canonical': 'u'})
         self.assertEqual(self.store.restamp(values, actor='alice', idempotency_key='re', confirm=preview.token), done)
         self.assertEqual(len(self.jobs()), 2)
         self.assertEqual({t['id']: t['stamp_state'] for t in self.store.list(self.project)}, {STAMP: 'stamped', new: 'pending'})
         self.work()
         self.assertEqual(self.state(new), ('stamped', None))
         self.assertEqual([a.action for a in self.registry.activity(self.project)][0], 'timeline_restamp')
+
+    def test_restamp_with_no_mac_with_the_project_open_needs_a_person(self) -> None:
+        self.link('Ep1 v1', STAMP, 'one')
+        self.work()
+        self.beat(HOST)
+        self.resolve.add(RESOLVE_REF, ResolveTimeline(uuid='u9', name='Ep1 v1 copy', stamp=STAMP))
+        answer = self.store.restamp({'project': self.project, 'timeline': 'Ep1 v1 copy', 'stamp': STAMP}, actor='alice', idempotency_key='re')
+        assert isinstance(answer, NeedsPerson), answer
+        self.assertEqual(answer.choices, [{'host': HOST, 'label': HOST}])
+        self.assertEqual(len(self.jobs()), 1)
 
     def test_restamp_refusals(self) -> None:
         self.link('Ep1 v1', STAMP, 'one')
@@ -191,21 +218,39 @@ class TimelineTests(unittest.TestCase):
         self.work('Resolve is not running')
         relinked = self.link('Ep1 v1 copy', new, 'again')  # the copy still carries the stamp it replaces
         self.assertEqual(relinked.result['stamp_state'], 'pending')
-        self.assertEqual(self.jobs()[-1], {'project': self.project, 'resolve_project': RESOLVE_REF, 'timeline': 'Ep1 v1 copy', 'stamp': new, 'replaces': STAMP, 'canonical': 'u'})
+        self.assertEqual(self.jobs()[-1], {'host': HOST, 'resolve_project': RESOLVE_REF, 'timeline': 'Ep1 v1 copy', 'timeline_stamp': new, 'replaces': STAMP, 'canonical': 'u'})
 
     def test_a_stamp_job_whose_worker_stopped_fails_its_timeline_and_is_never_run_again(self) -> None:
         self.link('Ep1 v1', STAMP, 'one')
-        claim = ResolveStampJobs(self.registry).claim('resolve')
+        claim = ResolveAgentJobs(self.registry).claim(agent_identity(HOST))
         assert claim is not None
-        later = time.time() + 301  # the lease ran out: the worker stopped mid-job
+        later = time.time() + 301  # the lease ran out: the agent stopped mid-job
         self.registry._clock = lambda: later
         self.assertEqual(self.state(STAMP), ('failed', LEASE_EXPIRED))
-        self.assertIsNone(ResolveStampJobs(self.registry).claim('resolve'))
+        self.assertIsNone(ResolveAgentJobs(self.registry).claim(agent_identity(HOST)))
         self.assertEqual([j['job'] for j in JobDismissals(self.registry, self.tokens).failed()], [claim.job_id])
+        self.beat(HOST, RESOLVE_REF)  # the agent is back
         relinked = self.link('Ep1 v1', STAMP, 'again')
         self.assertEqual((relinked.result['created'], relinked.result['stamp_state']), (False, 'pending'))
         self.work()
         self.assertEqual(self.state(STAMP), ('stamped', None))
+
+    def test_queue_dismiss_settles_a_dead_stamp_job_and_its_timeline(self) -> None:
+        self.link('Ep1 v1', STAMP, 'one')
+        self.work('Resolve did not add the marker')
+        apply = ResolveAgentJobs(self.registry).queue.find('resolve.apply')[-1]
+        self.link('Ep1 v1', STAMP, 'again')
+        plan = ResolveAgentJobs(self.registry).claim(agent_identity(HOST))
+        assert plan is not None
+        later = time.time() + 301  # the agent stopped mid-plan
+        self.registry._clock = lambda: later
+        dismissals = JobDismissals(self.registry, self.tokens)
+        for job in (apply.job_id, plan.job_id):  # the dismissal sweeps first: the dead plan fails its Timeline
+            preview = dismissals.write({'job': job, 'reason': 'seen'}, actor='operator', idempotency_key=f'dismiss-{job}')
+            assert isinstance(preview, Preview), preview
+            self.assertIsInstance(dismissals.write({'job': job, 'reason': 'seen'}, actor='operator', idempotency_key=f'dismiss-{job}', confirm=preview.token), Done)
+        self.assertEqual(self.registry.db.execute('SELECT stamp_state, stamp_reason FROM timelines WHERE id=?', (STAMP,)).fetchone(), ('failed', LEASE_EXPIRED))
+        self.assertEqual(dismissals.failed(), [])
 
     def test_a_stamped_timeline_without_its_marker_is_not_verified(self) -> None:
         self.link('Ep1 v1', STAMP, 'one')
@@ -430,6 +475,7 @@ class TimelineTests(unittest.TestCase):
         other = self.register('q')
         self.link_resolve(other, 'db/folder/other')
         self.resolve.add('db/folder/other', ResolveTimeline(uuid='x1', name='Other', stamp=OTHER_STAMP))
+        self.beat('edit-b', 'db/folder/other')
         self.link('Other', OTHER_STAMP, 'link-other', project=other)
         foreign = add('f3', OTHER_STAMP, 'k3')
         assert isinstance(foreign, Refused)
@@ -440,7 +486,7 @@ class TimelineTests(unittest.TestCase):
         link, listing = entries[('timeline', 'link')], entries[('timeline', 'list')]
         self.assertEqual(link['role'], 'staff')
         self.assertFalse(link['read_only'])
-        self.assertEqual(set(link['input_schema']['properties']), {'project', 'timeline', 'stamp', 'idempotency_key', 'confirm'})
+        self.assertEqual(set(link['input_schema']['properties']), {'project', 'timeline', 'stamp', 'host', 'idempotency_key', 'confirm'})
         self.assertNotIn('stamp', link['input_schema'].get('required', []))
         self.assertEqual((listing['role'], listing['read_only']), ('reader', True))
         restamp = entries[('timeline', 'restamp')]

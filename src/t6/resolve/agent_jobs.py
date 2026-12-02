@@ -11,6 +11,11 @@ A verb (a later ticket) queues three kinds of job with the `enqueue_*` methods i
   `check`; a state whose fingerprint differs refuses the job for good. A report is accepted only after a `check` that passed.
 - `premiere.probe`: read-only on an assistant editor's Premiere Mac; the report is its structure and the XML export's path.
 
+A Timeline stamp (#863, spec #856 D12) is a chain: `enqueue_stamp` queues a plan that carries `timeline_stamp`; its report queues the apply
+with the plan's fingerprint and the one `timeline.stamp` operation, and the apply's end marks the Timeline stamped (with the Resolve unique id
+the agent verified) or failed with the reason. A plan or apply of the chain that fails, is refused or loses its lease fails the Timeline too
+(`fail_dead` sweeps the lost leases).
+
 One write job per Resolve project at a time (spec #771): a project is held from the moment an apply job is queued until the job ends (a
 queued job holds it for `QUEUED_HOLD_SECONDS`, a claimed one for as long as its lease runs). A second apply on the project is refused: from
 another host with `ProjectOpenElsewhere` (rule `project_open_elsewhere`), from the holding host itself with `ProjectBusy` (rule `project_busy`).
@@ -37,6 +42,7 @@ from t6.worker.internal_queue import InternalJobQueue, JobRecord
 
 IDENTITY_PREFIX = 'agent:'
 PLAN, APPLY, PROBE = 'resolve.plan', 'resolve.apply', 'premiere.probe'
+STAMP_OP = 'timeline.stamp'
 KINDS = (PLAN, APPLY, PROBE)
 LEASE_SECONDS = 300
 QUEUED_HOLD_SECONDS = 900
@@ -127,12 +133,27 @@ class ResolveAgentJobs:
         """Queue a read of the Resolve project on `host`; its job id. The same `key` gives the same job."""
         return self._submit(db, PLAN, host, key, {'resolve_project': _text(resolve_project, 'resolve_project')})
 
+    def enqueue_stamp(self, db: sqlite3.Connection, *, host: str, resolve_project: str, stamp: str, timeline: str, key: str,
+                      replaces: str | None = None, canonical: str | None = None) -> int:
+        """Queue the plan of a Timeline stamp on `host`; its job id. Its report queues the apply that writes `stamp` on the timeline named
+        `timeline` (a name or Resolve unique id); `replaces` is the duplicated stamp a re-stamp overwrites, `canonical` the Resolve unique id
+        of the canonical Timeline, never the target."""
+        payload: dict[str, JsonValue] = {'resolve_project': _text(resolve_project, 'resolve_project'), 'timeline_stamp': _text(stamp, 'stamp'),
+                                         'timeline': _text(timeline, 'timeline')}
+        if replaces is not None:
+            payload['replaces'] = replaces
+        if canonical is not None:
+            payload['canonical'] = canonical
+        return self._submit(db, PLAN, host, key, payload)
+
     def enqueue_apply(self, db: sqlite3.Connection, *, host: str, resolve_project: str, plan_job: int, fingerprint: str,
-                      operations: Sequence[Mapping[str, JsonValue]], turnover: str, key: str, verb: str | None = None, package: str | None = None) -> int:
+                      operations: Sequence[Mapping[str, JsonValue]], turnover: str | None, key: str, verb: str | None = None, package: str | None = None,
+                      timeline_stamp: str | None = None) -> int:
         """Queue the exact `operations` on `host`, from the done plan job `plan_job`, whose state has `fingerprint`; its job id.
 
         Refused with `ProjectOpenElsewhere` (another host) or `ProjectBusy` (this host) when a write job is live on the project, and with `FingerprintMismatch`
-        when `fingerprint` is not the plan's. `turnover` is the folder of the Package where the restore point is written; `verb` names its backup folder. `package` names the vfxprep Package the job writes for: a validated report is then recorded (`t6.vfxprep_record`)."""
+        when `fingerprint` is not the plan's. `turnover` is the folder of the Package where the restore point is written (None: the agent's own
+        restore folder); `verb` names its backup folder. `package` names the vfxprep Package the job writes for: a validated report is then recorded (`t6.vfxprep_record`). `timeline_stamp` names the Timeline a stamp apply settles."""
         project = _text(resolve_project, 'resolve_project')
         plan = self.queue.get(plan_job, queue=queue_of(host), kind=PLAN, db=db)
         planned = _done(plan)
@@ -148,9 +169,11 @@ class ResolveAgentJobs:
             if holder is not None:
                 raise (ProjectBusy if holder == host else ProjectOpenElsewhere)(project, holder)
         return self._submit(db, APPLY, host, key, {'resolve_project': project, 'plan_job': plan_job, 'fingerprint': fingerprint,
-                                                   'operations': [dict(op) for op in operations], 'turnover': _text(turnover, 'turnover'),
+                                                   'operations': [dict(op) for op in operations],
+                                                   **({'turnover': _text(turnover, 'turnover')} if turnover is not None else {}),
                                                    **({'verb': _text(verb, 'verb')} if verb is not None else {}),
-                                                   **({'package': _text(package, 'package')} if package is not None else {})})
+                                                   **({'package': _text(package, 'package')} if package is not None else {}),
+                                                   **({'timeline_stamp': timeline_stamp} if timeline_stamp is not None else {})})
 
     def enqueue_probe(self, db: sqlite3.Connection, *, host: str, turnover: str, key: str) -> int:
         """Queue a read-only Premiere probe on `host`; the XML export goes into `turnover`."""
@@ -169,6 +192,17 @@ class ResolveAgentJobs:
     def job(self, job_id: int) -> JobRecord | None:
         return self.queue.get(job_id)
 
+    def fail_dead(self, db: sqlite3.Connection) -> None:
+        """Bury every agent job whose lease ran out, and fail the Timeline of a buried stamp job, so linking it again queues it again. Only a
+        Timeline still `pending` with no later job for its stamp is touched: a job that reported, failed or was refused settled it already."""
+        for (queue,) in db.execute("SELECT DISTINCT queue FROM internal_jobs WHERE queue LIKE 'agent-%' AND state = 'claimed'").fetchall():
+            self.queue.bury(queue, db=db)
+        for kind in (PLAN, APPLY):
+            for job in self.queue.find(kind, states=['dead'], db=db):
+                stamp = job.payload.get('timeline_stamp')
+                if isinstance(stamp, str) and not any(self.queue.find(later, after=job.job_id, payload={'timeline_stamp': stamp}, db=db) for later in (PLAN, APPLY)):
+                    _settle_timeline(db, stamp, None, LEASE_EXPIRED)
+
     # Called by the agent routes.
 
     def _host(self, actor: str) -> str:
@@ -184,7 +218,7 @@ class ResolveAgentJobs:
         wanted = KINDS if kinds is None else _kinds(kinds)
         claim = self.queue.claim(queue_of(host), LEASE_SECONDS, wanted)
         with self.registry._transaction() as db:
-            self.queue.bury(queue_of(host), db=db)
+            self.fail_dead(db)
             if claim is not None and claim.kind == APPLY:
                 other = self.lease_holder(db, str(claim.payload['resolve_project']), not_host=host, not_job=claim.job_id)
                 if other is not None:
@@ -250,13 +284,35 @@ class ResolveAgentJobs:
             validation = result.get('validation')
             if isinstance(validation, dict) and validation['ok'] is not True:
                 self.queue.finish(job_id, {'outcome': 'refused', 'rule': 'validation', 'reason': 'Validation failed after the apply', 'result': result}, state='dead', db=db)
+                _settle_timeline(db, job.payload.get('timeline_stamp'), None, 'Validation failed after the apply')
             else:
                 self.queue.finish(job_id, {'outcome': 'done', 'result': result}, state='done', db=db)
                 if job.kind == APPLY:
-                    self._record(db, job, host)
+                    self._record(db, job, host, result)
+                elif job.kind == PLAN and 'timeline_stamp' in job.payload:
+                    self._stamp_planned(db, job, str(result['fingerprint']))
 
-    def _record(self, db: sqlite3.Connection, job: JobRecord, host: str) -> None:
-        """A validated vfxprep apply is recorded in the same transaction (plates, shot states, names); other jobs have nothing to record."""
+    def _stamp_planned(self, db: sqlite3.Connection, plan: JobRecord, fingerprint: str) -> None:
+        """The plan of a Timeline stamp reported: queue its apply, or fail the Timeline when another write holds the project."""
+        payload, stamp = plan.payload, str(plan.payload['timeline_stamp'])
+        operation: dict[str, JsonValue] = {'op': STAMP_OP, 'timeline': payload['timeline'], 'stamp': stamp,
+                                           'replaces': payload.get('replaces'), 'canonical': payload.get('canonical')}
+        try:
+            self.enqueue_apply(db, host=str(payload['host']), resolve_project=str(payload['resolve_project']), plan_job=plan.job_id, fingerprint=fingerprint,
+                               operations=[operation], turnover=None, key=f'{plan.dedupe_key}:apply', verb='timeline_stamp', timeline_stamp=stamp)
+        except ProjectOpenElsewhere as error:
+            _settle_timeline(db, stamp, None, str(error))
+
+    def _record(self, db: sqlite3.Connection, job: JobRecord, host: str, result: Mapping[str, JsonValue]) -> None:
+        """A validated apply is recorded in the same transaction: a stamp marks its Timeline stamped with the Resolve unique id the agent
+        verified; a vfxprep write records its plates, shot states and names; other jobs have nothing to record."""
+        if 'timeline_stamp' in job.payload:
+            validation = result.get('validation')
+            checks = validation.get('checks') if isinstance(validation, dict) else None
+            found = [c.get('uuid') for c in checks if isinstance(c, dict) and c.get('check') == 'stamp'] if isinstance(checks, list) else []
+            uuid = found[0] if len(found) == 1 and isinstance(found[0], str) and found[0] else None
+            _settle_timeline(db, job.payload['timeline_stamp'], uuid, None if uuid else 'The agent did not report the Resolve ID of the stamped timeline')
+            return
         planned = _done(self.queue.get(int(str(job.payload['plan_job'])), db=db))
         state = planned.get('state') if planned else None
         record_applied(db, job.payload, str(state.get('main')) if isinstance(state, dict) else None, agent_identity(host), self.registry._clock())
@@ -273,9 +329,22 @@ class ResolveAgentJobs:
             if data:
                 outcome['recorded'] = {key: value for key, value in data.items() if key in ('resolve_version', 'restore_point', 'premiere_version')}
             self.queue.finish(job_id, outcome, state='dead', db=db)
+            _settle_timeline(db, job.payload.get('timeline_stamp'), None, text[:300])
 
     def _refuse(self, db: sqlite3.Connection, job: JobRecord, rule: str, reason: str) -> None:
         self.queue.finish(job.job_id, {'outcome': 'refused', 'rule': rule, 'reason': reason, 'host': str(job.payload['host'])}, state='dead', db=db)
+        _settle_timeline(db, job.payload.get('timeline_stamp'), None, reason)
+
+
+def _settle_timeline(db: sqlite3.Connection, stamp: object, uuid: str | None, reason: str | None) -> None:
+    """Mark the pending Timeline of a stamp job stamped (written, read back and verified, on the Resolve unique id `uuid`) or failed with
+    `reason`. Nothing for a job that is not a stamp."""
+    if not isinstance(stamp, str):
+        return
+    if uuid is not None:
+        db.execute("UPDATE timelines SET stamp_state='stamped', stamp_reason=NULL, resolve_uuid=? WHERE id=? AND stamp_state='pending'", (uuid, stamp))
+    else:
+        db.execute("UPDATE timelines SET stamp_state='failed', stamp_reason=? WHERE id=? AND stamp_state='pending'", (reason, stamp))
 
 
 def _kinds(value: object) -> tuple[str, ...]:

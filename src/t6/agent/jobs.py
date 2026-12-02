@@ -48,6 +48,8 @@ class Job:
     now: Callable[[], dt.datetime] = utc_now
     note: Callable[[dict[str, Any]], None] = field(default=lambda recorded: None)
     """Tells the agent what is recorded so far (the restore point), so a kill can fail the job with it."""
+    restore_root: str | None = None
+    """Where the restore point goes when the apply carries no `turnover` (a Timeline stamp has no Package, #863)."""
 
     @property
     def id(self) -> int:
@@ -97,8 +99,10 @@ def run_job(handler: Callable[[Job], str], job: Job) -> str:
 
 
 def _require_project(session: Session, job: Job) -> None:
-    wanted = job.payload.get("resolve_project")
-    if session.project.GetName() != wanted:
+    """The job's project must be the one open in this session (a name, or a `<database>/<folder>/<project>` ref ending in it); the agent
+    never loads a project (#579 rule 1: a project open on another Mac blocks the call behind a modal prompt there)."""
+    wanted = str(job.payload.get("resolve_project"))
+    if session.project.GetName() != wanted.rsplit("/", 1)[-1]:
         raise Refused(f"The open Resolve project is {session.project.GetName()!r}, not {wanted!r}")
 
 
@@ -132,7 +136,8 @@ def handle_apply(job: Job, connect: Callable[[], Any]) -> str:
                 raise
             finally:
                 session.restore_main()
-            recorded["restore_point"] = backtrack.write_restore_point(session, str(job.payload.get("turnover")), str(job.payload.get("verb", "apply")), job.now())
+            turnover = job.payload.get("turnover") or job.restore_root
+            recorded["restore_point"] = backtrack.write_restore_point(session, str(turnover), str(job.payload.get("verb", "apply")), job.now())
             job.note(dict(recorded))
             for op in ops:
                 job.extend()

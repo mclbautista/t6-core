@@ -209,15 +209,19 @@ A **Timeline** (`t6t_`) is a DaVinci Resolve sequence timeline known by its
 **stamp**: the `t6t_` ID in the custom data of a marker at the timeline's
 first frame. The stamp is the identity; the Resolve name is only a label, so
 editors may rename and back up freely. T6 writes the stamp by code, through the
-Resolve worker; no person types it. This is the one Resolve write T6 makes
-today (ADR 0002, rule 10; its amendment allows more).
+**Agent** on the Mac with the Project open in Resolve (the agent operation
+`timeline.stamp`, #863); no person types it (ADR 0002, rule 10 and its amendment).
 `timeline link` without `--stamp` creates the stamp: the preview shows the new
-`t6t_` ID (the same one for the same key), and the confirm records exactly it
-as **pending** and queues a `resolve.stamp` job. The Resolve worker writes the
-marker and reads it back; a success marks the Timeline **stamped** (verified),
-and a failure marks it **failed** with the reason (`queue failed` shows the
-job). A job is tried once: if the worker stops mid-job its lease runs out, the
-job is dead and the Timeline failed. Linking a failed Timeline again (new key)
+`t6t_` ID (the same one for the same key) and the Mac, and the confirm records
+exactly it as **pending** and queues a **plan** on that Mac. When no Mac or more
+than one has the Project open, the verb answers `NeedsPerson` with the Macs, and
+the person sends `host`. The plan's report queues the **apply** with its
+fingerprint and the one `timeline.stamp` operation; the agent writes the restore
+point, then the marker, reads it back and saves. A success marks the Timeline
+**stamped** (verified, with the Resolve unique id), and a failure marks it
+**failed** with the reason (`queue failed` shows the job). A job is tried once:
+if the agent stops mid-job its lease runs out, the job is dead and the Timeline
+failed. Linking a failed Timeline again (new key)
 queues it again, with or without `--stamp` (by its label, it keeps its stamp);
 it takes the name given as its label, in Audit. `timeline list`
 shows each Timeline's stamp state. Timelines linked before T6 wrote stamps
@@ -237,16 +241,15 @@ Project that is not registered.
   A failure is final; a retry is a new job. Every report records host, Resolve version and
   restore point.
 - **Resolve worker**: the legacy Resolve process on one Mac with Resolve Studio that
-  claims `resolve.stamp` jobs through the t6 API and never opens the t6 database. It
-  retires (spec #856): the **Agent** replaces it, and the stamp becomes the agent
-  operation `timeline.stamp`. It is no longer the only Resolve writer: any fleet agent
-  may write Resolve under ADR 0002 rule 10 (registered verbs, a person's Confirm, a
-  restore point, the red lines). Until it retires it writes only the stamp marker (add,
-  update, read back)
-  and never deletes a marker. Before writing it refuses a timeline that carries a different stamp,
-  or a stamp already on another timeline of the project. It closes each
-  Resolve project it loads (Resolve locks a loaded project until then) and
-  makes the database that was current before current again.
+  claims `resolve.markers` jobs (the `/tl` read) through the t6 API and never opens the
+  t6 database. It retires (spec #856): the **Agent** replaces it. It no longer writes:
+  the stamp is the agent operation `timeline.stamp` (#863), which writes only the stamp
+  marker (add, or update on a re-stamp, read back) on the project open in Resolve and
+  never deletes a marker. Before writing it refuses a timeline that carries a different
+  stamp, a stamp already on another timeline of the project, a first-frame marker
+  without a stamp, and a read-only session. The worker closes each Resolve project it
+  loads (Resolve locks a loaded project until then) and makes the database that was
+  current before current again.
 
 - A Timeline records its `t6t_` ID (the stamp), its Resolve project (the
   Project's active resolve-project Media location, on the project server) and

@@ -559,8 +559,8 @@ class VerbAPI:
         elif entry.handler is None:
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._legacy_read(entry.noun, entry.verb, inputs, seen=seen)
-        elif entry.noun == 'vfxprep' and getattr(inputs, 'host', 'given') is None:
-            # A Resolve write without a host: the pick reads `project resolve` and `machine list` through this server (#862).
+        elif entry.noun in ('vfxprep', 'timeline') and getattr(inputs, 'host', 'given') is None:
+            # A Resolve write without a host: the pick reads `project resolve` and `machine list` through this server (#862, #863).
             from t6.vfxprep_verbs import _host_names
             names = _host_names.set(HostNames(self))
             try:
@@ -719,13 +719,14 @@ class VerbAPI:
             return Response(400, {'error': 'invalid request'})
 
     def _resolve_route(self, path: str, request: Request, actor: str) -> Response:
-        """The Resolve worker's `resolve.stamp` jobs: claim, extend, report, fail. Only the `resolve` identity is let in."""
-        from t6.resolve.stamp_jobs import ClaimLost, Forbidden, Invalid, NotFound, ResolveStampJobs
+        """The legacy Resolve worker's `resolve.markers` jobs: claim, extend, report, fail. Only the `resolve` identity is let in. The stamp
+        is the agent's `timeline.stamp` now (#863)."""
+        from t6.resolve.marker_jobs import ClaimLost, Forbidden, Invalid, NotFound, ResolveMarkerJobs
         if request.method != 'POST':
             return Response(405)
         if path.startswith('/v1/resolve/agent/'):
             return self._agent_route(path.removeprefix('/v1/resolve/agent/'), request, actor)
-        jobs = ResolveStampJobs(self.people.registry)
+        jobs = ResolveMarkerJobs(self.people.registry)
         try:
             body = json.loads(request.body)
             if not isinstance(body, dict):

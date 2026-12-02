@@ -68,7 +68,7 @@ class ListTimelines:
         return [row[0] for row in db.execute(f'SELECT DISTINCT source_timeline FROM list_items WHERE {self._ATTACHED} ORDER BY source_timeline', (list_id,))]
 
     def read_start(self, db: Any, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
-        from t6.resolve.stamp_jobs import ResolveStampJobs
+        from t6.resolve.marker_jobs import ResolveMarkerJobs
         found = open_list(db, values['list_id'])
         if isinstance(found, Refused):
             return found
@@ -83,7 +83,7 @@ class ListTimelines:
             row = db.execute("SELECT t.label, m.ref FROM timelines t LEFT JOIN media_locations m ON m.id = t.resolve_media_id AND m.active = 1 "
                              "WHERE t.id = ? AND t.stamp_state = 'stamped'", (stamp,)).fetchone()
             labels[stamp] = str(row[0]) if row else stamp
-            jobs[stamp] = ResolveStampJobs(self.registry).enqueue_markers(db, project=project, resolve_project=row[1], stamp=stamp, read=sync) if row and row[1] else None
+            jobs[stamp] = ResolveMarkerJobs(self.registry).enqueue_markers(db, project=project, resolve_project=row[1], stamp=stamp, read=sync) if row and row[1] else None
         if all(job is None for job in jobs.values()):
             return Refused(rule='timeline', reason='The attached Timeline is not stamped any more, so it cannot be read.')
         chat = values.get('chat') if type(values.get('chat')) is int else None
@@ -204,7 +204,7 @@ class ListTimelines:
     def pick_timeline(self, read: str, option: int, actor: str) -> bool:
         """The Person who typed `/tl` tapped a Timeline: queue the Resolve read (once) and wait for it. False when the tap is not theirs,
         the read is not waiting for a Timeline, the list is closed, or there is no such button."""
-        from t6.resolve.stamp_jobs import ResolveStampJobs
+        from t6.resolve.marker_jobs import ResolveMarkerJobs
         with self.registry._transaction() as db:
             row = db.execute("SELECT r.options, d.project_id FROM list_tl_reads r JOIN packages p ON p.id = r.list_id JOIN deliverables d ON d.id = p.deliverable_id "
                              "WHERE r.id = ? AND r.actor = ? AND r.state = 'pick-timeline' AND p.state = 'open'", (read, actor)).fetchone()
@@ -212,7 +212,7 @@ class ListTimelines:
             if not row or not 0 <= option < len(options):
                 return False
             chosen = options[option]
-            job = ResolveStampJobs(self.registry).enqueue_markers(db, project=row[1], resolve_project=chosen['resolve_project'], stamp=chosen['stamp'], read=read)
+            job = ResolveMarkerJobs(self.registry).enqueue_markers(db, project=row[1], resolve_project=chosen['resolve_project'], stamp=chosen['stamp'], read=read)
             db.execute("UPDATE list_tl_reads SET state = 'reading', timeline = ?, label = ?, job_id = ? WHERE id = ?", (chosen['stamp'], chosen['label'], job, read))
         return True
 
