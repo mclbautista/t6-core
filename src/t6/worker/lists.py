@@ -7,7 +7,8 @@ A gateway refusal of one item is left for the next tick and does not stop the ot
 A closed list (#744) is edited once to "Closed · see Notion" by `_edit` (its revision went up when it closed) and unpinned by
 `_unpin`; its copies stay `live` so a reply to one still finds the list and is refused. `/up` (#747) leaves the old copy `moved`;
 `_moved` edits it to "Moved ↓" once the new copy has a Telegram id. `/tl` (#751) has three steps below: ask which Timeline, ask
-which marker color once the Resolve worker's read is done, and close the conversation with what was imported. Each step reads
+which marker color once the T6 agent's read is done (#870), and close the conversation with what was imported. When more than one Mac
+has the Project open, `_tl_hosts` asks which Mac in between. Each step reads
 the same `list_copies` rows, and every text comes from `render_copy`.
 """
 from __future__ import annotations
@@ -22,13 +23,15 @@ from t6.domain.panel_links import panel_url
 from t6.list_tokens import DEFAULT_TTL_SECONDS, ListTokens
 from t6.lists import Lists
 from t6.registry.sqlite import SqliteProjectRegistry
-from t6.resolve.marker_jobs import QUEUE as RESOLVE_QUEUE
+from t6.resolve.agent_jobs import MARKERS
 from t6.worker.gateway import GatewayClient, GatewayRejected
 from t6.worker.internal_queue import InternalJobQueue
 from t6.worker.linked_chats import LinkedChats
 
 
 UNSYNCED = 'No longer synced: this chat is no longer linked to the Project.'
+# The states of a markers read that will never run again: read, failed, or dismissed (by `queue dismiss`, or the Resolve worker's retirement).
+ENDED = ('done', 'dead', 'dismissed')
 
 
 def _final(refused: GatewayRejected) -> bool:
@@ -63,7 +66,7 @@ class ListCopies:
         return render_copy(replace(view, items=tuple(replace(item, link=panel_url(self.bot, links[item.number])) if item.number in links else item for item in view.items)), self.limit)
 
     def tick(self) -> None:
-        for step in (self._drafts, self._spread, self._unsync, self._post, self._message_ids, self._pin, self._edit, self._moved, self._unpin, self._acks, self._tl_timelines, self._tl_colors, self._tl_done, self._sync, self._sync_told):
+        for step in (self._drafts, self._spread, self._unsync, self._post, self._message_ids, self._pin, self._edit, self._moved, self._unpin, self._acks, self._tl_timelines, self._tl_hosts, self._tl_colors, self._tl_done, self._sync, self._sync_told):
             step()
 
     def _drafts(self) -> None:
@@ -232,15 +235,29 @@ class ListCopies:
                 db.execute('UPDATE list_tl_reads SET notify_ref = ? WHERE id = ?', (ref, read))
                 LinkedChats._track(db, ref, chat, topic)
 
+    def _tl_hosts(self) -> None:
+        """When more than one Mac has the Project open in Resolve, ask which one reads the picked Timeline, one button each, on the
+        "Which Timeline?" message."""
+        with self.registry._transaction() as db:
+            reads = db.execute("SELECT id, label, options, notify_ref FROM list_tl_reads WHERE state = 'pick-host'").fetchall()
+        for read, label, options, ref in reads:
+            buttons = [[{'text': option['label'][:60], 'payload': f'list-th:{read}:{n}'}] for n, option in enumerate(json.loads(options))]
+            try:
+                self.gateway.edit(ref, f'Timeline: {escape(str(label), quote=False)}\nMore than one Mac has this Project open in Resolve. Which Mac?', buttons, f'list:th:{read}')
+            except GatewayRejected:
+                continue
+            with self.registry._transaction() as db:
+                db.execute("UPDATE list_tl_reads SET state = 'which-host' WHERE id = ? AND state = 'pick-host'", (read,))
+
     def _tl_colors(self) -> None:
-        """When the Resolve worker has read the markers of the picked Timeline, ask which color to import ("Cyan 22"). A read that
-        failed, or a Timeline with no markers, is told in the chat and ends there."""
+        """When the T6 agent has read the markers of the picked Timeline, ask which color to import ("Cyan 22"). A read that
+        failed or was dismissed, or a Timeline with no markers, is told in the chat and ends there."""
         with self.registry._transaction() as db:
             reads = db.execute("SELECT id, chat_id, topic_id, label, job_id, notify_ref FROM list_tl_reads WHERE state = 'reading'").fetchall()
         jobs = InternalJobQueue(self.registry)
         for read, chat, topic, label, job_id, picked_ref in reads:
-            job = jobs.get(job_id, queue=RESOLVE_QUEUE)
-            if job is None or job.state not in ('done', 'dead'):
+            job = jobs.get(job_id, kind=MARKERS)
+            if job is None or job.state not in ENDED:
                 continue
             outcome: dict[str, Any] = cast(Any, job.result)['value'] if isinstance(job.result, dict) and isinstance(job.result.get('value'), dict) else {}
             markers: list[dict[str, Any]] = outcome['result']['markers'] if job.state == 'done' and isinstance(outcome.get('result'), dict) else []
@@ -264,7 +281,7 @@ class ListCopies:
                 LinkedChats._track(db, ref, chat, topic)
 
     def _sync(self) -> None:
-        """When the Resolve worker has answered every read of a `/tlsync`, let the list follow the Timeline. A read that failed is told in
+        """When the T6 agent has answered every read of a `/tlsync`, let the list follow the Timeline. A read that failed or was dismissed is told in
         the chat with the reason and leaves that Timeline's items as they were."""
         with self.registry._transaction() as db:
             syncs = db.execute("SELECT id, jobs FROM list_tl_syncs WHERE state = 'reading'").fetchall()
@@ -272,10 +289,10 @@ class ListCopies:
         for sync, planned in syncs:
             reads: dict[str, list[dict[str, Any]] | str] = {}
             for stamp, job_id in json.loads(planned).items():
-                job = jobs.get(job_id, queue=RESOLVE_QUEUE) if job_id is not None else None
+                job = jobs.get(job_id, kind=MARKERS) if job_id is not None else None
                 if job_id is None:
                     reads[stamp] = 'It is not stamped any more.'
-                elif job is None or job.state not in ('done', 'dead'):
+                elif job is None or job.state not in ENDED:
                     break
                 else:
                     outcome: dict[str, Any] = cast(Any, job.result)['value'] if isinstance(job.result, dict) and isinstance(job.result.get('value'), dict) else {}

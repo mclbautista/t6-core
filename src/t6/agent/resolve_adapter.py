@@ -1,4 +1,4 @@
-"""The Resolve adapter (spec #856 D3, D13): kinds `resolve.plan` and `resolve.apply`.
+"""The Resolve adapter (spec #856 D3, D13): kinds `resolve.plan`, `resolve.apply` and the read-only `resolve.markers` (#870).
 
 Ready when Resolve is running, a scripting test call succeeds and a project is open; the agent adds "not paused". If another
 scripting client (Resolve's built-in MCP during hand work) holds the connection, the test call fails and nothing is claimed. Whether
@@ -24,7 +24,7 @@ from typing import Any
 from .adapter import Readiness
 from .child import call_in_child
 from .home import default_home
-from .jobs import APPLY, PLAN, Job, handle_apply, handle_plan, utc_now
+from .jobs import APPLY, MARKERS, PLAN, Job, handle_apply, handle_markers, handle_plan, utc_now
 from .timed import timed_connect
 
 SCRIPT_API = "/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting"
@@ -78,7 +78,7 @@ def port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.5) -> bool:
 
 class ResolveAdapter:
     name = "resolve"
-    kinds: tuple[str, ...] = (PLAN, APPLY)
+    kinds: tuple[str, ...] = (PLAN, APPLY, MARKERS)
 
     def __init__(self, connect: Callable[[], Any], *, inspect: Callable[[], Readiness] | None = None, mcp_port: int | None = None,
                  now: Callable[[], dt.datetime] = utc_now, restore_root: Path | None = None, call_limit: float = CALL_LIMIT) -> None:
@@ -104,7 +104,7 @@ class ResolveAdapter:
         return self.mcp_port is not None and port_open(self.mcp_port)
 
     def run(self, job: Job) -> str:
-        handler = {PLAN: handle_plan, APPLY: handle_apply}.get(job.kind)
+        handler = {PLAN: handle_plan, APPLY: handle_apply, MARKERS: handle_markers}.get(job.kind)
         if handler is None:
             job.fail(f"The Resolve adapter does not run jobs of kind {job.kind!r}")
             return "failed"

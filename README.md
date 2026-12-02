@@ -1910,13 +1910,13 @@ server (PostgreSQL 13.4, server app 20) on 2026-11-16.
 The agent protocol of spec #771 (#786). Each fleet Mac with Resolve Studio (and an assistant editor's Premiere Mac) has its own
 service identity `agent:<host>` (host: lower-case letters, digits, hyphens) and its own secret, mapped in `T6_API_SECRETS`, for example
 `{"<secret>": "agent:edit-a"}`. An agent identity reaches `POST /v1/agent/{claim,extend,check,report,fail,heartbeat}` and nothing else
-(403 anywhere else); the `resolve` identity and every other identity get 403 there. `/v1/resolve/agent/*` answers the same as an alias until
-the legacy Resolve worker is removed (#861). The typed client has `agent_claim`, `agent_extend`, `agent_check`, `agent_report`, `agent_fail`
+(403 anywhere else); every other identity gets 403 there. The `/v1/resolve/agent/*` alias was removed with the legacy Resolve worker
+(#861). The typed client has `agent_claim`, `agent_extend`, `agent_check`, `agent_report`, `agent_fail`
 and `agent_heartbeat`. Reaching the routes over the LAN (port 8081) is t6-netops#192.
 
 - **Claim for host, by ready kinds.** `claim` takes `kinds`, the agent's ready kinds, and returns the oldest job of one of those kinds queued
   for the caller's host (queue `agent-<host>`), or `null`; a job of another kind stays queued. Kinds: `resolve.plan`, `resolve.apply`,
-  `premiere.probe`; an unknown kind is refused (400), `[]` claims nothing, and no `kinds` asks for every kind. A claim lasts 300 s; `extend`
+  `resolve.markers`, `premiere.probe`; an unknown kind is refused (400), `[]` claims nothing, and no `kinds` asks for every kind. A claim lasts 300 s; `extend`
   renews it.
 - **Heartbeat.** Every 30 s the agent sends `heartbeat`: `{agent_version, adapters: [{name, kinds, ready, reason, app_version, mcp_up}],
   projects: {resolve: [...], premiere: [...]}, pause: {who, when} | null, current_job: <job id> | null}`. It replaces the host's row in
@@ -1971,35 +1971,14 @@ with `T6_API_URL` and `T6_API_SECRET` (the Mac's `agent:<host>` secret). It move
 - **Each scripting call has a time limit** (120 s, #579 rule 2). A Resolve call that does not answer in time (a modal prompt, a read-only
   `SaveProject`) fails the job with the reason `resolve_blocked: ...`; nothing retries it, and the job's child process is ended.
 
-### Resolve worker
+### Resolve worker (retired)
 
-`python -m t6.worker` with `T6_WORKER_QUEUE=resolve` runs `resolve.markers` jobs
-(the `/tl` read) on one Mac with Resolve Studio, until the read moves to the agent
-(#870) and the worker retires (#861). It no longer runs `resolve.stamp` jobs: the
-T6 agent writes the stamp (#863), and a `resolve.stamp` job queued before the
-upgrade fails with "no handler" (`t6 queue failed` lists it). It never opens the t6 database. It claims and
-finishes jobs through `POST /v1/resolve/{claim,extend,report,fail}` on the t6
-API's tailnet listener, which accept only the `resolve` identity. A job is never
-run again: any failure (Resolve not running, project locked or missing) ends it
-dead with the reason, `t6 queue failed` lists it and `t6 queue dismiss` clears it.
-The worker closes each Resolve project it loads (Resolve locks it until then)
-and switches back to the database that was current.
-
-| Variable | Meaning |
-| --- | --- |
-| `T6_SERVER_URL` | The t6 API on its tailnet listener (where the database is), not the VPS edge. |
-| `T6_WORKER_SECRET` | A secret that `T6_API_SECRETS` on the API maps to `resolve`. |
-| `T6_WORKER_QUEUE` | `resolve`. |
-| `RESOLVE_SCRIPT_API` | `/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting` |
-| `RESOLVE_SCRIPT_LIB` | `/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion/fusionscript.so` |
-| `PYTHONPATH` | Must include `$RESOLVE_SCRIPT_API/Modules/`. The worker exits 2 when `DaVinciResolveScript` cannot be imported. |
-
-Resolve must run in the logged-in user's session, with Preferences, System,
-General, External scripting using set to Local. Run the worker as a user
-LaunchAgent (`~/Library/LaunchAgents`, `KeepAlive` true, the variables above in
-`EnvironmentVariables`), not a LaunchDaemon, so it reaches that session. The host
-needs a tailnet tag that may reach the t6 API; the deploy itself is
-mclbautista/t6-netops#151.
+The legacy Resolve worker (`python -m t6.worker` with `T6_WORKER_QUEUE=resolve`) is retired (#861, spec #856 D12): the T6 agent
+writes the stamp (`timeline.stamp`, #863) and reads the markers for `/tl` and `/tlsync` (`resolve.markers`, #870). The
+`/v1/resolve/*` routes, the `resolve` identity and the `resolve` queue are gone: a `resolve` identity in `T6_API_SECRETS` now stops
+the API at start, so remove that secret first (t6-netops#203). Migration 83 dismisses every job still queued or claimed on the
+`resolve` queue and fails each pending Timeline whose stamp is not queued on an agent, with the reason "Resolve worker retired; link
+again once the agent stamps"; `timeline link` the timeline again to stamp it through the agent.
 
 ### CLI rename table
 
@@ -2134,11 +2113,11 @@ to that ID. Named services have the `reader` role by default. To grant additiona
 set `T6_API_SERVICE_PERMISSIONS` to a JSON object mapping service names to role
 lists, for example `{"worker":["operator"],"reports":["coordinator"]}`.
 Valid additional roles are `operator`, `coordinator`, `bookings`, `drives`,
-`llm`, `unmasked`, `fleet`, `bays_edit`, `minutes`, `bay_scan`, `project_links` and `admin`; admin includes operator. `unmasked` lets a
+`llm`, `unmasked`, `fleet`, `bays_edit`, `minutes`, `bay_scan`, `project_links`, `agent_usage` and `admin`; admin includes operator and `agent_usage`. `unmasked` lets a
 caller read real client names (read replies are otherwise masked) and grants
 nothing else; the `mcp` service stays masked. `fleet` allows `machine sync` and
 nothing else (`machine list` needs only `reader`; for example
-`{"munki":["fleet"]}`). `bays_edit` allows `machine edit` and nothing else. `bay_scan` allows `bay scan report` and nothing else; only the `bay-scanner` service (the Mac mini's nightly bay scan, ADR 0008) carries it, for example `{"bay-scanner":["bay_scan"]}`, and that service may run no other verb, not even a read (see `docs/bay-scan.md`). `project_links` allows `project links` by chat and nothing else (`{"gateway":["project_links"]}`): the call must name a `chat`, and a `project` only when it is linked to that chat. Grants apply to every secret bound to
+`{"munki":["fleet"]}`). `bays_edit` allows `machine edit` and nothing else. `bay_scan` allows `bay scan report` and nothing else; only the `bay-scanner` service (the Mac mini's nightly bay scan, ADR 0008) carries it, for example `{"bay-scanner":["bay_scan"]}`, and that service may run no other verb, not even a read (see `docs/bay-scan.md`). `project_links` allows `project links` by chat and nothing else (`{"gateway":["project_links"]}`): the call must name a `chat`, and a `project` only when it is linked to that chat. `agent_usage` allows `agent usage` and nothing else; the fleet page's service holds it (#872), not `admin` or `fleet`. Grants apply to every secret bound to
 that service. Gateway requests carrying `X-Telegram-User-Id` use the resolved
 Person's permissions instead of the gateway's grants. `GET /health` reports the
 package version, database schema version and job counts by state.
@@ -2152,8 +2131,8 @@ outcome=<done|preview|refused:<rule>|error:<status>> ms=<duration>`. It holds no
 input, result, secret or name. See [deployment](docs/deployment.md#request-log).
 Each call of a verb (a `/v1/<noun>/<verb>` route, not `/v1/agent/*` agent routes, `/v1/commands` or `/tap`) also adds one row to
 `verb_calls` with the same verb and outcome, refusals included: `(day, verb, identity, outcome)`, the day in Manila. Each insert deletes
-the rows older than 90 days (#859). `agent usage` (permission `admin`, the owner) reads it as weekly counts per verb and identity for the
-last 12 weeks. It is also a `t6 mcp` tool, but the API refuses it to the `mcp` service unless `T6_API_SERVICE_PERMISSIONS` grants it `admin`.
+the rows older than 90 days (#859). `agent usage` (permission `admin`, the owner, or `agent_usage`, the fleet page's service) reads it as weekly counts per verb and identity for the
+last 12 weeks. It is also a `t6 mcp` tool, but the API refuses it to the `mcp` service unless `T6_API_SERVICE_PERMISSIONS` grants it `admin` or `agent_usage`.
 
 For gateway tap delivery, bind its secret to `gateway` in `T6_API_SECRETS` and
 set the gateway's `t6core.push_url` to `http://<t6-api-lan-address>:8081/tap`.

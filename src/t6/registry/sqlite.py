@@ -105,6 +105,10 @@ CREATE TABLE IF NOT EXISTS requests (
 );
 """
 
+RESOLVE_WORKER_RETIRED = 'Resolve worker retired; link again once the agent stamps'
+"""Why a job the legacy Resolve worker never ran, and a Timeline that waited on it, ended (#861, spec #856 D26)."""
+RESOLVE_WORKER_RETIRED_VERSION = 83
+
 # Each migration runs in the same transaction as its version record. Version 1
 # adopts the previous release's schema. bindings.project_id stores IDs of any entity kind.
 _MIGRATIONS = (
@@ -571,12 +575,23 @@ _MIGRATIONS = (
     # Verb calls (#859, spec #856 D18): one row per API verb call, refusals included; rows older than 90 days are deleted on insert.
     (82, False, """CREATE TABLE verb_calls (day TEXT NOT NULL, verb TEXT NOT NULL, identity TEXT NOT NULL, outcome TEXT NOT NULL);
         CREATE INDEX verb_calls_day ON verb_calls (day)"""),
+    # The legacy Resolve worker retires (#861, spec #856 D26): its queued jobs are dismissed and the Timelines that waited on it fail.
+    (RESOLVE_WORKER_RETIRED_VERSION, False, ""),
 )
 
 
 def concern_key(text: str) -> str:
     """The key a Concern's text is known by: whitespace collapsed, case folded."""
     return " ".join(text.split()).casefold()
+
+
+def _retire_resolve_worker(db: sqlite3.Connection) -> None:
+    """Dismiss every job still queued or claimed on the legacy `resolve` queue, then fail every pending Timeline with the reason. A stamp
+    still queued on an agent (#863) fails too; that job's own outcome settles it later (`_settle_timeline` in `t6.resolve.agent_jobs`)."""
+    outcome = json.dumps({"status": "failed", "value": {"outcome": "refused", "rule": "resolve_worker_retired", "reason": RESOLVE_WORKER_RETIRED}})
+    db.execute("UPDATE internal_jobs SET state = 'dismissed', result = ?, lease_token = NULL, lease_until = NULL "
+               "WHERE queue = 'resolve' AND state IN ('queued', 'claimed')", (outcome,))
+    db.execute("UPDATE timelines SET stamp_state = 'failed', stamp_reason = ? WHERE stamp_state = 'pending'", (RESOLVE_WORKER_RETIRED,))
 
 
 def _migrate(db: sqlite3.Connection) -> None:
@@ -614,6 +629,8 @@ def _migrate(db: sqlite3.Connection) -> None:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER vfx_shot_code_history_no_{operation.lower()} BEFORE {operation} ON vfx_shot_code_history "
                                "BEGIN SELECT RAISE(ABORT, 'shot code history is append-only'); END")
+            if version == RESOLVE_WORKER_RETIRED_VERSION:
+                _retire_resolve_worker(db)
             if version == 69:
                 for package, checklist in db.execute("SELECT id, checklist FROM packages").fetchall():
                     items = json.loads(checklist)

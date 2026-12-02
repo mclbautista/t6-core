@@ -83,7 +83,7 @@ Every app follows these ten rules. Each has its reason.
     project and the timeline before the write (`.drp`, `.drt` and `.otio`),
     recorded as the restore point. There is no single writer: the T6 agent on
     each Mac (`agent:<host>`) writes for its own Mac, and the Resolve worker
-    retires (spec #856, D12). Schedules and state rules never write; a write
+    is retired (spec #856, D12; #861). Schedules and state rules never write; a write
     they would start becomes a preview for a named person. The stamp-only
     limit above no longer applies to the verbs the registry lists; the
     project server database stays read-only.

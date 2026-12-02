@@ -3817,7 +3817,7 @@ def list_import(inputs: ListImportInput, open_notion: Callable[..., Any]) -> Out
 
 
 def list_sync(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
-    """Ask for a new read of the Timelines attached to a list (`/tlsync`). The items change when the Resolve worker has answered."""
+    """Ask for a new read of the Timelines attached to a list (`/tlsync`). The items change when the T6 agent has answered."""
     return _lists_write(inputs, 'sync')
 
 
@@ -3859,7 +3859,7 @@ VERBS: tuple[Verb, ...] = (
     Verb('list', 'close', 'Close a list for good', (), ListCloseInput, ListOutput, 'person', 'Owner only. Final: every copy is edited to "Closed · see Notion" and unpinned. No reopen.', list_close),
     Verb('list', 'copy', 'Make a new open list from the unticked items of a closed list', (), ListCopyInput, ListOutput, 'person', 'Owner only. The new list is linked back to the closed one.', list_copy),
     Verb('list', 'import', 'Import the markers of one color of a Timeline as items', (), ListImportInput, ListOutput, 'person', 'Only the Person who ran /tl, once per read. Each marker becomes an item named by the marker name (or its note) with its timecode; a marker already on the list is skipped.', list_import),
-    Verb('list', 'sync', 'Re-read the Timelines attached to a list', (), ListTimelineInput, ListOutput, 'person', 'Reads only when asked; writes nothing to Resolve. New markers are added, removed markers are struck through and keep their ticks, a moved marker with the same name stays the same item. The list changes when the Resolve worker has answered.', list_sync),
+    Verb('list', 'sync', 'Re-read the Timelines attached to a list', (), ListTimelineInput, ListOutput, 'person', 'Reads only when asked; writes nothing to Resolve. New markers are added, removed markers are struck through and keep their ticks, a moved marker with the same name stays the same item. The list changes when the T6 agent on the Mac with the Project open in Resolve has answered; with no such Mac it is refused (project_not_open), with several NeedsPerson.', list_sync),
     Verb('list', 'resync', 'Edit every copy of a list again now', (), ListTimelineInput, ListOutput, 'person', 'Repairs a copy whose edit was missed: the list gets a new revision and every live copy is edited. With a Timeline attached it is read again like sync. History row sync.', list_resync),
     Verb('list', 'history', 'Read the history of a list', (), ListHistoryInput, ListHistoryOutput, 'reader', 'Every action on the list, oldest first, with the item text where the action names an item.', list_history, read_only=True),
     Verb('list', 'lists', 'Read the open lists of a Project', (), ListListsInput, ListListsOutput, 'reader', 'Most recently touched first, with ticked and total counts; word filters by list name or Deliverable.', list_lists, read_only=True),
@@ -3981,7 +3981,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("llm", "filter", "Ask the Decisions provider whether one message passes a named filter rule", (), LLMFilterInput, LLMFilterOutput, "llm", "Server policy and masking apply. The verdict is advice; a refusal means go on.", llm_filter_api_only),
     Verb("person", "add", "Register a Person", (), PersonAddInput, PersonWriteOutput, "operator", "A page belongs to one Person.", person_write),
     Verb("agent", "list", "List each Mac's T6 agent from its last heartbeat", (), AgentListInput, AgentListOutput, "reader", "Every host with agent version, adapters ready or not and why, each app's MCP, open projects, pause, current job, last seen and observed (false after 90 s without a heartbeat). Reads only.", api_read, read_only=True),
-    Verb("agent", "usage", "Count the API verb calls per week", (), AgentUsageInput, AgentUsageOutput, "admin", "The owner only. Calls per week (its Monday), verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). Also a `t6 mcp` tool; the API refuses any caller without `admin`, the `mcp` service included unless it is granted `admin`.", api_read, read_only=True),
+    Verb("agent", "usage", "Count the API verb calls per week", (), AgentUsageInput, AgentUsageOutput, "agent_usage", "The owner (`admin`) or a service granted `agent_usage` (the fleet page). Calls per week (its Monday), verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). Also a `t6 mcp` tool; the API refuses any caller without `admin` or `agent_usage`, the `mcp` service included unless it is granted one of them.", api_read, read_only=True),
     Verb("machine", "list", "List the Machines and their fleet facts", (), MachineListInput, MachineListOutput, "reader", "Read the Bays rows as Machines.", api_read, read_only=True),
     Verb("machine", "sync", "Write fleet facts to the Machines' Bays rows", (), MachineSyncInput, MachineSyncOutput, "fleet", "Preview each Machine's row and old and new facts, then confirm. Never creates a row.", api_write),
     Verb("machine", "edit", "Edit other Bays properties on the Machines' rows", (), MachineEditInput, MachineEditOutput, "bays_edit", "Preview each Machine's row and old and new values for the editable properties, then confirm. Never creates a row; nothing is cleared.", api_write),

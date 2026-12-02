@@ -1,6 +1,6 @@
-"""Resolve timeline markers as a reader shows them: the read half of the Resolve worker's `resolve.markers` job (#751, spec #739).
+"""Resolve timeline markers as a reader shows them: the read of the T6 agent's `resolve.markers` job (#751, spec #739, #870).
 
-Pure values and the timecode rules; no Resolve and no database. The read never writes: the stamp marker stays the only
+Values, the timecode rules and `timeline_markers`, which turns one scripting timeline into those values; no database. The read never writes: the stamp marker stays the only
 thing T6 writes in Resolve (ADR 0002, rule 10), so nothing here adds, changes or deletes a marker.
 
 A timeline is found by its stamp (the `t6t_` custom data of the first-frame marker), never by name. `frame` is the marker's
@@ -13,15 +13,16 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any
 
 __all__ = [
-    "MarkerFailure",
-    "MarkerReader",
     "ResolveMarker",
     "TimelineMarkers",
     "frame_timecode",
+    "timeline_markers",
 ]
+
+FIRST_FRAME = 0  # marker frame ids count from the timeline's start
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -44,17 +45,6 @@ class TimelineMarkers:
     name: str
     stamp: str
     markers: tuple[ResolveMarker, ...]
-
-
-class MarkerReader(Protocol):
-    def markers(self, resolve_project: str, stamp: str) -> TimelineMarkers | MarkerFailure:
-        """The markers of the timeline carrying `stamp` in the Resolve project `<database>/<folder>/<project>`, or why not."""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class MarkerFailure:
-    reason: str
 
 
 _TIMECODE = re.compile(r"^(\d{1,2})[:;](\d{2})[:;](\d{2})[:;](\d{2})$")
@@ -84,3 +74,19 @@ def frame_timecode(start: str, frame: int, fps: float, drop_frame: bool = False)
     minutes_total, seconds = divmod(seconds_total, 60)
     hours, minutes = divmod(minutes_total, 60)
     return f"{hours % 24:02d}:{minutes:02d}:{seconds:02d}{';' if dropping else ':'}{frames:02d}"
+
+
+def timeline_markers(scripted: Any, stamp: str) -> TimelineMarkers:
+    """The markers of the scripting timeline `scripted`, which carries `stamp`, in frame order, without the stamp marker. Reads only."""
+    start = str(scripted.GetStartTimecode() or "")
+    try:
+        fps = float(scripted.GetSetting("timelineFrameRate") or 0)
+    except (TypeError, ValueError):
+        fps = 0.0
+    drop = str(scripted.GetSetting("timelineDropFrameTimecode") or "") == "1"
+    found = scripted.GetMarkers() or {}
+    return TimelineMarkers(uuid=scripted.GetUniqueId(), name=scripted.GetName(), stamp=stamp, markers=tuple(
+        ResolveMarker(frame=int(frame), color=str(data.get("color") or ""), name=str(data.get("name") or ""), note=str(data.get("note") or ""),
+                      duration=int(data.get("duration") or 1), timecode=frame_timecode(start, int(frame), fps, drop) or "")
+        for frame, data in sorted(found.items(), key=lambda item: int(item[0]))
+        if not (int(frame) == FIRST_FRAME and data.get("customData") == stamp)))  # the stamp marker is T6's, not a note of the editor

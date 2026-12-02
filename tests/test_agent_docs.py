@@ -72,14 +72,14 @@ class AgentGlossaryTests(unittest.TestCase):
         self.assertIsNotNone(entry)
         assert entry is not None
         self.assertIn('`/v1/agent/*`', entry.group(1))
-        self.assertIn('`/v1/resolve/agent/*`', entry.group(1))
+        self.assertIn('`/v1/resolve/agent/*` alias was removed', entry.group(1))
 
     def test_resolve_worker_retires(self) -> None:
         text = (ROOT / 'CONTEXT.md').read_text()
         entry = re.search(r'^- \*\*Resolve worker\*\*: (.+(?:\n  .+)*)', text, re.MULTILINE)
         self.assertIsNotNone(entry)
         assert entry is not None
-        self.assertIn('retires', entry.group(1))
+        self.assertIn('retired', entry.group(1))
         self.assertNotIn('amendment proposed', entry.group(1))
 
 

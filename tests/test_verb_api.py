@@ -548,6 +548,8 @@ class VerbAPITests(unittest.TestCase):
                          {'worker': frozenset({'operator'})})
         self.assertEqual(service_permissions_from_env({'T6_API_SERVICE_PERMISSIONS': '{"reports": ["unmasked"]}'}),
                          {'reports': frozenset({'unmasked'})})
+        self.assertEqual(service_permissions_from_env({'T6_API_SERVICE_PERMISSIONS': '{"reports": ["agent_usage"]}'}),
+                         {'reports': frozenset({'agent_usage'})})
         for value in ('{"unknown": ["operator"]}', '{"worker": ["bogus"]}', '{"worker": "operator"}'):
             with self.assertRaises(ValueError):
                 service_permissions_from_env({'T6_API_SERVICE_PERMISSIONS': value})

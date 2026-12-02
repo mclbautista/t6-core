@@ -232,7 +232,7 @@ Project that is not registered.
 
 - **Resolve agent API**: how fleet agents get work (#786, spec #856). The routes are
   `/v1/agent/*` (`claim`, `extend`, `check`, `report`, `fail`, `heartbeat`);
-  `/v1/resolve/agent/*` stays an alias until the legacy code is removed. An agent has an
+  the `/v1/resolve/agent/*` alias was removed with the legacy worker (#861). An agent has an
   identity `agent:<host>`, may call only these routes, and claims only its host's jobs of
   its **Ready kinds**. A **plan** job reports the
   Resolve state, and the plan keeps its **fingerprint**; an **apply** job carries that
@@ -241,15 +241,16 @@ Project that is not registered.
   A failure is final; a retry is a new job. Every report records host, Resolve version and
   restore point.
 - **Resolve worker**: the legacy Resolve process on one Mac with Resolve Studio that
-  claims `resolve.markers` jobs (the `/tl` read) through the t6 API and never opens the
-  t6 database. It retires (spec #856): the **Agent** replaces it. It no longer writes:
-  the stamp is the agent operation `timeline.stamp` (#863), which writes only the stamp
-  marker (add, or update on a re-stamp, read back) on the project open in Resolve and
-  never deletes a marker. Before writing it refuses a timeline that carries a different
-  stamp, a stamp already on another timeline of the project, a first-frame marker
-  without a stamp, and a read-only session. The worker closes each Resolve project it
-  loads (Resolve locks a loaded project until then) and makes the database that was
-  current before current again.
+  ran `resolve.stamp` and `resolve.markers` jobs through `/v1/resolve/*` as the `resolve`
+  identity. It is retired (#861, spec #856 D12): the **Agent** replaces it. The stamp is
+  the agent operation `timeline.stamp` (#863), which writes only the stamp marker (add,
+  or update on a re-stamp, read back) on the project open in Resolve and never deletes a
+  marker. Before writing it refuses a timeline that carries a different stamp, a stamp
+  already on another timeline of the project, a first-frame marker without a stamp, and a
+  read-only session. The `/tl` read is the agent's `resolve.markers` (#870). The routes, the `resolve` identity and the `resolve` queue are
+  gone; migration 83 dismissed the jobs left on that queue and failed each pending
+  Timeline that waited on them with "Resolve worker retired; link again once the agent
+  stamps".
 
 - A Timeline records its `t6t_` ID (the stamp), its Resolve project (the
   Project's active resolve-project Media location, on the project server) and
@@ -260,9 +261,9 @@ Project that is not registered.
   Resolve project (a duplicate keeps the same stamp). The fix is re-stamping
   by code: `timeline restamp` (previewed) gives the copy that is not the
   canonical Timeline a new `t6t_` ID, records it as a pending Timeline, and the
-  Resolve worker replaces the stamp on it. The canonical Timeline is refused by
+  agent replaces the stamp on it. The canonical Timeline is refused by
   its label or by the Resolve unique id its stamp was verified on, and the
-  worker refuses that id again at write time; the Timeline's Resolve project
+  agent refuses that id again at write time; the Timeline's Resolve project
   must still be active. A failed re-stamp linked again still replaces the
   duplicated stamp. Linking the same stamp again for the same Resolve project
   records nothing new, whatever the name now is (a failed one aside, above).

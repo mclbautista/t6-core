@@ -96,8 +96,14 @@ class Lists:
     def start_tl(self, *, actor: str, chat: int, topic: int | None, list_id: str, key: str, message: int | None = None) -> str | Refused:
         return self.timelines.start_tl(actor=actor, chat=chat, topic=topic, list_id=list_id, key=key, message=message)
 
-    def pick_timeline(self, read: str, option: int, actor: str) -> bool:
+    def pick_timeline(self, read: str, option: int, actor: str) -> bool | Refused:
         return self.timelines.pick_timeline(read, option, actor)
+
+    def pick_mac(self, read: str, option: int, actor: str) -> bool:
+        return self.timelines.pick_mac(read, option, actor)
+
+    def read_chat(self, read: str) -> tuple[int, int | None] | None:
+        return self.timelines.read_chat(read)
 
     def read_color(self, read: str, option: int, actor: str) -> tuple[str, str] | None:
         return self.timelines.read_color(read, option, actor)

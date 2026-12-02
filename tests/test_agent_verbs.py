@@ -48,8 +48,8 @@ class Harness:
             db.execute("INSERT INTO person_permissions VALUES (?, 'admin')", (OWNER,))
         directory = tempfile.TemporaryDirectory()
         test.addCleanup(directory.cleanup)
-        self.api = VerbAPI(People(self.registry, PreviewTokens('test'), {'munki': frozenset({'fleet'})}), None,
-                           {'staff': STAFF, 'owner': OWNER, 'munki': 'munki', 'gateway': 'gateway', 'mcp': 'mcp', 'agent-a': agent_identity('edit-a')},
+        self.api = VerbAPI(People(self.registry, PreviewTokens('test'), {'munki': frozenset({'fleet'}), 'reports': frozenset({'agent_usage'})}), None,
+                           {'staff': STAFF, 'owner': OWNER, 'munki': 'munki', 'gateway': 'gateway', 'mcp': 'mcp', 'reports': 'reports', 'agent-a': agent_identity('edit-a')},
                            lambda *args: None, request_log=request_log, privacy_registry=Registry(people=[]))
 
     def call(self, path: str, body: Any = None, secret: str = 'staff', **headers: str) -> Any:
@@ -182,11 +182,40 @@ class AgentUsageTests(unittest.TestCase):
             {'week': '2026-09-14', 'verb': 'agent.list', 'identity': STAFF, 'count': 1},
         ]})
 
+    def test_a_service_granted_only_agent_usage_reads_the_weekly_counts(self) -> None:
+        """#872: the fleet page's service holds `agent_usage`, not `admin`."""
+        VerbCalls(self.h.registry).record('agent.list', 'done', identity=STAFF)
+        body = self.h.call('/v1/agent/usage', secret='reports').body
+        self.assertEqual(body['outcome'], 'done')
+        self.assertEqual(body['result'], {'weeks': 12, 'usage': [{'week': '2026-11-30', 'verb': 'agent.list', 'identity': STAFF, 'count': 1}]})
+
+    def test_agent_usage_allows_nothing_else(self) -> None:
+        """#872: a service with only `agent_usage` is refused on every write verb and on every `admin` verb but `agent usage`."""
+        from t6.verbs import VERBS
+        checked = 0
+        for entry in VERBS:
+            if (entry.noun, entry.verb) == ('agent', 'usage') or (entry.read_only and entry.role != 'admin'):
+                continue
+            with self.subTest(verb=f'{entry.noun} {entry.verb}'):
+                if entry.role == 'reader':
+                    # A write any reader may call (`crm snooze`) still needs a staff Person, so the service gets no further.
+                    self.assertNotEqual(self.h.call(f'/v1/{entry.noun}/{entry.verb}', secret='reports').body.get('outcome'), 'done')
+                else:
+                    self.assertIsNotNone(self.h.api.people.authorize('reports', entry.role))
+                checked += 1
+        self.assertGreater(checked, 50)
+        body = self.h.call('/v1/person/grant', {'person_id': STAFF, 'permission': 'admin'}, secret='reports').body
+        self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))
+
+    def test_a_fleet_only_service_is_still_refused(self) -> None:
+        body = self.h.call('/v1/agent/usage', secret='munki').body
+        self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))
+
     def test_agent_usage_is_a_read(self) -> None:
         self.assertNotIn('idempotency_key', MCPServer(None).entries['agent__usage'].input_model.model_fields)
 
-    def test_agent_usage_is_an_mcp_tool_that_only_admin_can_call(self) -> None:
-        """Owner decision 2026-12-03 (#856): `t6 mcp` lists `agent usage`; the API still refuses every caller without `admin`."""
+    def test_agent_usage_is_an_mcp_tool_that_only_its_permission_can_call(self) -> None:
+        """Owner decision 2026-12-03 (#856): `t6 mcp` lists `agent usage`; the API still refuses every caller without `agent_usage` (which `admin` includes, #872)."""
         self.assertIn('agent__usage', {tool['name'] for tool in MCPServer(None).tools()})
         body = self.h.call('/v1/agent/usage', secret='mcp', **{'X-T6-MCP': '1'}).body
         self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))
@@ -201,8 +230,8 @@ class RoleToVerbTableTests(unittest.TestCase):
     def table(self) -> dict[str, str]:
         text = (ROOT / 'docs' / 'adr' / '0005-studio-verbs.md').read_text()
         section = text[text.index('## Role-to-verb table'):]
-        rows = re.findall(r'^\| `([^`]+)` \| `([^`]+)` \|', section, re.MULTILINE)
-        return dict(rows)
+        rows = re.findall(r'^\| `([^`]+)` \| ([^|]+) \|', section, re.MULTILINE)
+        return {verb: role.strip() for verb, role in rows}
 
     def test_both_agent_verbs_are_listed_with_the_role_they_are_declared_with(self) -> None:
         from t6.verbs import VERBS
@@ -210,9 +239,16 @@ class RoleToVerbTableTests(unittest.TestCase):
         for name in ('agent list', 'agent usage'):
             with self.subTest(verb=name):
                 entry = next(v for v in VERBS if f'{v.noun} {v.verb}' == name)
-                self.assertEqual(table[name], entry.role)
-        self.assertEqual(table['agent usage'], 'admin')
-        self.assertEqual(table['agent list'], 'reader')
+                self.assertIn(f'`{entry.role}`', table[name])
+        self.assertEqual(table['agent list'], '`reader`')
+
+    def test_agent_usage_row_is_admin_or_agent_usage_and_names_the_fleet_page(self) -> None:
+        """#872: the row changes from `admin` to `admin` or `agent_usage`; a line names the fleet page's service as its holder."""
+        text = (ROOT / 'docs' / 'adr' / '0005-studio-verbs.md').read_text()
+        section = text[text.index('## Role-to-verb table'):]
+        row = next(line for line in section.splitlines() if line.startswith('| `agent usage` |'))
+        self.assertEqual(row.split('|')[2].strip(), '`admin` or `agent_usage`')
+        self.assertRegex(re.sub(r'\s+', ' ', section), r'`agent_usage`[^.]*fleet page')
 
     def test_the_d14_staff_roles_have_rows(self) -> None:
         text = (ROOT / 'docs' / 'adr' / '0005-studio-verbs.md').read_text()

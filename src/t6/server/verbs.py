@@ -260,14 +260,12 @@ class VerbAPI:
         if actor is None:
             return Response(401, {'error': 'unauthorized'})
         seen['identity'] = actor
-        if agent_host(actor) is not None and not path.startswith(('/v1/agent/', '/v1/resolve/agent/')):
+        if agent_host(actor) is not None and not path.startswith('/v1/agent/'):
             return Response(403)  # an agent identity opens its own routes and nothing else (spec #856 D17)
         if path.startswith('/v1/agent/') and (agent_host(actor) is not None or path.removeprefix('/v1/agent/') in AGENT_ACTIONS):
             return Response(405) if request.method != 'POST' else self._agent_route(path.removeprefix('/v1/agent/'), request, actor)
         if path.startswith('/v1/transcribe/'):
             return self._transcribe_route(path, request, actor)
-        if path.startswith('/v1/resolve/'):
-            return self._resolve_route(path, request, actor)
         if path == '/tap':
             return self._tap(request, actor)
         behalf = request.header('x-telegram-user-id')
@@ -718,48 +716,9 @@ class VerbAPI:
         except (ValueError, KeyError, TypeError):
             return Response(400, {'error': 'invalid request'})
 
-    def _resolve_route(self, path: str, request: Request, actor: str) -> Response:
-        """The legacy Resolve worker's `resolve.markers` jobs: claim, extend, report, fail. Only the `resolve` identity is let in. The stamp
-        is the agent's `timeline.stamp` now (#863)."""
-        from t6.resolve.marker_jobs import ClaimLost, Forbidden, Invalid, NotFound, ResolveMarkerJobs
-        if request.method != 'POST':
-            return Response(405)
-        if path.startswith('/v1/resolve/agent/'):
-            return self._agent_route(path.removeprefix('/v1/resolve/agent/'), request, actor)
-        jobs = ResolveMarkerJobs(self.people.registry)
-        try:
-            body = json.loads(request.body)
-            if not isinstance(body, dict):
-                raise ValueError('Expected an object')
-            action = path.removeprefix('/v1/resolve/')
-            if action == 'claim':
-                claim = jobs.claim(actor)
-                job = None if claim is None else {'job_id': claim.job_id, 'kind': claim.kind, 'payload': dict(claim.payload), 'dedupe_key': claim.dedupe_key, 'token': claim.token, 'attempt': claim.attempt}
-                return Response(200, {'job': cast(JsonValue, job)})
-            if action not in ('extend', 'report', 'fail'):
-                return Response(404)
-            job_id = body.get('job_id')
-            if not isinstance(job_id, int):
-                return Response(400, {'error': 'job_id required'})
-            if action == 'extend':
-                jobs.extend(job_id, body.get('token'), actor)
-            elif action == 'report':
-                jobs.report(job_id, body.get('token'), body.get('data'), actor)
-            else:
-                jobs.fail(job_id, body.get('token'), body.get('reason'), actor)
-            return Response(200, {'accepted': True})
-        except Forbidden:
-            return Response(403)
-        except NotFound:
-            return Response(404)
-        except ClaimLost:
-            return Response(409, {'error': 'claim lost'})
-        except (Invalid, ValueError, KeyError, TypeError):
-            return Response(400, {'error': 'invalid request'})
-
     def _agent_route(self, action: str, request: Request, actor: str) -> Response:
-        """The fleet agents' routes (#786, #858): claim (by ready kinds), extend, check, report, fail, heartbeat, at `/v1/agent/*` and
-        the alias `/v1/resolve/agent/*`. Only an `agent:<host>` identity is let in, and it sees its own host's jobs only."""
+        """The fleet agents' routes (#786, #858): claim (by ready kinds), extend, check, report, fail, heartbeat, at `/v1/agent/*`.
+        Only an `agent:<host>` identity is let in, and it sees its own host's jobs only."""
         from t6.resolve import agent_jobs as agent
         from t6.resolve.agent_heartbeats import AgentHeartbeats
         if agent.agent_host(actor) is None:
@@ -2097,7 +2056,7 @@ class VerbAPI:
             return self._dispatch(self.routes['/v1/drive/approve'], drive_values, keeper[0])
         if self.tap_app is None:
             return Response(503, {'error': 'tap service not configured'})
-        from t6.server.list_commands import COLOR_PREFIX, DESTINATION_PREFIX, LIST_COMMANDS, MENU_PREFIX, TIMELINE_PREFIX, handle_command, handle_destination_tap, handle_menu_tap, handle_timeline_tap
+        from t6.server.list_commands import COLOR_PREFIX, DESTINATION_PREFIX, HOST_PREFIX, LIST_COMMANDS, MENU_PREFIX, TIMELINE_PREFIX, handle_command, handle_destination_tap, handle_menu_tap, handle_timeline_tap
         if body.get('kind') == 'command' and body.get('command') in LIST_COMMANDS:
             # Anyone in a linked chat may type a list command; the Person is found and refused there, with one line.
             return handle_command(self, body, request.header('idempotency-key') or body.get('idempotency_key'))
@@ -2149,7 +2108,7 @@ class VerbAPI:
             return handle_destination_tap(self, data, person[0], request.header('idempotency-key') or body.get('idempotency_key'))
         if isinstance(data, str) and data.startswith(MENU_PREFIX):
             return handle_menu_tap(self, data, person[0])
-        if isinstance(data, str) and data.startswith((TIMELINE_PREFIX, COLOR_PREFIX)):
+        if isinstance(data, str) and data.startswith((TIMELINE_PREFIX, HOST_PREFIX, COLOR_PREFIX)):
             return handle_timeline_tap(self, data, person[0], request.header('idempotency-key') or body.get('idempotency_key'))
         if isinstance(data, str) and data.startswith('abang-dest:'):
             parts = data.split(':')
@@ -2263,7 +2222,7 @@ def request_outcome(path: str, response: Response, routes: Mapping[str, Any], *,
     """The `verb` and `outcome` of the request line, also the verb-call row's (#859)."""
     entry = routes.get(path)
     verb = '.'.join(part for part in (entry.noun, entry.verb.replace(' ', '.')) if part) if entry else \
-        'transcribe' if path.startswith('/v1/transcribe/') else 'agent' if path.startswith('/v1/agent/') else 'resolve' if path.startswith('/v1/resolve/') else _FIXED_PATHS.get(path, 'unknown')
+        'transcribe' if path.startswith('/v1/transcribe/') else 'agent' if path.startswith('/v1/agent/') else _FIXED_PATHS.get(path, 'unknown')
     body = response.body if isinstance(response.body, Mapping) else {}
     kind = body.get('outcome')
     if response.status == 401:
