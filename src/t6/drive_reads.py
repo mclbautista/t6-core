@@ -223,5 +223,6 @@ def reload_report(store: DriveStore, stored: tuple[float, dict[str, Any]] | None
 
 
 def overdue(store: DriveStore, today: date) -> DriveOverdueOutput:
-    from t6.drives.overdue import overdue_drives
-    return DriveOverdueOutput(overdue=overdue_drives(store, (d for d in store.list_drives() if d.ownership is Ownership.T6), today))
+    from t6.drives.overdue import OVERDUE_DAYS, overdue_drives
+    return DriveOverdueOutput(overdue=overdue_drives(store, (d for d in store.list_drives() if d.ownership is Ownership.T6), today),
+                              threshold_days=OVERDUE_DAYS)

@@ -3538,6 +3538,7 @@ class DriveOverdueItem(BaseModel):
 
 class DriveOverdueOutput(DrivePracticeOutput):
     overdue: list[DriveOverdueItem]
+    threshold_days: int
 
 
 def drive_read(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
@@ -3787,7 +3788,7 @@ VERBS: tuple[Verb, ...] = (
     Verb('drive', 'mapping apply', 'Store a checked sheet Project mapping file', (), DriveMappingApplyInput, DriveMappingOutput, 'drives', 'Preview and confirm mappings to registered T6 Project IDs. Null removes a mapping.', drive_mapping_apply),
     Verb('drive', 'projects', 'Project Drive counts', (), DriveProjectsInput, DriveProjectsOutput, 'reader', 'Distinct Drives per Project with an open Assignment, grouped by derived custody status.', drive_projects, read_only=True),
     Verb('drive', 'project-movements', 'Read a Project\'s Drive Movements', (), DriveProjectMovementsInput, MovementListOutput, 'reader', 'Effective Movements, newest first, with the coordinator IDs stored at the move; dates are Manila days.', drive_project_movements, read_only=True),
-    Verb('drive', 'project-weekly', 'Read weekly Project Drive traffic', (), DriveProjectWeeklyInput, DriveProjectWeeklyOutput, 'reader', 'IN and OUT counts for a Monday–Sunday Manila week, per Project, with its open-use Drives currently OUT more than 14 Manila days. Omit project for all Projects with Drive uses or Movements.', drive_project_weekly, read_only=True),
+    Verb('drive', 'project-weekly', 'Read weekly Project Drive traffic', (), DriveProjectWeeklyInput, DriveProjectWeeklyOutput, 'reader', 'IN and OUT counts for a Monday–Sunday Manila week, per Project, with its open-use Drives currently OUT more than 30 Manila days. Omit project for all Projects with Drive uses or Movements.', drive_project_weekly, read_only=True),
     Verb('drive', 'capture', 'Store a recording-channel post', (), DriveCaptureInput, DriveCaptureOutput, 'gateway', 'Gateway only; stores first and queues resolution.', drive_capture),
     Verb('drive', 'capture undo', 'Undo a capture', (), DriveCaptureReadInput, DriveCaptureOutput, 'gateway', 'Gateway only; appends reversing entries once.', drive_capture_undo),
     Verb('drive', 'capture list', 'List captures by state', (), DriveCaptureListInput, DriveCaptureListOutput, 'drives', 'Newest first; default state exception. Each has its text, sender and photo size and type; an ignored capture has no text and no photo. Drive callers only.', drive_capture_list, read_only=True),
@@ -3826,7 +3827,7 @@ VERBS: tuple[Verb, ...] = (
     Verb('drive', 'shipment', 'Show one Drive shipment', (), DriveShipmentInput, DriveShipmentOutput, 'reader', 'The Drives of the shipment with their release events and the recipient. Facts are as they were at release; facts_at_release is false for an earlier shipment, which shows current facts.', drive_read, read_only=True),
     Verb('drive', 'exceptions', 'List the Drive import exceptions', (), DriveExceptionsInput, DriveExceptionsOutput, 'reader', 'Rows the Drive import could not read, kept for review.', drive_read, read_only=True),
     Verb('drive', 'reload report', 'Read the last Drive reload report', (), DriveReloadReportInput, DriveReloadReportOutput, 'reader', 'The last stored report: counts, unmapped Projects, the rows that could not load, and the time of the reload. Report is none before any reload.', drive_read, read_only=True),
-    Verb('drive', 'overdue', 'List T6 Drives OUT for more than 14 days', (), DriveOverdueInput, DriveOverdueOutput, 'reader', 'Last custody event must be a dated release more than 14 Manila days ago; oldest first.', drive_read, read_only=True),
+    Verb('drive', 'overdue', 'List T6 Drives OUT for more than 30 days', (), DriveOverdueInput, DriveOverdueOutput, 'reader', 'Last custody event must be a dated release more than 30 Manila days ago; oldest first. threshold_days gives the active threshold.', drive_read, read_only=True),
     Verb('swing', 'assign', 'Assign a swing Drive to a Person or Project', (), SwingAssignInput, SwingWriteOutput, 'drives', 'Preview and confirm; adds a swing Assignment, with an optional return date. A Person target needs no Project; --project may be added.', swing_write),
     Verb('swing', 'unassign', 'End a swing Assignment', (), SwingUnassignInput, SwingWriteOutput, 'drives', 'Ends the open swing Assignment and keeps it, with its return date, in history. When several are open, pick by --project, --person or --assignment.', swing_write),
     Verb('swing', 'return', 'Return a swing Drive', (), SwingReturnInput, SwingWriteOutput, 'drives', 'Ends the open swing Assignment and clears its return date.', swing_write),

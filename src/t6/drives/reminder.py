@@ -48,7 +48,7 @@ class MorningReminder:
         items = unfinished.result['items']
         target = dm_target(self.people.registry, {**self.environ, 'T6_DRIVE_CUSTODIAN_PERSON_ID': self.custodian})
         if target and (result.overdue or items):
-            lines = ['T6 Drives OUT for more than 14 days'] if result.overdue else []
+            lines = [f'T6 Drives OUT for more than {result.threshold_days} days'] if result.overdue else []
             lines.extend(f'{row.label or row.serial or row.drive_id} — {row.person or "Unknown person"} — {row.released_on}'
                          for row in result.overdue)
             if items:

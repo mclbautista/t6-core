@@ -110,8 +110,8 @@ class DriveProjectReadTests(DriveReloadFixture):
         quiet, _ = self.project('Synthetic Quiet')
         self.workbook({
             'NEBULA': [HEADER,
-                ['SYN Old', 'SAMPLE-OLD', None, None, None, date(2026, 10, 1), date(2026, 11, 8), 'Synthetic holder'],
-                ['SYN Fourteen', 'SAMPLE-14', None, None, None, date(2026, 10, 1), date(2026, 11, 9)],
+                ['SYN Old', 'SAMPLE-OLD', None, None, None, date(2026, 10, 1), date(2026, 10, 23), 'Synthetic holder'],
+                ['SYN Thirty', 'SAMPLE-30', None, None, None, date(2026, 10, 1), date(2026, 10, 24)],
                 ['SYN Returned', 'SAMPLE-RETURN', None, None, None, date(2026, 10, 1), date(2026, 11, 1)],
                 ['SYN Retired', 'SAMPLE-RETIRED', None, None, None, date(2026, 10, 1), date(2026, 11, 1)],
                 ['SYN Undated', 'SAMPLE-UNDATED'], ['SYN Boundary', 'SAMPLE-BOUNDARY']],
@@ -133,7 +133,7 @@ class DriveProjectReadTests(DriveReloadFixture):
                          {project: (1, 0), other: (0, 1), quiet: (0, 0)})
         old = next(d for d in self.http('drive/list')['drives'] if d['serial'] == 'SAMPLE-OLD')
         self.assertEqual(rows[project]['overdue'], [dict(drive_id=old['id'], label='SYN Old', serial='SAMPLE-OLD',
-                         person='Synthetic holder', released_on='2026-11-08', days_out=15)])
+                         person='Synthetic holder', released_on='2026-10-23', days_out=31)])
         self.assertEqual(rows[other]['overdue'], [])
         self.assertEqual(rows[quiet]['overdue'], [])
         previous = self.http('drive/project-weekly', project=project, week='2026-11-22')
@@ -144,19 +144,19 @@ class DriveProjectReadTests(DriveReloadFixture):
         self.now[0] = datetime.fromisoformat('2026-11-23T16:00:00Z').timestamp()
         today = self.http('drive/project-weekly', project=project)
         self.assertEqual((today['week_start'], today['as_of']), ('2026-11-23', '2026-11-24'))
-        self.assertEqual([(d['label'], d['days_out']) for d in today['projects'][0]['overdue']], [('SYN Old', 16), ('SYN Fourteen', 15)])
+        self.assertEqual([(d['label'], d['days_out']) for d in today['projects'][0]['overdue']], [('SYN Old', 32), ('SYN Thirty', 31)])
 
-    def test_release_timestamp_uses_manila_date_for_fourteen_day_threshold(self) -> None:
+    def test_release_timestamp_uses_manila_date_for_thirty_day_threshold(self) -> None:
         project, _ = self.project('Synthetic Nebula')
         self.workbook({'NEBULA': [HEADER, ['SYN D01', 'SAMPLE-01']]})
         self.mapped({'NEBULA': project})
-        self.capture('OUT SYN D01\nR: Synthetic recipient', '2026-11-08T16:00:00Z')  # November 9 in Manila.
-        self.now[0] = datetime.fromisoformat('2026-11-22T16:00:00Z').timestamp()
-        result = self.http('drive/project-weekly', project=project)
-        self.assertEqual(result['projects'][0]['overdue'], [])  # Exactly fourteen Manila days.
+        self.capture('OUT SYN D01\nR: Synthetic recipient', '2026-10-24T16:00:00Z')  # October 25 in Manila.
         self.now[0] = datetime.fromisoformat('2026-11-23T16:00:00Z').timestamp()
+        result = self.http('drive/project-weekly', project=project)
+        self.assertEqual(result['projects'][0]['overdue'], [])  # Exactly thirty Manila days.
+        self.now[0] = datetime.fromisoformat('2026-11-24T16:00:00Z').timestamp()
         row = self.http('drive/project-weekly', project=project)['projects'][0]['overdue'][0]
-        self.assertEqual((row['released_on'], row['days_out']), ('2026-11-09', 15))
+        self.assertEqual((row['released_on'], row['days_out']), ('2026-10-25', 31))
 
     def test_project_reads_apply_repicks_and_leave_out_cleared_skipped_and_undone_guesses(self) -> None:
         project, _ = self.project('Synthetic Nebula')

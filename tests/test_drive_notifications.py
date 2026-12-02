@@ -227,7 +227,7 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
         from t6.worker.gateway import GatewayClient
         from t6.worker.internal_queue import InternalJobQueue
         self.workbook({'SYNTHETIC SHOW': [HEADER, ['T6 Synthetic overdue', 'SAMPLE-OLD', None, None, None,
-                        date(2026, 10, 1), date(2026, 11, 1), 'Synthetic holder']]})
+                        date(2026, 9, 1), date(2026, 10, 1), 'Synthetic holder']]})
         self.reload()
         waiting = self.capture('OUT Synthetic <waiting>\nR: Synthetic recipient', photo='')
         self.http('drive/approve', capture=waiting['capture'], item=0, choice='none')
@@ -249,6 +249,7 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
         path, message = self.gateway.calls[0]
         self.assertEqual((path, message['to'], message['topic']), ('/notify', -900002, 42))
         self.assertIn('T6 Synthetic overdue', message['text'])
+        self.assertIn('T6 Drives OUT for more than 30 days', message['text'])
         self.assertIn('Unfinished Items', message['text'])
         self.assertIn('Synthetic &lt;waiting&gt;', message['text'])
         self.assertNotIn('Synthetic settled', message['text'])
