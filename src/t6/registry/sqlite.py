@@ -566,6 +566,8 @@ _MIGRATIONS = (
         id TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES packages(id), actor TEXT NOT NULL, chat_id INTEGER, topic_id INTEGER,
         state TEXT NOT NULL, jobs TEXT NOT NULL, labels TEXT NOT NULL, summary TEXT, notify_ref INTEGER
     )"""),
+    # Agent heartbeats (#858, spec #856 D19): the latest report per host, `last_seen` from the server clock; no history.
+    (81, False, """CREATE TABLE agent_heartbeats (host TEXT PRIMARY KEY, last_seen REAL NOT NULL, report TEXT NOT NULL)"""),
 )
 
 
