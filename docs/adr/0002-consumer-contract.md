@@ -1,7 +1,7 @@
 # 2. The consumer contract: every app uses t6-core
 
 Date: 2026-11-13. Status: accepted; amended 2026-11-14, 2026-11-16 and 2026-11-22. Source: specs #115, #178 and #577.
-Amendment of rule 10 (many agents, hand writes through Resolve's MCP; #777, #857, spec #856): drafted 2026-12-03; the owner accepts it in a comment on #857, and this line then takes that date.
+Amendment of rule 10 (many agents, hand writes through Resolve's MCP; #777, #857, spec #856): accepted 2026-12-03 by the owner in a comment on #857.
 
 ## Context
 
