@@ -61,7 +61,7 @@ MANUAL_STEPS = (
     ('nas folders', 'NAS folders', 'Create the NAS folders by hand: no worker has NAS write yet.'),
     ('resolve project', 'Resolve project', 'Create the Resolve project by hand, then link it with `media link`.'),
     ('resolve timelines', 'Resolve timelines',
-     'Create the Resolve timelines by hand, then link each with `timeline link`: the Resolve worker writes its stamp.'),
+     'Create the Resolve timelines by hand, then link each with `timeline link`: the T6 agent writes its stamp.'),
 )
 # User-supplied `media` may not name these: the Frame.io Media locations come from the Frame.io step only.
 FRAMEIO_KINDS = ('frameio-project', 'frameio-folder')
