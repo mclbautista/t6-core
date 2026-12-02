@@ -1,8 +1,8 @@
 """Jobs for the fleet Resolve agents: the server's side of the agent protocol (ADR 0002 rule 10, amendment; spec #771, #786).
 
 Each fleet Mac with Resolve Studio runs an agent with its own service identity `agent:<host>` (secret in `T6_API_SECRETS`).
-The agent never opens the database: it claims its own host's jobs through `/v1/resolve/agent/*` (`claim`, `extend`, `check`,
-`report`, `fail`), which call this module. Nothing here writes Resolve; the agent does, behind a person's confirm.
+The agent never opens the database: it claims its own host's jobs through `/v1/agent/*` (`claim`, `extend`, `check`,
+`report`, `fail`; `/v1/resolve/agent/*` is an alias until #861), which call this module. A claim carries the agent's ready kinds (spec #856 D5). Nothing here writes Resolve; the agent does, behind a person's confirm.
 
 A verb (a later ticket) queues three kinds of job with the `enqueue_*` methods inside its own transaction:
 
@@ -177,10 +177,12 @@ class ResolveAgentJobs:
             raise Forbidden(actor)
         return host
 
-    def claim(self, actor: str) -> Claim | None:
-        """The oldest job queued for the caller's host, or None. An apply job whose project another host now holds is refused for good."""
+    def claim(self, actor: str, kinds: object = None) -> Claim | None:
+        """The oldest job queued for the caller's host of one of `kinds` (its ready kinds; None asks for every kind), or None. An unknown
+        kind is `Invalid`. An apply job whose project another host now holds is refused for good."""
         host = self._host(actor)
-        claim = self.queue.claim(queue_of(host), LEASE_SECONDS, KINDS)
+        wanted = KINDS if kinds is None else _kinds(kinds)
+        claim = self.queue.claim(queue_of(host), LEASE_SECONDS, wanted)
         with self.registry._transaction() as db:
             self.queue.bury(queue_of(host), db=db)
             if claim is not None and claim.kind == APPLY:
@@ -274,6 +276,15 @@ class ResolveAgentJobs:
 
     def _refuse(self, db: sqlite3.Connection, job: JobRecord, rule: str, reason: str) -> None:
         self.queue.finish(job.job_id, {'outcome': 'refused', 'rule': rule, 'reason': reason, 'host': str(job.payload['host'])}, state='dead', db=db)
+
+
+def _kinds(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(kind, str) for kind in value):
+        raise Invalid('kinds is a list of job kinds')
+    unknown = sorted(set(value) - set(KINDS))
+    if unknown:
+        raise Invalid('unknown kinds: ' + ', '.join(unknown))
+    return tuple(kind for kind in KINDS if kind in value)
 
 
 def _done(job: JobRecord | None) -> dict[str, Any] | None:

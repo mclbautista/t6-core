@@ -34,6 +34,8 @@ from t6.registry.sqlite import _audit
 from t6.verbs import VERBS, Done, Preview, Refused, catalogue, invoke
 from t6.vocabulary import PERSON_KINDS
 
+AGENT_ACTIONS = ('claim', 'extend', 'check', 'report', 'fail', 'heartbeat')  # `/v1/agent/<action>`, for `agent:<host>` identities only (#858)
+
 
 class VerbAPI:
     def __init__(self, people: People, queue: Any, secrets: Mapping[str, str],
@@ -215,8 +217,10 @@ class VerbAPI:
         if actor is None:
             return Response(401, {'error': 'unauthorized'})
         seen['identity'] = actor
-        if agent_host(actor) is not None and not path.startswith('/v1/resolve/agent/'):
-            return Response(403)  # a Resolve agent identity opens its own routes and nothing else
+        if agent_host(actor) is not None and not path.startswith(('/v1/agent/', '/v1/resolve/agent/')):
+            return Response(403)  # an agent identity opens its own routes and nothing else (spec #856 D17)
+        if path.startswith('/v1/agent/') and (agent_host(actor) is not None or path.removeprefix('/v1/agent/') in AGENT_ACTIONS):
+            return Response(405) if request.method != 'POST' else self._agent_route(path.removeprefix('/v1/agent/'), request, actor)
         if path.startswith('/v1/transcribe/'):
             return self._transcribe_route(path, request, actor)
         if path.startswith('/v1/resolve/'):
@@ -700,9 +704,10 @@ class VerbAPI:
             return Response(400, {'error': 'invalid request'})
 
     def _agent_route(self, action: str, request: Request, actor: str) -> Response:
-        """The fleet Resolve agents' jobs (#786): claim, extend, check, report, fail. Only an `agent:<host>` identity is let in, and it
-        sees its own host's jobs only."""
+        """The fleet agents' routes (#786, #858): claim (by ready kinds), extend, check, report, fail, heartbeat, at `/v1/agent/*` and
+        the alias `/v1/resolve/agent/*`. Only an `agent:<host>` identity is let in, and it sees its own host's jobs only."""
         from t6.resolve import agent_jobs as agent
+        from t6.resolve.agent_heartbeats import AgentHeartbeats
         if agent.agent_host(actor) is None:
             return Response(403)
         jobs = agent.ResolveAgentJobs(self.people.registry)
@@ -710,11 +715,14 @@ class VerbAPI:
             body = json.loads(request.body)
             if not isinstance(body, dict):
                 raise ValueError('Expected an object')
+            if action == 'heartbeat':
+                AgentHeartbeats(self.people.registry).record(actor, body)
+                return Response(200, {'accepted': True})
             if action == 'claim':
-                claim = jobs.claim(actor)
+                claim = jobs.claim(actor, body.get('kinds'))
                 job = None if claim is None else {'job_id': claim.job_id, 'kind': claim.kind, 'payload': dict(claim.payload), 'dedupe_key': claim.dedupe_key, 'token': claim.token, 'attempt': claim.attempt}
                 return Response(200, {'job': cast(JsonValue, job)})
-            if action not in ('extend', 'check', 'report', 'fail'):
+            if action not in AGENT_ACTIONS:
                 return Response(404)
             job_id = body.get('job_id')
             if not isinstance(job_id, int):
@@ -2184,7 +2192,7 @@ def request_line(path: str, identity: str | None, response: Response, seconds: f
     """
     entry = routes.get(path)
     verb = '.'.join(part for part in (entry.noun, entry.verb.replace(' ', '.')) if part) if entry else \
-        'transcribe' if path.startswith('/v1/transcribe/') else 'resolve' if path.startswith('/v1/resolve/') else _FIXED_PATHS.get(path, 'unknown')
+        'transcribe' if path.startswith('/v1/transcribe/') else 'agent' if path.startswith('/v1/agent/') else 'resolve' if path.startswith('/v1/resolve/') else _FIXED_PATHS.get(path, 'unknown')
     body = response.body if isinstance(response.body, Mapping) else {}
     kind = body.get('outcome')
     if response.status == 401:

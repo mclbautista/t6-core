@@ -1909,12 +1909,19 @@ server (PostgreSQL 13.4, server app 20) on 2026-11-16.
 
 The agent protocol of spec #771 (#786). Each fleet Mac with Resolve Studio (and an assistant editor's Premiere Mac) has its own
 service identity `agent:<host>` (host: lower-case letters, digits, hyphens) and its own secret, mapped in `T6_API_SECRETS`, for example
-`{"<secret>": "agent:edit-a"}`. An agent identity reaches `POST /v1/resolve/agent/{claim,extend,check,report,fail}` and nothing else
-(403 anywhere else); the `resolve` identity and every other identity get 403 there. The typed client has `agent_claim`, `agent_extend`,
-`agent_check`, `agent_report` and `agent_fail`. Reaching the routes over the LAN (port 8081) is t6-netops#192.
+`{"<secret>": "agent:edit-a"}`. An agent identity reaches `POST /v1/agent/{claim,extend,check,report,fail,heartbeat}` and nothing else
+(403 anywhere else); the `resolve` identity and every other identity get 403 there. `/v1/resolve/agent/*` answers the same as an alias until
+the legacy Resolve worker is removed (#861). The typed client has `agent_claim`, `agent_extend`, `agent_check`, `agent_report`, `agent_fail`
+and `agent_heartbeat`. Reaching the routes over the LAN (port 8081) is t6-netops#192.
 
-- **Claim for host.** `claim` returns the oldest job queued for the caller's host (queue `agent-<host>`), or `null`. Kinds: `resolve.plan`,
-  `resolve.apply`, `premiere.probe`. A claim lasts 300 s; `extend` renews it.
+- **Claim for host, by ready kinds.** `claim` takes `kinds`, the agent's ready kinds, and returns the oldest job of one of those kinds queued
+  for the caller's host (queue `agent-<host>`), or `null`; a job of another kind stays queued. Kinds: `resolve.plan`, `resolve.apply`,
+  `premiere.probe`; an unknown kind is refused (400), `[]` claims nothing, and no `kinds` asks for every kind. A claim lasts 300 s; `extend`
+  renews it.
+- **Heartbeat.** Every 30 s the agent sends `heartbeat`: `{agent_version, adapters: [{name, kinds, ready, reason, app_version, mcp_up}],
+  projects: {resolve: [...], premiere: [...]}, pause: {who, when} | null, current_job: <job id> | null}`. It replaces the host's row in
+  `agent_heartbeats` (no history), with `last_seen` from the server clock. `t6.resolve.agent_heartbeats.AgentHeartbeats.latest()` reads every
+  host; a host with no heartbeat for 90 s reads as unobserved (`observed: false`).
 - **Plan and apply.** A plan job's report is `{resolve_version, state}`; the API keeps the state and its `fingerprint` (SHA-256 of the
   canonical JSON). Verbs queue an apply job from a finished plan with `ResolveAgentJobs.enqueue_apply(db, host, resolve_project, plan_job,
   fingerprint, operations, turnover, key)`, refused when `fingerprint` is not the plan's. Before it writes, the agent re-reads Resolve and
