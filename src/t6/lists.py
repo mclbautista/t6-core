@@ -118,11 +118,8 @@ class Lists:
         if isinstance(found, Refused):
             return found
         list_id, chat, topic = values['list_id'], values['chat'], values['topic']
-        linked = db.execute(
-            "SELECT 1 FROM chat_links k JOIN deliverables d ON d.project_id = k.project_id WHERE d.id = ? AND k.state = 'active' AND k.chat_id = ? AND (k.topic_id IS NULL OR k.topic_id = ?)",
-            (found[0], chat, topic)).fetchone()
-        if linked is None:
-            return Refused(rule='chat', reason="This chat isn't linked to the list's Project")
+        if (refused := self._unlinked(db, found[0], chat, topic)) is not None:
+            return refused
         old = [row[0] for row in db.execute("SELECT id FROM list_copies WHERE list_id = ? AND chat_id = ? AND topic_id IS ? AND state = 'live' ORDER BY id", (list_id, chat, topic))]
         new = int(db.execute('INSERT INTO list_copies (list_id, chat_id, topic_id) VALUES (?, ?, ?)', (list_id, chat, topic)).lastrowid)
         for copy in old:
@@ -132,6 +129,14 @@ class Lists:
         history(db, list_id, 'up', actor, now)
         ack(db, key, values)
         return {'list_id': list_id, 'revision': revision(db, list_id), 'changed': [], 'deliverable_id': found[0], 'copy_id': new, 'moved': old}
+
+    @staticmethod
+    def _unlinked(db: Any, deliverable: str, chat: object, topic: object) -> Refused | None:
+        """The refusal when `chat` (and `topic`) has no active link to the Deliverable's Project, so a copy may not go there; None when it may."""
+        linked = db.execute(
+            "SELECT 1 FROM chat_links k JOIN deliverables d ON d.project_id = k.project_id WHERE d.id = ? AND k.state = 'active' AND k.chat_id = ? AND (k.topic_id IS NULL OR k.topic_id = ?)",
+            (deliverable, chat, topic)).fetchone()
+        return None if linked else Refused(rule='chat', reason="This chat isn't linked to the list's Project")
 
     def _projects(self, db: Any, values: dict[str, Any]) -> list[str] | Refused:
         if values.get('project'):
@@ -170,6 +175,8 @@ class Lists:
                 return Ambiguous(candidates=[{'deliverable': row[0], 'label': label(row[1], row[2])} for row in shown])
             chosen = matches[0]
         deliverable, deliverable_code = chosen[0], chosen[1]
+        if type(values.get('chat')) is int and (refused := self._unlinked(db, deliverable, values['chat'], values.get('topic'))) is not None:
+            return refused  # a copy goes only to a chat linked to the list's Project (#849); with no chat there is no copy
         list_id = str(T6Id.mint(EntityKind.PACKAGE))
         insert_package(db, list_id, deliverable, actor)
         db.execute('INSERT INTO lists (package_id, name, owner, opened_at) VALUES (?, ?, ?, ?)', (list_id, name, actor, now))
@@ -199,10 +206,13 @@ class Lists:
         list_id, numbers = values['list_id'], list(dict.fromkeys(values['numbers']))
         if not numbers:
             return Refused(rule='input', reason='Give the item numbers, like /done 3 5 or /done 3-7')
-        rows = {row[0]: row for row in db.execute(f"SELECT number, ticked_at, dropped_at FROM list_items WHERE list_id = ? AND number IN ({placeholders(numbers)})", [list_id, *numbers])}
+        rows = {row[0]: row for row in db.execute(f"SELECT number, ticked_at, dropped_at, marker_removed_at FROM list_items WHERE list_id = ? AND number IN ({placeholders(numbers)})", [list_id, *numbers])}
         missing = [number for number in numbers if number not in rows or rows[number][2] is not None]
         if missing:
             return Refused(rule='item', reason=('There is no item ' if len(missing) == 1 else 'There are no items ') + ', '.join(str(number) for number in missing))
+        struck = [number for number in numbers if rows[number][3] is not None]
+        if struck:  # its marker is gone from the Timeline: it can't be ticked until `/tlsync` finds the marker again (#849)
+            return Refused(rule='item', reason=(f'Item {struck[0]} was' if len(struck) == 1 else 'Items ' + ', '.join(str(number) for number in struck) + ' were') + ' removed from the Timeline')
         changed = [number for number in numbers if (rows[number][1] is None) == ticked]
         for number in changed:
             if ticked:
@@ -292,6 +302,8 @@ class Lists:
         if isinstance(found, Refused):
             return found
         old = values['list_id']
+        if type(values.get('chat')) is int and (refused := self._unlinked(db, found[0], values['chat'], values.get('topic'))) is not None:
+            return refused
         # The timeline columns come along, so `/tlsync` and `/tloff` work on the copy. A marker that is gone from its timeline is not copied.
         items = db.execute('SELECT text, source, timecode, source_timeline, marker_frame, marker_color, marker_name, marker_note, marker_duration, timeline_detached_at '
                            'FROM list_items WHERE list_id = ? AND ticked_at IS NULL AND dropped_at IS NULL AND marker_removed_at IS NULL ORDER BY number', (old,)).fetchall()

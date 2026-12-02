@@ -433,6 +433,23 @@ class ListTests(unittest.TestCase):
         with self.registry._transaction() as db:
             self.assertEqual(db.execute("SELECT item_number FROM list_history WHERE action IN ('marker_removed', 'marker_back') ORDER BY id").fetchall(), [(3,), (3,)])
 
+    def test_a_struck_item_cannot_be_ticked_or_unticked_but_the_owner_can_drop_it(self) -> None:
+        copy = self.make('TLR VFX shots\n- a\n- [x] b\n- c')
+        with self.registry._transaction() as db:
+            db.execute('UPDATE list_items SET marker_removed_at = 5 WHERE number IN (2, 3)')
+        self.command(8, 'done', '3', reply_to=copy, message=560)
+        self.assertEqual(self.replies()[-1], '/done: Item 3 was removed from the Timeline')
+        self.command(8, 'undo', '2', reply_to=copy, message=561)
+        self.assertEqual(self.replies()[-1], '/undo: Item 2 was removed from the Timeline')
+        self.command(8, 'done', '1 2 3', reply_to=copy, message=562)
+        self.assertEqual(self.replies()[-1], '/done: Items 2, 3 were removed from the Timeline')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT number FROM list_items WHERE ticked_at IS NOT NULL').fetchall(), [(2,)])  # nothing changed
+        self.assertEqual(self.command(7, 'drop', '3', reply_to=copy, message=563).body['outcome'], 'accepted')
+        with self.registry._transaction() as db:
+            db.execute('UPDATE list_items SET marker_removed_at = NULL WHERE number = 2')  # the marker came back
+        self.assertEqual(self.command(8, 'undo', '2', reply_to=copy, message=564).body['outcome'], 'accepted')
+
     def test_copy_and_the_lists_index_ignore_a_struck_item(self) -> None:
         copy = self.make('TLR VFX shots\n- a\n- b\n- [x] c')
         with self.registry._transaction() as db:
@@ -1010,6 +1027,27 @@ class ListTests(unittest.TestCase):
         self.assertEqual([row[1] for row in self.chat_copies(CHAT)], ['moved', 'moved', 'live'])
         self.assertEqual(len([post for post in self.gateway.sent('/notify') if post['to'] == CHAT]), 2)
         self.assertEqual([edit['idempotency_key'] for edit in self.gateway.sent('/edit')], ['list:moved:1'])
+
+    def test_make_and_copy_refuse_a_chat_not_linked_to_the_lists_project_and_work_with_no_chat(self) -> None:
+        lists = Lists(self.registry)
+        for values in ({'deliverable': 't6v_trailer'}, {'project': 'p1'}):
+            refused = lists.make({'text': 'TLR x\n- one', 'chat': -555, 'topic': None, **values}, actor=MAKER, idempotency_key=None)
+            self.assertEqual((type(refused), getattr(refused, 'rule', None), getattr(refused, 'reason', None)),
+                             (Refused, 'chat', "This chat isn't linked to the list's Project"))
+        self.assertIsInstance(lists.make({'text': 'TLR x\n- one', 'chat': CHAT, 'topic': 999, 'deliverable': 't6v_trailer'}, actor=MAKER, idempotency_key=None), Refused)
+        done = lists.make({'text': 'TLR x\n- one', 'deliverable': 't6v_trailer'}, actor=MAKER, idempotency_key=None)
+        self.assertIsInstance(done, Done)
+        assert isinstance(done, Done)
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM list_copies').fetchone()[0], 0)  # no chat, nothing to post
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM lists').fetchone()[0], 1)
+        list_id = done.result['list_id']
+        self.assertIsInstance(lists.close({'list_id': list_id}, actor=MAKER, idempotency_key=None), Done)
+        refused = lists.copy({'list_id': list_id, 'chat': -555, 'topic': None}, actor=MAKER, idempotency_key=None)
+        self.assertEqual(getattr(refused, 'rule', None), 'chat')
+        self.assertIsInstance(lists.copy({'list_id': list_id}, actor=MAKER, idempotency_key=None), Done)
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM list_copies').fetchone()[0], 0)
 
     def test_wake_service_function_and_its_refusals(self) -> None:
         self.make()

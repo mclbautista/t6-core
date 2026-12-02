@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Fixed
 
+- Ad-hoc lists revision (#849, spec #739): `/history` replied to a closed list still sends the CSV by DM (with the hint line in the group when the asker never started Sixto), with no 👍, so the closed copy stays frozen; every other reply to a closed copy is still silent. `list make` and `list copy` with a `chat` refuse one that has no active link to the list's Project ("This chat isn't linked to the list's Project", the check `/up` already made); with no `chat` they still work and post nothing. An item whose Timeline marker was removed can't be ticked or unticked ("Item N was removed from the Timeline") and its copy line has no panel link; the owner can still drop it, and it is tickable again with its link when `/tlsync` finds the marker.
 - One write job per Resolve project (#786, spec #771): a second `resolve.apply` on a project that holds a live one is refused whatever the host (`project_busy` from the holding host, `project_open_elsewhere` from another). The same key still returns the same job.
 - `t6 health` on an edge server (`T6_SERVER_MODE=edge`, the VPS) no longer asks the t6 API. It reports `api` as `{"reachable": null, "applicable": false, ...}` and `ok` follows the local checks only. Before, it returned `ok: false` and exit 1 on a clean VPS, because the VPS has no API variables by design. `--local` is unchanged.
 
