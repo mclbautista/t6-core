@@ -145,19 +145,27 @@ class VerbAPI:
         self._privacy_registry, self.privacy_list = value, None
 
     def __call__(self, request: Request) -> Response:
-        """Answer a request and write its one request log line (see `request_line`); `/health` is not logged."""
+        """Answer a request, write its one request log line (see `request_line`) and, for a verb, its verb-call row; `/health` is neither."""
         path = urlsplit(request.path).path
-        if self.request_log is None or path == '/health':
+        if path == '/health':
             return self._handle(request, {})
         seen: dict[str, str] = {}
         started = time.monotonic()
         try:
             response = self._handle(request, seen)
         except Exception:
-            self.request_log(request_line(path, seen.get('identity'), Response(500), time.monotonic() - started, self.routes))
+            self._called(path, seen.get('identity'), Response(500), started)
             raise
-        self.request_log(request_line(path, seen.get('identity'), response, time.monotonic() - started, self.routes, reason_code=seen.get('reason_code')))
+        self._called(path, seen.get('identity'), response, started, seen.get('reason_code'))
         return response
+
+    def _called(self, path: str, identity: str | None, response: Response, started: float, reason_code: str | None = None) -> None:
+        """Write the request log line and, for a verb, the verb-call row (#859): both from the same verb and outcome, once per call."""
+        if path in self.routes:
+            from t6.verb_calls import VerbCalls
+            VerbCalls(self.people.registry).record(*request_outcome(path, response, self.routes, reason_code=reason_code), identity=identity)
+        if self.request_log is not None:
+            self.request_log(request_line(path, identity, response, time.monotonic() - started, self.routes, reason_code=reason_code))
 
     def _last_privacy_rebuild(self) -> dict[str, JsonValue] | None:
         from t6.domain.studio_time import MANILA
@@ -488,6 +496,8 @@ class VerbAPI:
         elif (entry.noun, entry.verb) == ('machine', 'edit'):
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._machine_edit(inputs, actor)
+        elif entry.noun == 'agent':
+            outcome = self.people.authorize(actor, entry.role) or self._agent_read(entry.verb)
         elif entry.noun == 'machine':
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._machine(entry.verb, inputs, actor)
@@ -1072,6 +1082,16 @@ class VerbAPI:
         listed = BayScans(self.people.registry).list()
         assert isinstance(listed, Done)
         return Done(result=drift(listed.result['bays'], inventory, {link.ref: link.project_id for link in links}, only))
+
+    def _agent_read(self, verb: str) -> Any:
+        """`agent list`: every host from its last heartbeat (#858). `agent usage`: the verb-call table's weekly counts (#859)."""
+        if verb == 'usage':
+            from t6.verb_calls import USAGE_WEEKS, VerbCalls
+            return Done(result={'weeks': USAGE_WEEKS, 'usage': cast(JsonValue, VerbCalls(self.people.registry).weekly())})
+        from t6.domain.studio_time import MANILA
+        from t6.resolve.agent_heartbeats import AgentHeartbeats
+        agents = [{**row, 'last_seen': datetime.fromtimestamp(row['last_seen'], MANILA).isoformat()} for row in AgentHeartbeats(self.people.registry).latest()]
+        return Done(result={'agents': agents})
 
     def _machine(self, verb: str, inputs: Any, actor: str) -> Any:
         """`machine list` reads the Bays rows; `machine sync` previews, then on confirm writes the fleet facts (`t6.fleet`)."""
@@ -2190,6 +2210,13 @@ def request_line(path: str, identity: str | None, response: Response, seconds: f
     `outcome` is `done`, `preview`, `refused:<rule>` (or `refused:<rule>:<reason_code>` for fixed read codes) or `error:<HTTP status>`. The line holds no input,
     result, secret, name or path: the verb comes from the route table, never from the request text.
     """
+    verb, outcome = request_outcome(path, response, routes, reason_code=reason_code)
+    stamp = datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+    return f't6.server: request time={stamp} identity={identity or "-"} verb={verb} outcome={outcome} ms={round(seconds * 1000)}'
+
+
+def request_outcome(path: str, response: Response, routes: Mapping[str, Any], *, reason_code: str | None = None) -> tuple[str, str]:
+    """The `verb` and `outcome` of the request line, also the verb-call row's (#859)."""
     entry = routes.get(path)
     verb = '.'.join(part for part in (entry.noun, entry.verb.replace(' ', '.')) if part) if entry else \
         'transcribe' if path.startswith('/v1/transcribe/') else 'agent' if path.startswith('/v1/agent/') else 'resolve' if path.startswith('/v1/resolve/') else _FIXED_PATHS.get(path, 'unknown')
@@ -2205,8 +2232,7 @@ def request_line(path: str, identity: str | None, response: Response, seconds: f
         outcome = f'refused:{rule}:{code[0]}' if code else f'refused:{rule}'
     else:
         outcome = f'error:{response.status}'
-    stamp = datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
-    return f't6.server: request time={stamp} identity={identity or "-"} verb={verb} outcome={outcome} ms={round(seconds * 1000)}'
+    return verb, outcome
 
 
 def secrets_from_env(environ: Mapping[str, str]) -> dict[str, str]:

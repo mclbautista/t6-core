@@ -568,6 +568,9 @@ _MIGRATIONS = (
     )"""),
     # Agent heartbeats (#858, spec #856 D19): the latest report per host, `last_seen` from the server clock; no history.
     (81, False, """CREATE TABLE agent_heartbeats (host TEXT PRIMARY KEY, last_seen REAL NOT NULL, report TEXT NOT NULL)"""),
+    # Verb calls (#859, spec #856 D18): one row per API verb call, refusals included; rows older than 90 days are deleted on insert.
+    (82, False, """CREATE TABLE verb_calls (day TEXT NOT NULL, verb TEXT NOT NULL, identity TEXT NOT NULL, outcome TEXT NOT NULL);
+        CREATE INDEX verb_calls_day ON verb_calls (day)"""),
 )
 
 

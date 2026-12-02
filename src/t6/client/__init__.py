@@ -29,7 +29,7 @@ from t6.verbs import (
     DriveMappingProposeInput, DriveMappingApplyInput, DriveProjectsInput, DriveProjectMovementsInput, DriveProjectWeeklyInput, DriveOverdueInput, MovementListInput, MovementCorrectInput,
     ContactCreateInput, ContactFindInput, MovementPhotoAddInput, MovementPhotoRefInput, DriveRecycleInput, DriveReloadInput, DriveReceiveInput, DriveReleaseInput, DriveReturnInput, DriveRetireInput, DriveAssignInput, DriveUnassignInput,
     DriveAddInput, DriveEditInput, DrivePromoteSerialInput, DriveListInput, DriveGetInput, DriveFindInput, DriveCatalogSnapshotInput, DriveCatalogSnapshotsInput, DriveCatalogDiffInput, DriveCatalogAtInput, DriveShipmentsInput, DriveShipmentInput, DriveExceptionsInput,
-    MachineEditInput, MachineListInput, MachineSyncInput,
+    AgentListInput, AgentUsageInput, MachineEditInput, MachineListInput, MachineSyncInput,
     SwingAssignInput, SwingUnassignInput, SwingReturnInput, SwingOverdueInput,
     BayBookInput, BayListInput, BayDriftInput, BayScanListInput, BayScanReportInput, BookingMoveInput, BookingExtendInput, BookingCancelInput, BookingGetInput, BookingListInput,
     DeliverableDeliverInput, PackagePrepareInput, PackageCheckInput, PackageHandoffInput, PackageAcceptInput, PackageRejectInput, PackageListInput, PackageGetInput, QueueDismissInput, QueueFailedInput,
@@ -417,6 +417,12 @@ class Client:
 
     def person_create(self, inputs: PersonCreateInput) -> Result:
         return self.call('person', 'create', inputs)
+
+    def agent_list(self) -> Result:
+        return self.call('agent', 'list', AgentListInput())
+
+    def agent_usage(self) -> Result:
+        return self.call('agent', 'usage', AgentUsageInput())
 
     def machine_list(self, inputs: MachineListInput) -> Result:
         return self.call('machine', 'list', inputs)

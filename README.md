@@ -1922,6 +1922,8 @@ and `agent_heartbeat`. Reaching the routes over the LAN (port 8081) is t6-netops
   projects: {resolve: [...], premiere: [...]}, pause: {who, when} | null, current_job: <job id> | null}`. It replaces the host's row in
   `agent_heartbeats` (no history), with `last_seen` from the server clock. `t6.resolve.agent_heartbeats.AgentHeartbeats.latest()` reads every
   host; a host with no heartbeat for 90 s reads as unobserved (`observed: false`).
+- **`agent list`** (role `reader`, also a `t6 mcp` tool) answers every host from its last heartbeat: `{agents: [{host, agent_version,
+  adapters, projects, pause, current_job, last_seen, observed}]}`, `last_seen` in Manila time (#859). An agent identity cannot call it.
 - **Plan and apply.** A plan job's report is `{resolve_version, state}`; the API keeps the state and its `fingerprint` (SHA-256 of the
   canonical JSON). Verbs queue an apply job from a finished plan with `ResolveAgentJobs.enqueue_apply(db, host, resolve_project, plan_job,
   fingerprint, operations, turnover, key)`, refused when `fingerprint` is not the plan's. Before it writes, the agent re-reads Resolve and
@@ -2118,6 +2120,10 @@ The API writes one request log line to stderr for each request (not `/health`):
 `t6.server: request time=<UTC> identity=<service or T6 Person ID> verb=<noun.verb>
 outcome=<done|preview|refused:<rule>|error:<status>> ms=<duration>`. It holds no
 input, result, secret or name. See [deployment](docs/deployment.md#request-log).
+Each call of a verb (a `/v1/<noun>/<verb>` route, not `/v1/agent/*` agent routes, `/v1/commands` or `/tap`) also adds one row to
+`verb_calls` with the same verb and outcome, refusals included: `(day, verb, identity, outcome)`, the day in Manila. Each insert deletes
+the rows older than 90 days (#859). `agent usage` (permission `admin`, the owner) reads it as weekly counts per verb and identity for the
+last 12 weeks.
 
 For gateway tap delivery, bind its secret to `gateway` in `T6_API_SECRETS` and
 set the gateway's `t6core.push_url` to `http://<t6-api-lan-address>:8081/tap`.
