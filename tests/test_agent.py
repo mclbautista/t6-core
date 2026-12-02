@@ -278,6 +278,25 @@ class ChildProcessTests(AgentCase):
         self.assertGreaterEqual(len([c for c in self.api.calls if c == ("extend", job)]), 2)
         self.assertNotIn(job, self.api.ended)
 
+    def test_the_limit_counts_from_when_the_child_has_started(self) -> None:
+        job = self.api.queue(agent_children.KIND, {"step": "report"})
+        data = self.api.agent_claim()
+        assert data is not None
+        outcome = run_in_child(agent_children.SlowToStartAdapter(2), data, self.api, limit=1)  # starting takes longer than the limit
+        self.assertEqual(outcome, "done")
+        self.assertNotEqual(self.api.reports[job]["pid"], os.getpid())
+
+    def test_a_child_that_never_starts_fails_the_job_with_its_own_reason(self) -> None:
+        job = self.api.queue(agent_children.KIND, {"step": "report"})
+        data = self.api.agent_claim()
+        assert data is not None
+        started = time.monotonic()
+        outcome = run_in_child(agent_children.SlowToStartAdapter(120), data, self.api, limit=30, start_limit=1)
+        self.assertEqual(outcome, "killed")
+        self.assertLess(time.monotonic() - started, 30)
+        self.assertEqual(self.api.failures[job], ("Killed: the test.job job's process did not start within 1 s", None))
+        self.assertNotIn(job, self.api.reports)
+
     def test_a_plan_job_runs_in_a_child_process_against_the_fake_resolve(self) -> None:
         self.api.queue("resolve.plan", PLAN)
         agent = Agent(self.api, [ResolveAdapter(self.host.scriptapp)], self.home, version="0.6.28")

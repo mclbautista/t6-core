@@ -5,6 +5,11 @@ the agent, which makes them with its own client. While the child runs, the agent
 calls `tick` (the heartbeat). A child past its limit is killed and the job failed with the reason and whatever the child recorded
 (the restore point, once written). The agent keeps running.
 
+The limit counts from when the child has started, not from when the agent asked to start it: a `spawn` child boots a fresh
+interpreter and imports its modules, which on a busy machine can take longer than a short limit. The child sends `started` once its
+arguments are loaded and before the job's code runs. Until then a separate, generous `START_SECONDS` applies, so a child that never
+starts still ends its job failed, with a reason that says so.
+
 The context is `spawn`, so a child imports its app's scripting module itself: each job gets a fresh `scriptapp`, and a hung
 `fusionscript` call kills one job, not the agent. `call_in_child` runs one function the same way (the adapter's readiness test).
 """
@@ -22,6 +27,7 @@ from .adapter import Adapter
 from .jobs import Job, JobClient, run_job
 
 EXTEND_SECONDS = 60.0
+START_SECONDS = 120.0
 _CALLS = ("agent_extend", "agent_check", "agent_report", "agent_fail")
 _context = multiprocessing.get_context("spawn")
 T = TypeVar("T")
@@ -53,6 +59,7 @@ class _PipeClient:
 
 
 def _job_child(adapter: Adapter, data: dict[str, Any], conn: Connection) -> None:
+    conn.send(("started",))
     job = Job(data, _PipeClient(conn), note=lambda recorded: conn.send(("note", recorded)))
     conn.send(("outcome", run_job(adapter.run, job)))
 
@@ -76,15 +83,18 @@ def _stop(process: Any, grace: float = 0) -> None:
 
 
 def run_in_child(adapter: Adapter, data: dict[str, Any], client: JobClient, *, limit: float, tick: Callable[[], None] = lambda: None,
-                 extend_every: float = EXTEND_SECONDS, clock: Callable[[], float] = time.monotonic, poll: float = 0.2) -> str:
-    """Run one claimed job in a child process: its outcome word, `killed` past `limit` seconds (the job failed with the reason), or
-    `lost` when an extend finds the claim gone (the child is killed and writes nothing more)."""
+                 start_limit: float = START_SECONDS, extend_every: float = EXTEND_SECONDS, clock: Callable[[], float] = time.monotonic,
+                 poll: float = 0.2) -> str:
+    """Run one claimed job in a child process: its outcome word, `killed` past `limit` seconds from the child's start or when the child
+    has not started within `start_limit` seconds (the job failed with the reason), or `lost` when an extend finds the claim gone (the
+    child is killed and writes nothing more)."""
     job = Job(data, client)
     parent, child = _context.Pipe()
     process = _context.Process(target=_job_child, args=(adapter, data, child), name=f"t6-agent-job-{job.id}", daemon=True)
     process.start()
     child.close()
-    started = extended = clock()
+    spawned = extended = clock()
+    started: float | None = None
     recorded: dict[str, Any] = {}
     try:
         while True:
@@ -95,7 +105,9 @@ def run_in_child(adapter: Adapter, data: dict[str, Any], client: JobClient, *, l
                 except EOFError:
                     message = ("exited",)
             if message is not None:
-                if message[0] == "call":
+                if message[0] == "started":
+                    started = clock()
+                elif message[0] == "call":
                     parent.send(_serve(client, message[1], message[2]))
                 elif message[0] == "note":
                     recorded.update(message[1])
@@ -106,7 +118,11 @@ def run_in_child(adapter: Adapter, data: dict[str, Any], client: JobClient, *, l
                     job.fail(f"The job's process ended without an outcome (exit code {process.exitcode})", recorded or None)
                     return "failed"
             now = clock()
-            if now - started > limit:
+            if started is None and now - spawned > start_limit:
+                _stop(process)
+                job.fail(f"Killed: the {job.kind} job's process did not start within {start_limit:g} s", recorded or None)
+                return "killed"
+            if started is not None and now - started > limit:
                 _stop(process)
                 job.fail(f"Killed: the {job.kind} job ran past its time limit of {limit:g} s", recorded or None)
                 return "killed"
