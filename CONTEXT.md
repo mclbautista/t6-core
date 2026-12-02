@@ -210,7 +210,7 @@ A **Timeline** (`t6t_`) is a DaVinci Resolve sequence timeline known by its
 first frame. The stamp is the identity; the Resolve name is only a label, so
 editors may rename and back up freely. T6 writes the stamp by code, through the
 Resolve worker; no person types it. This is the one Resolve write T6 makes
-today (ADR 0002, rule 10; its proposed amendment allows more).
+today (ADR 0002, rule 10; its amendment allows more).
 `timeline link` without `--stamp` creates the stamp: the preview shows the new
 `t6t_` ID (the same one for the same key), and the confirm records exactly it
 as **pending** and queues a `resolve.stamp` job. The Resolve worker writes the
@@ -226,23 +226,23 @@ carries a stamp is not given a new one (pass `--stamp`), except that at confirm 
 carrying exactly the stamp the preview showed is accepted; a retried confirm with the same key returns the first result. `timeline list` refuses a
 Project that is not registered.
 
-- **Resolve agent API**: how fleet Resolve agents get work (#786). An agent has an
-  identity `agent:<host>` and claims only its host's jobs. A **plan** job reports the
+- **Resolve agent API**: how fleet agents get work (#786, spec #856). The routes are
+  `/v1/agent/*` (`claim`, `extend`, `check`, `report`, `fail`, `heartbeat`);
+  `/v1/resolve/agent/*` stays an alias until the legacy code is removed. An agent has an
+  identity `agent:<host>`, may call only these routes, and claims only its host's jobs of
+  its **Ready kinds**. A **plan** job reports the
   Resolve state, and the plan keeps its **fingerprint**; an **apply** job carries that
   fingerprint and is refused for good when the state the agent re-reads differs. One
   host at a time holds the **write lease** on a Resolve project (`project_open_elsewhere`).
   A failure is final; a retry is a new job. Every report records host, Resolve version and
   restore point.
-- **Resolve worker**: a fleet Resolve agent: a process on a Mac with Resolve
-  Studio that holds Resolve scripting access and claims Resolve jobs through
-  the t6 API; it never opens the t6 database. Any fleet Resolve agent may write
-  Resolve, only through registered verbs, behind a person's confirm and an
-  automatic restore point, and every write records its host, Resolve version
-  and restore point (ADR 0002 rule 10, amendment proposed, awaiting owner
-  acceptance). The red lines never lift: no change or delete of a user marker
-  or timeline without the owner's confirm, no delete of a Resolve project or
-  database, no `ArchiveProject`, no direct write to the project server's
-  PostgreSQL. Today it writes only the stamp marker (add, update, read back)
+- **Resolve worker**: the legacy Resolve process on one Mac with Resolve Studio that
+  claims `resolve.stamp` jobs through the t6 API and never opens the t6 database. It
+  retires (spec #856): the **Agent** replaces it, and the stamp becomes the agent
+  operation `timeline.stamp`. It is no longer the only Resolve writer: any fleet agent
+  may write Resolve under ADR 0002 rule 10 (registered verbs, a person's Confirm, a
+  restore point, the red lines). Until it retires it writes only the stamp marker (add,
+  update, read back)
   and never deletes a marker. Before writing it refuses a timeline that carries a different stamp,
   or a stamp already on another timeline of the project. It closes each
   Resolve project it loads (Resolve locks a loaded project until then) and
@@ -621,6 +621,33 @@ Manifest, Ring, Munki Client Version, Last Check-in and OS Version.
 - **Staleness**: an observation older than 3600 seconds, or with no time, is
   stale. Its observed facts (client version, OS version, last check-in) are
   not written.
+
+## T6 agent
+
+Spec #856. Each studio Mac with Resolve Studio or Premiere Pro runs one T6 agent. It
+pulls its own Mac's jobs from the t6 API over the LAN; nothing on Sixto reaches into a
+Mac. Resolve writes follow ADR 0002 rule 10. A person may also write Resolve by hand
+through Resolve's built-in MCP; those writes are the person's own, outside T6.
+
+- **Agent**: the one T6 process on a Mac, started by `t6 agent run` (LaunchAgent
+  `dev.t6.agent`). It holds the Mac's identity `agent:<host>`, claims only its Mac's
+  jobs, runs each in a child process with a time limit, one at a time, and sends the
+  **Heartbeat**. `agent list` (reader) shows every agent; `t6 agent status` shows the
+  one on this Mac.
+- **Adapter**: the part of the Agent for one app (Resolve first, then Premiere). It
+  declares its job kinds and answers `ready()` and `run(job)`; its app's MCP status is
+  reported apart and never blocks a job. `agent list` shows each Mac's adapters, ready
+  or not and why.
+- **Ready kinds**: the job kinds whose Adapter is ready now. A claim asks only for these,
+  so a closed app or a busy scripting connection leaves the job queued, not failed.
+  `agent list` shows them per Mac.
+- **Heartbeat**: what the Agent reports every 30 s: versions, each Adapter ready or not
+  and why, each app's MCP up or not, the open Resolve and Premiere projects, the
+  **Pause** flag and the current job. Only the latest per host is kept. A Mac with no
+  Heartbeat for 90 s is unobserved. `agent list` answers it, with the last Heartbeat time.
+- **Pause**: a flag on the Mac that stops new claims; a running job finishes. It
+  survives restarts, records who set it and when, and has no expiry. Set by
+  `t6 agent pause` and cleared by `t6 agent resume` on the Mac; `agent list` shows it.
 
 ## Failed jobs
 
