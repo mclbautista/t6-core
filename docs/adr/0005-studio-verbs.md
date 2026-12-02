@@ -69,7 +69,11 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | Verb | Role | Who |
 | --- | --- | --- |
 | `agent list` | `reader` | Every Mac's T6 agent from its last heartbeat. Also a `t6 mcp` tool. Read by the fleet page and the Ansible inventory through a service identity. |
-| `agent usage` | `admin` | The owner only: weekly calls per verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). Also a `t6 mcp` tool; the API refuses it to any caller without `admin`, the `mcp` service included. |
+| `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
+
+`agent_usage` (#872) is a read permission that allows `agent usage` and nothing else; `admin` includes it. The fleet page's service
+(mclbautista/t6-fleet#1) is the one service meant to hold it, through `T6_API_SERVICE_PERMISSIONS`. Not `admin`, which is far
+broader, and not `fleet`, which also allows `machine sync`, a write.
 
 Staff roles (spec #856 D14):
 
@@ -77,4 +81,4 @@ Staff roles (spec #856 D14):
 | --- | --- |
 | Assistant editors | `/vfxprep` in Telegram: the `vfxprep` reads (`reader`) and writes (`staff`). A write needs the owner or a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
 | Online editors, TOC and colorists | The read-only fleet status: `agent list` (`reader`). No record links a person to a Mac, so they see every agent Mac. |
-| The owner | Everything above, and `agent usage` (`admin`). |
+| The owner | Everything above, and `agent usage` (`admin`, which includes `agent_usage`). |

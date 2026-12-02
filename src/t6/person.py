@@ -39,7 +39,7 @@ def is_not_a_person(actor: str) -> bool:
     return actor in SERVICES or actor in INTERNAL_ACTORS
 
 
-PERMISSIONS = frozenset({"operator", "coordinator", "bookings", "drives", "admin", "llm", "unmasked", "fleet", "bays_edit", "minutes", "bay_scan", "project_links"})
+PERMISSIONS = frozenset({"operator", "coordinator", "bookings", "drives", "admin", "llm", "unmasked", "fleet", "bays_edit", "minutes", "bay_scan", "project_links", "agent_usage"})
 STAFF_RULE = "role:staff"
 """An allowed-tapper rule: any active staff Person (a kind, not a permission, so it is not in `PERMISSIONS`)."""
 
@@ -97,7 +97,7 @@ class People:
             return None if role in ('reader', 'coordinator') else Refused(rule='permission', reason=f'needs {role}')
         if actor in SERVICES:
             service_grants = self.service_permissions.get(actor, frozenset())
-            if role == 'reader' or role in service_grants or (role in ('operator', 'coordinator') and 'admin' in service_grants) or (role == 'coordinator' and 'operator' in service_grants):
+            if role == 'reader' or role in service_grants or (role in ('operator', 'coordinator', 'agent_usage') and 'admin' in service_grants) or (role == 'coordinator' and 'operator' in service_grants):
                 return None
             return Refused(rule='permission', reason=f'needs {role}')
         person = db.execute("SELECT kind, active FROM persons WHERE id = ?", (actor,)).fetchone()
@@ -106,7 +106,7 @@ class People:
         if role == 'reader':
             return None if person[0] == 'staff' else Refused(rule='permission', reason='needs active staff Person')
         permissions = {row[0] for row in db.execute('SELECT permission FROM person_permissions WHERE person_id = ?', (actor,))}
-        if role not in permissions and not (role in ('operator', 'coordinator') and 'admin' in permissions) and not (role == 'coordinator' and 'operator' in permissions):
+        if role not in permissions and not (role in ('operator', 'coordinator', 'agent_usage') and 'admin' in permissions) and not (role == 'coordinator' and 'operator' in permissions):
             return Refused(rule='permission', reason=f'needs {role}')
         return None
 
