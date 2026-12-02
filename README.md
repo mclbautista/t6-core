@@ -1916,7 +1916,7 @@ and `agent_heartbeat`. Reaching the routes over the LAN (port 8081) is t6-netops
 
 - **Claim for host, by ready kinds.** `claim` takes `kinds`, the agent's ready kinds, and returns the oldest job of one of those kinds queued
   for the caller's host (queue `agent-<host>`), or `null`; a job of another kind stays queued. Kinds: `resolve.plan`, `resolve.apply`,
-  `premiere.probe`; an unknown kind is refused (400), `[]` claims nothing, and no `kinds` asks for every kind. A claim lasts 300 s; `extend`
+  `resolve.markers`, `premiere.probe`; an unknown kind is refused (400), `[]` claims nothing, and no `kinds` asks for every kind. A claim lasts 300 s; `extend`
   renews it.
 - **Heartbeat.** Every 30 s the agent sends `heartbeat`: `{agent_version, adapters: [{name, kinds, ready, reason, app_version, mcp_up}],
   projects: {resolve: [...], premiere: [...]}, pause: {who, when} | null, current_job: <job id> | null}`. It replaces the host's row in
