@@ -17,7 +17,7 @@ def read_state(session: Session) -> dict[str, Any]:
                 tracks[str(index)] = [{"name": i.GetName(), "start": i.GetStart(), "end": i.GetEnd(), "duration": i.GetDuration(),
                                        "left_offset": i.GetLeftOffset(), "right_offset": i.GetRightOffset()}
                                       for i in tl.GetItemListInTrack("video", index) or []]
-            timelines.append({"name": tl.GetName(), "start_frame": tl.GetStartFrame(), "start_timecode": tl.GetStartTimecode(),
+            timelines.append({"name": tl.GetName(), "uuid": tl.GetUniqueId(), "start_frame": tl.GetStartFrame(), "start_timecode": tl.GetStartTimecode(),
                               "resolution": "%sx%s" % (tl.GetSetting("timelineResolutionWidth"), tl.GetSetting("timelineResolutionHeight")),
                               "markers": {str(frame): dict(marker) for frame, marker in (tl.GetMarkers() or {}).items()},
                               "tracks": tracks})

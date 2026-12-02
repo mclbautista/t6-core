@@ -165,6 +165,10 @@ class VerbAPITests(unittest.TestCase):
         assert isinstance(preview, Preview)
         resolve.confirm = preview.token
         self.assertIsInstance(client.media_link(resolve), Done)
+        from t6.resolve.agent_heartbeats import AgentHeartbeats
+        from t6.resolve.agent_jobs import agent_identity
+        from test_resolve_agent import HEARTBEAT
+        AgentHeartbeats(self.registry).record(agent_identity('edit-a'), {**HEARTBEAT, 'projects': {'resolve': ['db/show'], 'premiere': []}})  # the Mac that stamps (#863)
         stamp = 't6t_' + 'c' * 32
         values = TimelineLinkInput(project=project.project.id, timeline='Ep1', stamp=stamp, idempotency_key='timeline-link')
         self.assertEqual(self.request('/v1/timeline/link', values.model_dump(), secret='worker-secret')[1]['rule'], 'permission')

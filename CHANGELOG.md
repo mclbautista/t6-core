@@ -4,6 +4,10 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- `timeline link` and `timeline restamp` stamp through the T6 agent (#863, spec #856 D12). The confirm queues a `resolve.plan` on the Mac with the Project open in Resolve (picked from heartbeats; none or several is `NeedsPerson` with the Macs, and the new optional `host` input, `--host`, names one); the plan's report queues a `resolve.apply` with its fingerprint and one `timeline.stamp` operation, and the apply's end marks the Timeline `stamped` (with the Resolve unique id) or `failed` with the reason. The agent operation keeps the stamp writer's rules (match by name or unique id, never the canonical Timeline, never a stamp on another timeline, never a first-frame marker without a stamp, re-stamp only a duplicate) and the #579 rules: only the project already open, no write in a read-only session, the stamp read back through both `GetMarkers()` and `GetMarkerCustomData`, then `ProjectManager.SaveProject()`. The restore point is written first, into `restore/` in the agent's folder. `src/t6/resolve/stamp_jobs.py` is gone: the legacy worker gets only `resolve.markers` jobs (`t6.resolve.marker_jobs`), and `queue dismiss`, `timeline list` and agent claims fail the Timeline of a stamp job whose lease ran out. The agent's state now carries each timeline's `uuid`, and an apply's project check accepts a `<database>/<folder>/<project>` ref ending in the open project's name.
+
 ### Fixed
 
 - `client.movement_correct(MovementCorrectInput(movement=..., project=None))` now sends `project: null` and clears the Project (#852, spec t6-drives#69). The client dropped every None; an input model can now list fields in `null_fields` whose explicit None is sent, and only `MovementCorrectInput.project` does. The `t6 movement correct` CLI still leaves the Project alone unless a value is given. No other request payload changes.

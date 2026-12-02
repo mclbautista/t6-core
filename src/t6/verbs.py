@@ -2420,6 +2420,8 @@ class TimelineLinkInput(BaseModel):
     project: str
     timeline: str
     stamp: str | None = None
+    host: str | None = None
+    """The Mac whose agent writes the stamp; without it, the one Mac with the Project open in Resolve (#863)."""
     idempotency_key: str | None = None
     confirm: str | None = None
 
@@ -2434,12 +2436,15 @@ class TimelineWriteOutput(BaseModel):
     idempotency_key: str
     stamp_state: StampState
     stamp_job: int | None = None
+    host: str | None = None
 
 
 class TimelineRestampInput(BaseModel):
     project: str
     timeline: str
     stamp: str
+    host: str | None = None
+    """The Mac whose agent writes the new stamp; without it, the one Mac with the Project open in Resolve (#863)."""
     idempotency_key: str | None = None
     confirm: str | None = None
 
@@ -2467,20 +2472,22 @@ class TimelineListOutput(BaseModel):
 
 def timeline_write(inputs: TimelineLinkInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.timeline import TimelineStore
+    from t6.vfxprep_verbs import _host_names
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
-    return TimelineStore(people.registry, people.tokens).write(
+    return TimelineStore(people.registry, people.tokens, names=_host_names.get()).write(
         inputs.model_dump(exclude={'confirm', 'idempotency_key'}), actor=_actor.get(),
         idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 
 
 def timeline_restamp(inputs: TimelineRestampInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.timeline import TimelineStore
+    from t6.vfxprep_verbs import _host_names
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
-    return TimelineStore(people.registry, people.tokens).restamp(
+    return TimelineStore(people.registry, people.tokens, names=_host_names.get()).restamp(
         inputs.model_dump(exclude={'confirm', 'idempotency_key'}), actor=_actor.get(),
         idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 
@@ -3913,8 +3920,8 @@ VERBS: tuple[Verb, ...] = (
     Verb('media', 'unlink', 'Unlink a Media location', (), MediaUnlinkInput, MediaWriteOutput, 'coordinator', 'Preview and confirm the unlink.', media_write),
     Verb('frameio', 'project link', 'Link a Frame.io project to a Project', (), FrameioProjectInput, MediaWriteOutput, 'staff', 'One Frame.io project belongs to one Project. Preview and confirm.', frameio_project_link),
     Verb('frameio', 'project unlink', 'Unlink a Frame.io project from a Project', (), FrameioProjectInput, MediaWriteOutput, 'staff', 'Moving is unlink then link. Preview and confirm.', frameio_project_unlink),
-    Verb('timeline', 'link', 'Link a Resolve timeline and stamp it by code', (), TimelineLinkInput, TimelineWriteOutput, 'staff', 'The Resolve worker writes the stamp; one Timeline per stamp. Without --stamp t6 creates the stamp and the preview shows it. Confirm records the Timeline pending and queues one stamp job; the job marks it stamped or failed with the reason. Linking a failed Timeline again queues it again. Preview and confirm.', timeline_write),
-    Verb('timeline', 'restamp', 'Give a duplicated timeline a new stamp', (), TimelineRestampInput, TimelineRestampOutput, 'staff', 'For a copy carrying the stamp of a Timeline of the Project: t6 creates a new stamp, records the copy as a pending Timeline and queues one stamp job that replaces the old stamp on it. The canonical Timeline keeps its stamp. Preview and confirm.', timeline_restamp),
+    Verb('timeline', 'link', 'Link a Resolve timeline and stamp it by code', (), TimelineLinkInput, TimelineWriteOutput, 'staff', 'The T6 agent on the Mac with the Project open in Resolve writes the stamp (--host names the Mac when not exactly one has it open: NeedsPerson); one Timeline per stamp. Without --stamp t6 creates the stamp and the preview shows it. Confirm records the Timeline pending and queues a plan, then an apply with one timeline.stamp operation after a restore point; the apply marks it stamped or failed with the reason. Linking a failed Timeline again queues it again. Preview and confirm.', timeline_write),
+    Verb('timeline', 'restamp', 'Give a duplicated timeline a new stamp', (), TimelineRestampInput, TimelineRestampOutput, 'staff', 'For a copy carrying the stamp of a Timeline of the Project: t6 creates a new stamp, records the copy as a pending Timeline and queues the stamp through the T6 agent on the Mac with the Project open (--host otherwise), replacing the old stamp on it. The canonical Timeline keeps its stamp. Preview and confirm.', timeline_restamp),
     Verb('timeline', 'list', 'List Timelines of a Project', (), TimelineListInput, TimelineListOutput, 'reader', 'Read Timelines with their canonical copy and stamp state (pending, stamped, failed with the reason).', timeline_list, read_only=True),
     Verb('media', 'list', 'List Media locations', (), MediaListInput, MediaListOutput, 'reader', 'Read Media locations.', media_list, read_only=True),
     Verb('bay', 'book', 'Book a Bay', (), BayBookInput, BookingOutput, 'bookings', 'Overlaps require force.', booking_write),
@@ -4299,6 +4306,7 @@ def add_parsers(commands: Any) -> None:
             if entry.handler is not timeline_list:
                 parser.add_argument('timeline')
                 parser.add_argument('--stamp', required=entry.handler is timeline_restamp)
+                parser.add_argument('--host')
                 parser.add_argument('--idempotency-key')
                 parser.add_argument('--confirm')
             parser.set_defaults(registered_verb=entry)

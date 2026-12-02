@@ -17,10 +17,12 @@ import os
 import socket
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from .adapter import Readiness
 from .child import call_in_child
+from .home import default_home
 from .jobs import APPLY, PLAN, Job, handle_apply, handle_plan, utc_now
 
 SCRIPT_API = "/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting"
@@ -76,11 +78,13 @@ class ResolveAdapter:
     kinds: tuple[str, ...] = (PLAN, APPLY)
 
     def __init__(self, connect: Callable[[], Any], *, inspect: Callable[[], Readiness] | None = None, mcp_port: int | None = None,
-                 now: Callable[[], dt.datetime] = utc_now) -> None:
+                 now: Callable[[], dt.datetime] = utc_now, restore_root: Path | None = None) -> None:
         """`connect` makes one `scriptapp` connection (None: Resolve not running). `inspect` runs the test call (default: in this process,
         through `connect`). `mcp_port` is the 127.0.0.1 port of Resolve's built-in MCP, from the agent config; without it `mcp_up` is False.
-        `now` names the restore point folder."""
+        `now` names the restore point folder. `restore_root` takes the restore point of an apply that names no `turnover` (default
+        `restore` in the agent's folder)."""
         self.connect, self.inspect, self.mcp_port, self.now = connect, inspect, mcp_port, now
+        self.restore_root = restore_root
 
     @classmethod
     def installed(cls, mcp_port: int | None = None) -> "ResolveAdapter":
@@ -100,4 +104,9 @@ class ResolveAdapter:
         if handler is None:
             job.fail(f"The Resolve adapter does not run jobs of kind {job.kind!r}")
             return "failed"
-        return handler(dataclasses.replace(job, now=self.now), self.connect)
+        restore_root = None
+        if job.kind == APPLY and not job.payload.get("turnover"):
+            root = self.restore_root or default_home() / "restore"
+            root.mkdir(parents=True, exist_ok=True)
+            restore_root = str(root)
+        return handler(dataclasses.replace(job, now=self.now, restore_root=restore_root), self.connect)

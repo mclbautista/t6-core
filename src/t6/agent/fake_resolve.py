@@ -24,6 +24,9 @@ Measured facts, and where each lives here:
     useCustomSettings "1" first, then timelineResolutionWidth/Height. Timeline.SetName is used
     by apply_rename_sheet.py (shadow-tested on copies); the main timeline's placements
     follow the new name (resolve-automation docs/Premiere V15 graphics to Resolve markers.md, run 11).
+10. A read-only session (docs/research/resolve-marker-custom-data.md, results 2026-12-03): GetCurrentDatabase returns None,
+    GetMarkerCustomData returns None while GetMarkers still holds the custom data, and SaveProject never returns
+    (FakeResolve.read_only; the fake raises instead of hanging).
 
 Not modelled (raises FakeResolveError rather than guess): MediaPool.ImportTimelineFromFile (no measurement of it exists: which names
 the imported timelines get, whether markers and start timecode survive, which timeline becomes current), setting a timeline resolution
@@ -102,6 +105,7 @@ class _Timeline:
     tracks: dict[int, list[_Item]] = field(default_factory=lambda: {1: []})
     markers: dict[int, dict[str, Any]] = field(default_factory=dict)
     clip: _Clip | None = None       # its media pool entry
+    uuid: str = ""                  # GetUniqueId
 
     def content_length(self) -> int:
         return max((i.offset + i.duration for t in self.tracks.values() for i in t), default=0)
@@ -144,6 +148,9 @@ class FakeResolve:
         self.exports_fail = False               # test switch: ExportProject / Timeline.Export return False
         self.running = True                     # test switch: False is Resolve closed (scriptapp returns None)
         self.project_open = True                # test switch: False is no open project (GetCurrentProject returns None)
+        self.read_only = False                  # test switch: the project is open read-only (#579 results 2026-12-03, below)
+        self.saves = 0                          # how many times ProjectManager.SaveProject saved
+        self._uuids = 0
         if main_timeline:
             self._make_timeline(main_timeline, main_start_tc)
             self.project.current = self.project.timelines[0]
@@ -199,7 +206,8 @@ class FakeResolve:
 
     def _make_timeline(self, name: str, start_tc: str) -> _Timeline:
         p = self.project
-        tl = _Timeline(name, p.fps, p.width, p.height, tc_to_frames(start_tc, p.fps))
+        self._uuids += 1
+        tl = _Timeline(name, p.fps, p.width, p.height, tc_to_frames(start_tc, p.fps), uuid="fake-uuid-%d" % self._uuids)
         tl.clip = _Clip(name, "timeline", fps=p.fps, width=p.width, height=p.height, timeline=tl)
         p.timelines.append(tl)
         (p.current_folder or p.root).clips.append(tl.clip)
@@ -286,6 +294,17 @@ class ProjectManager(_Wrapper):
 
     def GetCurrentProject(self) -> "Project | None":
         return self._r._w(Project, self._host.project) if self._host.project_open else None
+
+    def GetCurrentDatabase(self) -> "dict[str, str] | None":
+        """None in a read-only session (measured, #579)."""
+        return None if self._host.read_only else {"DbType": "Disk", "DbName": "Local Database"}
+
+    def SaveProject(self) -> bool:
+        """The real call does not return in a read-only session (#579); the fake raises rather than hang."""
+        if self._host.read_only:
+            raise FakeResolveError("SaveProject does not return in a read-only session")
+        self._host.saves += 1
+        return True
 
 
 class Project(_Cached):
@@ -534,6 +553,21 @@ class Timeline(_Cached):
 
     def GetMarkers(self) -> dict[int, dict[str, Any]]:
         return {k: dict(v) for k, v in sorted(self._d.markers.items())}
+
+    def GetMarkerCustomData(self, frame_id: int) -> str | None:
+        """None in a read-only session, while GetMarkers still holds the custom data (measured, #579)."""
+        if self._host.read_only:
+            return None
+        return str(self._d.markers.get(frame_id, {}).get("customData") or "")
+
+    def UpdateMarkerCustomData(self, frame_id: int, custom_data: str) -> bool:
+        if frame_id not in self._d.markers:
+            return False
+        self._d.markers[frame_id]["customData"] = custom_data
+        return True
+
+    def GetUniqueId(self) -> str:
+        return self._d.uuid
 
     def DeleteMarkerAtFrame(self, frame_id: int) -> bool:
         return self._d.markers.pop(frame_id, None) is not None

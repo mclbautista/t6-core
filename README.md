@@ -1963,19 +1963,22 @@ with `T6_API_URL` and `T6_API_SECRET` (the Mac's `agent:<host>` secret). It move
 - **Folder.** `~/Library/Application Support/T6/agent` (`T6_AGENT_HOME` names another) holds `status.json`, `pause.json` and the optional
   `config.json`: `{"limits": {kind: seconds}, "resolve_mcp_port": port}`. Without `resolve_mcp_port`, the heartbeat reports Resolve's
   MCP as down; with it, as up when something listens on that 127.0.0.1 port.
+- **Timeline stamps** (#863). `timeline link` and `timeline restamp` queue a plan on the Mac with the Project open, then an apply with one
+  `timeline.stamp` operation. The agent writes the stamp only on the project already open in Resolve (it never loads one), refuses a
+  read-only session, writes the restore point first (into `restore/` in the agent's folder: a stamp has no Package turnover), reads the
+  stamp back both through `GetMarkers()` and `GetMarkerCustomData`, and saves. It never deletes or changes a first-frame marker without a
+  stamp.
 
 ### Resolve worker
 
-`python -m t6.worker` with `T6_WORKER_QUEUE=resolve` runs `resolve.stamp` jobs on
-one Mac with Resolve Studio: it loads the Resolve project, writes the Timeline
-stamp on the timeline's first frame through the scripting API, reads it back and
-saves (ADR 0002, rule 10 exception). It never opens the t6 database. It claims and
+`python -m t6.worker` with `T6_WORKER_QUEUE=resolve` runs `resolve.markers` jobs
+(the `/tl` read) on one Mac with Resolve Studio, until the read moves to the agent
+(#870) and the worker retires (#861). It no longer gets `resolve.stamp` jobs: the
+T6 agent writes the stamp (#863). It never opens the t6 database. It claims and
 finishes jobs through `POST /v1/resolve/{claim,extend,report,fail}` on the t6
 API's tailnet listener, which accept only the `resolve` identity. A job is never
-run again: any failure (Resolve not running, project locked or missing, a
-different stamp already there) ends it dead with the reason, `t6 queue failed`
-lists it and `t6 queue dismiss` clears it. A job whose worker stops mid-job is
-not claimed again when its lease runs out: it is dead and its Timeline failed.
+run again: any failure (Resolve not running, project locked or missing) ends it
+dead with the reason, `t6 queue failed` lists it and `t6 queue dismiss` clears it.
 The worker closes each Resolve project it loads (Resolve locks it until then)
 and switches back to the database that was current.
 
