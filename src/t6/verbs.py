@@ -17,6 +17,7 @@ import argparse
 from contextvars import ContextVar
 import json
 import os
+import sys
 from dataclasses import asdict, dataclass
 from datetime import date as IsoDate, datetime, timedelta, timezone
 from pathlib import Path
@@ -2278,6 +2279,26 @@ class BayDriftOutput(BaseModel):
     projects: list[dict[str, Any]]
 
 
+class BayStampsInput(ReadInput):
+    project: str
+
+
+class BayStampsOutput(BaseModel):
+    project: str
+    resolve_projects: list[str]
+    bays: list[dict[str, Any]]
+
+
+class BayStampsRefreshInput(BaseModel):
+    project: str
+    idempotency_key: str | None = None
+
+
+class BayStampsRefreshOutput(BaseModel):
+    project: str
+    queued: list[dict[str, Any]]
+
+
 def bay_scan_list(inputs: BayScanListInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.bay_scan import BayScans
     return BayScans(_people().registry).list(inputs.bay)
@@ -3928,6 +3949,8 @@ VERBS: tuple[Verb, ...] = (
     Verb('bay', 'list', 'List Bays', (), BayListInput, BayListOutput, 'reader', 'Read the Bays in the registry: each Bay ID with the page ID of its Notion row. Names stay in Notion.', bay_list, read_only=True),
     Verb('bay', 'scan report', 'Post a bay scan report', (), BayScanReportInput, BayScanReportOutput, 'bay_scan', 'Ties the report to a Bay through the machine serial and the Machine to Bays mapping; refused with rule no_bay when none matches. The latest scan per Bay is kept; a repeat or older scan changes nothing. Only the bay-scanner service may post.', api_write),
     Verb('bay', 'scan list', 'List bay scan reports', (), BayScanListInput, BayScanListOutput, 'reader', 'Each Bay with its last report and whether it is fresh or stale (older than 3 days). A Bay with no report is listed as no_report, never as having no local copies. Optional bay (ID or page ID).', bay_scan_list, read_only=True),
+    Verb('bay', 'stamps', 'Show the Timeline stamps a running Resolve held on each Bay', (), BayStampsInput, BayStampsOutput, 'reader', 'Per Bay for the Project (its Resolve-project Media location): the project copies the T6 agent read from a Resolve that was open on the bay, each with observed_at and every timeline as stamped or no_stamp; duplicate stamps stay as read. A copy read more than 3 days ago is stale. A Bay that read nothing says why (not_inspected: resolve_not_running, no_project_open or scripting_unavailable; failed: scripting_not_ready or another reason); copies the bay scanner knows but nobody read are not_inspected: other_copies; a Bay with no observation is no_observation, never no stamps. Reads only; nothing is stamped or fixed.', api_read, read_only=True),
+    Verb('bay', 'stamps refresh', 'Read the Timeline stamps of a Project on the Macs that have it open', (), BayStampsRefreshInput, BayStampsRefreshOutput, 'operator', 'Queues a read-only resolve.observe job on each observed Mac whose Resolve has the Project open (an observation job already queued or running there is reused). It reads the open project and writes nothing in Resolve. Refused with rule not_open when no observed Mac has the Project open.', api_write),
     Verb('bay', 'drift', 'Compare each bay\'s local copies with the project server', (), BayDriftInput, BayDriftOutput, 'reader', 'Per project on the server: which Bays hold a local copy and whether it stands equal, local_newer, local_older or differs, is not_on_server or report_stale, or cannot_compare. A Bay with no report is listed under unknown_bays, never as having no copies. Optional project (its Resolve-project Media location). Reports only; nothing is written.', api_read, read_only=True),
     Verb('booking', 'move', 'Move a Booking', (), BookingMoveInput, BookingOutput, 'bookings', 'Overlaps require force.', booking_write),
     Verb('booking', 'extend', 'Extend a Booking', (), BookingExtendInput, BookingOutput, 'bookings', 'Overlaps require force.', booking_write),
@@ -4173,6 +4196,8 @@ def add_parsers(commands: Any) -> None:
                 parser = commands.add_parser(entry.noun, help=("[verb] " if not entry.verb else "") + entry.description)
                 nouns[entry.noun] = parser.add_subparsers(dest=f"{entry.noun}_verb", required=True) if entry.verb else parser
         parser = nouns[entry.noun]
+        if entry.noun == 'bay' and entry.verb == 'stamps refresh':
+            continue  # typed as `bay stamps refresh <project>`: the `bay stamps` parser takes it
         if entry.noun == 'transcript':
             parser = parser.add_parser(entry.verb, help=entry.description)
             if entry.verb == 'create':
@@ -4567,6 +4592,11 @@ def add_parsers(commands: Any) -> None:
             parser.add_argument('--at', type=datetime.fromisoformat, metavar='ISO', help='When it was sent, with a UTC offset (default: now, Manila)')
             parser.set_defaults(registered_verb=entry)
             continue
+        if entry.noun == 'bay' and entry.verb == 'stamps':
+            parser.add_argument('target', nargs='+', metavar='[refresh] project')
+            parser.add_argument('--idempotency-key')
+            parser.set_defaults(registered_verb=entry)
+            continue
         if entry.noun == 'bay' and entry.verb.startswith('scan '):
             if 'bay scan' not in nouns:
                 nouns['bay scan'] = nouns['bay'].add_parser('scan', help='Bay scan reports').add_subparsers(dest='bay_scan_verb', required=True)
@@ -4642,6 +4672,14 @@ def add_parsers(commands: Any) -> None:
 
 def run(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     entry: Verb = args.registered_verb
+    if entry.noun == 'bay' and entry.verb == 'stamps':  # `bay stamps <project>` reads, `bay stamps refresh <project>` queues a read
+        refresh = args.target[:1] == ['refresh']
+        if len(args.target) != 1 + refresh:
+            print('usage: t6 bay stamps [refresh] <project>', file=sys.stderr)
+            return 2
+        args.project = args.target[-1]
+        if refresh:
+            entry = next(verb for verb in VERBS if (verb.noun, verb.verb) == ('bay', 'stamps refresh'))
     if entry.noun == 'transcript' and entry.verb == 'speakers':
         from pathlib import Path
         args.csv = Path(args.csv).read_text(encoding='utf-8-sig')

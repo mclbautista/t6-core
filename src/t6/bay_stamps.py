@@ -1,0 +1,125 @@
+"""Bay stamp observations: the Timeline stamps a Resolve running on a bay held when its agent last read them (#381, ADR 0008 decision 7).
+
+The agent's read-only `resolve.observe` job reads the one project open in Resolve (`t6.agent.observe`); its report is tied to a Bay (`t6b_`)
+through the machine serial, as a bay scan report is (`t6.bay_scan`), and kept here: the latest result per Bay (its coverage) and the latest
+read of each project copy. `bay stamps <project>` reads them back. Nothing here writes Resolve, stamps a timeline or fixes anything.
+
+Results are never merged into one clean answer. A project copy is `observed` or `stale` (read more than 3 days ago), and each of its timelines
+has a stamp or the explicit result `no_stamp`. A Bay's last attempt may instead be `not_inspected: <reason>` or `failed: <reason>`. A Bay with
+no observation of the project reads `no_observation`, never "no stamps". A copy the scanner knows on the Bay that was not read is
+`not_inspected: other_copies`.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any
+
+from t6.bay_scan import STALE_AFTER_SECONDS
+from t6.media import active_links
+from t6.media_links import MediaLink
+from t6.registry.core import normalize_page_id
+from t6.registry.sqlite import SqliteProjectRegistry
+from t6.resolve.agent_hosts import HostNames, open_hosts
+
+if TYPE_CHECKING:
+    from t6.verbs import Outcome
+
+RESULTS = ("observed", "not_inspected", "failed")
+NOT_INSPECTED_REASONS = ("resolve_not_running", "no_project_open", "scripting_unavailable")
+
+
+def _iso(timestamp: float) -> str:
+    return datetime.fromtimestamp(timestamp, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _status(result: str, reason: str | None, observed_at: float, now: float) -> str:
+    if now - observed_at > STALE_AFTER_SECONDS:
+        return "stale"
+    return result if reason is None else f"{result}: {reason}"
+
+
+class BayStamps:
+    def __init__(self, registry: SqliteProjectRegistry) -> None:
+        self.registry = registry
+
+    def record(self, db: sqlite3.Connection, bay_id: str, host: str, report: dict[str, Any], received_at: float) -> None:
+        """Keep a validated `resolve.observe` report (`t6.resolve.agent_jobs`) as the Bay's latest. An older report changes nothing."""
+        observed_at = datetime.fromisoformat(report["observed_at"]).timestamp()
+        db.execute("INSERT INTO bay_stamp_coverage (bay_id, host, serial, observed_at, received_at, result, reason, resolve_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                   "ON CONFLICT(bay_id) DO UPDATE SET host = excluded.host, serial = excluded.serial, observed_at = excluded.observed_at, "
+                   "received_at = excluded.received_at, result = excluded.result, reason = excluded.reason, resolve_version = excluded.resolve_version "
+                   "WHERE excluded.observed_at >= bay_stamp_coverage.observed_at",
+                   (bay_id, host, report["serial"], observed_at, received_at, report["result"], report["reason"], report["resolve_version"]))
+        project = report["project"]
+        if report["result"] != "observed" or project is None:
+            return
+        key = project["unique_id"] or "name:" + project["name"]
+        db.execute("INSERT INTO bay_stamp_observations (bay_id, copy_key, project_name, project_unique_id, matched_by, host, resolve_version, observed_at, "
+                   "received_at, timelines) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(bay_id, copy_key) DO UPDATE SET "
+                   "project_name = excluded.project_name, project_unique_id = excluded.project_unique_id, matched_by = excluded.matched_by, "
+                   "host = excluded.host, resolve_version = excluded.resolve_version, observed_at = excluded.observed_at, "
+                   "received_at = excluded.received_at, timelines = excluded.timelines WHERE excluded.observed_at >= bay_stamp_observations.observed_at",
+                   (bay_id, key, project["name"], project["unique_id"], project["matched_by"], host, report["resolve_version"], observed_at, received_at,
+                    json.dumps(report["timelines"], sort_keys=True)))
+
+    def _links(self, project: str) -> list[MediaLink]:
+        """The Project's active Resolve-project Media locations; `project` is its T6 ID or a Notion page ID."""
+        wanted = normalize_page_id(project)
+        return [link for link in active_links(self.registry, "resolve-project")
+                if project == link.project_id or wanted in {normalize_page_id(page) for page in link.pages}]
+
+    def refresh(self, project: str, names: HostNames | None, key: str | None) -> Outcome:
+        """Queue a read-only `resolve.observe` on each observed Mac with the Project open in Resolve, and return the jobs. A job already queued or
+        running on a Mac is reused, and the same `key` gives the same jobs."""
+        from t6.resolve.agent_jobs import ResolveAgentJobs
+        from t6.verbs import Done, Refused
+        links = self._links(project)
+        if not links:
+            return Refused(rule="project", reason="Project has no Resolve-project Media location")
+        hosts = open_hosts(self.registry, links[0].project_id, names)
+        if not hosts:
+            return Refused(rule="not_open", reason="No observed Mac has this Project open in Resolve")
+        key = key or f"refresh:{int(self.registry._clock() * 1000)}"
+        jobs = ResolveAgentJobs(self.registry)
+        with self.registry._transaction() as db:
+            queued = [{"host": host, "job_id": jobs.enqueue_observe(db, host=host, key=f"observe:{host}:{key}")} for host in hosts]
+        return Done(result={"project": project, "queued": queued})
+
+    def read(self, project: str) -> Outcome:
+        """The observations of a Project's Resolve project copies, per Bay, with coverage. A Bay with none is `no_observation`."""
+        from t6.verbs import Done, Refused
+        links = self._links(project)
+        if not links:
+            return Refused(rule="project", reason="Project has no Resolve-project Media location")
+        names = {link.ref.rsplit("/", 1)[-1] for link in links}
+        now = self.registry._clock()
+        with self.registry._transaction() as db:
+            bays = db.execute("SELECT bays.id, bindings.page_id FROM bays LEFT JOIN bindings ON bindings.project_id = bays.id "
+                              "AND bindings.system = 'notion' AND bindings.active = 1 ORDER BY bays.id").fetchall()
+            coverage = {row[0]: row[1:] for row in db.execute("SELECT bay_id, host, observed_at, result, reason, resolve_version FROM bay_stamp_coverage").fetchall()}
+            copies = db.execute("SELECT bay_id, project_name, project_unique_id, matched_by, host, resolve_version, observed_at, timelines "
+                                "FROM bay_stamp_observations ORDER BY bay_id, observed_at DESC, copy_key").fetchall()
+            scans = dict(db.execute("SELECT bay_id, report FROM bay_scan_reports").fetchall())
+        listed = []
+        for bay_id, page_id in bays:
+            seen = [{"project_name": row[1], "project_unique_id": row[2], "matched_by": row[3], "host": row[4], "resolve_version": row[5],
+                     "observed_at": _iso(row[6]), "status": _status("observed", None, row[6], now), "timelines": json.loads(row[7])}
+                    for row in copies if row[0] == bay_id and row[1] in names]
+            observed_ids = {copy["project_unique_id"] for copy in seen if copy["project_unique_id"]}
+            others = [{"status": "not_inspected: other_copies", "project_name": local["project_name"], "project_uuid": local["project_uuid"],
+                       "folder_path": local["folder_path"]}
+                      for local in json.loads(scans[bay_id])["local_copies"] if local["project_name"] in names and local["project_uuid"] not in observed_ids] if bay_id in scans else []
+            last = coverage.get(bay_id)
+            attempt = None if last is None else {"status": _status(last[2], last[3], last[1], now), "result": last[2], "reason": last[3],
+                                                 "observed_at": _iso(last[1]), "host": last[0], "resolve_version": last[4]}
+            newest = max((row[6] for row in copies if row[0] == bay_id and row[1] in names), default=None)
+            if attempt is not None and last is not None and last[2] != "observed" and (newest is None or last[1] > newest):
+                status = attempt["status"]  # the last try read nothing: that is what the Bay says now, whatever an older read held
+            elif seen:
+                status = seen[0]["status"]
+            else:
+                status = "no_observation"
+            listed.append({"bay_id": bay_id, "page_id": page_id, "status": status, "coverage": attempt, "copies": seen, "other_copies": others})
+        return Done(result={"project": project, "resolve_projects": sorted(names), "bays": listed})

@@ -577,6 +577,17 @@ _MIGRATIONS = (
         CREATE INDEX verb_calls_day ON verb_calls (day)"""),
     # The legacy Resolve worker retires (#861, spec #856 D26): its queued jobs are dismissed and the Timelines that waited on it fail.
     (RESOLVE_WORKER_RETIRED_VERSION, False, ""),
+    # Bay stamp observations (#381, docs/bay-stamp-observation.md): the latest `resolve.observe` result per Bay (`bay_stamp_coverage`: observed,
+    # not_inspected or failed, with its reason) and the latest read of each project copy on a Bay (`bay_stamp_observations`, its timelines and stamps).
+    (84, False, """CREATE TABLE bay_stamp_coverage (
+        bay_id TEXT PRIMARY KEY REFERENCES bays(id), host TEXT NOT NULL, serial TEXT NOT NULL, observed_at REAL NOT NULL,
+        received_at REAL NOT NULL, result TEXT NOT NULL, reason TEXT, resolve_version TEXT
+    );
+    CREATE TABLE bay_stamp_observations (
+        bay_id TEXT NOT NULL REFERENCES bays(id), copy_key TEXT NOT NULL, project_name TEXT NOT NULL, project_unique_id TEXT,
+        matched_by TEXT NOT NULL, host TEXT NOT NULL, resolve_version TEXT, observed_at REAL NOT NULL, received_at REAL NOT NULL,
+        timelines TEXT NOT NULL, PRIMARY KEY (bay_id, copy_key)
+    )"""),
 )
 
 

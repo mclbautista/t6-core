@@ -70,7 +70,7 @@ class ReadyKindsTests(AgentCase):
         self.assertIsNone(self.agent().run_once())
         self.assertEqual(self.claims(), [])
         self.assertNotIn(1, self.api.ended)
-        self.assertEqual(self.resolve_heartbeat(), {"name": "resolve", "kinds": ["resolve.plan", "resolve.apply", "resolve.markers"], "ready": False,
+        self.assertEqual(self.resolve_heartbeat(), {"name": "resolve", "kinds": ["resolve.plan", "resolve.apply", "resolve.markers", "resolve.observe"], "ready": False,
                                                     "reason": CLOSED, "app_version": None, "mcp_up": False})
         self.assertEqual(self.api.heartbeats[-1]["projects"], {"resolve": [], "premiere": []})
 
@@ -81,7 +81,7 @@ class ReadyKindsTests(AgentCase):
         agent.run_once()
         self.host.running = True
         self.assertEqual(agent.run_once(), "done")
-        self.assertEqual(self.claims(), [["resolve.plan", "resolve.apply", "resolve.markers"]])
+        self.assertEqual(self.claims(), [["resolve.plan", "resolve.apply", "resolve.markers", "resolve.observe"]])
         self.assertEqual(self.api.reports[1]["state"]["project"], "WED")
 
     def test_no_open_project_is_not_ready(self) -> None:
@@ -101,10 +101,10 @@ class ReadyKindsTests(AgentCase):
 
     def test_a_ready_adapter_reports_its_version_and_open_project(self) -> None:
         self.agent().run_once()
-        self.assertEqual(self.resolve_heartbeat(), {"name": "resolve", "kinds": ["resolve.plan", "resolve.apply", "resolve.markers"], "ready": True,
+        self.assertEqual(self.resolve_heartbeat(), {"name": "resolve", "kinds": ["resolve.plan", "resolve.apply", "resolve.markers", "resolve.observe"], "ready": True,
                                                     "reason": None, "app_version": "19.1.0.0013", "mcp_up": False})
         self.assertEqual(self.api.heartbeats[-1]["projects"], {"resolve": ["WED"], "premiere": []})
-        self.assertEqual(self.claims(), [["resolve.plan", "resolve.apply", "resolve.markers"]])
+        self.assertEqual(self.claims(), [["resolve.plan", "resolve.apply", "resolve.markers", "resolve.observe"]])
 
     def test_a_down_mcp_never_blocks_a_resolve_job_and_an_up_one_is_reported(self) -> None:
         with socket.socket() as server:
@@ -329,7 +329,7 @@ class HomeAndCommandTests(unittest.TestCase):
     def test_limits_default_to_plan_and_markers_5_apply_30_probe_10_minutes_and_config_overrides_them(self) -> None:
         home = AgentHome()
         self.assertEqual(home.root, self.root)
-        self.assertEqual(home.config().limits, {"resolve.plan": 300, "resolve.apply": 1800, "premiere.probe": 600, "resolve.markers": 300})
+        self.assertEqual(home.config().limits, {"resolve.plan": 300, "resolve.apply": 1800, "premiere.probe": 600, "resolve.markers": 300, "resolve.observe": 300})
         self.assertEqual(DEFAULT_LIMITS["resolve.apply"], 1800)
         self.root.mkdir(parents=True)
         home.config_path.write_text(json.dumps({"limits": {"resolve.apply": 60}, "resolve_mcp_port": 9000}))

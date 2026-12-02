@@ -16,6 +16,7 @@ from t6.person import People
 from t6.preview import PreviewTokens
 from t6.registry import SqliteProjectRegistry
 from t6.server.autoscan import autoscan_at, run_forever
+from t6.server.observe_schedule import observe_every, run_forever as observe_forever
 from t6.server.app import Request, Response, ServerConfig, WebhookApp
 from t6.server.http import serve
 from t6.server.queue import JobQueue
@@ -127,6 +128,9 @@ def main() -> int:
         autoscan = autoscan_at(environ)
         if autoscan is not None and api.llm_service is not None:
             threading.Thread(target=run_forever, args=(api.autoscan, registry, autoscan), daemon=True).start()
+        every = observe_every(environ)
+        if every is not None:
+            threading.Thread(target=observe_forever, args=(registry, every), daemon=True).start()
         def tailnet(request: Request) -> Response:
             if request.path.split("?", 1)[0].startswith("/v1/") or request.path.split("?", 1)[0] in {"/health", "/tap"}:
                 return api(request)

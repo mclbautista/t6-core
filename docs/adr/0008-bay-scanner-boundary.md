@@ -113,3 +113,22 @@ otherwise.
 - The drift report is only as fresh as the last night each bay was awake and
   the Mac mini was on.
 - Nothing in this path writes to Resolve, Notion or a bay.
+
+## Amendment 2026-12-03: timeline stamps through the T6 agent (#381)
+
+Decision 7 left stamps to a path where Resolve is running. That path is the T6 agent (spec #856), not an Ansible playbook over SSH
+and not the scanner: the owner decided on 2026-12-03 (on #381) that delivery goes through the agent, because t6-munki-repo ADR 0016
+(#139) replaces Resolve script runs through Ansible with the agent. The scanner stays projects-only, and decisions 1 to 6 stand.
+
+- The agent's Resolve adapter runs a read-only job kind, `resolve.observe`. It reads only the project already open in Resolve
+  (never loads, switches, saves, imports, exports, archives or renders) and reports each timeline's name, Resolve unique ID and
+  `t6t_` stamp, or `no_stamp`, with the machine serial and `observed_at`.
+- The report goes through the agent's existing `/v1/agent` routes under its `agent:<host>` identity. No new credential and no new
+  write verb: ADR 0003 gains nothing. The serial is tied to a Bay as in decision 4 (rule `no_bay` otherwise).
+- t6 keeps the latest observation per Bay and project copy, and the latest result per Bay. An observation older than 3 days is
+  `stale` (decision 5). A Bay with none reads `no_observation`; other copies the scanner knows are `not_inspected: other_copies`.
+- Schedules and `bay stamps refresh <project>` queue only this read kind (spec #856 D11). The read verb is `bay stamps <project>`.
+- Stamps are still written only by the agent's `timeline.stamp` behind a person's Confirm (ADR 0002 rule 10 and its amendment), never
+  by this job.
+
+Design and results: `docs/bay-stamp-observation.md`.

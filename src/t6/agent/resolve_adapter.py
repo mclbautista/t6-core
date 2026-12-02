@@ -1,4 +1,4 @@
-"""The Resolve adapter (spec #856 D3, D13): kinds `resolve.plan`, `resolve.apply` and the read-only `resolve.markers` (#870).
+"""The Resolve adapter (spec #856 D3, D13): kinds `resolve.plan`, `resolve.apply` and the read-only `resolve.markers` (#870) and `resolve.observe` (#381).
 
 Ready when Resolve is running, a scripting test call succeeds and a project is open; the agent adds "not paused". If another
 scripting client (Resolve's built-in MCP during hand work) holds the connection, the test call fails and nothing is claimed. Whether
@@ -24,7 +24,8 @@ from typing import Any
 from .adapter import Readiness
 from .child import call_in_child
 from .home import default_home
-from .jobs import APPLY, MARKERS, PLAN, Job, handle_apply, handle_markers, handle_plan, utc_now
+from .observe import handle_observe, machine_serial
+from .jobs import APPLY, MARKERS, OBSERVE, PLAN, Job, handle_apply, handle_markers, handle_plan, utc_now
 from .timed import timed_connect
 
 SCRIPT_API = "/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting"
@@ -78,15 +79,17 @@ def port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.5) -> bool:
 
 class ResolveAdapter:
     name = "resolve"
-    kinds: tuple[str, ...] = (PLAN, APPLY, MARKERS)
+    kinds: tuple[str, ...] = (PLAN, APPLY, MARKERS, OBSERVE)
 
     def __init__(self, connect: Callable[[], Any], *, inspect: Callable[[], Readiness] | None = None, mcp_port: int | None = None,
-                 now: Callable[[], dt.datetime] = utc_now, restore_root: Path | None = None, call_limit: float = CALL_LIMIT) -> None:
+                 now: Callable[[], dt.datetime] = utc_now, restore_root: Path | None = None, call_limit: float = CALL_LIMIT,
+                 serial: Callable[[], str] = machine_serial) -> None:
         """`connect` makes one `scriptapp` connection (None: Resolve not running). `inspect` runs the test call (default: in this process,
         through `connect`). `mcp_port` is the 127.0.0.1 port of Resolve's built-in MCP, from the agent config; without it `mcp_up` is False.
         `now` names the restore point folder. `restore_root` takes the restore point of an apply that names no `turnover` (default
         `restore` in the agent's folder). `call_limit` is the time limit of each scripting call in a job: past it the job fails with
-        `resolve_blocked` (#579 rule 2)."""
+        `resolve_blocked` (#579 rule 2). `serial` gives the Mac's serial number, which a `resolve.observe` report carries (#381)."""
+        self.serial = serial
         self.connect, self.inspect, self.mcp_port, self.now = connect, inspect, mcp_port, now
         self.restore_root, self.call_limit = restore_root, call_limit
 
@@ -104,6 +107,9 @@ class ResolveAdapter:
         return self.mcp_port is not None and port_open(self.mcp_port)
 
     def run(self, job: Job) -> str:
+        if job.kind == OBSERVE:  # read-only: it reads the open project and nothing else (`t6.agent.observe`)
+            connect = functools.partial(timed_connect, self.connect, self.call_limit)
+            return handle_observe(dataclasses.replace(job, now=self.now), connect, self.serial)
         handler = {PLAN: handle_plan, APPLY: handle_apply, MARKERS: handle_markers}.get(job.kind)
         if handler is None:
             job.fail(f"The Resolve adapter does not run jobs of kind {job.kind!r}")
