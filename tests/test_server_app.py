@@ -18,6 +18,7 @@ from t6.server.http import make_server
 from t6.server.signatures import notion_signature
 from t6.server.testing import FakeClock
 from t6.worker import QueueClient, QueueRejected, Worker
+from http_helper import start_test_server
 
 FRAMEIO_SECRET = "frameio-secret"
 NOTION_TOKEN = "notion-token"
@@ -497,7 +498,7 @@ class HttpTests(ServerTestCase):
         public = make_server(("127.0.0.1", 0), self.app.public)
         tailnet = make_server(("127.0.0.1", 0), self.app.tailnet)
         for server in (public, tailnet):
-            threading.Thread(target=server.serve_forever, daemon=True).start()
+            start_test_server(server)
             self.addCleanup(server.server_close)
             self.addCleanup(server.shutdown)
         tap = tap_request()

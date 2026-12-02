@@ -5,6 +5,7 @@ from media_seed import link_media
 from t6.mcp import MCPServer
 from t6.registry import Registered
 from t6.registry.sqlite import SqliteProjectRegistry
+from http_helper import start_test_server
 
 
 def seeded_project(registry: SqliteProjectRegistry) -> str:
@@ -242,7 +243,7 @@ class MCPStartTests(unittest.TestCase):
                 pass
 
         server = HTTPServer(('127.0.0.1', 0), Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        start_test_server(server)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         return f'http://127.0.0.1:{server.server_port}'

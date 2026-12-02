@@ -20,6 +20,7 @@ from t6.server.http import make_server
 from t6.server.verbs import VerbAPI
 from t6.worker import Worker
 from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from http_helper import start_test_server
 
 
 class OrderedShortlistProvider(FakeProvider):
@@ -49,8 +50,7 @@ class DriveGuessFixture(DriveReloadFixture):
         api = VerbAPI(self.people, self.queue, {'synthetic-gateway': 'gateway', 'synthetic-keeper': 't6n_synthetickeeper'},
                       lambda _: None, notion_source=self.notion_source)
         self.server = make_server(('127.0.0.1', 0), api)
-        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(self.server)
         self.addCleanup(self.server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)

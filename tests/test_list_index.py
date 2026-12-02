@@ -16,7 +16,7 @@ BASE = datetime(2026, 12, 1, 10, 0, tzinfo=MANILA).timestamp()  # Tuesday
 HOUR, DAY = 3600.0, 86400.0
 
 
-class ListIndexTests(test_lists.ListTests):
+class ListIndexTests(test_lists.ListCase):
     def setUp(self) -> None:
         super().setUp()
         self.now = BASE

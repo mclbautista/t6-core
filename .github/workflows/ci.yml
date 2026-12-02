@@ -2,26 +2,36 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 jobs:
+  # REQUIRED BY REPOSITORY RULESET 27257691 — DO NOT RENAME OR PATH-FILTER
   privacy-contract:
     name: Privacy contract
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.11"
+          enable-cache: true
       - run: uv sync --locked
       - name: Run privacy contract tests
+        env:
+          TMPDIR: /dev/shm/ci-tmp
         run: |
-          uv run --locked python -m unittest discover -s tests -p 'test_privacy_*.py' -v
-          uv run --locked python -m unittest discover -s tests -p 'test_llm_task.py' -v
-          uv run --locked python -m unittest discover -s tests -p 'test_public_repo_safety.py' -v
+          mkdir -p /dev/shm/ci-tmp
+          uv run --locked pytest -n auto --basetemp=/dev/shm/ci-tmp -q \
+            tests/test_privacy_*.py tests/test_llm_task.py tests/test_public_repo_safety.py
       - name: Check tracked cases and files for denied names
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         env:
@@ -29,24 +39,44 @@ jobs:
           T6_NAMES_DENYLIST_FILE: ${{ runner.temp }}/t6-names-denylist
         run: |
           printf '%s\n' "$NAMES" > "$T6_NAMES_DENYLIST_FILE"
-          python scripts/public_repo_safety.py --skip-secrets --require-names
+          uv run --locked python scripts/public_repo_safety.py --skip-secrets --require-names
       - name: Explain fork denylist skip
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: echo "Denylist scan skipped for fork pull request; repository secrets are unavailable."
 
-  test:
+  lint-and-type:
+    name: Lint, types & build
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.11"
+          enable-cache: true
       - run: uv sync --locked
       - run: uv run --locked mypy
       - run: uv run --locked lint-imports
       - run: uv run --locked deptry src
-      - run: uv run --locked python -m unittest discover -s tests -v
       - run: uv build
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && fromJSON('["3.11", "3.12", "3.13", "3.14"]') || fromJSON('["3.11", "3.14"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Run full test suite (parallel)
+        env:
+          TMPDIR: /dev/shm/ci-tmp
+        run: |
+          mkdir -p /dev/shm/ci-tmp
+          uv run --locked pytest -n auto --basetemp=/dev/shm/ci-tmp --durations=20 -q

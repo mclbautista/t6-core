@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import patch
 from pydantic import BaseModel
 
-from t6.cli import main
+from t6.cli import _build_parser, main
 from t6.verbs import Verb, add_parsers, Ambiguous, Done, NeedsPerson, Preview, Refused, Outcome, outcome_json
 
 
@@ -20,10 +20,12 @@ class VerbTests(unittest.TestCase):
             self.assertEqual(main(["commands", "--json"]), 0)
         catalogue = json.loads(output.getvalue())
         pairs = {(entry["noun"], entry["verb"]) for entry in catalogue}
+        parser = _build_parser()
+
         def help_text(args: list[str]) -> str:
             text = io.StringIO()
             with contextlib.redirect_stdout(text), self.assertRaises(SystemExit):
-                main([*args, "--help"])
+                parser.parse_args([*args, "--help"])
             return text.getvalue()
 
         root = help_text([])
@@ -52,7 +54,7 @@ class VerbTests(unittest.TestCase):
         for noun, verb in pairs:
             output = io.StringIO()
             with contextlib.redirect_stdout(output), self.assertRaises(SystemExit) as exit:
-                main([*noun.split(), *verb.split(), "--help"] if verb else [*noun.split(), "--help"])
+                parser.parse_args([*noun.split(), *verb.split(), "--help"] if verb else [*noun.split(), "--help"])
             self.assertEqual(exit.exception.code, 0)
 
     def test_write_and_formatter_catalogue_outputs_are_described(self) -> None:

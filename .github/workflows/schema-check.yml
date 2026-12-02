@@ -18,13 +18,31 @@ permissions:
 jobs:
   schema-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - name: Check required Notion secrets
+        id: secrets
+        env:
+          HAS_TOKEN: ${{ secrets.T6_NOTION_TOKEN != '' }}
+          HAS_SOURCES: ${{ secrets.T6_DATA_SOURCES_JSON != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ] && [ "$HAS_SOURCES" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::T6_NOTION_TOKEN or T6_DATA_SOURCES_JSON is unset; skipping schema check."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.secrets.outputs.ready == 'true'
+      - uses: astral-sh/setup-uv@v7
+        if: steps.secrets.outputs.ready == 'true'
         with:
           python-version: "3.13"
-      - run: uv sync --locked
+          enable-cache: true
+      - if: steps.secrets.outputs.ready == 'true'
+        run: uv sync --locked
       - name: Run schema-check
+        if: steps.secrets.outputs.ready == 'true'
         env:
           T6_NOTION_TOKEN: ${{ secrets.T6_NOTION_TOKEN }}
           T6_DATA_SOURCES_JSON: ${{ secrets.T6_DATA_SOURCES_JSON }}
@@ -36,6 +54,7 @@ jobs:
           if [ "$status" -gt 1 ]; then exit "$status"; fi
           uv run --locked python scripts/schema_drift_issue.py "$RUNNER_TEMP/report.json" > "$RUNNER_TEMP/drift.md"
       - name: Open or update the drift issue
+        if: steps.secrets.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

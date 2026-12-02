@@ -23,6 +23,7 @@ from t6.server.http import make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
 from t6.verbs import Done, JoDraftInput, Refused
+from http_helper import start_test_server
 
 SOURCES = ('projects', 'job_orders', 'deliverables', 'meeting_notes', 'contacts', 'cameras')
 
@@ -57,8 +58,7 @@ class JoDraftFixture(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         server = make_server(('127.0.0.1', 0), api)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(server)
         self.addCleanup(server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)

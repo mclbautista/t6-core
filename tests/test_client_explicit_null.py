@@ -14,6 +14,7 @@ from t6.server.http import make_server
 from t6.server.verbs import VerbAPI
 from t6.verbs import VERBS, Done, MovementCorrectInput
 from t6.worker.internal_queue import InternalJobQueue
+from http_helper import start_test_server
 
 
 class Recorder(unittest.TestCase):
@@ -33,7 +34,7 @@ class Recorder(unittest.TestCase):
                 pass
 
         server = HTTPServer(('127.0.0.1', 0), Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        start_test_server(server)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         Client(f'http://127.0.0.1:{server.server_port}', 'secret').call(noun, verb, inputs)
@@ -55,6 +56,27 @@ class PayloadTests(Recorder):
 
     def test_no_payload_carries_a_null_except_a_declared_null_field(self) -> None:
         """Callers (the CLI, MCP) build models with every field set, None included; none of those nulls may reach the wire."""
+        bodies: list[bytes] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                bodies.append(self.rfile.read(int(self.headers.get('Content-Length', 0))))
+                body = json.dumps({'outcome': 'refused', 'rule': 'fake', 'reason': 'fake'}).encode()
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        server = HTTPServer(('127.0.0.1', 0), Handler)
+        thread = start_test_server(server)
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        client = Client(f'http://127.0.0.1:{server.server_port}', 'secret')
+
         checked = 0
         for entry in VERBS:
             model = entry.input_model
@@ -64,7 +86,8 @@ class PayloadTests(Recorder):
             except ValidationError:
                 continue  # needs real values; covered by the unset-field test
             checked += 1
-            body = self.sent(inputs, entry.noun, entry.verb)
+            client.call(entry.noun, entry.verb, inputs)
+            body = dict(json.loads(bodies[-1]))
             declared = set(getattr(model, 'null_fields', ()))
             self.assertEqual({k for k, v in body.items() if v is None} - declared, set(), (entry.noun, entry.verb))
         self.assertGreater(checked, 5)
@@ -114,8 +137,7 @@ class ClearProjectEndToEnd(DriveReloadFixture):
         api = VerbAPI(self.people, InternalJobQueue(self.registry), {'synthetic-keeper': 't6n_synthetickeeper'},
                       lambda _: None, notion_source=self.notion_source)
         self.server = make_server(('127.0.0.1', 0), api)
-        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(self.server)
         self.addCleanup(self.server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)

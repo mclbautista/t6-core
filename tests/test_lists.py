@@ -44,7 +44,7 @@ class ListGateway(Gateway):
         return [call[2] for call in self.calls if call[1] == path]
 
 
-class ListTests(unittest.TestCase):
+class ListCase(unittest.TestCase):
     def setUp(self) -> None:
         self.registry = MemoryRegistry()
         self.addCleanup(self.registry.db.close)
@@ -70,6 +70,7 @@ class ListTests(unittest.TestCase):
         self.worker = ListCopies(self.registry, GatewayClient(self.gateway, 'secret'))
         self.updates = 0
 
+
     def command(self, who: int, command: str, args: str, *, reply_to: int | None = None, chat: int = CHAT, topic: int | None = TOPIC, message: int = 500, key: str | None = None) -> Any:
         self.updates += 1
         body = {'kind': 'command', 'command': command, 'args': args, 'chat': chat, 'topic': topic, 'message_id': message,
@@ -77,8 +78,10 @@ class ListTests(unittest.TestCase):
         key = key or f'cmd-{self.updates}'
         return self.api(Request('POST', '/tap', {'Authorization': 'Bearer gateway', 'X-Telegram-User-Id': str(who), 'Idempotency-Key': key}, json.dumps(body).encode()))
 
+
     def replies(self) -> list[str]:
         return [str(job.payload['text']) for job in self.queue.waiting('main') if job.kind == 'chat.reply']
+
 
     def make(self, args: str = 'TLR VFX shots\n- shot a\n2. shot b\n[ ] shot c', who: int = 7) -> int:
         """Make a list, let the worker post it, and return the Telegram message id of its copy."""
@@ -86,6 +89,7 @@ class ListTests(unittest.TestCase):
         self.worker.tick()
         with self.registry._transaction() as db:
             return int(db.execute('SELECT message_id FROM list_copies ORDER BY id DESC').fetchone()[0])
+
 
     def text(self) -> str:
         with self.registry._transaction() as db:
@@ -95,10 +99,109 @@ class ListTests(unittest.TestCase):
                 return str(call[2]['text'])
         raise AssertionError('no copy sent')
 
+
     def history(self) -> list[tuple[Any, ...]]:
         with self.registry._transaction() as db:
             return db.execute('SELECT action, actor, at, item_number FROM list_history ORDER BY id').fetchall()
 
+
+    def stamped(self, stamp: str = STAMP, label: str = 'Ep1 v3', state: str = 'stamped') -> None:
+        with self.registry._transaction() as db:
+            db.execute("INSERT OR IGNORE INTO media_locations VALUES ('t6m_r', 'p1', 'p1', 'resolve-project', ?, 'working', 1, NULL)", (REF,))
+            db.execute("INSERT INTO timelines (id, project_id, resolve_media_id, label, stamp_state) VALUES (?, 'p1', 't6m_r', ?, ?)", (stamp, label, state))
+
+
+    def resolve_worker(self, reader: FakeMarkerReader) -> Worker:
+        api = self.api
+
+        class InProcess:
+            def send(self, method: str, path: str, headers: Any, body: bytes) -> tuple[int, dict[str, Any]]:
+                response = api(Request(method, path, headers, body))
+                return response.status, dict(response.body) if response.body else {}
+        return Worker(ResolveQueue(InProcess(), 'resolve-secret'), 'resolve', {'resolve.markers': markers_handler(reader)})
+
+
+    def tap(self, who: int, data: str, key: str) -> Any:
+        return self.api(Request('POST', '/tap', {'Authorization': 'Bearer gateway', 'X-Telegram-User-Id': str(who), 'Idempotency-Key': key},
+                                json.dumps({'kind': 'tap', 'data': data, 'from': {'id': who}}).encode()))
+
+
+    def reader(self) -> FakeMarkerReader:
+        def marker(frame: int, color: str, name: str, note: str = '', timecode: str = '') -> ResolveMarker:
+            return ResolveMarker(frame=frame, color=color, name=name, note=note, duration=1, timecode=timecode or f'01:00:{frame // 24:02d}:{frame % 24:02d}')
+        reader = FakeMarkerReader()
+        reader.add(REF, STAMP, 'Ep1 v3', [marker(48, 'Cyan', 'Fix flicker'), marker(96, 'Red', 'Wrong plate'), marker(120, 'Cyan', '', 'Roto edge'),
+                                          marker(240, 'Cyan', 'Fix flicker')])
+        return reader
+
+
+    @staticmethod
+    def mk(frame: int, color: str, name: str, note: str = '') -> ResolveMarker:
+        return ResolveMarker(frame=frame, color=color, name=name, note=note, duration=1, timecode=f'01:00:{frame // 24:02d}:{frame % 24:02d}')
+
+
+    def attach(self, reader: FakeMarkerReader, copy: int, color: int = 0) -> None:
+        """`/tl`, pick the one Timeline, pick the color at index `color` (Cyan first): items 2, 3, 4 of the standard reader."""
+        n = self.updates + 1000
+        self.command(7, 'tl', '', reply_to=copy, key=f'tl-{n}')
+        self.worker.tick()
+        read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
+        self.tap(7, f'list-tl:{read}:0', f'pick-{n}')
+        self.resolve_worker(reader).run_once()
+        self.worker.tick()
+        self.tap(7, f'list-tc:{read}:{color}', f'color-{n}')
+        self.worker.tick()
+
+
+    def sync(self, reader: FakeMarkerReader, copy: int, who: int = 8, key: str | None = None) -> Any:
+        response = self.command(who, 'tlsync', '', reply_to=copy, key=key)
+        self.worker.tick()
+        self.resolve_worker(reader).run_once()
+        self.worker.tick()
+        self.worker.tick()
+        return response
+
+
+    def items(self) -> list[tuple[Any, ...]]:
+        with self.registry._transaction() as db:
+            return db.execute('SELECT number, text, ticked_at IS NOT NULL, marker_removed_at IS NOT NULL, marker_frame FROM list_items ORDER BY number').fetchall()
+
+
+    def link(self, link: str, chat: int, topic: int | None, project: str = 'p1') -> None:
+        with self.registry._transaction() as db:
+            if not db.execute('SELECT 1 FROM projects WHERE id = ?', (project,)).fetchone():
+                db.execute("INSERT INTO projects (id, revision, code, code_form, rotation, created_at) VALUES (?, 1, ?, ?, 'in', 0)", (project, project.upper(), project))
+            db.execute("INSERT OR REPLACE INTO chat_links VALUES (?, ?, ?, ?, 'active')", (link, project, chat, topic))
+
+
+    def unlink(self, link: str) -> None:
+        with self.registry._transaction() as db:
+            db.execute("UPDATE chat_links SET state = 'inactive' WHERE id = ?", (link,))
+
+
+    def copy_in(self, chat: int) -> int:
+        with self.registry._transaction() as db:
+            return int(db.execute('SELECT message_id FROM list_copies WHERE chat_id = ? AND state = ?', (chat, 'live')).fetchone()[0])
+
+
+    def history_rows(self, list_id: str | None = None) -> list[tuple[Any, ...]]:
+        with self.registry._transaction() as db:
+            return db.execute("SELECT action, actor, item_number, detail FROM list_history WHERE (? IS NULL OR list_id = ?) AND action NOT IN ('make', 'add', 'tick', 'untick') ORDER BY id",
+                              (list_id, list_id)).fetchall()
+
+
+    def list_id(self) -> str:
+        with self.registry._transaction() as db:
+            return str(db.execute("SELECT id FROM packages WHERE kind = 'list' ORDER BY rowid LIMIT 1").fetchone()[0])
+
+
+    def chat_copies(self, chat: int) -> list[tuple[Any, ...]]:
+        with self.registry._transaction() as db:
+            return db.execute('SELECT id, state, pinned, message_id, moved_to FROM list_copies WHERE chat_id = ? ORDER BY id', (chat,)).fetchall()
+
+
+
+class ListTests(ListCase):
     def test_a_known_person_makes_a_list_that_is_posted_where_it_was_made(self) -> None:
         copy = self.make()
         post = self.gateway.sent('/notify')[0]
@@ -114,10 +217,12 @@ class ListTests(unittest.TestCase):
         self.worker.tick()
         self.assertEqual((len(self.gateway.sent('/notify')), len(self.gateway.sent('/react'))), (1, 1))
 
+
     def test_ticked_boxes_start_ticked_and_bullets_are_stripped(self) -> None:
         self.make('TLR VFX shots\n- [x] done already\n• bullet\n3) numbered\n\n[X] also done')
         self.assertIn('1. ☑ done already\n2. ☐ bullet\n3. ☐ numbered\n4. ☑ also done', self.text())
         self.assertIn('2/4', self.text())
+
 
     def test_replies_tick_and_untick_edit_the_copy_and_react(self) -> None:
         copy = self.make()
@@ -135,6 +240,7 @@ class ListTests(unittest.TestCase):
                                           ('tick', OTHER, 1000.0, 1), ('tick', OTHER, 1000.0, 3), ('untick', MAKER, 1000.0, 3), ('tick', MAKER, 1000.0, 2), ('tick', MAKER, 1000.0, 3)])
         self.assertEqual(len(self.history()), 9)
 
+
     def test_ranges_and_repeats_and_missing_numbers(self) -> None:
         copy = self.make('TLR VFX shots\n' + '\n'.join(f'shot {n}' for n in range(1, 9)))
         self.command(7, 'done', '3-7', reply_to=copy)
@@ -144,6 +250,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(self.replies(), ['/done: There are no items 9, 12'])
         self.assertEqual([row[3] for row in self.history() if row[0] == 'tick'], [3, 4, 5, 6, 7])
 
+
     def test_add_keeps_numbers_stable_one_item_per_line(self) -> None:
         copy = self.make()
         self.command(8, 'add', '\n- shot d\n[x] shot e', reply_to=copy)
@@ -151,6 +258,7 @@ class ListTests(unittest.TestCase):
         self.worker.tick()
         self.assertIn('1. ☐ shot a\n2. ☑ shot b\n3. ☐ shot c\n4. ☐ shot d\n5. ☑ shot e', self.text())
         self.assertEqual([row for row in self.history() if row[3] in (4, 5)], [('add', OTHER, 1000.0, 4), ('add', OTHER, 1000.0, 5), ('tick', OTHER, 1000.0, 5)])
+
 
     def test_the_same_command_twice_changes_once(self) -> None:
         copy = self.make()
@@ -161,6 +269,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual([row[0] for row in self.history()].count('tick'), 1)
         with self.registry._transaction() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM lists').fetchone()[0], 2)
+
 
     def test_refusals_are_one_line_and_change_nothing(self) -> None:
         copy = self.make()
@@ -188,6 +297,7 @@ class ListTests(unittest.TestCase):
         self.worker.tick()
         self.assertEqual(len(self.gateway.sent('/react')), 1)
 
+
     def test_a_code_that_matches_none_or_several_deliverables_asks_with_buttons(self) -> None:
         self.assertEqual(self.command(7, 'list', 'EPS Colour\n- one', message=600, key='cmd-eps').body['outcome'], 'accepted')
         self.assertEqual(self.command(7, 'list', 'Colour\n- one', message=601, key='cmd-none').body['outcome'], 'accepted')
@@ -208,6 +318,7 @@ class ListTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT p.deliverable_id, l.name FROM packages p JOIN lists l ON l.package_id = p.id").fetchall(), [('t6v_ep2', 'Colour')])
         self.worker.tick()
         self.assertEqual(self.gateway.sent('/react')[-1]['message_id'], 600)
+
 
     def test_the_verbs_refuse_what_a_person_may_not_do(self) -> None:
         entry = next(v for v in VERBS if (v.noun, v.verb) == ('list', 'make'))
@@ -230,6 +341,7 @@ class ListTests(unittest.TestCase):
         again = invoke(tick, tick.input_model(list_id=list_id, numbers=[1]), actor=OTHER, people=self.api.people, open_notion=lambda _: None)
         self.assertEqual(again.model_dump()['reason'], 'This list is closed')
 
+
     def test_floor_reads_and_package_reads_ignore_lists(self) -> None:
         copy = self.make('TLR VFX shots\n- a')
         self.command(7, 'done', '1', reply_to=copy)
@@ -242,33 +354,6 @@ class ListTests(unittest.TestCase):
         outcome = store.write('check', {'package': list_id, 'item': 'a'}, actor=MAKER, idempotency_key='k')
         self.assertEqual(outcome.model_dump()['rule'], 'package')
 
-    # `/tl` (#751): timelines, a Resolve read job that only reads, and marker colors imported as items.
-
-    def stamped(self, stamp: str = STAMP, label: str = 'Ep1 v3', state: str = 'stamped') -> None:
-        with self.registry._transaction() as db:
-            db.execute("INSERT OR IGNORE INTO media_locations VALUES ('t6m_r', 'p1', 'p1', 'resolve-project', ?, 'working', 1, NULL)", (REF,))
-            db.execute("INSERT INTO timelines (id, project_id, resolve_media_id, label, stamp_state) VALUES (?, 'p1', 't6m_r', ?, ?)", (stamp, label, state))
-
-    def resolve_worker(self, reader: FakeMarkerReader) -> Worker:
-        api = self.api
-
-        class InProcess:
-            def send(self, method: str, path: str, headers: Any, body: bytes) -> tuple[int, dict[str, Any]]:
-                response = api(Request(method, path, headers, body))
-                return response.status, dict(response.body) if response.body else {}
-        return Worker(ResolveQueue(InProcess(), 'resolve-secret'), 'resolve', {'resolve.markers': markers_handler(reader)})
-
-    def tap(self, who: int, data: str, key: str) -> Any:
-        return self.api(Request('POST', '/tap', {'Authorization': 'Bearer gateway', 'X-Telegram-User-Id': str(who), 'Idempotency-Key': key},
-                                json.dumps({'kind': 'tap', 'data': data, 'from': {'id': who}}).encode()))
-
-    def reader(self) -> FakeMarkerReader:
-        def marker(frame: int, color: str, name: str, note: str = '', timecode: str = '') -> ResolveMarker:
-            return ResolveMarker(frame=frame, color=color, name=name, note=note, duration=1, timecode=timecode or f'01:00:{frame // 24:02d}:{frame % 24:02d}')
-        reader = FakeMarkerReader()
-        reader.add(REF, STAMP, 'Ep1 v3', [marker(48, 'Cyan', 'Fix flicker'), marker(96, 'Red', 'Wrong plate'), marker(120, 'Cyan', '', 'Roto edge'),
-                                          marker(240, 'Cyan', 'Fix flicker')])
-        return reader
 
     def test_tl_asks_for_the_timeline_then_the_color_and_imports_that_color(self) -> None:
         self.stamped()
@@ -305,6 +390,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(rows, [(2, 'timeline', '01:00:02:00', STAMP, 48, 'Cyan', 'Fix flicker', '', 1, OTHER), (3, 'timeline', '01:00:05:00', STAMP, 120, 'Cyan', '', 'Roto edge', 1, OTHER),
                                 (4, 'timeline', '01:00:10:00', STAMP, 240, 'Cyan', 'Fix flicker', '', 1, OTHER)])
 
+
     def test_a_second_import_skips_markers_already_on_the_list(self) -> None:
         self.stamped()
         copy = self.make('TLR VFX shots\n- shot a')
@@ -321,6 +407,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(self.gateway.sent('/edit')[-1]['text'], 'Imported 0 Red markers from Ep1 v3 (1 already on the list).')
         with self.registry._transaction() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM list_items').fetchone()[0], 2)
+
 
     def test_tl_refuses_without_a_stamped_timeline_and_tells_a_failed_read(self) -> None:
         copy = self.make('TLR VFX shots\n- shot a')
@@ -340,6 +427,7 @@ class ListTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT state FROM list_tl_reads').fetchone()[0], 'failed')
             self.assertEqual(db.execute('SELECT COUNT(*) FROM list_items').fetchone()[0], 1)
 
+
     def test_the_markers_read_writes_nothing_and_leaves_the_timelines_alone(self) -> None:
         self.stamped()
         copy = self.make('TLR VFX shots\n- shot a')
@@ -355,35 +443,6 @@ class ListTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT * FROM timelines').fetchall(), before)
             self.assertEqual(db.execute("SELECT kind, state FROM internal_jobs").fetchall(), [('resolve.markers', 'done')])
 
-    # `/tlsync` and `/tloff` (#752): the list follows the Timeline only when asked.
-
-    @staticmethod
-    def mk(frame: int, color: str, name: str, note: str = '') -> ResolveMarker:
-        return ResolveMarker(frame=frame, color=color, name=name, note=note, duration=1, timecode=f'01:00:{frame // 24:02d}:{frame % 24:02d}')
-
-    def attach(self, reader: FakeMarkerReader, copy: int, color: int = 0) -> None:
-        """`/tl`, pick the one Timeline, pick the color at index `color` (Cyan first): items 2, 3, 4 of the standard reader."""
-        n = self.updates + 1000
-        self.command(7, 'tl', '', reply_to=copy, key=f'tl-{n}')
-        self.worker.tick()
-        read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
-        self.tap(7, f'list-tl:{read}:0', f'pick-{n}')
-        self.resolve_worker(reader).run_once()
-        self.worker.tick()
-        self.tap(7, f'list-tc:{read}:{color}', f'color-{n}')
-        self.worker.tick()
-
-    def sync(self, reader: FakeMarkerReader, copy: int, who: int = 8, key: str | None = None) -> Any:
-        response = self.command(who, 'tlsync', '', reply_to=copy, key=key)
-        self.worker.tick()
-        self.resolve_worker(reader).run_once()
-        self.worker.tick()
-        self.worker.tick()
-        return response
-
-    def items(self) -> list[tuple[Any, ...]]:
-        with self.registry._transaction() as db:
-            return db.execute('SELECT number, text, ticked_at IS NOT NULL, marker_removed_at IS NOT NULL, marker_frame FROM list_items ORDER BY number').fetchall()
 
     def test_tlsync_adds_new_markers_strikes_removed_ones_and_follows_a_moved_one(self) -> None:
         self.stamped()
@@ -414,6 +473,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Ep1 v3 is up to date.')
         self.assertEqual(len(self.items()), 5)
 
+
     def test_a_struck_item_keeps_its_tick_comes_back_with_its_marker_and_a_dropped_item_stays_dropped(self) -> None:
         self.stamped()
         copy = self.make('TLR VFX shots\n- shot a')
@@ -433,6 +493,7 @@ class ListTests(unittest.TestCase):
         with self.registry._transaction() as db:
             self.assertEqual(db.execute("SELECT item_number FROM list_history WHERE action IN ('marker_removed', 'marker_back') ORDER BY id").fetchall(), [(3,), (3,)])
 
+
     def test_a_struck_item_cannot_be_ticked_or_unticked_but_the_owner_can_drop_it(self) -> None:
         copy = self.make('TLR VFX shots\n- a\n- [x] b\n- c')
         with self.registry._transaction() as db:
@@ -450,6 +511,7 @@ class ListTests(unittest.TestCase):
             db.execute('UPDATE list_items SET marker_removed_at = NULL WHERE number = 2')  # the marker came back
         self.assertEqual(self.command(8, 'undo', '2', reply_to=copy, message=564).body['outcome'], 'accepted')
 
+
     def test_copy_and_the_lists_index_ignore_a_struck_item(self) -> None:
         copy = self.make('TLR VFX shots\n- a\n- b\n- [x] c')
         with self.registry._transaction() as db:
@@ -460,6 +522,7 @@ class ListTests(unittest.TestCase):
         with self.registry._transaction() as db:
             new = db.execute("SELECT list_id FROM list_items ORDER BY rowid DESC").fetchone()[0]
             self.assertEqual(db.execute('SELECT text FROM list_items WHERE list_id = ?', (new,)).fetchall(), [('a',)])
+
 
     def test_the_text_of_an_item_that_was_edited_is_kept_when_its_marker_moves(self) -> None:
         self.stamped()
@@ -472,6 +535,7 @@ class ListTests(unittest.TestCase):
         self.sync(reader, copy)
         self.assertEqual(self.items()[1], (2, 'Fix the flicker in the sky', 0, 0, 72))
 
+
     def test_a_failed_read_is_told_and_changes_nothing(self) -> None:
         self.stamped()
         copy = self.make('TLR VFX shots\n- shot a')
@@ -482,6 +546,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(self.items(), before)
         with self.registry._transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM list_history WHERE action = 'sync'").fetchone()[0], 0)
+
 
     def test_tlsync_is_refused_on_a_list_with_no_timeline_and_the_same_key_syncs_once(self) -> None:
         copy = self.make('TLR VFX shots\n- shot a')
@@ -499,6 +564,7 @@ class ListTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT COUNT(*) FROM list_tl_syncs').fetchone()[0], 1)
         self.command(STRANGER, 'tlsync', '', reply_to=copy, key='s-4')
         self.assertEqual(self.replies()[-1], "I don't know you yet. Ask a coordinator to add you before you use lists.")
+
 
     def test_tloff_detaches_the_timeline_and_keeps_the_items(self) -> None:
         self.stamped()
@@ -522,6 +588,7 @@ class ListTests(unittest.TestCase):
         self.attach(reader, copy)  # attached again: the detached items do not count as already on the list
         self.assertEqual(len(self.items()), 7)
 
+
     def test_a_sync_in_flight_when_the_timeline_is_detached_changes_nothing(self) -> None:
         self.stamped()
         copy = self.make('TLR VFX shots\n- shot a')
@@ -536,6 +603,7 @@ class ListTests(unittest.TestCase):
         self.worker.tick()
         self.assertEqual(self.items(), before)
         self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Ep1 v3 is up to date.')
+
 
     def test_tlsync_leaves_a_closed_list_alone(self) -> None:
         self.stamped()
@@ -553,8 +621,10 @@ class ListTests(unittest.TestCase):
         self.assertEqual(self.items(), before)
         self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'This list is closed, so nothing changed.')
 
+
     def test_tlsync_is_in_the_verb_catalogue(self) -> None:
         self.assertTrue({('list', 'sync'), ('list', 'detach')} <= {(verb.noun, verb.verb) for verb in VERBS})
+
 
     def test_sync_edits_every_live_copy_again_reacts_and_writes_a_history_row(self) -> None:
         copy = self.make()
@@ -573,6 +643,7 @@ class ListTests(unittest.TestCase):
         self.command(8, 'sync', '', key='nolist')
         self.assertIn('Reply to a list with', self.replies()[-1])
 
+
     def test_sync_with_a_timeline_also_reads_it_like_tlsync(self) -> None:
         self.stamped()
         copy = self.make('TLR VFX shots\n- shot a')
@@ -586,6 +657,7 @@ class ListTests(unittest.TestCase):
         self.worker.tick()
         self.assertEqual(self.gateway.sent('/notify')[-1]['text'].split(':')[0], 'Synced Ep1 v3')
         self.assertIn((5, '01:00:12:12 · New shot', 0, 0, 300), self.items())
+
 
     def test_copy_carries_the_timeline_so_tlsync_and_tloff_work_on_it_and_the_header_says_what_it_continues(self) -> None:
         self.stamped()
@@ -612,6 +684,7 @@ class ListTests(unittest.TestCase):
         with self.registry._transaction() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM list_items WHERE list_id = ? AND timeline_detached_at IS NOT NULL', (new,)).fetchone()[0], 4)
 
+
     def test_the_read_verbs_history_and_lists(self) -> None:
         self.assertTrue({('list', 'history'), ('list', 'lists'), ('list', 'resync')} <= {(v.noun, v.verb) for v in VERBS})
         self.assertTrue(all(v.read_only for v in VERBS if (v.noun, v.verb) in {('list', 'history'), ('list', 'lists')}))
@@ -633,6 +706,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(run('lists', project='p1', word='nothing').result['lists'], [])
         self.assertEqual(run('lists', project='ZZZ999').model_dump()['rule'], 'project')
 
+
     def test_only_command_input_is_stored_from_a_chat(self) -> None:
         self.make('TLR VFX shots\n- shot a')
         with self.registry._transaction() as db:
@@ -640,6 +714,7 @@ class ListTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT COUNT(*) FROM linked_chat_messages').fetchone()[0], 0)
         self.assertIn('shot a', dump)  # the item is the command's input, kept in the list's own table
         self.assertNotIn('/list', dump)  # the message around it is not
+
 
     def test_a_long_list_folds_in_the_posted_and_the_edited_copy(self) -> None:
         body = 'TLR VFX shots\n' + '\n'.join(f'[x] done shot number {n:02d} with a long note' for n in range(1, 31)) + '\n' + '\n'.join(f'open shot {n:02d} needs a long note too' for n in range(1, 31))
@@ -658,6 +733,7 @@ class ListTests(unittest.TestCase):
         self.assertNotIn('31. ', edit)
         self.assertLessEqual(visible_length(edit), 1000)
 
+
     def test_the_limit_is_a_setting_and_telegram_caps_it(self) -> None:
         self.worker.limit = 99_999
         self.make('TLR big\n' + '\n'.join(f'shot {n:03d} ' + 'x' * 80 for n in range(1, 120)))
@@ -669,21 +745,6 @@ class ListTests(unittest.TestCase):
             with self.assertRaises(ConfigError):
                 list_limit({'T6_LIST_LIMIT': bad})
 
-    # Copies in every linked chat, pinned and kept in sync (#743).
-
-    def link(self, link: str, chat: int, topic: int | None, project: str = 'p1') -> None:
-        with self.registry._transaction() as db:
-            if not db.execute('SELECT 1 FROM projects WHERE id = ?', (project,)).fetchone():
-                db.execute("INSERT INTO projects (id, revision, code, code_form, rotation, created_at) VALUES (?, 1, ?, ?, 'in', 0)", (project, project.upper(), project))
-            db.execute("INSERT OR REPLACE INTO chat_links VALUES (?, ?, ?, ?, 'active')", (link, project, chat, topic))
-
-    def unlink(self, link: str) -> None:
-        with self.registry._transaction() as db:
-            db.execute("UPDATE chat_links SET state = 'inactive' WHERE id = ?", (link,))
-
-    def copy_in(self, chat: int) -> int:
-        with self.registry._transaction() as db:
-            return int(db.execute('SELECT message_id FROM list_copies WHERE chat_id = ? AND state = ?', (chat, 'live')).fetchone()[0])
 
     def test_a_list_is_posted_and_pinned_in_every_linked_chat_and_topic(self) -> None:
         self.link('whole', -200, None)
@@ -700,6 +761,7 @@ class ListTests(unittest.TestCase):
         self.worker.tick()
         self.assertEqual((len(self.gateway.sent('/notify')), len(self.gateway.sent('/pin'))), (3, 3))
 
+
     def test_a_reply_in_any_copy_edits_every_copy(self) -> None:
         self.link('whole', -200, None)
         self.link('topic', -300, 9)
@@ -715,6 +777,7 @@ class ListTests(unittest.TestCase):
         self.worker.tick()
         self.assertEqual(len(self.gateway.sent('/edit')), 6)
 
+
     def test_a_chat_linked_later_gets_the_open_lists_and_not_the_closed_ones(self) -> None:
         self.make()
         self.make('TLR second list\n- x')
@@ -727,6 +790,7 @@ class ListTests(unittest.TestCase):
         self.assertIn('VFX shots', posts[0]['text'])
         self.worker.tick()
         self.assertEqual(len([post for post in self.gateway.sent('/notify') if post['to'] == -200]), 1)
+
 
     def test_unlinking_says_no_longer_synced_once_unpins_and_stops_editing(self) -> None:
         self.link('whole', -200, None)
@@ -752,6 +816,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(len([post for post in self.gateway.sent('/notify') if post['to'] == -200]), 2)
         self.assertEqual(len(self.gateway.sent('/pin')), 3)
 
+
     def test_a_refused_pin_is_not_retried_and_a_busy_gateway_is(self) -> None:
         refusals = [(403, {'detail': 'not enough rights to pin'})]
 
@@ -774,6 +839,7 @@ class ListTests(unittest.TestCase):
         self.worker.tick()
         self.assertEqual((len(self.gateway.sent('/pin')), len(self.gateway.sent('/edit'))), (1, 1))
 
+
     def test_a_busy_gateway_pin_is_tried_again(self) -> None:
         busy = [True]
 
@@ -793,6 +859,7 @@ class ListTests(unittest.TestCase):
         with self.registry._transaction() as db:
             self.assertEqual(db.execute('SELECT pinned FROM list_copies').fetchone()[0], 1)
 
+
     def test_gateway_client_call_shapes_for_pin_unpin_and_delete(self) -> None:
         client = GatewayClient(self.gateway, 'secret')
         client.pin(5, 'k1')
@@ -802,12 +869,6 @@ class ListTests(unittest.TestCase):
                                               ('POST', '/unpin', {'message_ref': 5, 'idempotency_key': 'k2'}),
                                               ('POST', '/delete', {'message_ref': 5, 'after_seconds': 600, 'idempotency_key': 'k3'})])
 
-    # Owner commands, final close and /copy (#744).
-
-    def history_rows(self, list_id: str | None = None) -> list[tuple[Any, ...]]:
-        with self.registry._transaction() as db:
-            return db.execute("SELECT action, actor, item_number, detail FROM list_history WHERE (? IS NULL OR list_id = ?) AND action NOT IN ('make', 'add', 'tick', 'untick') ORDER BY id",
-                              (list_id, list_id)).fetchall()
 
     def test_the_owner_drops_items_and_anyone_else_gets_one_line(self) -> None:
         copy = self.make()
@@ -827,9 +888,6 @@ class ListTests(unittest.TestCase):
         self.command(7, 'done', '2', reply_to=copy, message=513, key='dropped')
         self.assertEqual(self.replies()[-1], '/done: There is no item 2')
 
-    def list_id(self) -> str:
-        with self.registry._transaction() as db:
-            return str(db.execute("SELECT id FROM packages WHERE kind = 'list' ORDER BY rowid LIMIT 1").fetchone()[0])
 
     def test_the_owner_hands_the_list_over_and_the_old_owner_loses_the_commands(self) -> None:
         copy = self.make()
@@ -847,6 +905,7 @@ class ListTests(unittest.TestCase):
         with self.registry._transaction() as db:
             self.assertEqual(db.execute('SELECT owner FROM lists').fetchone()[0], OTHER)
 
+
     def test_an_at_name_is_looked_up_like_abang_does(self) -> None:
         copy = self.make()
         with patch.object(VerbAPI, '_vendor_person', lambda _self, mention: OTHER if mention == '@sam' else None):
@@ -854,6 +913,7 @@ class ListTests(unittest.TestCase):
             self.assertEqual(self.replies(), ['/owner: No Person matches that mention.'])
             self.assertEqual(self.command(7, 'owner', '@sam', reply_to=copy, message=531).body['outcome'], 'accepted')
         self.assertEqual(self.history_rows(), [('owner', MAKER, None, OTHER)])
+
 
     def test_close_edits_and_unpins_every_copy_once_and_later_replies_get_no_reaction(self) -> None:
         self.link('whole', -200, None)
@@ -883,6 +943,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual((len(self.gateway.sent('/react')), len(self.gateway.sent('/edit')), len(self.gateway.sent('/unpin')), len(self.gateway.sent('/pin'))), (reacts, edits, 2, 2))
         self.assertEqual(len(self.history_rows()), 1)
 
+
     def test_closing_before_the_copy_is_pinned_never_pins_it(self) -> None:
         self.assertEqual(self.command(7, 'list', 'TLR x\n- a').body['outcome'], 'accepted')
         self.worker.tick()
@@ -893,6 +954,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(len(self.gateway.sent('/pin')), 1)
         self.assertEqual(len(self.gateway.sent('/unpin')), 0)
         self.assertIn('Closed', self.gateway.sent('/edit')[-1]['text'])
+
 
     def test_copy_makes_a_new_open_list_with_only_the_unticked_items_linked_back(self) -> None:
         copy = self.make('TLR VFX shots\n- [x] a\n- b\n- c\n- d\n- e')
@@ -925,6 +987,7 @@ class ListTests(unittest.TestCase):
             new_copy = int(db.execute('SELECT message_id FROM list_copies WHERE list_id = ?', (rows[1][0],)).fetchone()[0])
         self.assertEqual(self.command(8, 'done', '1', reply_to=new_copy, message=555).body['outcome'], 'accepted')
 
+
     def test_nothing_to_copy_when_every_item_is_ticked_or_dropped(self) -> None:
         copy = self.make('TLR x\n- [x] a\n- b')
         self.command(7, 'drop', '2', reply_to=copy, message=560)
@@ -933,6 +996,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(self.replies()[-1], '/copy: Nothing to copy: every item is ticked or dropped')
         with self.registry._transaction() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM lists').fetchone()[0], 1)
+
 
     def test_owner_verbs_through_the_studio_verbs(self) -> None:
         names = {(v.noun, v.verb) for v in VERBS}
@@ -948,11 +1012,6 @@ class ListTests(unittest.TestCase):
         self.assertIsInstance(run('close', MAKER), Done)
         self.assertEqual(run('close', MAKER).model_dump()['reason'], 'This list is closed')
 
-    # `/up` wakes a list (#747).
-
-    def chat_copies(self, chat: int) -> list[tuple[Any, ...]]:
-        with self.registry._transaction() as db:
-            return db.execute('SELECT id, state, pinned, message_id, moved_to FROM list_copies WHERE chat_id = ? ORDER BY id', (chat,)).fetchall()
 
     def test_up_posts_and_pins_a_fresh_copy_and_moves_the_old_one(self) -> None:
         self.link('whole', -1002, None)
@@ -985,6 +1044,7 @@ class ListTests(unittest.TestCase):
         self.worker.tick()
         self.assertEqual((len(self.gateway.sent('/edit')), len(self.gateway.sent('/unpin')), len(self.gateway.sent('/notify'))), (3, 1, 3))
 
+
     def test_the_moved_line_links_to_the_new_copy_in_a_supergroup(self) -> None:
         from t6.worker.lists import _link
         self.assertEqual(_link(-1001234567, 9, 55), 'https://t.me/c/1234567/9/55')
@@ -1003,6 +1063,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(len(moved), 1)
         self.assertIn(f'<a href="https://t.me/c/1234567/{new}">Moved ↓</a>', moved[0]['text'])
 
+
     def test_up_on_a_moved_copy_wakes_again_and_the_same_command_twice_wakes_once(self) -> None:
         old = self.make()
         self.worker.tick()
@@ -1017,6 +1078,7 @@ class ListTests(unittest.TestCase):
         self.command(7, 'done', '1', reply_to=old, message=63)  # but it no longer takes edits
         self.assertIn('Reply to a list', self.replies()[-1])
 
+
     def test_a_copy_not_posted_yet_is_replaced_without_an_edit(self) -> None:
         old = self.make()
         self.worker.tick()
@@ -1027,6 +1089,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual([row[1] for row in self.chat_copies(CHAT)], ['moved', 'moved', 'live'])
         self.assertEqual(len([post for post in self.gateway.sent('/notify') if post['to'] == CHAT]), 2)
         self.assertEqual([edit['idempotency_key'] for edit in self.gateway.sent('/edit')], ['list:moved:1'])
+
 
     def test_make_and_copy_refuse_a_chat_not_linked_to_the_lists_project_and_work_with_no_chat(self) -> None:
         lists = Lists(self.registry)
@@ -1049,6 +1112,7 @@ class ListTests(unittest.TestCase):
         with self.registry._transaction() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM list_copies').fetchone()[0], 0)
 
+
     def test_wake_service_function_and_its_refusals(self) -> None:
         self.make()
         self.worker.tick()
@@ -1065,6 +1129,7 @@ class ListTests(unittest.TestCase):
         with self.registry._transaction() as db:
             db.execute("UPDATE packages SET state = 'closed'")
         self.assertEqual(getattr(lists.wake(list_id, CHAT, TOPIC, OTHER), 'rule', None), 'state')
+
 
 
 if __name__ == '__main__':

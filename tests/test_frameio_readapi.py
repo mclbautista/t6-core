@@ -25,6 +25,7 @@ from t6.server.app import Request
 from t6.server.http import make_server
 from t6.worker.__main__ import ConfigError, read_api_server
 from t6.worker.client import HttpTransport
+from http_helper import start_test_server
 
 SECRET = "read-secret"
 NOW = datetime(2026, 11, 8, 8, 0, tzinfo=timezone.utc)
@@ -252,7 +253,7 @@ class RouteTests(ReadApiTestCase):
 class SocketTests(ReadApiTestCase):
     def test_the_client_reads_over_a_real_socket(self) -> None:
         server = make_server(("127.0.0.1", 0), self.api.handle)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        start_test_server(server)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         url = f"http://127.0.0.1:{server.server_address[1]}"

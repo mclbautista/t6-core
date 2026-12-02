@@ -7,13 +7,13 @@ import urllib.request
 from t6.server.app import Request, Response
 from t6.drives.photos import LIMIT as PHOTO_LIMIT
 from t6.server.http import CATALOG_BODY_BYTES, CONCERNS_EXPORT_BODY_BYTES, CONCERNS_EXPORT_PATH, CATALOG_SNAPSHOT_PATH, MAX_BODY_BYTES, PHOTO_ADD_PATH, TAILNET_BODY_LIMITS, make_server
+from http_helper import start_test_server
 
 
 class BodyLimitTests(unittest.TestCase):
     def serve(self, **options: object) -> str:
         server = make_server(('127.0.0.1', 0), lambda request: Response(200, {'bytes': len(request.body)}), **options)  # type: ignore[arg-type]
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(server)
         self.addCleanup(thread.join)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)

@@ -28,8 +28,8 @@ def text_of(block: dict[str, Any]) -> str:
     return ''.join(part['text']['content'] for part in block[block['type']]['rich_text'])
 
 
-class LedgerTests(test_lists.ListTests):
-    """The setUp and helpers of `test_lists.ListTests`; `load_tests` below keeps its own tests from running twice."""
+class LedgerTests(test_lists.ListCase):
+    """The setUp and helpers of `test_lists.ListCase`."""
 
     def setUp(self) -> None:
         super().setUp()

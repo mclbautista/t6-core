@@ -10,6 +10,7 @@ from t6.person import People
 from t6.preview import PreviewTokens
 from t6.registry import Registered
 from t6.verbs import Done, Preview, Refused, catalogue
+from http_helper import start_test_server
 
 
 class ChatLinkTests(unittest.TestCase):
@@ -665,8 +666,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
             privacy_registry=PrivacyRegistry(),
         )
         self.server = make_server(('127.0.0.1', 0), self.api)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
+        self.thread = start_test_server(self.server)
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.thread.join)
         self.addCleanup(self.server.shutdown)

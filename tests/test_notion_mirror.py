@@ -37,6 +37,7 @@ from t6.registry import ProjectRefs, Registered, Rotation, SqliteProjectRegistry
 from t6.registry.core import normalize_page_id
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
+from http_helper import start_test_server
 from t6.verbs import (
     CameraEnrichInput,
     DeliverableCandidatesInput,
@@ -2279,8 +2280,7 @@ class ApiVerbRefreshMirrorTests(unittest.TestCase):
         api, inside, _queue = self._build_api(use_mirror=True, with_tap_app=True)
         import threading
         server = make_server(("127.0.0.1", 0), api)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(server)
         self.addCleanup(server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)
@@ -2557,8 +2557,7 @@ class ApiVerbRefreshMirrorTests(unittest.TestCase):
         import threading
 
         server = make_server(("127.0.0.1", 0), api)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(server)
         self.addCleanup(server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)

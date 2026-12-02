@@ -33,6 +33,7 @@ from t6.server.verbs import VerbAPI
 from t6.worker.gateway import GatewayClient
 from t6.worker.list_index import ListIndexSettings, ListMenus
 from t6.worker.lists import ListCopies
+from http_helper import start_test_server
 
 BOT_ID, BOT = 777000, 'sixto_bot'
 TTL = 7 * 24 * 3600.0
@@ -79,8 +80,7 @@ class PanelTests(unittest.TestCase):
         self.public = self.key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
         self.app.mount_panel(Panel(self.api, PanelConfig(self.public, BOT_ID), lambda: self.now))
         self.server = make_server(('127.0.0.1', 0), self.app.public, body_limits=PUBLIC_BODY_LIMITS)
-        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(self.server)
         self.addCleanup(thread.join)
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
