@@ -259,6 +259,35 @@ class DriveVerbTests(unittest.TestCase):
         self.assertEqual([d['id'] for d in self.read('list', {'overdue': True, 'q': 'out 1'})['drives']], [late[1]])
         self.assertEqual(self.read('list', {'overdue': True, 'status': 'in custody'})['total'], 0)
 
+    def test_drive_list_ids_reads_only_those_drives(self) -> None:
+        self.seed_inventory()
+        a, b, c = self.drives
+        read: list[str] = []
+        real = SqliteDriveStore.list_events
+        def counting(store: SqliteDriveStore, drive_id: str) -> Any:
+            read.append(drive_id)
+            return real(store, drive_id)
+        with patch.object(SqliteDriveStore, 'list_drives', side_effect=AssertionError('should not read every Drive')), \
+                patch.object(SqliteDriveStore, 'list_events', counting):
+            listed = self.read('list', {'ids': [c, a, 'invented-id', c]})
+        self.assertEqual((listed['total'], [d['id'] for d in listed['drives']]), (2, [c, a]))
+        self.assertEqual({d['id']: d['status'] for d in listed['drives']}, {a: 'in custody', c: 'unknown'})
+        self.assertEqual(sorted(read), sorted([a, c]))
+        self.assertEqual([d['id'] for d in self.read('list', {'ids': [a, b], 'status': 'released'})['drives']], [b])
+        self.assertEqual(self.read('list', {'ids': []})['drives'], [])
+        self.assertEqual(self.read('list', {'ids': [a], 'serial': 'SYNTH-1'})['drives'], [])
+
+    def test_drive_list_assignment_label_keeps_drives_with_an_open_assignment_of_that_label(self) -> None:
+        self.seed_inventory()
+        a, b, _ = self.drives
+        def labelled(**values: Any) -> list[str]:
+            return [d['id'] for d in self.read('list', values)['drives']]
+        self.assertEqual(labelled(assignment_label='  a1 '), [a])
+        self.assertEqual(labelled(assignment_label='B1', status='released'), [b])
+        self.assertEqual(labelled(assignment_label='B1', ids=[a]), [])
+        self.write('unassign', {'drive': a, 'assignment': 1, 'end': '2026-11-03'})
+        self.assertEqual(labelled(assignment_label='A1'), [])
+
     def test_holder_is_the_last_release_party_and_list_agrees_with_get(self) -> None:
         drive, project = self.drives[0], self.projects[0]
         def check(expected: str | None) -> None:

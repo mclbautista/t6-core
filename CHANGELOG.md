@@ -17,6 +17,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Added
 
+- `drive list` takes `ids` (only those Drives, read by ID) and `assignment_label` (Drives with an open Assignment of that label, trimmed, in any case); `movement list` takes `drives` (movements of any of those Drive IDs) (#854, spec t6-drives#69). The t6-drives app looks up a few Drives, and searches the Log for a typed label, without reading every Drive or one movement list per Drive.
 - `drive list` takes `sort` (`drive` = label, `since` = `last_movement_on`), `dir` (`asc`/`desc`) and `overdue` (only the Drives `drive overdue` lists) (#853, spec t6-drives#69). Drives without a label, or without a dated last movement, go last in both directions; `limit`, `offset` and `total` apply after sorting and filtering, so the Drives page pages these views through the API instead of reading every Drive.
 - `drive list` items return `last_movement_on`, the date of the Drive's latest custody event (`YYYY-MM-DD`, or null when it has none) (#847, spec t6-drives#69).
 - `drive overdue` returns `threshold_days`, the active overdue threshold, so clients show it instead of hard-coding a number (#846, spec t6-drives#69).
