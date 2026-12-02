@@ -74,10 +74,21 @@ def _slice(items: list[Drive], offset: int, limit: int | None) -> list[Drive]:
     return items[offset : offset + limit] if limit is not None else items[offset:]
 
 
+def _sorted(drives: list[Drive], by: str, descending: bool, last_moved: dict[str, str | None]) -> list[Drive]:
+    """By label (then serial, ID) or by last movement date (then ID); a Drive with none of it goes last either way."""
+    if by == 'drive':
+        named = sorted((d for d in drives if (d.label or '').strip()), key=lambda d: ((d.label or '').casefold(), d.serial or '', d.id),
+                       reverse=descending)
+        return named + [d for d in drives if not (d.label or '').strip()]
+    dated = sorted((d for d in drives if last_moved[d.id]), key=lambda d: (last_moved[d.id] or '', d.id), reverse=descending)
+    return dated + [d for d in drives if not last_moved[d.id]]
+
+
 def list_drives(store: DriveStore, *, q: str | None = None, serial: str | None = None, needs_review: bool | None = None,
                 project: str | None = None, status: str | None = None,
-                office_location: str | None = None, limit: int | None = None, offset: int = 0,
-                project_codes: dict[str, str] | None = None) -> DriveListOutput:
+                office_location: str | None = None, overdue: bool | None = None, sort: str | None = None, dir: str | None = None,
+                limit: int | None = None, offset: int = 0,
+                project_codes: dict[str, str] | None = None, today: date | None = None) -> DriveListOutput:
     serial, project = (serial or '').strip(), (project or '').strip()
     place = (office_location or '').strip().casefold()
     if serial:
@@ -95,26 +106,36 @@ def list_drives(store: DriveStore, *, q: str | None = None, serial: str | None =
             if (not needle or d.id in project_matches or any(needle in (value or '').casefold() for value in (d.id, d.serial, d.suspected_serial, d.label, d.description, d.qr_code, d.office_location)))
             and (not place or place in (d.office_location or '').casefold())
             and (needs_review is None or d.needs_review == needs_review) and (out is None or d.id in out)]
+    if overdue:
+        from t6.drives.overdue import overdue_drives
+        late = {row.drive_id for row in overdue_drives(store, (d for d in kept if d.ownership is Ownership.T6), today or date.today())}
+        kept = [d for d in kept if d.id in late]
+    events_by_drive: dict[str, Sequence[CustodyEvent]] = {}
+
+    def events_of(drive_id: str) -> Sequence[CustodyEvent]:
+        if drive_id not in events_by_drive:
+            events_by_drive[drive_id] = store.list_events(drive_id)
+        return events_by_drive[drive_id]
+
     if status:
         status_ids: list[str] | None = None if not serial and len(kept) == len(drives) else [d.id for d in kept]
         status_by_id = store.statuses(status_ids) if kept else {}
-        matched = [d for d in kept if _status_value(status_by_id.get(d.id)) == status]
-        total = len(matched)
-        page = _slice(matched, offset, limit)
-    else:
-        total = len(kept)
-        page = _slice(kept, offset, limit)
+        kept = [d for d in kept if _status_value(status_by_id.get(d.id)) == status]
+    if sort:
+        kept = _sorted(kept, sort, dir == 'desc', {d.id: _last_movement_on(events_of(d.id)) for d in kept} if sort == 'since' else {})
+    total = len(kept)
+    page = _slice(kept, offset, limit)
+    if not status:
         page_ids: list[str] | None = None if not serial and len(page) == len(drives) else [d.id for d in page]
         status_by_id = store.statuses(page_ids) if page else {}
     assign_ids: list[str] | None = None if not serial and len(page) == len(drives) else [d.id for d in page]
     open_by_drive = store.open_assignments_by_drive(assign_ids) if page else {}
-    events_by_drive = {d.id: store.list_events(d.id) for d in page}
     return DriveListOutput(
         drives=[
             DriveListItem(
                 **_drive_fields(d, status_by_id.get(d.id)),
-                holder=_holder(events_by_drive[d.id]),
-                last_movement_on=_last_movement_on(events_by_drive[d.id]),
+                holder=_holder(events_of(d.id)),
+                last_movement_on=_last_movement_on(events_of(d.id)),
                 open_assignments=[_assignment(n, a) for n, a in open_by_drive.get(d.id, ())],
             )
             for d in page
