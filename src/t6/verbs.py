@@ -3357,6 +3357,7 @@ class DriveSourceItem(BaseModel):
 
 
 class DriveListItem(DriveItem):
+    last_movement_on: str | None = None  # the date of the latest custody Movement; None when there is none or it is undated
     open_assignments: list[DriveAssignmentItem]  # the Assignments not yet ended, numbered as `drive get` numbers them
 
 

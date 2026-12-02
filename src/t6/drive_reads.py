@@ -55,6 +55,11 @@ def _holder(store: DriveStore, drive_id: str) -> str | None:
     return None
 
 
+def _last_movement_on(store: DriveStore, drive_id: str) -> str | None:
+    events = store.list_events(drive_id)
+    return _day(events[-1].on) if events else None
+
+
 def _event(event: CustodyEvent) -> DriveEventItem:
     return DriveEventItem(kind=event.kind.value, on=_day(event.on), party=_party(event.party), project=_ref(event.project),
                           logged_by=_ref(event.logged_by), reason=event.reason, shipment_id=event.shipment_id)
@@ -109,6 +114,7 @@ def list_drives(store: DriveStore, *, q: str | None = None, serial: str | None =
             DriveListItem(
                 **_drive_fields(d, status_by_id.get(d.id)),
                 holder=_holder(store, d.id),
+                last_movement_on=_last_movement_on(store, d.id),
                 open_assignments=[_assignment(n, a) for n, a in open_by_drive.get(d.id, ())],
             )
             for d in page

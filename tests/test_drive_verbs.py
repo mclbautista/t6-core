@@ -180,6 +180,18 @@ class DriveVerbTests(unittest.TestCase):
         self.assertEqual((page['total'], [d['id'] for d in page['drives']]), (2, self.drives[1:2]))
         self.assertEqual(self.read('list', {'q': 'orbit', 'project': project})['total'], 1)
 
+    def test_drive_list_gives_the_date_of_the_latest_custody_movement_or_none(self) -> None:
+        self.seed_inventory()
+        a, b, c = self.drives
+        self.write('receive', {'drive': b, 'project': self.projects[1], 'on': '2026-11-09'})
+        self.store.append_event(c, CustodyEvent(kind=CustodyKind.RECEIVED, on=date(2026, 10, 1), party=None, project=Ref(page_id=self.projects[0]), logged_by=Ref(text='setup')))
+        self.store.append_event(c, CustodyEvent(kind=CustodyKind.RELEASED, on=None, party=None, project=Ref(page_id=self.projects[0]), logged_by=Ref(text='setup')))
+        listed = {d['id']: d['last_movement_on'] for d in self.read('list')['drives']}
+        self.assertEqual(listed, {a: '2026-11-01', b: '2026-11-09', c: None})
+
+    def test_drive_list_last_movement_is_none_for_a_drive_without_movements(self) -> None:
+        self.assertEqual([d['last_movement_on'] for d in self.read('list')['drives']], [None, None, None])
+
     def test_holder_is_the_last_release_party_and_list_agrees_with_get(self) -> None:
         drive, project = self.drives[0], self.projects[0]
         def check(expected: str | None) -> None:
