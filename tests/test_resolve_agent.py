@@ -138,6 +138,15 @@ class AgentIdentityTests(unittest.TestCase):
         self.assertEqual(flow.post('/v1/agent/claim', {}, 'wrong'), 401)
         self.assertEqual(flow.post('/v1/agent/nope', {}, 'secret-a'), 404)
 
+    def test_a_call_to_the_retired_resolve_routes_leaves_the_agent_queue_alone(self) -> None:
+        """Ported from `test_the_stamp_worker_cannot_use_the_agent_queue_either_way` (#861): the `resolve` identity is gone, so
+        what is left to prove is that a call to the retired `/v1/resolve/claim` route takes no job off an agent queue."""
+        flow = Flow(self)
+        flow.enqueue('enqueue_plan', host='edit-a', resolve_project=REF, key='k')
+        self.assertEqual(flow.post('/v1/resolve/claim', {}, 'mcp-secret'), 404)
+        self.assertEqual(flow.post('/v1/resolve/claim', {}, 'secret-a'), 403)
+        self.assertIsNotNone(flow.jobs.queue.claim('agent-edit-a', 60))
+
 
 class ClaimForHostTests(unittest.TestCase):
     def setUp(self) -> None:
