@@ -10,6 +10,7 @@ from pathlib import Path
 from t6.server import Request, Response, WebhookApp
 from t6.server.http import make_server
 from test_server_app import ServerTestCase
+from http_helper import start_test_server
 
 PUSH = "push-secret"
 TOKEN = "read-token"
@@ -98,7 +99,7 @@ class ConcernExportServerTests(ServerTestCase):
     def test_over_real_sockets_the_export_is_served_as_csv_not_json(self) -> None:
         tail, public = make_server(("127.0.0.1", 0), self.app.tailnet), make_server(("127.0.0.1", 0), self.app.public)
         for server in (tail, public):
-            threading.Thread(target=server.serve_forever, daemon=True).start()
+            start_test_server(server)
             self.addCleanup(server.server_close)
             self.addCleanup(server.shutdown)
         put = urllib.request.Request(f"http://127.0.0.1:{tail.server_address[1]}{PUSH_PATH}", data=CSV, method="PUT", headers={"Authorization": f"Bearer {PUSH}"})

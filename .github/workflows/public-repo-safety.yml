@@ -43,20 +43,31 @@ env:
 jobs:
   safety:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Cache gitleaks archive
+        id: gitleaks-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/gitleaks-bin
+          key: gitleaks-${{ runner.os }}-${{ env.GITLEAKS_VERSION }}
+
       - name: Install gitleaks
         run: |
-          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          curl -fsSL -o "$RUNNER_TEMP/$archive" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
-          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
-          echo "T6_GITLEAKS=$RUNNER_TEMP/gitleaks" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          if [ ! -x "$RUNNER_TEMP/gitleaks-bin/gitleaks" ]; then
+            archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+            curl -fsSL -o "$RUNNER_TEMP/$archive" \
+              "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+            echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
+            tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          fi
+          echo "T6_GITLEAKS=$RUNNER_TEMP/gitleaks-bin/gitleaks" >> "$GITHUB_ENV"
 
       - name: Load the check script
         env:

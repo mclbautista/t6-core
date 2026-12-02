@@ -9,6 +9,22 @@ import unittest
 
 
 def run_check(files: dict[str, str]) -> tuple[int, dict[str, list[dict[str, object]]]]:
+    from t6.consumer import apply_allowlist, check
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name, text in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        findings, exceptions = apply_allowlist(root, check(root))
+    report: dict[str, list[dict[str, object]]] = {"findings": [finding.as_json() for finding in findings]}
+    if exceptions:
+        report["exceptions"] = [{k: v for k, v in entry.items()} for entry in exceptions]
+    return (1 if findings else 0), report
+
+
+def run_check_cli(files: dict[str, str]) -> tuple[int, dict[str, list[dict[str, object]]]]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for name, text in files.items():
@@ -30,8 +46,13 @@ class CheckConsumerTests(unittest.TestCase):
         self.assertTrue(str(finding["file"]).endswith("app/job.py"))
 
     def test_clean_app_passes(self) -> None:
-        code, report = run_check({"app/job.py": "from t6.client import Client\nprint('hi')\n"})
+        code, report = run_check_cli({"app/job.py": "from t6.client import Client\nprint('hi')\n"})
         self.assertEqual((code, report), (0, {"findings": []}))
+
+    def test_cli_reports_violation_and_exit_code(self) -> None:
+        code, report = run_check_cli({"app/job.py": "import t6.domain\n"})
+        self.assertEqual(code, 1)
+        self.assertEqual(report["findings"][0]["rule"], "t6-import")
 
     def test_each_banned_host_fails(self) -> None:
         for url in (

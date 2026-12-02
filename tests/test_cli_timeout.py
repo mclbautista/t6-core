@@ -6,6 +6,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from t6.client import Client, Unavailable, cli_timeout
+from http_helper import start_test_server
 
 
 class CliTimeoutTests(unittest.TestCase):
@@ -57,7 +58,7 @@ class CliTimeoutTests(unittest.TestCase):
                 pass
 
         server = HTTPServer(('127.0.0.1', 0), Slow)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        start_test_server(server)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         from t6.verbs import ConcernScanInput

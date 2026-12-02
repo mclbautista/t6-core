@@ -28,6 +28,7 @@ from t6.server.http import make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
 from t6.verbs import Done, Refused, ScheduleSnapshotInput
+from http_helper import start_test_server
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'schedule' / 'request.v1.json'
 TOKEN_URI = 'https://oauth.example.invalid/token'
@@ -131,8 +132,7 @@ class ScheduleSnapshotTests(unittest.TestCase):
         registry = SqliteProjectRegistry(self.tmp.name + '/registry')
         api = VerbAPI(People(registry, PreviewTokens('key'), {'reports': frozenset({'operator'})}), JobQueue(self.tmp.name + '/queue'), {'secret': 'reports'}, lambda _: None)
         self.server = make_server(('127.0.0.1', 0), api)
-        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(self.server)
         self.addCleanup(self.server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
