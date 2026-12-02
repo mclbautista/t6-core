@@ -13,12 +13,12 @@ from typing import Any
 
 from t6.domain.list_rules import ParsedItem
 from t6.registry.sqlite import SqliteProjectRegistry
-from t6.verbs import Ambiguous, Done, Outcome, Refused
+from t6.verbs import Ambiguous, Done, NeedsPerson, Outcome, Refused
 
 ACK_EMOJI = '👍'
 KIND = 'list'
 
-Apply = Callable[[Any, float, str], 'Refused | Ambiguous | dict[str, Any]']
+Apply = Callable[[Any, float, str], 'Refused | Ambiguous | NeedsPerson | dict[str, Any]']
 
 
 def placeholders(values: Sequence[object]) -> str:
@@ -45,7 +45,7 @@ def run(registry: SqliteProjectRegistry, verb: str, values: dict[str, Any], acto
         if not db.execute('SELECT 1 FROM persons WHERE id = ? AND active = 1', (actor,)).fetchone():
             return Refused(rule='person', reason='An active Person is required')
         outcome = apply(db, registry._clock(), key)
-        if isinstance(outcome, (Refused, Ambiguous)):
+        if isinstance(outcome, (Refused, Ambiguous, NeedsPerson)):
             return outcome
         db.execute('INSERT INTO verb_requests VALUES (?, ?, ?)', (key, fingerprint, json.dumps(outcome)))
         return Done(result=outcome)

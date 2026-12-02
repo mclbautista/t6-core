@@ -1,7 +1,8 @@
-"""`resolve.markers` jobs in the internal job table: the server's side of the legacy Resolve worker, until the read moves to the agent
-(#870) and the worker retires (#861). The stamp it once wrote is the agent's `timeline.stamp` now (#863).
+"""`resolve.markers` jobs in the internal job table: the server's side of the legacy Resolve worker, until the worker retires (#861).
+`/tl` and `/tlsync` queue their reads to the T6 agent now (`t6.resolve.agent_jobs`, #870); nothing queues a job here any more.
+The stamp it once wrote is the agent's `timeline.stamp` now (#863).
 
-A `/tl` read queues a job with `enqueue_markers` inside its own transaction (#751): a read of a stamped timeline's markers. The Resolve
+`enqueue_markers` queues a read of a stamped timeline's markers inside the caller's transaction (#751). The Resolve
 worker (`t6.resolve.worker`) never opens the database: it claims, extends and finishes jobs through `/v1/resolve/*`, which call `claim`,
 `extend`, `report` and `fail` here. A job is never run again: it ends done with the markers as its result, or dead with a reason, so
 `queue failed` lists it and `queue dismiss` clears it (#414). A read changes no Timeline row.
@@ -14,6 +15,7 @@ from typing import Any, cast
 
 from t6.domain.events import JsonValue
 from t6.registry.sqlite import SqliteProjectRegistry
+from t6.resolve.agent_jobs import markers_shape as _markers_shape
 from t6.server.queue import Claim
 from t6.worker.internal_queue import InternalJobQueue, JobRecord
 
@@ -86,14 +88,3 @@ class ResolveMarkerJobs:
             self._held(db, job_id, token, actor)
             outcome: dict[str, Any] = {'outcome': 'refused', 'rule': 'resolve', 'reason': reason.strip()[:300]}
             self.queue.finish(job_id, outcome, state='dead', db=db)
-
-
-def _markers_shape(data: object, job: JobRecord) -> bool:
-    """A markers report: the timeline's `uuid`, `name` and `stamp` (the job's) and a list of markers with their frame,
-    color, name, note, duration and timecode."""
-    if not isinstance(data, dict) or set(data) != {'uuid', 'name', 'stamp', 'markers'} or data['stamp'] != job.payload['stamp'] \
-            or not isinstance(data['uuid'], str) or not isinstance(data['name'], str) or not isinstance(data['markers'], list):
-        return False
-    text, number = ('color', 'name', 'note', 'timecode'), ('frame', 'duration')
-    return all(isinstance(m, dict) and set(m) == {*text, *number} and all(isinstance(m[k], str) for k in text)
-               and all(type(m[k]) is int for k in number) for m in data['markers'])

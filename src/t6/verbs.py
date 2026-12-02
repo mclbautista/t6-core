@@ -3817,7 +3817,7 @@ def list_import(inputs: ListImportInput, open_notion: Callable[..., Any]) -> Out
 
 
 def list_sync(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
-    """Ask for a new read of the Timelines attached to a list (`/tlsync`). The items change when the Resolve worker has answered."""
+    """Ask for a new read of the Timelines attached to a list (`/tlsync`). The items change when the T6 agent has answered."""
     return _lists_write(inputs, 'sync')
 
 
@@ -3859,7 +3859,7 @@ VERBS: tuple[Verb, ...] = (
     Verb('list', 'close', 'Close a list for good', (), ListCloseInput, ListOutput, 'person', 'Owner only. Final: every copy is edited to "Closed · see Notion" and unpinned. No reopen.', list_close),
     Verb('list', 'copy', 'Make a new open list from the unticked items of a closed list', (), ListCopyInput, ListOutput, 'person', 'Owner only. The new list is linked back to the closed one.', list_copy),
     Verb('list', 'import', 'Import the markers of one color of a Timeline as items', (), ListImportInput, ListOutput, 'person', 'Only the Person who ran /tl, once per read. Each marker becomes an item named by the marker name (or its note) with its timecode; a marker already on the list is skipped.', list_import),
-    Verb('list', 'sync', 'Re-read the Timelines attached to a list', (), ListTimelineInput, ListOutput, 'person', 'Reads only when asked; writes nothing to Resolve. New markers are added, removed markers are struck through and keep their ticks, a moved marker with the same name stays the same item. The list changes when the Resolve worker has answered.', list_sync),
+    Verb('list', 'sync', 'Re-read the Timelines attached to a list', (), ListTimelineInput, ListOutput, 'person', 'Reads only when asked; writes nothing to Resolve. New markers are added, removed markers are struck through and keep their ticks, a moved marker with the same name stays the same item. The list changes when the T6 agent on the Mac with the Project open in Resolve has answered; with no such Mac it is refused (project_not_open), with several NeedsPerson.', list_sync),
     Verb('list', 'resync', 'Edit every copy of a list again now', (), ListTimelineInput, ListOutput, 'person', 'Repairs a copy whose edit was missed: the list gets a new revision and every live copy is edited. With a Timeline attached it is read again like sync. History row sync.', list_resync),
     Verb('list', 'history', 'Read the history of a list', (), ListHistoryInput, ListHistoryOutput, 'reader', 'Every action on the list, oldest first, with the item text where the action names an item.', list_history, read_only=True),
     Verb('list', 'lists', 'Read the open lists of a Project', (), ListListsInput, ListListsOutput, 'reader', 'Most recently touched first, with ticked and total counts; word filters by list name or Deliverable.', list_lists, read_only=True),

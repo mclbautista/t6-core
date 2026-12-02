@@ -1,7 +1,9 @@
 """`/tl`, `/tlsync` and `/tloff` of ad-hoc lists (spec #739, #751, #752): the Timeline half of `t6.lists`.
 
 A Timeline is attached to a list while some item has its stamp in `source_timeline` and has not been detached. `/tl` reads the
-markers of a stamped Timeline of the Project (a Resolve worker job that only reads) and imports one color of them as items.
+markers of a stamped Timeline of the Project (a `resolve.markers` job that only reads) and imports one color of them as items.
+The read is queued to the T6 agent on the Mac with the Project open in Resolve, picked from the agents' heartbeats (#870, #862): with
+none the read refuses at once (rule `project_not_open`); with several `/tl` asks which Mac and `/tlsync` answers `NeedsPerson`.
 `/tlsync` reads again on demand only; it matches by marker name, then frame, never by the item text. `/tloff` lets go.
 `Lists` hands its `import_markers`, `sync`, `detach`, `finish_sync`, `start_tl`, `pick_timeline` and `read_color` to this class.
 """
@@ -14,7 +16,13 @@ from typing import Any
 from t6.domain.list_rules import MarkerOrigin, marker_item, match_markers
 from t6.list_store import ack, bump, history, insert_items, open_list, revision, run
 from t6.registry.sqlite import SqliteProjectRegistry
-from t6.verbs import Ambiguous, Outcome, Refused
+from t6.resolve.agent_hosts import pick_host
+from t6.resolve.agent_jobs import ResolveAgentJobs
+from t6.timeline import NO_HOST
+from t6.verbs import Ambiguous, NeedsPerson, Outcome, Refused
+
+NOT_OPEN = 'project_not_open'
+NO_MAC = 'No observed Mac has this Project open in Resolve. Open it in Resolve, then try again.'
 
 
 class ListTimelines:
@@ -26,7 +34,7 @@ class ListTimelines:
         return run(self.registry, 'import', values, actor, idempotency_key, lambda db, now, key: self._import(db, now, actor, values))
 
     def sync(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
-        """`list sync` (`/tlsync`): queue a read of every Timeline attached to the list. The items change when the Resolve worker has
+        """`list sync` (`/tlsync`): queue a read of every Timeline attached to the list. The items change when the T6 agent has
         answered (`finish_sync`), not here."""
         return run(self.registry, 'sync', values, actor, idempotency_key, lambda db, now, key: self.read_start(db, actor, values, key))
 
@@ -67,8 +75,9 @@ class ListTimelines:
     def attached(self, db: Any, list_id: str) -> list[str]:
         return [row[0] for row in db.execute(f'SELECT DISTINCT source_timeline FROM list_items WHERE {self._ATTACHED} ORDER BY source_timeline', (list_id,))]
 
-    def read_start(self, db: Any, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
-        from t6.resolve.marker_jobs import ResolveMarkerJobs
+    def read_start(self, db: Any, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | NeedsPerson | dict[str, Any]:
+        """Queue a read of every attached Timeline to the Mac with the Project open (one Mac for every Timeline of the Project). No Mac
+        with it open refuses at once; several are `NeedsPerson` with the Macs as `choices`. Nothing is left reading either way."""
         found = open_list(db, values['list_id'])
         if isinstance(found, Refused):
             return found
@@ -79,13 +88,23 @@ class ListTimelines:
         sync = 'ls' + hashlib.sha256(key.encode()).hexdigest()[:12]
         jobs: dict[str, int | None] = {}
         labels: dict[str, str] = {}
+        refs: dict[str, str] = {}
         for stamp in stamps:
             row = db.execute("SELECT t.label, m.ref FROM timelines t LEFT JOIN media_locations m ON m.id = t.resolve_media_id AND m.active = 1 "
                              "WHERE t.id = ? AND t.stamp_state = 'stamped'", (stamp,)).fetchone()
             labels[stamp] = str(row[0]) if row else stamp
-            jobs[stamp] = ResolveMarkerJobs(self.registry).enqueue_markers(db, project=project, resolve_project=row[1], stamp=stamp, read=sync) if row and row[1] else None
-        if all(job is None for job in jobs.values()):
+            jobs[stamp] = None
+            if row and row[1]:
+                refs[stamp] = str(row[1])
+        if not refs:
             return Refused(rule='timeline', reason='The attached Timeline is not stamped any more, so it cannot be read.')
+        host = pick_host(self.registry, project, None, open_only=True, db=db)
+        if not host:
+            return Refused(rule=NOT_OPEN, reason=NO_MAC)
+        if isinstance(host, list):
+            return NeedsPerson(reason=NO_HOST, choices=host)
+        for stamp, ref in refs.items():
+            jobs[stamp] = ResolveAgentJobs(self.registry).enqueue_markers(db, host=host, project=project, resolve_project=ref, stamp=stamp, read=sync)
         chat = values.get('chat') if type(values.get('chat')) is int else None
         db.execute("INSERT INTO list_tl_syncs (id, list_id, actor, chat_id, topic_id, state, jobs, labels) VALUES (?, ?, ?, ?, ?, 'reading', ?, ?)",
                    (sync, values['list_id'], actor, chat, values.get('topic') if type(values.get('topic')) is int else None, json.dumps(jobs), json.dumps(labels)))
@@ -105,7 +124,7 @@ class ListTimelines:
         return {'list_id': values['list_id'], 'revision': bump(db, values['list_id']), 'changed': [], 'deliverable_id': found[0]}
 
     def finish_sync(self, sync: str, reads: dict[str, list[dict[str, Any]] | str]) -> None:
-        """Apply the answers of the Resolve worker to the list a `/tlsync` was made for, once. `reads` has, per Timeline stamp, its
+        """Apply the answers of the T6 agent to the list a `/tlsync` was made for, once. `reads` has, per Timeline stamp, its
         markers as read now, or the reason it could not be read. The change is written as the Person who typed `/tlsync`. A list that was
         closed meanwhile is left as it is."""
         with self.registry._transaction() as db:
@@ -182,7 +201,7 @@ class ListTimelines:
                  for index, m in enumerate(markers) if index not in taken and m['color'].casefold() in colors]
         return insert_items(db, list_id, fresh, actor, now), removed, moved, back
 
-    # `/tl`: pick a stamped Timeline of the Project, read its markers (a Resolve worker job that only reads), pick a color.
+    # `/tl`: pick a stamped Timeline of the Project, read its markers (a T6 agent job that only reads), pick a color.
 
     def start_tl(self, *, actor: str, chat: int, topic: int | None, list_id: str, key: str, message: int | None = None) -> str | Refused:
         """Begin a `/tl` for `list_id`: keep the Project's stamped Timelines to choose from; the worker asks which. The same command
@@ -201,20 +220,52 @@ class ListTimelines:
             ack(db, key, {'chat': chat, 'message': message})
             return read
 
-    def pick_timeline(self, read: str, option: int, actor: str) -> bool:
-        """The Person who typed `/tl` tapped a Timeline: queue the Resolve read (once) and wait for it. False when the tap is not theirs,
-        the read is not waiting for a Timeline, the list is closed, or there is no such button."""
-        from t6.resolve.marker_jobs import ResolveMarkerJobs
+    def pick_timeline(self, read: str, option: int, actor: str) -> bool | Refused:
+        """The Person who typed `/tl` tapped a Timeline: queue the read (once) to the Mac with the Project open and wait for it. With
+        several such Macs the read waits for a Mac (`pick_mac`); with none it ends failed and is refused at once. False when the tap is
+        not theirs, the read is not waiting for a Timeline, the list is closed, or there is no such button."""
         with self.registry._transaction() as db:
-            row = db.execute("SELECT r.options, d.project_id FROM list_tl_reads r JOIN packages p ON p.id = r.list_id JOIN deliverables d ON d.id = p.deliverable_id "
-                             "WHERE r.id = ? AND r.actor = ? AND r.state = 'pick-timeline' AND p.state = 'open'", (read, actor)).fetchone()
+            row = self._waiting(db, read, actor, 'pick-timeline')
             options = json.loads(row[0]) if row else []
             if not row or not 0 <= option < len(options):
                 return False
             chosen = options[option]
-            job = ResolveMarkerJobs(self.registry).enqueue_markers(db, project=row[1], resolve_project=chosen['resolve_project'], stamp=chosen['stamp'], read=read)
-            db.execute("UPDATE list_tl_reads SET state = 'reading', timeline = ?, label = ?, job_id = ? WHERE id = ?", (chosen['stamp'], chosen['label'], job, read))
+            host = pick_host(self.registry, row[1], None, open_only=True, db=db)
+            if not host:
+                db.execute("UPDATE list_tl_reads SET state = 'failed', timeline = ?, label = ?, summary = ? WHERE id = ?", (chosen['stamp'], chosen['label'], NO_MAC, read))
+                return Refused(rule=NOT_OPEN, reason=NO_MAC)
+            if isinstance(host, list):  # the worker asks which Mac
+                macs = [{**choice, 'resolve_project': chosen['resolve_project']} for choice in host]
+                db.execute("UPDATE list_tl_reads SET state = 'pick-host', timeline = ?, label = ?, options = ? WHERE id = ?", (chosen['stamp'], chosen['label'], json.dumps(macs), read))
+                return True
+            self._read(db, read, row[1], chosen['resolve_project'], chosen['stamp'], chosen['label'], host)
         return True
+
+    def pick_mac(self, read: str, option: int, actor: str) -> bool:
+        """The Person who typed `/tl` tapped a Mac (more than one has the Project open): queue the read there, once."""
+        with self.registry._transaction() as db:
+            row = self._waiting(db, read, actor, 'which-host')
+            macs = json.loads(row[0]) if row else []
+            if not row or not 0 <= option < len(macs):
+                return False
+            self._read(db, read, row[1], macs[option]['resolve_project'], row[2], row[3], macs[option]['host'])
+        return True
+
+    def read_chat(self, read: str) -> tuple[int, int | None] | None:
+        """The chat and topic a `/tl` read was typed in."""
+        with self.registry._transaction() as db:
+            row = db.execute('SELECT chat_id, topic_id FROM list_tl_reads WHERE id = ?', (read,)).fetchone()
+        return None if row is None else (int(row[0]), row[1])
+
+    @staticmethod
+    def _waiting(db: Any, read: str, actor: str, state: str) -> Any:
+        return db.execute("SELECT r.options, d.project_id, r.timeline, r.label FROM list_tl_reads r JOIN packages p ON p.id = r.list_id "
+                          "JOIN deliverables d ON d.id = p.deliverable_id WHERE r.id = ? AND r.actor = ? AND r.state = ? AND p.state = 'open'",
+                          (read, actor, state)).fetchone()
+
+    def _read(self, db: Any, read: str, project: str, resolve_project: str, stamp: str, label: str, host: str) -> None:
+        job = ResolveAgentJobs(self.registry).enqueue_markers(db, host=host, project=project, resolve_project=resolve_project, stamp=stamp, read=read)
+        db.execute("UPDATE list_tl_reads SET state = 'reading', timeline = ?, label = ?, job_id = ? WHERE id = ?", (stamp, label, job, read))
 
     def read_color(self, read: str, option: int, actor: str) -> tuple[str, str] | None:
         """`(list id, color)` of the color button `option` of a read, for the Person who typed `/tl`. An imported read still answers, so a

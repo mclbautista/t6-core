@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -20,15 +21,59 @@ from t6.worker.gateway import GatewayClient
 from t6.domain.list_rules import visible_length
 from t6.worker.__main__ import ConfigError, list_limit
 from t6.lists import Lists
+from t6.agent.agent import Agent, run_inline
+from t6.agent.fake_resolve import FakeResolve
+from t6.agent.home import AgentHome
+from t6.agent.resolve_adapter import ResolveAdapter
+from t6.resolve.agent_heartbeats import AgentHeartbeats
+from t6.resolve.agent_jobs import agent_identity
 from t6.resolve.markers import ResolveMarker
-from t6.resolve.testing import FakeMarkerReader
-from t6.resolve.worker import ResolveQueue, markers_handler
 from t6.worker.lists import ListCopies
-from t6.worker.runner import Worker
+from test_resolve_agent import HEARTBEAT, InProcessClient
 
 MAKER, OTHER, STRANGER = 't6n_' + '1' * 32, 't6n_' + '2' * 32, 9
 CHAT, TOPIC = -100, 7
 STAMP, REF = 't6t_' + 'a' * 32, 'db1/Shows/show'
+HOST = 'edit-a'
+
+
+class ResolveOnMac:
+    """The fake Resolve on the agent's Mac, with the project REF open: its stamped timelines and their markers, as the editor left them.
+    `reads` records every markers read the agent claimed, as `(resolve project, stamp)`."""
+
+    def __init__(self) -> None:
+        self.resolve = FakeResolve(project_name=REF.rsplit('/', 1)[-1], fps=24.0)
+        self.reads: list[tuple[str, str]] = []
+        self._markers: dict[str, list[ResolveMarker]] = {}
+
+    def add(self, resolve_project: str, stamp: str, name: str, markers: list[ResolveMarker]) -> None:
+        """The timeline `name` in the open project carries `stamp` and exactly these markers now (a timecode is Resolve's own)."""
+        assert resolve_project == REF
+        project = self.resolve.project
+        timeline = next((t for t in project.timelines if t.name == name), None) or self.resolve._make_timeline(name, '01:00:00:00')
+        timeline.markers = {0: {'color': 'Blue', 'name': 'T6', 'note': 'T6 Timeline stamp', 'duration': 1, 'customData': stamp},
+                            **{m.frame: {'color': m.color, 'name': m.name, 'note': m.note, 'duration': m.duration, 'customData': ''} for m in markers}}
+        self._markers[stamp] = list(markers)
+
+    def markers_of(self, stamp: str) -> list[ResolveMarker]:
+        return list(self._markers[stamp])
+
+
+class AgentOnMac(InProcessClient):
+    """The agent's API calls through the `/v1/agent/*` routes. Its heartbeat is the test's (`ListCase.beat`): the host pick reads it."""
+
+    def __init__(self, api: VerbAPI, secret: str, mac: ResolveOnMac) -> None:
+        super().__init__(api, secret)
+        self.mac = mac
+
+    def agent_claim(self, kinds: Any = None) -> dict[str, Any] | None:
+        job = super().agent_claim(kinds)
+        if job is not None and job['kind'] == 'resolve.markers':
+            self.mac.reads.append((job['payload']['resolve_project'], job['payload']['stamp']))
+        return job
+
+    def agent_heartbeat(self, report: dict[str, Any]) -> None:
+        pass
 
 
 class ListGateway(Gateway):
@@ -64,11 +109,18 @@ class ListCase(unittest.TestCase):
             db.execute("INSERT INTO deliverables (id, project_id, code, episode) VALUES ('t6v_ep1', 'p1', 'EPS', '1')")
             db.execute("INSERT INTO deliverables (id, project_id, code, episode) VALUES ('t6v_ep2', 'p1', 'EPS', '2')")
         self.queue = JobQueue(tmp.name + '/queue')
-        self.api = VerbAPI(People(self.registry, PreviewTokens('test')), self.queue, {'gateway': 'gateway', 'resolve-secret': 'resolve'}, lambda _: FakeNotion().client(),
+        self.api = VerbAPI(People(self.registry, PreviewTokens('test')), self.queue, {'gateway': 'gateway', 'agent-secret': agent_identity(HOST)}, lambda _: FakeNotion().client(),
                            WebhookApp(self.queue, ServerConfig(), registry=self.registry))
         self.gateway = ListGateway()
         self.worker = ListCopies(self.registry, GatewayClient(self.gateway, 'secret'))
         self.updates = 0
+        self.home = AgentHome(Path(tmp.name) / 'agent')
+        self.beat()
+
+
+    def beat(self, host: str = HOST, *resolve_projects: str) -> None:
+        """The agent on `host` reports that it is up, with these Resolve projects open (REF by default)."""
+        AgentHeartbeats(self.registry).record(agent_identity(host), {**HEARTBEAT, 'projects': {'resolve': list(resolve_projects or [REF]), 'premiere': []}})
 
 
     def command(self, who: int, command: str, args: str, *, reply_to: int | None = None, chat: int = CHAT, topic: int | None = TOPIC, message: int = 500, key: str | None = None) -> Any:
@@ -111,14 +163,9 @@ class ListCase(unittest.TestCase):
             db.execute("INSERT INTO timelines (id, project_id, resolve_media_id, label, stamp_state) VALUES (?, 'p1', 't6m_r', ?, ?)", (stamp, label, state))
 
 
-    def resolve_worker(self, reader: FakeMarkerReader) -> Worker:
-        api = self.api
-
-        class InProcess:
-            def send(self, method: str, path: str, headers: Any, body: bytes) -> tuple[int, dict[str, Any]]:
-                response = api(Request(method, path, headers, body))
-                return response.status, dict(response.body) if response.body else {}
-        return Worker(ResolveQueue(InProcess(), 'resolve-secret'), 'resolve', {'resolve.markers': markers_handler(reader)})
+    def agent(self, mac: ResolveOnMac) -> Agent:
+        """The T6 agent on HOST, its Resolve adapter on the fake Resolve `mac`; `run_once` claims and runs one job through the agent routes."""
+        return Agent(AgentOnMac(self.api, 'agent-secret', mac), [ResolveAdapter(mac.resolve.scriptapp)], self.home, runner=run_inline, version='0.0.0')
 
 
     def tap(self, who: int, data: str, key: str) -> Any:
@@ -126,10 +173,10 @@ class ListCase(unittest.TestCase):
                                 json.dumps({'kind': 'tap', 'data': data, 'from': {'id': who}}).encode()))
 
 
-    def reader(self) -> FakeMarkerReader:
+    def reader(self) -> ResolveOnMac:
         def marker(frame: int, color: str, name: str, note: str = '', timecode: str = '') -> ResolveMarker:
             return ResolveMarker(frame=frame, color=color, name=name, note=note, duration=1, timecode=timecode or f'01:00:{frame // 24:02d}:{frame % 24:02d}')
-        reader = FakeMarkerReader()
+        reader = ResolveOnMac()
         reader.add(REF, STAMP, 'Ep1 v3', [marker(48, 'Cyan', 'Fix flicker'), marker(96, 'Red', 'Wrong plate'), marker(120, 'Cyan', '', 'Roto edge'),
                                           marker(240, 'Cyan', 'Fix flicker')])
         return reader
@@ -140,23 +187,25 @@ class ListCase(unittest.TestCase):
         return ResolveMarker(frame=frame, color=color, name=name, note=note, duration=1, timecode=f'01:00:{frame // 24:02d}:{frame % 24:02d}')
 
 
-    def attach(self, reader: FakeMarkerReader, copy: int, color: int = 0) -> None:
+    def attach(self, reader: ResolveOnMac, copy: int, color: int = 0) -> None:
         """`/tl`, pick the one Timeline, pick the color at index `color` (Cyan first): items 2, 3, 4 of the standard reader."""
         n = self.updates + 1000
+        self.beat()
         self.command(7, 'tl', '', reply_to=copy, key=f'tl-{n}')
         self.worker.tick()
         read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
         self.tap(7, f'list-tl:{read}:0', f'pick-{n}')
-        self.resolve_worker(reader).run_once()
+        self.agent(reader).run_once()
         self.worker.tick()
         self.tap(7, f'list-tc:{read}:{color}', f'color-{n}')
         self.worker.tick()
 
 
-    def sync(self, reader: FakeMarkerReader, copy: int, who: int = 8, key: str | None = None) -> Any:
+    def sync(self, reader: ResolveOnMac, copy: int, who: int = 8, key: str | None = None) -> Any:
+        self.beat()
         response = self.command(who, 'tlsync', '', reply_to=copy, key=key)
         self.worker.tick()
-        self.resolve_worker(reader).run_once()
+        self.agent(reader).run_once()
         self.worker.tick()
         self.worker.tick()
         return response
@@ -371,7 +420,7 @@ class ListTests(ListCase):
         self.assertEqual(self.tap(8, f'list-tl:{read}:0', 'tap-c').body['outcome'], 'rejected')  # one read per /tl
         self.worker.tick()
         self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Which Timeline?')  # the Resolve worker has not answered yet
-        self.assertTrue(self.resolve_worker(reader).run_once())
+        self.assertTrue(self.agent(reader).run_once())
         self.assertEqual(reader.reads, [(REF, STAMP)])
         self.worker.tick()
         colors = self.gateway.sent('/notify')[-1]
@@ -400,7 +449,7 @@ class ListTests(ListCase):
             self.worker.tick()
             read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
             self.tap(7, f'list-tl:{read}:0', f'pick-{n}')
-            self.resolve_worker(reader).run_once()
+            self.agent(reader).run_once()
             self.worker.tick()
             self.tap(7, f'list-tc:{read}:1', f'color-{n}')  # Red
             self.worker.tick()
@@ -420,7 +469,7 @@ class ListTests(ListCase):
         self.worker.tick()
         read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
         self.tap(7, f'list-tl:{read}:0', 'pick')
-        self.resolve_worker(FakeMarkerReader()).run_once()  # Resolve has no such timeline
+        self.agent(ResolveOnMac()).run_once()  # Resolve has no such timeline
         self.worker.tick()
         self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Nothing to import from Ep1 v3. No timeline of the Resolve project carries that stamp')
         with self.registry._transaction() as db:
@@ -437,11 +486,110 @@ class ListTests(ListCase):
         with self.registry._transaction() as db:
             before = db.execute('SELECT * FROM timelines').fetchall()
         self.tap(7, f'list-tl:{read}:0', 'pick')
-        self.assertFalse(hasattr(FakeMarkerReader, 'stamp'))  # the reader has no write
-        self.resolve_worker(self.reader()).run_once()
+        mac = self.reader()
+        in_resolve = {t.name: dict(t.markers) for t in mac.resolve.project.timelines}
+        self.assertEqual(self.agent(mac).run_once(), 'done')
+        self.assertEqual(({t.name: dict(t.markers) for t in mac.resolve.project.timelines}, mac.resolve.saves), (in_resolve, 0))  # Resolve is unchanged and not saved
         with self.registry._transaction() as db:
             self.assertEqual(db.execute('SELECT * FROM timelines').fetchall(), before)
             self.assertEqual(db.execute("SELECT kind, state FROM internal_jobs").fetchall(), [('resolve.markers', 'done')])
+
+
+    def jobs(self) -> list[tuple[Any, ...]]:
+        with self.registry._transaction() as db:
+            return db.execute("SELECT queue, kind, state, json_extract(payload, '$.host'), json_extract(payload, '$.stamp') FROM internal_jobs ORDER BY id").fetchall()
+
+
+    def test_tl_and_tlsync_queue_the_read_to_the_mac_picked_from_the_heartbeats(self) -> None:
+        self.stamped()
+        self.beat('edit-b', 'db1/Shows/another show')  # observed, but with another Project open
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.attach(reader, copy)
+        self.sync(reader, copy, key='sync-1')
+        self.assertEqual(self.jobs(), [('agent-edit-a', 'resolve.markers', 'done', HOST, STAMP)] * 2)
+        self.assertEqual(reader.reads, [(REF, STAMP)] * 2)
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Ep1 v3 is up to date.')
+
+
+    def test_with_no_mac_that_has_the_project_open_tl_and_tlsync_refuse_at_once_and_nothing_stays_reading(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        self.attach(self.reader(), copy)
+        self.beat(HOST, 'db1/Shows/another show')
+        self.command(7, 'tl', '', reply_to=copy, key='tl-closed')
+        self.worker.tick()
+        read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
+        self.assertEqual(self.tap(7, f'list-tl:{read}:0', 'pick-closed').body['outcome'], 'rejected')
+        self.assertEqual(self.replies()[-1], '/tl: No observed Mac has this Project open in Resolve. Open it in Resolve, then try again.')
+        self.assertEqual(self.command(8, 'tlsync', '', reply_to=copy, key='sync-closed').body['outcome'], 'rejected')
+        self.assertEqual(self.replies()[-1], '/tlsync: No observed Mac has this Project open in Resolve. Open it in Resolve, then try again.')
+        self.assertEqual(self.tap(7, f'list-tl:{read}:0', 'pick-again').body['outcome'], 'rejected')  # the read is over
+        self.registry._clock = lambda: 1000.0 + 91  # a Mac with no heartbeat for 90 s is unobserved, never picked
+        self.beat('edit-b', 'db1/Shows/another show')
+        self.assertEqual(self.command(8, 'tlsync', '', reply_to=copy, key='sync-unobserved').body['outcome'], 'rejected')
+        self.assertEqual(self.replies()[-1], '/tlsync: No observed Mac has this Project open in Resolve. Open it in Resolve, then try again.')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT id, state FROM list_tl_reads WHERE state = 'reading'").fetchall(), [])
+            self.assertEqual(db.execute("SELECT state, summary FROM list_tl_reads WHERE id = ?", (read,)).fetchone(),
+                             ('failed', 'No observed Mac has this Project open in Resolve. Open it in Resolve, then try again.'))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM list_tl_syncs").fetchone()[0], 0)
+        self.assertEqual(len(self.jobs()), 1)  # only the attach's read
+
+
+    def test_with_two_macs_that_have_the_project_open_tl_asks_which_mac_and_tlsync_needs_a_person(self) -> None:
+        self.stamped()
+        self.beat('edit-b', REF)
+        copy = self.make('TLR VFX shots\n- shot a')
+        self.command(7, 'tl', '', reply_to=copy, key='tl-two')
+        self.worker.tick()
+        read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
+        self.assertEqual(self.tap(7, f'list-tl:{read}:0', 'pick-two').body['outcome'], 'accepted')
+        self.assertEqual(self.jobs(), [])
+        self.worker.tick()
+        ask = self.gateway.sent('/edit')[-1]
+        self.assertEqual((ask['text'], [row[0]['text'] for row in ask['buttons']]),
+                         ('Timeline: Ep1 v3\nMore than one Mac has this Project open in Resolve. Which Mac?', ['edit-a', 'edit-b']))
+        self.assertEqual(self.tap(8, ask['buttons'][0][0]['payload'], 'mac-other').body['outcome'], 'rejected')  # only who typed /tl
+        self.assertEqual(self.tap(7, ask['buttons'][0][0]['payload'], 'mac-a').body['outcome'], 'accepted')
+        self.assertEqual(self.tap(7, ask['buttons'][1][0]['payload'], 'mac-b').body['outcome'], 'rejected')  # one read per /tl
+        self.assertEqual(self.jobs(), [('agent-edit-a', 'resolve.markers', 'queued', HOST, STAMP)])
+        self.assertEqual(self.agent(self.reader()).run_once(), 'done')
+        self.worker.tick()
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Ep1 v3: Cyan 3 · Red 1\nImport which color?')
+        self.tap(7, f'list-tc:{read}:0', 'color-two')
+        self.assertEqual(self.command(8, 'tlsync', '', reply_to=copy, key='sync-two').body['outcome'], 'rejected')
+        self.assertEqual(self.replies()[-1], '/tlsync: Not exactly one observed Mac has this Project open in Resolve; choose the Mac')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM list_tl_syncs").fetchone()[0], 0)
+        lists = Lists(self.registry)
+        outcome = lists.sync({'list_id': self.list_id(), 'chat': None, 'topic': None}, actor=OTHER, idempotency_key='sync-verb')
+        self.assertEqual(outcome.model_dump(), {'outcome': 'needs_person', 'reason': 'Not exactly one observed Mac has this Project open in Resolve; choose the Mac',
+                                                'choices': [{'host': 'edit-a', 'label': 'edit-a'}, {'host': 'edit-b', 'label': 'edit-b'}]})
+
+
+    def test_a_read_the_agent_fails_ends_the_tl_and_the_tlsync_with_its_reason(self) -> None:
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.attach(reader, copy)
+        before = self.items()
+        reader.resolve.project.name = 'another show'  # the heartbeat is older than the editor's switch
+        self.sync(reader, copy, key='sync-switched')
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'],
+                         "Could not read Ep1 v3: project_not_open: The Resolve project open on this Mac is 'another show', not 'db1/Shows/show'; the agent never loads a project")
+        self.assertEqual(self.items(), before)
+        self.command(7, 'tl', '', reply_to=copy, key='tl-switched')
+        self.worker.tick()
+        read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
+        self.tap(7, f'list-tl:{read}:0', 'pick-switched')
+        self.assertEqual(self.agent(reader).run_once(), 'failed')
+        self.worker.tick()
+        self.assertEqual(self.gateway.sent('/notify')[-1]['text'],
+                         "Nothing to import from Ep1 v3. project_not_open: The Resolve project open on this Mac is 'another show', not 'db1/Shows/show'; the agent never loads a project")
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT state FROM list_tl_reads WHERE id = ?", (read,)).fetchone()[0], 'failed')
+            self.assertEqual(db.execute("SELECT state FROM list_tl_syncs").fetchall(), [('closed',)])
 
 
     def test_tlsync_adds_new_markers_strikes_removed_ones_and_follows_a_moved_one(self) -> None:
@@ -479,7 +627,7 @@ class ListTests(ListCase):
         copy = self.make('TLR VFX shots\n- shot a')
         reader = self.reader()
         self.attach(reader, copy)
-        full = list(reader._timelines[(REF, STAMP)].markers)
+        full = reader.markers_of(STAMP)
         with self.registry._transaction() as db:
             db.execute('UPDATE list_items SET dropped_at = 5 WHERE number = 4')
         reader.add(REF, STAMP, 'Ep1 v3', [full[0]])  # only Fix flicker at 48 is left
@@ -541,7 +689,7 @@ class ListTests(ListCase):
         copy = self.make('TLR VFX shots\n- shot a')
         self.attach(self.reader(), copy)
         before = self.items()
-        self.sync(FakeMarkerReader(), copy)  # Resolve has no timeline with that stamp
+        self.sync(ResolveOnMac(), copy)  # Resolve has no timeline with that stamp
         self.assertEqual(self.gateway.sent('/notify')[-1]['text'], 'Could not read Ep1 v3: No timeline of the Resolve project carries that stamp')
         self.assertEqual(self.items(), before)
         with self.registry._transaction() as db:
@@ -598,7 +746,7 @@ class ListTests(ListCase):
         self.command(8, 'tlsync', '', reply_to=copy, key='sync-1')
         self.command(8, 'tloff', '', reply_to=copy, key='off-1')
         reader.add(REF, STAMP, 'Ep1 v3', [])
-        self.resolve_worker(reader).run_once()
+        self.agent(reader).run_once()
         self.worker.tick()
         self.worker.tick()
         self.assertEqual(self.items(), before)
@@ -615,7 +763,7 @@ class ListTests(ListCase):
         with self.registry._transaction() as db:
             db.execute("UPDATE packages SET state = 'closed'")
         reader.add(REF, STAMP, 'Ep1 v3', [])
-        self.resolve_worker(reader).run_once()
+        self.agent(reader).run_once()
         self.worker.tick()
         self.worker.tick()
         self.assertEqual(self.items(), before)
@@ -652,7 +800,7 @@ class ListTests(ListCase):
         reader.add(REF, STAMP, 'Ep1 v3', [self.mk(72, 'Cyan', 'Fix flicker'), self.mk(300, 'Cyan', 'New shot')])
         self.assertEqual(self.command(8, 'sync', '', reply_to=copy, key='sync-tl').body['outcome'], 'accepted')
         self.worker.tick()
-        self.resolve_worker(reader).run_once()
+        self.agent(reader).run_once()
         self.worker.tick()
         self.worker.tick()
         self.assertEqual(self.gateway.sent('/notify')[-1]['text'].split(':')[0], 'Synced Ep1 v3')

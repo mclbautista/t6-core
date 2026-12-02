@@ -1,4 +1,5 @@
-"""One claimed job, and the Resolve plan and apply handlers (moved from resolve-automation's executor, #860).
+"""One claimed job, and the Resolve plan, apply and markers handlers (plan and apply moved from resolve-automation's executor, #860;
+markers is the read behind `/tl` and `/tlsync`, #870).
 
 A handler takes a `Job` and a `connect` (one fresh `scriptapp` connection per job) and returns an outcome word: `done`, `refused`,
 `invalid`, `failed` or `lost`. `run_job` is the guard every runner uses: a handler bug fails the job instead of leaving it claimed.
@@ -11,12 +12,15 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from t6.client import APIError
+from t6.resolve.markers import timeline_markers
 
 from . import backtrack, operations
 from .session import Refused, ResolveBlocked, Session
 from .state import read_state
 
-PLAN, APPLY = "resolve.plan", "resolve.apply"
+PLAN, APPLY, MARKERS = "resolve.plan", "resolve.apply", "resolve.markers"
+NO_STAMPED = "No timeline of the Resolve project carries that stamp"
+DUPLICATE = "More than one timeline carries that stamp (a duplicate)"
 
 
 class ClaimEnded(Exception):
@@ -116,6 +120,28 @@ def handle_plan(job: Job, connect: Callable[[], Any]) -> str:
     except (Refused, ResolveBlocked) as error:
         job.fail(str(error))
         return "failed"
+    return "done"
+
+
+def handle_markers(job: Job, connect: Callable[[], Any]) -> str:
+    """Read the markers of the timeline carrying the job's stamp, in the project already open in Resolve; the report is the timeline and its
+    markers, without the stamp marker. Another project open fails the job with `project_not_open`: the agent never loads a project, switches
+    database or saves (#579 rules 1 to 5), and writes nothing. The timeline is found by its stamp, read both ways (`first_frame_stamp`)."""
+    try:
+        with Session(connect()) as session:
+            wanted, open_now = str(job.payload.get("resolve_project")), str(session.project.GetName())
+            if open_now != wanted.rsplit("/", 1)[-1]:
+                raise Refused(f"project_not_open: The Resolve project open on this Mac is {open_now!r}, not {wanted!r}; the agent never loads a project")
+            stamp = str(job.payload.get("stamp"))
+            found = [t for t in session.timelines() if operations.first_frame_stamp(t)[1] == stamp]
+            if len(found) != 1:
+                raise Refused(DUPLICATE if found else NO_STAMPED)
+            read = timeline_markers(found[0], stamp)
+    except (Refused, ResolveBlocked) as error:
+        job.fail(str(error))
+        return "failed"
+    job.report({"uuid": read.uuid, "name": read.name, "stamp": read.stamp, "markers": [
+        {"frame": m.frame, "color": m.color, "name": m.name, "note": m.note, "duration": m.duration, "timecode": m.timecode} for m in read.markers]})
     return "done"
 
 

@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from t6.resolve.markers import MarkerFailure, ResolveMarker, TimelineMarkers, frame_timecode
+from t6.resolve.markers import MarkerFailure, TimelineMarkers, timeline_markers
 
 FIRST_FRAME = 0  # marker frame ids count from the timeline's start
 
@@ -76,7 +76,7 @@ class ScriptingTimelines:
                 return MarkerFailure("No timeline of the Resolve project carries that stamp")
             if len(found) > 1:
                 return MarkerFailure("More than one timeline carries that stamp (a duplicate)")
-            return _markers(found[0], stamp)
+            return timeline_markers(found[0], stamp)
 
     @contextmanager
     def _opened(self, resolve_project: str) -> Iterator[tuple[Any, Any] | StampFailure]:
@@ -128,18 +128,3 @@ def _scripted(project: Any) -> list[Any]:
 
 def _timeline(scripted: Any) -> ResolveTimeline:
     return ResolveTimeline(uuid=scripted.GetUniqueId(), name=scripted.GetName(), stamp=scripted.GetMarkerCustomData(FIRST_FRAME) or None)
-
-
-def _markers(scripted: Any, stamp: str) -> TimelineMarkers:
-    start = str(scripted.GetStartTimecode() or "")
-    try:
-        fps = float(scripted.GetSetting("timelineFrameRate") or 0)
-    except (TypeError, ValueError):
-        fps = 0.0
-    drop = str(scripted.GetSetting("timelineDropFrameTimecode") or "") == "1"
-    found = scripted.GetMarkers() or {}
-    return TimelineMarkers(uuid=scripted.GetUniqueId(), name=scripted.GetName(), stamp=stamp, markers=tuple(
-        ResolveMarker(frame=int(frame), color=str(data.get("color") or ""), name=str(data.get("name") or ""), note=str(data.get("note") or ""),
-                      duration=int(data.get("duration") or 1), timecode=frame_timecode(start, int(frame), fps, drop) or "")
-        for frame, data in sorted(found.items(), key=lambda item: int(item[0]))
-        if not (int(frame) == FIRST_FRAME and data.get("customData") == stamp)))  # the stamp marker is T6's, not a note of the editor
