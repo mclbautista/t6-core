@@ -37,6 +37,41 @@ from t6.vocabulary import PERSON_KINDS
 AGENT_ACTIONS = ('claim', 'extend', 'check', 'report', 'fail', 'heartbeat')  # `/v1/agent/<action>`, for `agent:<host>` identities only (#858)
 
 
+class HostNames:
+    """`t6.resolve.agent_hosts.HostNames` read through the server (#862): `project resolve` for an open Resolve project's name, and the Machine
+    name from `machine list` for a host. Each answer is read once per verb call; a read that fails answers None."""
+
+    def __init__(self, api: 'VerbAPI') -> None:
+        self.api = api
+        self.projects: dict[str, str | None] = {}
+        self.machines: list[dict[str, Any]] | None = None
+
+    def project_of(self, resolve_project: str) -> str | None:
+        """The Project `project resolve` finds for sure in the Resolve project's name (the last part of `<database>/<folder>/<project>`)."""
+        if resolve_project not in self.projects:
+            from t6.verbs import ProjectResolveInput
+            name, match = resolve_project.rsplit('/', 1)[-1].replace('_', ' '), None  # `EXS_Ep1`: the code must stand as a word
+            for in_text in (True, False):  # a Project Code in the name first, then the name itself
+                found = self.api._typed_read('project', 'resolve', ProjectResolveInput(text=name, in_text=in_text))
+                match = found.result['match'] if isinstance(found, Done) and not found.result['needs_review'] else None
+                if match:
+                    break
+            self.projects[resolve_project] = match.get('t6_id') if match else None
+        return self.projects[resolve_project]
+
+    def machine_name(self, host: str) -> str | None:
+        """The Bays row's name for the host, matched on its hostname or name as `machine sync` matches them."""
+        from t6.fleet.rules import exact_key, match_key
+        if self.machines is None:
+            listed = self.api._machine('list', None, '')
+            self.machines = listed.result['machines'] if isinstance(listed, Done) else []
+        for key in (exact_key, match_key):
+            found = [m['name'] for m in self.machines if m['name'] and any(key(value) == key(host) for value in (m['hostname'], m['name']) if value)]
+            if len(found) == 1:
+                return str(found[0])
+        return None
+
+
 class VerbAPI:
     def __init__(self, people: People, queue: Any, secrets: Mapping[str, str],
                  open_notion: Callable[..., Any], tap_app: WebhookApp | None = None,
@@ -524,6 +559,14 @@ class VerbAPI:
         elif entry.handler is None:
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._legacy_read(entry.noun, entry.verb, inputs, seen=seen)
+        elif entry.noun == 'vfxprep' and getattr(inputs, 'host', 'given') is None:
+            # A Resolve write without a host: the pick reads `project resolve` and `machine list` through this server (#862).
+            from t6.vfxprep_verbs import _host_names
+            names = _host_names.set(HostNames(self))
+            try:
+                outcome = invoke(entry, inputs, actor=actor, people=self.people, open_notion=self.open_notion, frameio=self.frameio, notion_source=self.notion_source)
+            finally:
+                _host_names.reset(names)
         else:
             outcome = invoke(entry, inputs, actor=actor, people=self.people, open_notion=self.open_notion, frameio=self.frameio, notion_source=self.notion_source)
         if entry.noun == 'project' and entry.verb in ('link-chat', 'unlink-chat') and isinstance(outcome, Preview):

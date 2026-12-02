@@ -64,6 +64,15 @@ class Preview(BaseModel):
 class NeedsPerson(BaseModel):
     outcome: Literal["needs_person"] = "needs_person"
     reason: str
+    choices: list[dict[str, str]] | None = None
+    """What the person picks from, when the verb offers choices: each `{<input>: value, 'label': name staff know}` (e.g. `host`, #862)."""
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_choices(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("choices") is None:
+            data.pop("choices", None)
+        return data
 
 
 class Refused(BaseModel):
