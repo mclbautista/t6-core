@@ -765,10 +765,12 @@ def main(
     )
     consumer.add_argument("path", type=Path, help="the app's directory (or one .py file)")
     from t6 import cli_jo, cli_studio, verbs
+    from t6.agent import cli as agent_cli
 
     cli_studio.add_parsers(commands)
     cli_jo.add_parsers(commands)
     verbs.add_parsers(commands)
+    agent_cli.add_parsers(commands)
     # Share parsers so both names accept exactly the same arguments.
     admin = commands.add_parser("admin", help="Administration commands")
     admin_commands = admin.add_subparsers(dest="admin_command", required=True)
@@ -903,6 +905,8 @@ def main(
     if args.command == "commands":
         print(json.dumps(verbs.catalogue(), ensure_ascii=False, indent=2))
         return 0
+    if hasattr(args, "agent_local"):
+        return int(args.agent_local(args))
     if hasattr(args, "registered_verb"):
         return verbs.run(args, open_notion)
     legacy_verbs = {
