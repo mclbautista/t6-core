@@ -209,6 +209,56 @@ class DriveVerbTests(unittest.TestCase):
     def test_drive_list_last_movement_is_none_for_a_drive_without_movements(self) -> None:
         self.assertEqual([d['last_movement_on'] for d in self.read('list')['drives']], [None, None, None])
 
+    def moved(self, drive: str, kind: CustodyKind, on: date | None) -> None:
+        self.store.append_event(drive, CustodyEvent(kind=kind, on=on, party=None, project=Ref(page_id=self.projects[0]), logged_by=Ref(text='setup')))
+
+    def test_drive_list_sorts_by_label_then_serial_with_unlabelled_drives_last_either_way(self) -> None:
+        a, b, c = self.drives
+        bare = self.store.add_drive(Drive(serial='SYNTH-BARE', label='  ')).id
+        twin = self.store.add_drive(Drive(serial='SYNTH-0A', label='synthetic 0')).id
+        def order(**values: Any) -> list[str]:
+            return [d['id'] for d in self.read('list', {'sort': 'drive', **values})['drives']]
+        self.assertEqual(order(), [a, twin, b, c, bare])
+        self.assertEqual(order(dir='desc'), [c, b, twin, a, bare])
+        page = self.read('list', {'sort': 'drive', 'dir': 'desc', 'limit': 2, 'offset': 1})
+        self.assertEqual((page['total'], [d['id'] for d in page['drives']]), (5, [b, twin]))
+
+    def test_a_client_that_sets_no_sort_or_overdue_sends_the_same_drive_list_request_as_before(self) -> None:
+        from t6.verbs import DriveListInput
+        self.assertEqual(DriveListInput(limit=50).model_dump(mode='json', exclude_none=True), {'limit': 50, 'offset': 0})
+
+    def test_drive_list_sorts_by_last_movement_with_undated_drives_last_either_way(self) -> None:
+        a, b, c = self.drives
+        self.moved(a, CustodyKind.RECEIVED, date(2026, 11, 5))
+        self.moved(b, CustodyKind.RECEIVED, date(2026, 10, 1))
+        self.moved(b, CustodyKind.RELEASED, None)
+        late = self.store.add_drive(Drive(serial='SYNTH-LATE', label='Late')).id
+        self.moved(late, CustodyKind.RECEIVED, date(2026, 11, 20))
+        def order(**values: Any) -> list[str]:
+            return [d['id'] for d in self.read('list', {'sort': 'since', **values})['drives']]
+        self.assertEqual(order(), [a, late, b, c])
+        self.assertEqual(order(dir='desc'), [late, a, b, c])
+        self.assertEqual(order(dir='desc', status='in custody'), [late, a])
+
+    def test_drive_list_overdue_keeps_the_drives_drive_overdue_lists_and_pages_them(self) -> None:
+        from datetime import datetime, timezone
+        self.registry._clock = lambda: datetime(2026, 12, 2, 4, tzinfo=timezone.utc).timestamp()
+        late = [self.store.add_drive(Drive(serial=f'SYNTH-OUT-{n}', label=f'Out {n}')).id for n in range(3)]
+        for n, drive in enumerate(late):
+            self.moved(drive, CustodyKind.RELEASED, date(2026, 10, 1 + n))
+        recent = self.store.add_drive(Drive(serial='SYNTH-RECENT', label='Recent')).id
+        self.moved(recent, CustodyKind.RELEASED, date(2026, 11, 2))  # 30 days out is not overdue
+        studio = self.store.add_drive(Drive(serial='SYNTH-STUDIO', label='Studio', owner_studio_id='SYN-STUDIO')).id
+        self.moved(studio, CustodyKind.RELEASED, date(2026, 9, 1))  # not a T6 Drive
+        expected = [row['drive_id'] for row in self.read('overdue')['overdue']]
+        self.assertEqual(sorted(expected), sorted(late))
+        listed = self.read('list', {'overdue': True})
+        self.assertEqual((listed['total'], sorted(d['id'] for d in listed['drives'])), (3, sorted(late)))
+        page = self.read('list', {'overdue': True, 'sort': 'since', 'dir': 'desc', 'limit': 2, 'offset': 0})
+        self.assertEqual((page['total'], [d['id'] for d in page['drives']]), (3, [late[2], late[1]]))
+        self.assertEqual([d['id'] for d in self.read('list', {'overdue': True, 'q': 'out 1'})['drives']], [late[1]])
+        self.assertEqual(self.read('list', {'overdue': True, 'status': 'in custody'})['total'], 0)
+
     def test_holder_is_the_last_release_party_and_list_agrees_with_get(self) -> None:
         drive, project = self.drives[0], self.projects[0]
         def check(expected: str | None) -> None:

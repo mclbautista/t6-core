@@ -3237,6 +3237,10 @@ class DriveListInput(BaseModel):
     project: str | None = None
     status: Literal['in custody', 'released', 'retired', 'unknown'] | None = None
     office_location: str | None = None  # a Drive whose location contains this text, in any case
+    # Defaults are None, so a client that sets none of these sends the same request as before them.
+    overdue: bool | None = None  # true: only the Drives `drive overdue` lists
+    sort: Literal['drive', 'since'] | None = None  # by label, or by last_movement_on; None keeps the stored order
+    dir: Literal['asc', 'desc'] | None = None  # None is asc
     limit: int | None = Field(default=None, ge=1)
     offset: int = Field(default=0, ge=0)
 
@@ -3556,12 +3560,13 @@ def drive_read(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
     project_codes = {p.id: p.code for p in registry.list_projects() if p.code} if isinstance(inputs, DriveListInput) and inputs.q else {}
     with registry._transaction() as db:  # one transaction for the whole read: the store would open one for each Drive's status and Assignments
         store = SqliteDriveStore(registry, within=db)
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        today = datetime.fromtimestamp(registry._clock(), ZoneInfo('Asia/Manila')).date()
         if isinstance(inputs, DriveOverdueInput):
-            from datetime import datetime
-            from zoneinfo import ZoneInfo
-            result = drive_reads.overdue(store, datetime.fromtimestamp(registry._clock(), ZoneInfo('Asia/Manila')).date())
+            result = drive_reads.overdue(store, today)
         elif isinstance(inputs, DriveListInput):
-            result = drive_reads.list_drives(store, **inputs.model_dump(), project_codes=project_codes)
+            result = drive_reads.list_drives(store, **inputs.model_dump(), project_codes=project_codes, today=today)
         elif isinstance(inputs, DriveGetInput):
             result = drive_reads.get(store, inputs.drive)
             if result is None:
@@ -3827,7 +3832,7 @@ VERBS: tuple[Verb, ...] = (
     Verb('drive', 'catalog-snapshots', 'List the scans of a Drive', (), DriveCatalogSnapshotsInput, DriveCatalogSnapshotsOutput, 'reader', 'Oldest first, each with its timestamp, entry count and total bytes.', drive_read, read_only=True),
     Verb('drive', 'catalog-diff', 'Show what one scan of a Drive changed', (), DriveCatalogDiffInput, DriveCatalogDiffOutput, 'reader', 'The paths added, modified or removed by the snapshot, in path order.', drive_read, read_only=True),
     Verb('drive', 'catalog-at', 'Show what a Drive held on a day or at a time', (), DriveCatalogAtInput, DriveCatalogAtOutput, 'reader', 'The whole tree as of the latest scan at or before the time (a bare date means the end of that day in Manila), in path order; prefix limits it to one folder. Refused when the Drive had no scan by then.', drive_read, read_only=True),
-    Verb('drive', 'list', 'List Drives with their custody status', (), DriveListInput, DriveListOutput, 'reader', 'Filters (q, serial, needs_review, project, status, office_location) combine with AND; optional limit and offset page the result and total gives the count before paging. project is a T6 Project ID with an open Assignment. Each Drive carries its version and open Assignments.', drive_read, read_only=True),
+    Verb('drive', 'list', 'List Drives with their custody status', (), DriveListInput, DriveListOutput, 'reader', 'Filters (q, serial, needs_review, project, status, office_location, overdue) combine with AND; overdue keeps the Drives drive overdue lists. sort (drive = label, since = last_movement_on) and dir order the result; Drives without a label, or without a dated last movement, go last either way. Optional limit and offset page the sorted result and total gives the count before paging. project is a T6 Project ID with an open Assignment. Each Drive carries its version and open Assignments.', drive_read, read_only=True),
     Verb('drive', 'get', 'Show one Drive', (), DriveGetInput, DriveGetOutput, 'reader', 'Facts, status, custody events in append order, numbered Assignments, source rows and linked Deliveries.', drive_read, read_only=True),
     Verb('drive', 'find', 'Find Drives by serial', (), DriveFindInput, DriveFindOutput, 'reader', 'Give a serial or a qr_code. A serial matches an accepted or a suspected one, in any spelling; a QR code matches in any case.', drive_read, read_only=True),
     Verb('drive', 'shipments', 'List Drive shipments', (), DriveShipmentsInput, DriveShipmentsOutput, 'reader', 'One entry for each shipment, in the order first released.', drive_read, read_only=True),
