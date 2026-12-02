@@ -20,7 +20,7 @@ import os
 from dataclasses import asdict, dataclass
 from datetime import date as IsoDate, datetime, timedelta, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Literal, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, get_args, get_origin
 from types import UnionType
 
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
@@ -31,7 +31,7 @@ from t6.list_models import (
     ListTickInput, ListTimelineInput, ListUpInput,
 )
 from t6.schedule.contract import ScheduleResult
-from t6.vocabulary import DRIVE_ROLES, DriveRole, MediaKind, MediaRole, PersonKind
+from t6.vocabulary import DRIVE_ROLES, OVERDUE_DAYS, DriveRole, MediaKind, MediaRole, PersonKind
 from t6.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
 
 if TYPE_CHECKING:
@@ -2870,6 +2870,7 @@ def drive_projects(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcom
 
 
 class MovementCorrectInput(BaseModel):
+    null_fields: ClassVar[frozenset[str]] = frozenset({'project'})  # fields whose explicit null is sent, not dropped
     movement: str
     drive: str | None = None
     on: str | None = None
@@ -3357,6 +3358,7 @@ class DriveSourceItem(BaseModel):
 
 
 class DriveListItem(DriveItem):
+    last_movement_on: str | None = None  # the date of the latest custody Movement; None when there is none or it is undated
     open_assignments: list[DriveAssignmentItem]  # the Assignments not yet ended, numbered as `drive get` numbers them
 
 
@@ -3538,6 +3540,12 @@ class DriveOverdueItem(BaseModel):
 
 class DriveOverdueOutput(DrivePracticeOutput):
     overdue: list[DriveOverdueItem]
+    threshold_days: int = OVERDUE_DAYS
+
+
+def null_fields_of(model: type[BaseModel]) -> frozenset[str]:
+    """The input fields whose explicit null is sent to the API, not dropped."""
+    return getattr(model, 'null_fields', frozenset())
 
 
 def drive_read(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
@@ -3787,7 +3795,7 @@ VERBS: tuple[Verb, ...] = (
     Verb('drive', 'mapping apply', 'Store a checked sheet Project mapping file', (), DriveMappingApplyInput, DriveMappingOutput, 'drives', 'Preview and confirm mappings to registered T6 Project IDs. Null removes a mapping.', drive_mapping_apply),
     Verb('drive', 'projects', 'Project Drive counts', (), DriveProjectsInput, DriveProjectsOutput, 'reader', 'Distinct Drives per Project with an open Assignment, grouped by derived custody status.', drive_projects, read_only=True),
     Verb('drive', 'project-movements', 'Read a Project\'s Drive Movements', (), DriveProjectMovementsInput, MovementListOutput, 'reader', 'Effective Movements, newest first, with the coordinator IDs stored at the move; dates are Manila days.', drive_project_movements, read_only=True),
-    Verb('drive', 'project-weekly', 'Read weekly Project Drive traffic', (), DriveProjectWeeklyInput, DriveProjectWeeklyOutput, 'reader', 'IN and OUT counts for a Monday–Sunday Manila week, per Project, with its open-use Drives currently OUT more than 14 Manila days. Omit project for all Projects with Drive uses or Movements.', drive_project_weekly, read_only=True),
+    Verb('drive', 'project-weekly', 'Read weekly Project Drive traffic', (), DriveProjectWeeklyInput, DriveProjectWeeklyOutput, 'reader', 'IN and OUT counts for a Monday–Sunday Manila week, per Project, with its open-use Drives currently OUT more than 30 Manila days. Omit project for all Projects with Drive uses or Movements.', drive_project_weekly, read_only=True),
     Verb('drive', 'capture', 'Store a recording-channel post', (), DriveCaptureInput, DriveCaptureOutput, 'gateway', 'Gateway only; stores first and queues resolution.', drive_capture),
     Verb('drive', 'capture undo', 'Undo a capture', (), DriveCaptureReadInput, DriveCaptureOutput, 'gateway', 'Gateway only; appends reversing entries once.', drive_capture_undo),
     Verb('drive', 'capture list', 'List captures by state', (), DriveCaptureListInput, DriveCaptureListOutput, 'drives', 'Newest first; default state exception. Each has its text, sender and photo size and type; an ignored capture has no text and no photo. Drive callers only.', drive_capture_list, read_only=True),
@@ -3826,7 +3834,7 @@ VERBS: tuple[Verb, ...] = (
     Verb('drive', 'shipment', 'Show one Drive shipment', (), DriveShipmentInput, DriveShipmentOutput, 'reader', 'The Drives of the shipment with their release events and the recipient. Facts are as they were at release; facts_at_release is false for an earlier shipment, which shows current facts.', drive_read, read_only=True),
     Verb('drive', 'exceptions', 'List the Drive import exceptions', (), DriveExceptionsInput, DriveExceptionsOutput, 'reader', 'Rows the Drive import could not read, kept for review.', drive_read, read_only=True),
     Verb('drive', 'reload report', 'Read the last Drive reload report', (), DriveReloadReportInput, DriveReloadReportOutput, 'reader', 'The last stored report: counts, unmapped Projects, the rows that could not load, and the time of the reload. Report is none before any reload.', drive_read, read_only=True),
-    Verb('drive', 'overdue', 'List T6 Drives OUT for more than 14 days', (), DriveOverdueInput, DriveOverdueOutput, 'reader', 'Last custody event must be a dated release more than 14 Manila days ago; oldest first.', drive_read, read_only=True),
+    Verb('drive', 'overdue', 'List T6 Drives OUT for more than 30 days', (), DriveOverdueInput, DriveOverdueOutput, 'reader', 'Last custody event must be a dated release more than 30 Manila days ago; oldest first. threshold_days gives the active threshold.', drive_read, read_only=True),
     Verb('swing', 'assign', 'Assign a swing Drive to a Person or Project', (), SwingAssignInput, SwingWriteOutput, 'drives', 'Preview and confirm; adds a swing Assignment, with an optional return date. A Person target needs no Project; --project may be added.', swing_write),
     Verb('swing', 'unassign', 'End a swing Assignment', (), SwingUnassignInput, SwingWriteOutput, 'drives', 'Ends the open swing Assignment and keeps it, with its return date, in history. When several are open, pick by --project, --person or --assignment.', swing_write),
     Verb('swing', 'return', 'Return a swing Drive', (), SwingReturnInput, SwingWriteOutput, 'drives', 'Ends the open swing Assignment and clears its return date.', swing_write),
@@ -4560,7 +4568,8 @@ def run(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     inputs = (ConcernObserveInput.model_validate({**json.loads(args.file.read_text(encoding='utf-8')), 'dry_run': args.dry_run, 'idempotency_key': args.idempotency_key}) if entry.handler is concern_observe else
               LegacyPersonGetInput(person_id=args.person_id, data_sources=args.data_sources) if entry.handler is person_get and args.data_sources else
               LegacyDepartmentsInput(data_sources=args.data_sources, include_misc=args.include_misc) if entry.handler is departments and args.data_sources else
-              entry.input_model.model_validate({name: getattr(args, name) for name in entry.input_model.model_fields}))
+              entry.input_model.model_validate({name: getattr(args, name) for name in entry.input_model.model_fields
+                                                if getattr(args, name) is not None or name not in null_fields_of(entry.input_model)}))
     assert entry.handler is not None
     from t6.client import APIError, Client, Unavailable, cli_timeout
     try:

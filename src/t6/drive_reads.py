@@ -5,6 +5,7 @@ way the Drive web app's inventory screen does, and its filters combine with AND.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -44,15 +45,18 @@ def _drive_fields(drive: Drive, status: DriveStatus | None) -> dict[str, Any]:
 
 
 def _item(store: DriveStore, drive: Drive) -> DriveItem:
-    return DriveItem(**_drive_fields(drive, store.status(drive.id)), holder=_holder(store, drive.id))
+    return DriveItem(**_drive_fields(drive, store.status(drive.id)), holder=_holder(store.list_events(drive.id)))
 
 
-def _holder(store: DriveStore, drive_id: str) -> str | None:
-    events = store.list_events(drive_id)
+def _holder(events: Sequence[CustodyEvent]) -> str | None:
     last = events[-1] if events else None
     if last and last.kind is CustodyKind.RELEASED and last.party:
         return last.party.ref.text or last.party.ref.page_id
     return None
+
+
+def _last_movement_on(events: Sequence[CustodyEvent]) -> str | None:
+    return _day(events[-1].on) if events else None
 
 
 def _event(event: CustodyEvent) -> DriveEventItem:
@@ -104,11 +108,13 @@ def list_drives(store: DriveStore, *, q: str | None = None, serial: str | None =
         status_by_id = store.statuses(page_ids) if page else {}
     assign_ids: list[str] | None = None if not serial and len(page) == len(drives) else [d.id for d in page]
     open_by_drive = store.open_assignments_by_drive(assign_ids) if page else {}
+    events_by_drive = {d.id: store.list_events(d.id) for d in page}
     return DriveListOutput(
         drives=[
             DriveListItem(
                 **_drive_fields(d, status_by_id.get(d.id)),
-                holder=_holder(store, d.id),
+                holder=_holder(events_by_drive[d.id]),
+                last_movement_on=_last_movement_on(events_by_drive[d.id]),
                 open_assignments=[_assignment(n, a) for n, a in open_by_drive.get(d.id, ())],
             )
             for d in page
@@ -224,4 +230,6 @@ def reload_report(store: DriveStore, stored: tuple[float, dict[str, Any]] | None
 
 def overdue(store: DriveStore, today: date) -> DriveOverdueOutput:
     from t6.drives.overdue import overdue_drives
-    return DriveOverdueOutput(overdue=overdue_drives(store, (d for d in store.list_drives() if d.ownership is Ownership.T6), today))
+    from t6.vocabulary import OVERDUE_DAYS
+    return DriveOverdueOutput(overdue=overdue_drives(store, (d for d in store.list_drives() if d.ownership is Ownership.T6), today),
+                              threshold_days=OVERDUE_DAYS)

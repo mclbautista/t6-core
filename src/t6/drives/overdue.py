@@ -1,9 +1,10 @@
-"""Dated last releases more than fourteen Manila days old."""
+"""Dated last releases more than thirty Manila days old."""
 from collections.abc import Iterable
 from datetime import date
 
 from t6.drives import CustodyKind, Drive, DriveStore
 from t6.verbs import DriveOverdueItem
+from t6.vocabulary import OVERDUE_DAYS as OVERDUE_DAYS
 
 
 def overdue_drives(store: DriveStore, drives: Iterable[Drive], today: date) -> list[DriveOverdueItem]:
@@ -13,7 +14,7 @@ def overdue_drives(store: DriveStore, drives: Iterable[Drive], today: date) -> l
         if not events:
             continue
         last = events[-1]
-        if last.kind is not CustodyKind.RELEASED or last.on is None or (today - last.on).days <= 14:
+        if last.kind is not CustodyKind.RELEASED or last.on is None or (today - last.on).days <= OVERDUE_DAYS:
             continue
         facts = store.shipment_facts(last.shipment_id) if last.shipment_id else None
         person = facts[0] if facts and facts[0] else (last.party.ref.text or last.party.ref.page_id) if last.party else None

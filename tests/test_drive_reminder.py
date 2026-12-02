@@ -1,4 +1,5 @@
 """Overdue Drive reads and morning delivery with synthetic, temporary records."""
+import unittest
 from datetime import date, datetime
 
 from test_drive_reload import DriveReloadFixture, HEADER
@@ -15,10 +16,10 @@ class DriveReminderTests(DriveReloadFixture):
             return [label, serial, None, None, None, date(2026, 10, 1), released, 'Synthetic holder <A>']
         self.workbook({
             'SYNTHETIC PROJECT': [HEADER,
-                row('T6 Synthetic fifteen', 'SAMPLE-FIFTEEN', date(2026, 11, 9)),
-                row('T6 Synthetic fourteen', 'SAMPLE-FOURTEEN', date(2026, 11, 10)),
-                row('Synthetic unknown owner', 'SAMPLE-UNKNOWN', date(2026, 11, 1)),
-                row('T6 Synthetic oldest', 'SAMPLE-OLDEST', date(2026, 11, 1)),
+                row('T6 Synthetic thirty-one', 'SAMPLE-THIRTY-ONE', date(2026, 10, 24)),
+                row('T6 Synthetic thirty', 'SAMPLE-THIRTY', date(2026, 10, 25)),
+                row('Synthetic unknown owner', 'SAMPLE-UNKNOWN', date(2026, 10, 2)),
+                row('T6 Synthetic oldest', 'SAMPLE-OLDEST', date(2026, 10, 2)),
                 row('T6 Synthetic returned', 'SAMPLE-RETURNED', date(2026, 11, 1)),
                 row('T6 Synthetic retired', 'SAMPLE-RETIRED', date(2026, 11, 1))],
             'SYNTHETIC RETURN': [HEADER, ['T6 Synthetic returned', 'SAMPLE-RETURNED', None, None, None, date(2026, 11, 20)]],
@@ -26,16 +27,17 @@ class DriveReminderTests(DriveReloadFixture):
         })
         self.reload()
 
-    def test_read_lists_only_t6_last_releases_older_than_fourteen_manila_days_oldest_first(self) -> None:
+    def test_read_lists_only_t6_last_releases_older_than_thirty_manila_days_oldest_first(self) -> None:
         self.seed_overdue()
         result = self.call('overdue').result
         ids = {drive['serial']: drive['id'] for drive in self.drives()}
         self.assertEqual(result['overdue'], [
             {'drive_id': ids['SAMPLE-OLDEST'], 'label': 'T6 Synthetic oldest', 'serial': 'SAMPLE-OLDEST',
-             'person': 'Synthetic holder <A>', 'released_on': '2026-11-01', 'days_out': 23},
-            {'drive_id': ids['SAMPLE-FIFTEEN'], 'label': 'T6 Synthetic fifteen', 'serial': 'SAMPLE-FIFTEEN',
-             'person': 'Synthetic holder <A>', 'released_on': '2026-11-09', 'days_out': 15},
+             'person': 'Synthetic holder <A>', 'released_on': '2026-10-02', 'days_out': 53},
+            {'drive_id': ids['SAMPLE-THIRTY-ONE'], 'label': 'T6 Synthetic thirty-one', 'serial': 'SAMPLE-THIRTY-ONE',
+             'person': 'Synthetic holder <A>', 'released_on': '2026-10-24', 'days_out': 31},
         ])
+        self.assertEqual(result['threshold_days'], 30)
         self.assertTrue(result['practice'])
 
     def reminder_worker(self) -> None:
@@ -88,9 +90,9 @@ class DriveReminderTests(DriveReloadFixture):
         sent = self.gateway.calls[0]
         self.assertEqual((sent['to'], sent['idempotency_key'], sent['buttons']),
                          (700000001, 'drive-reminder:2026-11-24', []))
-        self.assertEqual(sent['text'], 'Practice\nT6 Drives OUT for more than 14 days\n'
-                         'T6 Synthetic oldest — Synthetic holder &lt;A&gt; — 2026-11-01\n'
-                         'T6 Synthetic fifteen — Synthetic holder &lt;A&gt; — 2026-11-09')
+        self.assertEqual(sent['text'], 'Practice\nT6 Drives OUT for more than 30 days\n'
+                         'T6 Synthetic oldest — Synthetic holder &lt;A&gt; — 2026-10-02\n'
+                         'T6 Synthetic thirty-one — Synthetic holder &lt;A&gt; — 2026-10-24')
         job = self.queue.find('drive.reminder')[0]
         result = self.queue.result(job.job_id, 'main')
         assert result is not None
@@ -132,3 +134,13 @@ class DriveReminderTests(DriveReloadFixture):
         self.assertEqual(len(self.gateway.calls), 1)
         self.assertEqual(self.gateway.calls[0]['idempotency_key'], 'drive-reminder:2026-11-26')
         self.assertFalse(self.worker.run_once())
+
+
+class OverdueVerbDescriptionTests(unittest.TestCase):
+    def test_verb_texts_name_the_same_threshold_as_the_constant(self) -> None:
+        from t6.drives.overdue import OVERDUE_DAYS
+        from t6.verbs import VERBS
+        texts = [f'{v.description} {v.rule}' for v in VERBS if (v.noun, v.verb) in {('drive', 'overdue'), ('drive', 'project-weekly')}]
+        self.assertEqual(len(texts), 2)
+        for text in texts:
+            self.assertIn(f'more than {OVERDUE_DAYS} ', text)
