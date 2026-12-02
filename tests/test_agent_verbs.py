@@ -214,8 +214,8 @@ class AgentUsageTests(unittest.TestCase):
     def test_agent_usage_is_a_read(self) -> None:
         self.assertNotIn('idempotency_key', MCPServer(None).entries['agent__usage'].input_model.model_fields)
 
-    def test_agent_usage_is_an_mcp_tool_that_only_admin_can_call(self) -> None:
-        """Owner decision 2026-12-03 (#856): `t6 mcp` lists `agent usage`; the API still refuses every caller without `admin`."""
+    def test_agent_usage_is_an_mcp_tool_that_only_its_permission_can_call(self) -> None:
+        """Owner decision 2026-12-03 (#856): `t6 mcp` lists `agent usage`; the API still refuses every caller without `agent_usage` (which `admin` includes, #872)."""
         self.assertIn('agent__usage', {tool['name'] for tool in MCPServer(None).tools()})
         body = self.h.call('/v1/agent/usage', secret='mcp', **{'X-T6-MCP': '1'}).body
         self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))

@@ -25,9 +25,3 @@ class TimelineReader(Protocol):
         """The timelines of the Resolve project `<database>/<folder>/<project>`, or None when it cannot be read."""
         ...
 
-
-@dataclass(frozen=True, slots=True)
-class StampFailure:
-    """Why the timelines could not be read."""
-
-    reason: str

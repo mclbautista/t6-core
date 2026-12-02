@@ -95,7 +95,8 @@ class RouteTests(unittest.TestCase):
                 __import__(module)
         import t6.resolve.timelines as timelines
         self.assertFalse(hasattr(timelines, 'ScriptingTimelines') or hasattr(timelines, 'scripting_resolve'))
-        self.assertTrue(all(hasattr(timelines, name) for name in ('ResolveTimeline', 'TimelineReader', 'StampFailure')))
+        self.assertTrue(all(hasattr(timelines, name) for name in ('ResolveTimeline', 'TimelineReader')))
+        self.assertFalse(hasattr(timelines, 'StampFailure'))
 
 
 class WorkerRoleTests(unittest.TestCase):
