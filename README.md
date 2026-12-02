@@ -1968,13 +1968,16 @@ with `T6_API_URL` and `T6_API_SECRET` (the Mac's `agent:<host>` secret). It move
   read-only session, writes the restore point first (into `restore/` in the agent's folder: a stamp has no Package turnover), reads the
   stamp back both through `GetMarkers()` and `GetMarkerCustomData`, and saves. It never deletes or changes a first-frame marker without a
   stamp.
+- **Each scripting call has a time limit** (120 s, #579 rule 2). A Resolve call that does not answer in time (a modal prompt, a read-only
+  `SaveProject`) fails the job with the reason `resolve_blocked: ...`; nothing retries it, and the job's child process is ended.
 
 ### Resolve worker
 
 `python -m t6.worker` with `T6_WORKER_QUEUE=resolve` runs `resolve.markers` jobs
 (the `/tl` read) on one Mac with Resolve Studio, until the read moves to the agent
-(#870) and the worker retires (#861). It no longer gets `resolve.stamp` jobs: the
-T6 agent writes the stamp (#863). It never opens the t6 database. It claims and
+(#870) and the worker retires (#861). It no longer runs `resolve.stamp` jobs: the
+T6 agent writes the stamp (#863), and a `resolve.stamp` job queued before the
+upgrade fails with "no handler" (`t6 queue failed` lists it). It never opens the t6 database. It claims and
 finishes jobs through `POST /v1/resolve/{claim,extend,report,fail}` on the t6
 API's tailnet listener, which accept only the `resolve` identity. A job is never
 run again: any failure (Resolve not running, project locked or missing) ends it

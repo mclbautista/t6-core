@@ -5,7 +5,7 @@ import datetime as dt
 import re
 from pathlib import Path
 
-from .session import Refused, Session
+from .session import Refused, ResolveBlocked, Session
 
 
 def _safe(name: str) -> str:
@@ -26,6 +26,8 @@ def write_restore_point(session: Session, turnover: str, verb: str, now: dt.date
         results = {"drp": session.manager.ExportProject(project, str(paths["drp"]), True),
                    "drt": timeline.Export(str(paths["drt"]), session.resolve.EXPORT_DRT),
                    "otio": timeline.Export(str(paths["otio"]), session.resolve.EXPORT_OTIO)}
+    except ResolveBlocked:
+        raise
     except Exception as error:
         raise Refused(f"Backtrack point failed, nothing was written: {error}") from error
     for name, path in paths.items():

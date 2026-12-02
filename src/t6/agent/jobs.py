@@ -13,7 +13,7 @@ from typing import Any, Protocol
 from t6.client import APIError
 
 from . import backtrack, operations
-from .session import Refused, Session
+from .session import Refused, ResolveBlocked, Session
 from .state import read_state
 
 PLAN, APPLY = "resolve.plan", "resolve.apply"
@@ -113,7 +113,7 @@ def handle_plan(job: Job, connect: Callable[[], Any]) -> str:
             state = read_state(session)
             session.restore_main()
             job.report({"resolve_version": session.version(), "state": state})
-    except Refused as error:
+    except (Refused, ResolveBlocked) as error:
         job.fail(str(error))
         return "failed"
     return "done"

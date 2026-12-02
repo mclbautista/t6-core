@@ -204,7 +204,7 @@ def first_frame_stamp(timeline: Any) -> tuple[bool, str | None]:
 
 
 def _timeline_stamp(session: Session, op: dict[str, Any]) -> None:
-    """The rules of T6's stamp writer, on the project open in this session only (never `LoadProject`, #579 rule 1). The timeline is named
+    """T6's stamp rules (once the legacy worker's), on the project open in this session only (never `LoadProject`, #579 rule 1). The timeline is named
     by name or unique id; the canonical Timeline is never the target; a stamp on another timeline is refused; a first-frame marker without
     a stamp is never changed; only a duplicate is re-stamped (`replaces`); no marker is ever deleted. Read back both ways, then saved."""
     if session.manager.GetCurrentDatabase() is None:  # a read-only session: writes look fine but are never saved (#579 rule 3)

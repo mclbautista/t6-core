@@ -8,6 +8,10 @@ class Refused(Exception):
     """The job must not touch Resolve (wrong project, unknown operation, no backup); the message is the reason."""
 
 
+class ResolveBlocked(Exception):
+    """A Resolve scripting call did not answer within its time limit (#579 rule 2); the message is the `resolve_blocked` reason."""
+
+
 class Session:
     """One `scriptapp` connection. `main` is the timeline that was current when the job started."""
 

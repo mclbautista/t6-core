@@ -6,6 +6,8 @@ import datetime as dt
 import inspect
 import os
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -14,7 +16,7 @@ from unittest import mock
 from agent_api_fake import FakeAPI
 from t6.agent import operations
 from t6.agent.agent import Agent, run_inline
-from t6.agent.fake_resolve import FakeResolve, FakeResolveError, MediaPool, Timeline
+from t6.agent.fake_resolve import FakeResolve, FakeResolveError, MediaPool, Project, Timeline
 from t6.agent.home import AgentHome
 from t6.agent.operations import apply_one, validate, verify
 from t6.agent.resolve_adapter import ResolveAdapter
@@ -474,6 +476,63 @@ class ImportTests(ResolveJobCase):
         self.assertIs(verify(state, [imp(("MAIN",), "MAIN", expect=[{"name": "MAIN", "start_timecode": "02:00:00:00", "markers": []}])], True)["ok"], False)
         self.assertIs(verify(state, [imp(("MAIN",), "MAIN", expect=[{"name": "MAIN", "start_timecode": "01:00:00:00", "markers": [3]}])], True)["ok"], False)
         self.assertIs(verify(state, [imp(("GONE",), "GONE")], True)["ok"], False)
+
+
+class CallTimeLimitTests(ResolveJobCase):
+    """#579 rule 2 (#863): every scripting call runs under a time limit; past it the job fails with `resolve_blocked` and is not retried."""
+
+    def hang(self) -> tuple[Any, list[str]]:
+        release = threading.Event()
+        self.addCleanup(release.set)
+        calls: list[str] = []
+
+        def never_answers(*args: Any, **kwargs: Any) -> bool:
+            calls.append("called")
+            release.wait()
+            return True
+        return never_answers, calls
+
+    def run_limited(self) -> tuple[str | None, float]:
+        agent = Agent(self.api, [ResolveAdapter(self.host.scriptapp, now=NOW, call_limit=0.2)], self.home, runner=run_inline, version="0.0.0")
+        started = time.monotonic()
+        return agent.run_once(), time.monotonic() - started
+
+    def test_a_write_call_that_never_answers_fails_the_apply_with_resolve_blocked_once(self) -> None:
+        never_answers, calls = self.hang()
+        self.queue_apply([MARKER])
+        with mock.patch.object(Timeline, "AddMarker", never_answers):
+            outcome, took = self.run_limited()
+            self.assertEqual(outcome, "failed")
+            self.assertLess(took, 10)  # the call's limit, not the job's 30 min
+            reason, data = self.api.failures[1]
+            self.assertTrue(reason.startswith("resolve_blocked: "), reason)
+            self.assertIn("AddMarker", reason)
+            self.assertIn("restore_point", data)  # written before the blocked call
+            self.assertEqual(calls, ["called"])  # never retried
+            self.assertIsNone(self.run_once())  # the job is not queued again
+
+    def test_a_read_call_that_never_answers_fails_the_plan_with_resolve_blocked(self) -> None:
+        never_answers, calls = self.hang()
+        self.api.queue("resolve.plan", {"host": "edit-a", "resolve_project": "WED"})
+        with mock.patch.object(Project, "GetTimelineCount", never_answers):
+            outcome, took = self.run_limited()
+        self.assertEqual(outcome, "failed")
+        self.assertLess(took, 10)
+        self.assertTrue(self.failure(1).startswith("resolve_blocked: "), self.failure(1))
+        self.assertEqual((calls, self.api.reports.get(1)), (["called"], None))
+
+    def test_a_blocked_restore_point_export_fails_with_resolve_blocked_and_writes_nothing(self) -> None:
+        never_answers, calls = self.hang()
+        self.queue_apply([MARKER])
+        with mock.patch.object(Timeline, "Export", never_answers):
+            self.assertEqual(self.run_limited()[0], "failed")
+        self.assertTrue(self.failure(1).startswith("resolve_blocked: "), self.failure(1))
+        self.assertEqual(self.main_markers(), {})
+
+    def test_calls_that_answer_in_time_run_as_before(self) -> None:
+        self.queue_apply([MARKER])
+        self.assertEqual(self.run_limited()[0], "done")
+        self.assertEqual(self.main_markers()["24"]["name"], "SH010")
 
 
 if __name__ == "__main__":

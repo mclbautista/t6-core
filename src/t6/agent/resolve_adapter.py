@@ -6,6 +6,7 @@ Resolve's MCP is on is reported apart (`mcp_up`) and never blocks a Resolve job;
 
 On a Mac, `ResolveAdapter.installed()` connects through `DaVinciResolveScript`, imported inside each child process, and runs the
 readiness test in a child too, so a hung scripting call never hangs the agent.
+Each scripting call in a job runs under `call_limit` (`t6.agent.timed`): past it the job fails with `resolve_blocked`.
 """
 from __future__ import annotations
 
@@ -24,10 +25,12 @@ from .adapter import Readiness
 from .child import call_in_child
 from .home import default_home
 from .jobs import APPLY, PLAN, Job, handle_apply, handle_plan, utc_now
+from .timed import timed_connect
 
 SCRIPT_API = "/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting"
 SCRIPT_LIB = "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion/fusionscript.so"
 READY_TIMEOUT = 30.0
+CALL_LIMIT = 120.0  # seconds for one scripting call in a job (#579 rule 2); a longer wait is a blocked Resolve
 CLOSED = "Resolve is not running, or its external scripting is not set to Local"
 
 
@@ -78,13 +81,14 @@ class ResolveAdapter:
     kinds: tuple[str, ...] = (PLAN, APPLY)
 
     def __init__(self, connect: Callable[[], Any], *, inspect: Callable[[], Readiness] | None = None, mcp_port: int | None = None,
-                 now: Callable[[], dt.datetime] = utc_now, restore_root: Path | None = None) -> None:
+                 now: Callable[[], dt.datetime] = utc_now, restore_root: Path | None = None, call_limit: float = CALL_LIMIT) -> None:
         """`connect` makes one `scriptapp` connection (None: Resolve not running). `inspect` runs the test call (default: in this process,
         through `connect`). `mcp_port` is the 127.0.0.1 port of Resolve's built-in MCP, from the agent config; without it `mcp_up` is False.
         `now` names the restore point folder. `restore_root` takes the restore point of an apply that names no `turnover` (default
-        `restore` in the agent's folder)."""
+        `restore` in the agent's folder). `call_limit` is the time limit of each scripting call in a job: past it the job fails with
+        `resolve_blocked` (#579 rule 2)."""
         self.connect, self.inspect, self.mcp_port, self.now = connect, inspect, mcp_port, now
-        self.restore_root = restore_root
+        self.restore_root, self.call_limit = restore_root, call_limit
 
     @classmethod
     def installed(cls, mcp_port: int | None = None) -> "ResolveAdapter":
@@ -109,4 +113,5 @@ class ResolveAdapter:
             root = self.restore_root or default_home() / "restore"
             root.mkdir(parents=True, exist_ok=True)
             restore_root = str(root)
-        return handler(dataclasses.replace(job, now=self.now, restore_root=restore_root), self.connect)
+        connect = functools.partial(timed_connect, self.connect, self.call_limit)
+        return handler(dataclasses.replace(job, now=self.now, restore_root=restore_root), connect)

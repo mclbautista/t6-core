@@ -14,7 +14,6 @@ class FakeTimeline:
     def __init__(self, uuid: str, name: str, stamp: str | None = None) -> None:
         self.uuid, self.name = uuid, name
         self.markers: dict[int, dict[str, Any]] = {} if stamp is None else {0: {'customData': stamp}}
-        self.drop_writes = False
 
     def GetUniqueId(self) -> str:
         return self.uuid
@@ -33,18 +32,6 @@ class FakeTimeline:
 
     def GetMarkerCustomData(self, frame: int) -> str:
         return str(self.markers.get(frame, {}).get('customData', ''))
-
-    def AddMarker(self, frame: int, color: str, name: str, note: str, duration: int, custom: str) -> bool:
-        if frame in self.markers:
-            return False
-        self.markers[frame] = {'customData': '' if self.drop_writes else custom}
-        return True
-
-    def UpdateMarkerCustomData(self, frame: int, custom: str) -> bool:
-        if frame not in self.markers:
-            return False
-        self.markers[frame]['customData'] = '' if self.drop_writes else custom
-        return True
 
 
 class FakeProject:
@@ -156,56 +143,11 @@ class ScriptingTimelinesTests(unittest.TestCase):
         self.assertEqual(self.adapter.read('db1/Nope/show'), StampFailure('The Resolve project folder is missing'))
         self.assertEqual(self.adapter.read('db9/Shows/show'), StampFailure("The Resolve database 'db9' is missing or cannot be opened"))
         self.manager.locked = True
-        self.assertEqual(self.adapter.stamp(REF, 'Ep2', OTHER), StampFailure('The Resolve project cannot be loaded (locked or open elsewhere)'))
-
-    def test_writes_the_stamp_on_the_first_frame_and_saves(self) -> None:
-        self.assertEqual(self.adapter.stamp(REF, 'u2', OTHER), ResolveTimeline(uuid='u2', name='Ep2', stamp=OTHER))
-        self.assertEqual(self.ep2.markers[0]['customData'], OTHER)
-        self.assertEqual(self.manager.saves, 1)
-
-    def test_same_stamp_again_writes_and_saves_nothing(self) -> None:
-        self.assertEqual(self.adapter.stamp(REF, 'Ep1', STAMP), ResolveTimeline(uuid='u1', name='Ep1', stamp=STAMP))
-        self.assertEqual(self.manager.saves, 0)
-
-    def test_refusals_write_nothing(self) -> None:
-        self.ep2.markers[0] = {'customData': ''}
-        cases = {
-            ('Ep1', OTHER): 'The timeline carries a different stamp',
-            ('Ep2', STAMP): 'The stamp is already on another timeline of the Resolve project',
-            ('Ep2', OTHER): 'The first frame has a marker without a stamp; T6 does not change it',
-            ('Ep3', OTHER): 'No timeline of that name or Resolve ID in the Resolve project',
-        }
-        for (name, stamp), reason in cases.items():
-            self.assertEqual(self.adapter.stamp(REF, name, stamp), StampFailure(reason))
-        self.assertEqual((self.ep1.markers, self.ep2.markers), ({0: {'customData': STAMP}}, {0: {'customData': ''}}))
-        self.assertEqual(self.manager.saves, 0)
-
-    def test_two_timelines_of_one_name_is_refused(self) -> None:
-        self.ep2.name = 'Ep1'
-        self.assertEqual(self.adapter.stamp(REF, 'Ep1', OTHER), StampFailure('More than one timeline of that name; give its Resolve ID'))
-
-    def test_restamps_a_duplicate_by_updating_its_marker(self) -> None:
-        copy = FakeTimeline('u9', 'Ep1 copy', STAMP)
-        self.manager.projects[REF].timelines.append(copy)
-        self.assertEqual(self.adapter.stamp(REF, 'u9', OTHER, replaces=STAMP), ResolveTimeline(uuid='u9', name='Ep1 copy', stamp=OTHER))
-        self.assertEqual(self.ep1.markers[0]['customData'], STAMP)
-        self.assertEqual(self.manager.saves, 1)
-
-    def test_restamp_of_a_timeline_that_is_not_a_duplicate_is_refused(self) -> None:
-        self.assertEqual(self.adapter.stamp(REF, 'Ep1', OTHER, replaces=STAMP), StampFailure('Only a duplicate is re-stamped; no other timeline carries that stamp'))
-        self.assertEqual(self.ep1.markers[0]['customData'], STAMP)
-
-    def test_the_canonical_timeline_is_never_restamped_even_renamed(self) -> None:
-        copy = FakeTimeline('u9', 'Ep1 copy', STAMP)
-        self.manager.projects[REF].timelines.append(copy)
-        self.ep1.name = 'Ep1 renamed'
-        self.assertEqual(self.adapter.stamp(REF, 'Ep1 renamed', OTHER, replaces=STAMP, canonical='u1'), StampFailure('That is the canonical Timeline; T6 does not re-stamp it'))
-        self.assertEqual((self.ep1.markers[0]['customData'], copy.markers[0]['customData'], self.manager.saves), (STAMP, STAMP, 0))
-        self.assertEqual(self.adapter.stamp(REF, 'u9', OTHER, replaces=STAMP, canonical='u1'), ResolveTimeline(uuid='u9', name='Ep1 copy', stamp=OTHER))
+        self.assertEqual(self.adapter.read(REF), StampFailure('The Resolve project cannot be loaded (locked or open elsewhere)'))
 
     def test_closes_the_project_it_loaded_and_restores_the_database(self) -> None:
         self.manager.db = 'db2'
-        self.assertEqual(self.adapter.stamp(REF, 'Ep2', OTHER), ResolveTimeline(uuid='u2', name='Ep2', stamp=OTHER))
+        self.assertEqual(self.adapter.read(REF), (ResolveTimeline(uuid='u1', name='Ep1', stamp=STAMP), ResolveTimeline(uuid='u2', name='Ep2', stamp=None)))
         self.assertEqual((self.manager.closed, self.manager.current, self.manager.db), ([self.manager.projects[REF]], None, 'db2'))
         self.manager.db = 'db2'
         self.assertEqual(self.adapter.read('db1/Shows/missing'), StampFailure('The Resolve project is missing'))
@@ -215,11 +157,6 @@ class ScriptingTimelinesTests(unittest.TestCase):
         self.manager.current = self.manager.projects[REF]
         self.adapter.timelines(REF)
         self.assertEqual((self.manager.closed, self.manager.current), ([], self.manager.projects[REF]))
-
-    def test_read_back_mismatch_is_a_failure_and_not_saved(self) -> None:
-        self.ep2.drop_writes = True
-        self.assertEqual(self.adapter.stamp(REF, 'Ep2', OTHER), StampFailure("Read-back mismatch: the first-frame marker holds ''"))
-        self.assertEqual(self.manager.saves, 0)
 
 
 if __name__ == '__main__':
