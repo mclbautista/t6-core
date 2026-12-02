@@ -22,6 +22,8 @@ __all__ = [
     "timeline_markers",
 ]
 
+FIRST_FRAME = 0  # marker frame ids count from the timeline's start
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ResolveMarker:
@@ -87,4 +89,4 @@ def timeline_markers(scripted: Any, stamp: str) -> TimelineMarkers:
         ResolveMarker(frame=int(frame), color=str(data.get("color") or ""), name=str(data.get("name") or ""), note=str(data.get("note") or ""),
                       duration=int(data.get("duration") or 1), timecode=frame_timecode(start, int(frame), fps, drop) or "")
         for frame, data in sorted(found.items(), key=lambda item: int(item[0]))
-        if not (int(frame) == 0 and data.get("customData") == stamp)))  # the stamp marker is T6's, not a note of the editor
+        if not (int(frame) == FIRST_FRAME and data.get("customData") == stamp)))  # the stamp marker is T6's, not a note of the editor

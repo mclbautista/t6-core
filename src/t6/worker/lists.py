@@ -30,6 +30,8 @@ from t6.worker.linked_chats import LinkedChats
 
 
 UNSYNCED = 'No longer synced: this chat is no longer linked to the Project.'
+# The states of a markers read that will never run again: read, failed, or dismissed (by `queue dismiss`, or the Resolve worker's retirement).
+ENDED = ('done', 'dead', 'dismissed')
 
 
 def _final(refused: GatewayRejected) -> bool:
@@ -249,13 +251,13 @@ class ListCopies:
 
     def _tl_colors(self) -> None:
         """When the T6 agent has read the markers of the picked Timeline, ask which color to import ("Cyan 22"). A read that
-        failed, or a Timeline with no markers, is told in the chat and ends there."""
+        failed or was dismissed, or a Timeline with no markers, is told in the chat and ends there."""
         with self.registry._transaction() as db:
             reads = db.execute("SELECT id, chat_id, topic_id, label, job_id, notify_ref FROM list_tl_reads WHERE state = 'reading'").fetchall()
         jobs = InternalJobQueue(self.registry)
         for read, chat, topic, label, job_id, picked_ref in reads:
             job = jobs.get(job_id, kind=MARKERS)
-            if job is None or job.state not in ('done', 'dead'):
+            if job is None or job.state not in ENDED:
                 continue
             outcome: dict[str, Any] = cast(Any, job.result)['value'] if isinstance(job.result, dict) and isinstance(job.result.get('value'), dict) else {}
             markers: list[dict[str, Any]] = outcome['result']['markers'] if job.state == 'done' and isinstance(outcome.get('result'), dict) else []
@@ -279,7 +281,7 @@ class ListCopies:
                 LinkedChats._track(db, ref, chat, topic)
 
     def _sync(self) -> None:
-        """When the T6 agent has answered every read of a `/tlsync`, let the list follow the Timeline. A read that failed is told in
+        """When the T6 agent has answered every read of a `/tlsync`, let the list follow the Timeline. A read that failed or was dismissed is told in
         the chat with the reason and leaves that Timeline's items as they were."""
         with self.registry._transaction() as db:
             syncs = db.execute("SELECT id, jobs FROM list_tl_syncs WHERE state = 'reading'").fetchall()
@@ -290,7 +292,7 @@ class ListCopies:
                 job = jobs.get(job_id, kind=MARKERS) if job_id is not None else None
                 if job_id is None:
                     reads[stamp] = 'It is not stamped any more.'
-                elif job is None or job.state not in ('done', 'dead'):
+                elif job is None or job.state not in ENDED:
                     break
                 else:
                     outcome: dict[str, Any] = cast(Any, job.result)['value'] if isinstance(job.result, dict) and isinstance(job.result.get('value'), dict) else {}

@@ -37,7 +37,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from t6.domain.events import JsonValue
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.registry.sqlite import RESOLVE_WORKER_RETIRED, SqliteProjectRegistry
 from t6.server.queue import Claim
 from t6.vfxprep_record import record_applied
 from t6.worker.internal_queue import InternalJobQueue, JobRecord
@@ -350,13 +350,15 @@ class ResolveAgentJobs:
 
 def _settle_timeline(db: sqlite3.Connection, stamp: object, uuid: str | None, reason: str | None) -> None:
     """Mark the pending Timeline of a stamp job stamped (written, read back and verified, on the Resolve unique id `uuid`) or failed with
-    `reason`. Nothing for a job that is not a stamp."""
+    `reason`. Nothing for a job that is not a stamp. A Timeline the Resolve worker's retirement failed while its stamp was queued on the
+    agent (#861 D26) is settled the same way: the agent's outcome replaces the retirement's reason."""
     if not isinstance(stamp, str):
         return
+    waiting = "(stamp_state='pending' OR (stamp_state='failed' AND stamp_reason=?))"
     if uuid is not None:
-        db.execute("UPDATE timelines SET stamp_state='stamped', stamp_reason=NULL, resolve_uuid=? WHERE id=? AND stamp_state='pending'", (uuid, stamp))
+        db.execute(f"UPDATE timelines SET stamp_state='stamped', stamp_reason=NULL, resolve_uuid=? WHERE id=? AND {waiting}", (uuid, stamp, RESOLVE_WORKER_RETIRED))
     else:
-        db.execute("UPDATE timelines SET stamp_state='failed', stamp_reason=? WHERE id=? AND stamp_state='pending'", (reason, stamp))
+        db.execute(f"UPDATE timelines SET stamp_state='failed', stamp_reason=? WHERE id=? AND {waiting}", (reason, stamp, RESOLVE_WORKER_RETIRED))
 
 
 def markers_shape(data: object, job: JobRecord) -> bool:

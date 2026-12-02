@@ -134,6 +134,26 @@ class StampThroughAgentTests(unittest.TestCase):
         self.assertEqual(apply.payload['operations'], [{'op': 'timeline.stamp', 'timeline': 'Ep1 v1', 'stamp': STAMP, 'replaces': None, 'canonical': None}])
         self.assertEqual(apply.payload['fingerprint'], self.result(plan)['fingerprint'])
 
+    def test_a_stamp_queued_on_the_agent_when_the_worker_retires_fails_then_lands_when_the_agent_stamps(self) -> None:
+        """#861 D26: the retirement migration leaves no Timeline `pending`. A stamp already queued on the agent (#863) fails with the reason
+        like the rest, and the agent's own outcome still settles it: stamped when it writes, failed with its reason when it cannot."""
+        from t6.registry.sqlite import RESOLVE_WORKER_RETIRED, _retire_resolve_worker
+        self.confirm(self.store.write, {'project': self.project, 'timeline': 'Ep1 v1', 'stamp': STAMP}, 'one')
+        with self.registry._transaction() as db:
+            _retire_resolve_worker(db)
+        self.assertEqual(self.timeline(STAMP), ('failed', RESOLVE_WORKER_RETIRED, None))
+        self.assertEqual(self.run_agent(), ['done', 'done'])
+        self.assertEqual(self.timeline(STAMP), ('stamped', None, 'fake-uuid-1'))
+
+    def test_a_stamp_queued_on_the_agent_when_the_worker_retires_takes_the_agents_failure_reason(self) -> None:
+        from t6.registry.sqlite import _retire_resolve_worker
+        self.resolve.read_only = True
+        self.confirm(self.store.write, {'project': self.project, 'timeline': 'Ep1 v1', 'stamp': STAMP}, 'one')
+        with self.registry._transaction() as db:
+            _retire_resolve_worker(db)
+        self.assertEqual(self.run_agent(), ['done', 'failed'])
+        self.assertEqual(self.timeline(STAMP)[:2], ('failed', 'Resolve has the project open read-only; nothing was written'))
+
     def test_a_restore_point_exists_before_the_stamp_is_written(self) -> None:
         self.confirm(self.store.write, {'project': self.project, 'timeline': 'Ep1 v1', 'stamp': STAMP}, 'one')
         self.run_agent()

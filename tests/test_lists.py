@@ -592,6 +592,37 @@ class ListTests(ListCase):
             self.assertEqual(db.execute("SELECT state FROM list_tl_syncs").fetchall(), [('closed',)])
 
 
+    def test_a_legacy_read_the_retirement_dismisses_ends_the_tl_and_the_tlsync_with_its_reason(self) -> None:
+        """#870, #861: a `/tl` or `/tlsync` read queued to the legacy worker before the upgrade is dismissed by migration 83; the read
+        ends with the reason and never stays "reading"."""
+        from t6.registry.sqlite import RESOLVE_WORKER_RETIRED, _retire_resolve_worker
+        self.stamped()
+        copy = self.make('TLR VFX shots\n- shot a')
+        reader = self.reader()
+        self.attach(reader, copy)
+        before = self.items()
+        self.beat()
+        self.command(8, 'tlsync', '', reply_to=copy, key='sync-legacy')
+        self.command(7, 'tl', '', reply_to=copy, key='tl-legacy')
+        self.worker.tick()
+        read = self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'].split(':')[1]
+        self.tap(7, f'list-tl:{read}:0', 'pick-legacy')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT state FROM list_tl_reads WHERE id = ?", (read,)).fetchone()[0], 'reading')
+            self.assertEqual(db.execute("SELECT state FROM list_tl_syncs").fetchall(), [('reading',)])
+            # As the legacy worker's queue held them before the upgrade, then the retirement migration.
+            db.execute("UPDATE internal_jobs SET queue = 'resolve' WHERE kind = 'resolve.markers' AND state = 'queued'")
+            _retire_resolve_worker(db)
+        self.worker.tick()
+        self.worker.tick()
+        self.assertIn(f'Nothing to import from Ep1 v3. {RESOLVE_WORKER_RETIRED}', [m['text'] for m in self.gateway.sent('/notify')])
+        self.assertIn(f'Could not read Ep1 v3: {RESOLVE_WORKER_RETIRED}', '\n'.join(m['text'] for m in self.gateway.sent('/notify')))
+        self.assertEqual(self.items(), before)
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT state FROM list_tl_reads WHERE id = ?", (read,)).fetchone()[0], 'failed')
+            self.assertEqual(db.execute("SELECT state FROM list_tl_syncs").fetchall(), [('closed',)])
+
+
     def test_tlsync_adds_new_markers_strikes_removed_ones_and_follows_a_moved_one(self) -> None:
         self.stamped()
         copy = self.make('TLR VFX shots\n- shot a')

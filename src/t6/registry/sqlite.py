@@ -586,14 +586,12 @@ def concern_key(text: str) -> str:
 
 
 def _retire_resolve_worker(db: sqlite3.Connection) -> None:
-    """Dismiss every job still queued or claimed on the legacy `resolve` queue, then fail each pending Timeline with the reason, except
-    one whose stamp is still queued on an agent (`timeline_stamp` of a live job, #863)."""
+    """Dismiss every job still queued or claimed on the legacy `resolve` queue, then fail every pending Timeline with the reason. A stamp
+    still queued on an agent (#863) fails too; that job's own outcome settles it later (`_settle_timeline` in `t6.resolve.agent_jobs`)."""
     outcome = json.dumps({"status": "failed", "value": {"outcome": "refused", "rule": "resolve_worker_retired", "reason": RESOLVE_WORKER_RETIRED}})
     db.execute("UPDATE internal_jobs SET state = 'dismissed', result = ?, lease_token = NULL, lease_until = NULL "
                "WHERE queue = 'resolve' AND state IN ('queued', 'claimed')", (outcome,))
-    db.execute("UPDATE timelines SET stamp_state = 'failed', stamp_reason = ? WHERE stamp_state = 'pending' AND id NOT IN "
-               "(SELECT json_extract(payload, '$.timeline_stamp') FROM internal_jobs WHERE state IN ('queued', 'claimed') "
-               "AND json_extract(payload, '$.timeline_stamp') IS NOT NULL)", (RESOLVE_WORKER_RETIRED,))
+    db.execute("UPDATE timelines SET stamp_state = 'failed', stamp_reason = ? WHERE stamp_state = 'pending'", (RESOLVE_WORKER_RETIRED,))
 
 
 def _migrate(db: sqlite3.Connection) -> None:

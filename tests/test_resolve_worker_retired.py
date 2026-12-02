@@ -62,7 +62,7 @@ class MigrationTests(unittest.TestCase):
     def test_no_legacy_timeline_stays_pending_and_each_carries_the_reason(self) -> None:
         self.assertEqual(dict((str(s), (state, reason)) for s, state, reason in self.rows('SELECT id, stamp_state, stamp_reason FROM timelines')), {
             STAMPS['legacy']: ('failed', REASON),
-            STAMPS['agent']: ('pending', None),  # its stamp is queued on the agent (#863): that one is still coming
+            STAMPS['agent']: ('failed', REASON),  # its stamp is queued on the agent (#863): the agent's outcome still settles it
             STAMPS['done']: ('stamped', None),
             STAMPS['failed']: ('failed', 'earlier')})
 
