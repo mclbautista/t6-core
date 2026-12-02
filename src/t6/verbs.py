@@ -2910,6 +2910,7 @@ class MovementListInput(BaseModel):
     needs_project: bool = False
     project: str | None = None
     drive: str | None = None
+    drives: list[str] | None = None  # movements of any of these Drives
     person: str | None = None
     q: str | None = None
     start: str | None = None
@@ -3237,6 +3238,8 @@ class DriveListInput(BaseModel):
     project: str | None = None
     status: Literal['in custody', 'released', 'retired', 'unknown'] | None = None
     office_location: str | None = None  # a Drive whose location contains this text, in any case
+    ids: list[str] | None = None  # only these Drives
+    assignment_label: str | None = None  # a Drive with an open Assignment of this label, trimmed, in any case
     # Defaults are None, so a client that sets none of these sends the same request as before them.
     overdue: bool | None = None  # true: only the Drives `drive overdue` lists
     sort: Literal['drive', 'since'] | None = None  # by label, or by last_movement_on; None keeps the stored order
@@ -3811,7 +3814,7 @@ VERBS: tuple[Verb, ...] = (
     Verb('drive', 'inbox', 'List the Items waiting on approval', (), DriveInboxInput, DriveInboxOutput, 'drives', 'Newest Capture first, each Item in caption order, with its caption, direction, recipient, photo reference and guesses (none yet). Count lines never appear. A Capture whose caption needs IN or OUT, or R: on an OUT, waits for its poster and is left out.', drive_inbox, read_only=True),
     Verb('drive', 'approve', 'Settle one Inbox Item', (), DriveApproveInput, DriveApproveOutput, 'drives', 'Give the Item (capture and item number) and one choice. drive appends the Movement for the Drive given or typed; new creates the Drive and its Movement; not_a_drive closes the Item with no Movement; none leaves it waiting. A repeat of the settling call returns the same result; another choice for a settled Item is refused.', drive_approve),
     Verb('movement', 'correct', 'Append a Movement correction', (), MovementCorrectInput, MovementCorrectOutput, 'drives', 'Preview and confirm a correction; the original Movement and custody events remain.', movement_correct),
-    Verb('movement', 'list', 'Search the Movement log', (), MovementListInput, MovementListOutput, 'reader', 'Filters combine with AND; includes unresolved rows and corrections.', movement_list, read_only=True),
+    Verb('movement', 'list', 'Search the Movement log', (), MovementListInput, MovementListOutput, 'reader', 'Filters combine with AND; drives keeps the movements of any of those Drive IDs. Includes unresolved rows and corrections.', movement_list, read_only=True),
     Verb('movement', 'photo-add', 'Add or replace the photo of a movement', (), MovementPhotoAddInput, MovementPhotoOutput, 'drives', 'One photo per movement: JPEG, PNG or WebP, at most 10 MB, stored in its own folder, never sent to an LLM. Replaces an earlier photo.', movement_photo_add),
     Verb('movement', 'photo-get', 'Read the photo of a movement', (), MovementPhotoRefInput, MovementPhotoDataOutput, 'drives', 'The kept photo, base64-encoded. A movement recorded from TRANSMITTAL shows its capture photo through `drive capture photo`.', movement_photo_get),
     Verb('movement', 'photo-delete', 'Delete the photo of a movement', (), MovementPhotoRefInput, MovementPhotoDeleteOutput, 'drives', 'Only the drive custodian or an operator may delete a photo.', movement_photo_delete),
@@ -3832,7 +3835,7 @@ VERBS: tuple[Verb, ...] = (
     Verb('drive', 'catalog-snapshots', 'List the scans of a Drive', (), DriveCatalogSnapshotsInput, DriveCatalogSnapshotsOutput, 'reader', 'Oldest first, each with its timestamp, entry count and total bytes.', drive_read, read_only=True),
     Verb('drive', 'catalog-diff', 'Show what one scan of a Drive changed', (), DriveCatalogDiffInput, DriveCatalogDiffOutput, 'reader', 'The paths added, modified or removed by the snapshot, in path order.', drive_read, read_only=True),
     Verb('drive', 'catalog-at', 'Show what a Drive held on a day or at a time', (), DriveCatalogAtInput, DriveCatalogAtOutput, 'reader', 'The whole tree as of the latest scan at or before the time (a bare date means the end of that day in Manila), in path order; prefix limits it to one folder. Refused when the Drive had no scan by then.', drive_read, read_only=True),
-    Verb('drive', 'list', 'List Drives with their custody status', (), DriveListInput, DriveListOutput, 'reader', 'Filters (q, serial, needs_review, project, status, office_location, overdue) combine with AND; overdue keeps the Drives drive overdue lists. sort (drive = label, since = last_movement_on) and dir order the result; Drives without a label, or without a dated last movement, go last either way. Optional limit and offset page the sorted result and total gives the count before paging. project is a T6 Project ID with an open Assignment. Each Drive carries its version and open Assignments.', drive_read, read_only=True),
+    Verb('drive', 'list', 'List Drives with their custody status', (), DriveListInput, DriveListOutput, 'reader', 'Filters (q, serial, needs_review, project, status, office_location, ids, assignment_label, overdue) combine with AND; ids keeps only those Drives and assignment_label the Drives with an open Assignment of that label; overdue keeps the Drives drive overdue lists. sort (drive = label, since = last_movement_on) and dir order the result; Drives without a label, or without a dated last movement, go last either way. Optional limit and offset page the sorted result and total gives the count before paging. project is a T6 Project ID with an open Assignment. Each Drive carries its version and open Assignments.', drive_read, read_only=True),
     Verb('drive', 'get', 'Show one Drive', (), DriveGetInput, DriveGetOutput, 'reader', 'Facts, status, custody events in append order, numbered Assignments, source rows and linked Deliveries.', drive_read, read_only=True),
     Verb('drive', 'find', 'Find Drives by serial', (), DriveFindInput, DriveFindOutput, 'reader', 'Give a serial or a qr_code. A serial matches an accepted or a suspected one, in any spelling; a QR code matches in any case.', drive_read, read_only=True),
     Verb('drive', 'shipments', 'List Drive shipments', (), DriveShipmentsInput, DriveShipmentsOutput, 'reader', 'One entry for each shipment, in the order first released.', drive_read, read_only=True),

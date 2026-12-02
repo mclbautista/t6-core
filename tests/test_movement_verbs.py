@@ -71,6 +71,9 @@ class MovementTests(reload_tests.DriveReloadFixture):
         self.assertEqual([m['drive'] for m in movements], [unique['id'], None, None])
         self.assertEqual((report['movements_matched'], report['movements_unmatched']), (1, 2))
         self.assertEqual(self.call_movement('list', drive=unique['id']).result['movements'], movements[:1])
+        self.assertEqual(self.call_movement('list', drives=[unique['id'], drives['SAMPLE-TWIN-A']['id']]).result['movements'], movements[:1])
+        self.assertEqual(self.call_movement('list', drives=[drives['SAMPLE-TWIN-A']['id']]).result['movements'], [])
+        self.assertEqual(self.call_movement('list', drives=[unique['id']], person='nobody').result['movements'], [])
 
     def test_tracker_inventory_adds_only_missing_serials_and_keeps_status_hints(self) -> None:
         self.workbook({'SYNTHETIC PROJECT': [HEADER, ['Synthetic authoritative', 'SAMPLE-EXISTING', 'Synthetic brand', '2TB']]})

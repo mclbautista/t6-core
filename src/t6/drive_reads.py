@@ -86,14 +86,20 @@ def _sorted(drives: list[Drive], by: str, descending: bool, last_moved: dict[str
 
 def list_drives(store: DriveStore, *, q: str | None = None, serial: str | None = None, needs_review: bool | None = None,
                 project: str | None = None, status: str | None = None,
-                office_location: str | None = None, overdue: bool | None = None, sort: str | None = None, dir: str | None = None,
+                office_location: str | None = None, ids: list[str] | None = None,
+                assignment_label: str | None = None, overdue: bool | None = None, sort: str | None = None, dir: str | None = None,
                 limit: int | None = None, offset: int = 0,
                 project_codes: dict[str, str] | None = None, today: date | None = None) -> DriveListOutput:
     serial, project = (serial or '').strip(), (project or '').strip()
     place = (office_location or '').strip().casefold()
+    subset = bool(serial) or ids is not None  # a few Drives, so the reads below are by ID, not of every Drive
     if serial:
         held = store.find_by_serial(serial)
         drives: tuple[Drive, ...] = (held,) if held else ()
+        if ids is not None:
+            drives = tuple(d for d in drives if d.id in ids)
+    elif ids is not None:
+        drives = tuple(d for d in (store.get_drive(i) for i in dict.fromkeys(ids)) if d is not None)
     else:
         drives = store.list_drives()
     needle = (q or '').strip().casefold()
@@ -106,6 +112,10 @@ def list_drives(store: DriveStore, *, q: str | None = None, serial: str | None =
             if (not needle or d.id in project_matches or any(needle in (value or '').casefold() for value in (d.id, d.serial, d.suspected_serial, d.label, d.description, d.qr_code, d.office_location)))
             and (not place or place in (d.office_location or '').casefold())
             and (needs_review is None or d.needs_review == needs_review) and (out is None or d.id in out)]
+    if (assignment_label or '').strip():
+        wanted = (assignment_label or '').strip().casefold()
+        opened = store.open_assignments_by_drive([d.id for d in kept] if subset or len(kept) != len(drives) else None) if kept else {}
+        kept = [d for d in kept if any((a.label or '').strip().casefold() == wanted for _, a in opened.get(d.id, ()))]
     if overdue:
         from t6.drives.overdue import overdue_drives
         late = {row.drive_id for row in overdue_drives(store, (d for d in kept if d.ownership is Ownership.T6), today or date.today())}
@@ -118,7 +128,7 @@ def list_drives(store: DriveStore, *, q: str | None = None, serial: str | None =
         return events_by_drive[drive_id]
 
     if status:
-        status_ids: list[str] | None = None if not serial and len(kept) == len(drives) else [d.id for d in kept]
+        status_ids: list[str] | None = None if not subset and len(kept) == len(drives) else [d.id for d in kept]
         status_by_id = store.statuses(status_ids) if kept else {}
         kept = [d for d in kept if _status_value(status_by_id.get(d.id)) == status]
     if sort:
@@ -126,9 +136,9 @@ def list_drives(store: DriveStore, *, q: str | None = None, serial: str | None =
     total = len(kept)
     page = _slice(kept, offset, limit)
     if not status:
-        page_ids: list[str] | None = None if not serial and len(page) == len(drives) else [d.id for d in page]
+        page_ids: list[str] | None = None if not subset and len(page) == len(drives) else [d.id for d in page]
         status_by_id = store.statuses(page_ids) if page else {}
-    assign_ids: list[str] | None = None if not serial and len(page) == len(drives) else [d.id for d in page]
+    assign_ids: list[str] | None = None if not subset and len(page) == len(drives) else [d.id for d in page]
     open_by_drive = store.open_assignments_by_drive(assign_ids) if page else {}
     return DriveListOutput(
         drives=[

@@ -48,7 +48,7 @@ def append(db: sqlite3.Connection, movement: Movement) -> None:
 
 
 def list_movements(db: sqlite3.Connection, *, project: str | None = None, drive: str | None = None,
-                   person: str | None = None, q: str | None = None, start: date | None = None,
+                   drives: list[str] | None = None, person: str | None = None, q: str | None = None, start: date | None = None,
                    end: date | None = None, needs_project: bool = False) -> list[dict[str, Any]]:
     rows = [json.loads(row[0]) for row in db.execute('SELECT data FROM drive_movements ORDER BY rowid')]
     reviewing = {item.get('movement') for (data,) in db.execute("SELECT data FROM drive_captures WHERE json_extract(data, '$.state')='resolved'")
@@ -60,6 +60,7 @@ def list_movements(db: sqlite3.Connection, *, project: str | None = None, drive:
                 'SELECT 1 FROM drive_movements WHERE corrects=?', (row['id'],)).fetchone() and not db.execute(
                 "SELECT 1 FROM drive_captures WHERE id=? AND json_extract(data, '$.state')='undone'", (row['capture'],)).fetchone())
             and (not drive or row['drive'] == drive)
+            and (drives is None or row['drive'] in drives)
             and (not person or person.casefold() in (row['person'] or '').casefold())
             and (not q or any(q.casefold() in (row[key] or '').casefold()
                               for key in ('label', 'person', 'description', 'remarks')))
