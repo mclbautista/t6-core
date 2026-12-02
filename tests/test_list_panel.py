@@ -157,6 +157,21 @@ class PanelTests(unittest.TestCase):
         plain.tick()
         self.assertIn('1. ☐ shot a\n', self.copy_text())
 
+    def test_a_struck_item_has_no_link_and_gets_it_back_when_its_marker_returns(self) -> None:
+        old = self.links()[2]
+        with self.registry._transaction() as db:
+            db.execute('UPDATE list_items SET marker_removed_at = 5 WHERE number = 2')
+            db.execute('UPDATE packages SET revision = revision + 1')
+        self.worker.tick()
+        self.assertEqual(sorted(self.links()), [1])
+        self.assertEqual(self.copy_text().count('startapp='), 1)
+        self.assertEqual(self.act(old)[0], 410)  # the old link went with the old revision
+        with self.registry._transaction() as db:
+            db.execute('UPDATE list_items SET marker_removed_at = NULL WHERE number = 2')
+            db.execute('UPDATE packages SET revision = revision + 1')
+        self.worker.tick()
+        self.assertEqual(sorted(self.links()), [1, 2])
+
     def test_a_token_is_replaced_when_the_copy_is_edited_and_the_old_one_says_expired(self) -> None:
         first = self.links()
         self.assertEqual(self.open(first[1])[0], 200)

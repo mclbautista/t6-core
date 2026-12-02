@@ -298,7 +298,7 @@ The API in full mode serves three paths on its public listener, under `/panel`. 
 | `/panel/open` | POST | Shows the item (or wakes the list for a `/lists` line) that the link token names. | Body at most 8,000 bytes (`PUBLIC_BODY_LIMITS`). |
 | `/panel/act` | POST | Ticks or unticks that item as the tapper's Person. | Same body limit; `request_id` is the idempotency key. |
 
-Both POST paths check Telegram's `initData` Ed25519 signature (`T6_TELEGRAM_BOT_ID`, `T6_TELEGRAM_MINIAPP_PUBLIC_KEY`; no bot token), refuse an `auth_date` older than an hour, find an active Person by Telegram user id, and look up the link token (Telegram's `start_param`, so inside the signed data). Answers: 400 malformed, 401 bad signature or stale, 403 unknown user, 410 link expired or replaced, 409 the verb refused, 503 panel not configured. See ADR 0005 (exception 2026-12-01) for why the verbs behind them apply at once.
+Both POST paths check Telegram's `initData` Ed25519 signature (`T6_TELEGRAM_BOT_ID`, `T6_TELEGRAM_MINIAPP_PUBLIC_KEY`; no bot token), refuse an `auth_date` older than an hour, find an active Person by Telegram user id, and look up the link token (Telegram's `start_param`, so inside the signed data). Answers: 400 malformed, 401 bad signature or stale, 403 unknown user, 410 link expired or replaced, 409 the verb refused, 503 panel not configured. See ADR 0005 (exception 2026-12-01) for why the verbs behind them apply at once. A signed `initData` can be sent again until its `auth_date` is an hour old; this is accepted (#849): links are replaced on every edit, a call acts only as the Person who tapped, and a repeat can only tick or untick what that Person could anyway.
 
 ### The main worker with the API on Sixto (full mode API, edge VPS)
 

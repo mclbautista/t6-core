@@ -59,7 +59,7 @@ class ListCopies:
         if view.closed:
             self.tokens.retire_all(copy)
             return render_copy(view, self.limit)
-        links = self.tokens.for_items(copy, revision, [item.number for item in view.items if not item.dropped])
+        links = self.tokens.for_items(copy, revision, [item.number for item in view.items if not item.dropped and not item.removed])  # a struck item can't be ticked, so it has no link
         return render_copy(replace(view, items=tuple(replace(item, link=panel_url(self.bot, links[item.number])) if item.number in links else item for item in view.items)), self.limit)
 
     def tick(self) -> None:

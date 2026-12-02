@@ -104,6 +104,28 @@ class ListHistoryTests(test_lists.ListTests):
         self.assertEqual((hints[0]['to'], hints[0]['topic']), (CHAT, TOPIC))
         self.assertNotIn('\n', HINT)
 
+    def test_history_on_a_closed_list_still_sends_the_csv_with_no_reaction(self) -> None:
+        copy = self.prepare()
+        self.command(7, 'close', '', reply_to=copy, message=540)
+        self.worker.tick()
+        reacts, edits = len(self.gateway.sent('/react')), len(self.gateway.sent('/edit'))
+        self.assertEqual(self.command(8, 'history', '', reply_to=copy, message=600, key='h-closed').body['outcome'], 'accepted')
+        self.dms.tick()
+        self.worker.tick()
+        (document,) = self.gateway.documents
+        self.assertEqual(document['payload']['to'], 8)
+        self.assertEqual([row[2] for row in self.rows(document)[1:]][-1], 'close')
+        self.assertEqual((len(self.gateway.sent('/react')), len(self.gateway.sent('/edit'))), (reacts, edits))  # the copy stays frozen
+
+    def test_history_on_a_closed_list_still_hints_a_sender_who_never_started_sixto(self) -> None:
+        copy = self.prepare()
+        self.command(7, 'close', '', reply_to=copy, message=540)
+        self.worker.tick()
+        self.gateway.blocked.add(8)
+        self.command(8, 'history', '', reply_to=copy, key='h-closed-2')
+        self.dms.tick()
+        self.assertEqual(len([c for c in self.gateway.sent('/notify') if c['text'] == HINT]), 1)
+
     def test_a_stranger_and_a_plain_message_get_the_usual_refusals(self) -> None:
         copy = self.prepare()
         self.command(test_lists.STRANGER, 'history', '', reply_to=copy)
