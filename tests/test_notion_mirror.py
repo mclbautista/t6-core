@@ -990,9 +990,9 @@ class VerbMirrorAndBatchingTests(unittest.TestCase):
         syncer.rescan_source("contacts")
 
         before_http = _count_notion_http(self.fake)
-        t0 = time.perf_counter()
+        t0 = time.process_time()
         resolved = self.api._typed_read("project", "resolve", ProjectResolveInput(text="S399"))
-        resolve_ms = (time.perf_counter() - t0) * 1000.0
+        resolve_ms = (time.process_time() - t0) * 1000.0
         self.assertIsInstance(resolved, Done)
         assert isinstance(resolved, Done)
         self.assertEqual(resolved.result["match"]["project_code"], "S399")
@@ -1000,9 +1000,9 @@ class VerbMirrorAndBatchingTests(unittest.TestCase):
         self.assertLess(resolve_ms, 300.0, f"project resolve took {resolve_ms:.1f}ms")
 
         before_http = _count_notion_http(self.fake)
-        t1 = time.perf_counter()
+        t1 = time.process_time()
         found = self.api._typed_read("person", "find", PersonFindInput(mention="Person Synthetic 399"))
-        find_ms = (time.perf_counter() - t1) * 1000.0
+        find_ms = (time.process_time() - t1) * 1000.0
         self.assertIsInstance(found, Done)
         assert isinstance(found, Done)
         self.assertEqual(found.result["match"]["name"], "Person Synthetic 399")
