@@ -1940,6 +1940,30 @@ and `agent_heartbeat`. Reaching the routes over the LAN (port 8081) is t6-netops
 - **Every report records the host** (from the identity, never from the body), the Resolve version and, for an apply, the restore point.
 - **Premiere probe.** `premiere.probe` is read-only: report `{premiere_version, structure, xml}`, the XML export's path in `turnover`.
 
+### T6 agent
+
+`t6.agent` (#860, spec #856) is the one T6 process on a studio Mac: `t6 agent run`, as the logged-in user (LaunchAgent `dev.t6.agent`),
+with `T6_API_URL` and `T6_API_SECRET` (the Mac's `agent:<host>` secret). It moved here from resolve-automation, with the fake Resolve
+(`t6.agent.fake_resolve`) its tests run against; no test needs Resolve installed.
+
+- **Adapters.** One per app, each with its `kinds`, `ready()` and `run(job)`; MCP status (`mcp_up()`) is reported apart and never blocks
+  a job. The Resolve adapter runs `resolve.plan` and `resolve.apply` (operations `marker.add`, `marker.delete`,
+  `timeline.set_start_timecode`, `timeline.rename`, `timeline.create_nested`, `timeline.delete`, `timeline.import`). It is ready when
+  Resolve is running, a scripting test call succeeds and a project is open. `premiere.probe` keeps its handler (`t6.agent.premiere_probe`)
+  for the Premiere adapter (#866).
+- **Ready kinds.** Each round (every 10 s when idle) asks every adapter `ready()` and claims only the ready kinds, so a closed Resolve
+  leaves its jobs queued, not failed.
+- **One job at a time, each in a child process** (`spawn`; `DaVinciResolveScript` is imported in the child, from `RESOLVE_SCRIPT_API`
+  and `RESOLVE_SCRIPT_LIB`, defaults as t6-netops infra/resolve-worker). The child's API calls go through the agent, which extends the
+  lease every 60 s. Time limits: plan 5 min, apply 30 min, probe 10 min. A child past its limit is killed and the job failed with the
+  reason and the restore point if one was written; the agent keeps running.
+- **Heartbeat** every 30 s, also while a job runs. `status.json` is rewritten with each one: `{at, delivered, error, heartbeat}`.
+- **Pause.** `t6 agent pause [--by NAME]` writes `pause.json` (`{by, at}`): no new claims, a running job finishes, it survives restarts and
+  has no expiry. `t6 agent resume` clears it. `t6 agent status` prints the pause flag and the last `status.json`.
+- **Folder.** `~/Library/Application Support/T6/agent` (`T6_AGENT_HOME` names another) holds `status.json`, `pause.json` and the optional
+  `config.json`: `{"limits": {kind: seconds}, "resolve_mcp_port": port}`. Without `resolve_mcp_port`, the heartbeat reports Resolve's
+  MCP as down; with it, as up when something listens on that 127.0.0.1 port.
+
 ### Resolve worker
 
 `python -m t6.worker` with `T6_WORKER_QUEUE=resolve` runs `resolve.stamp` jobs on

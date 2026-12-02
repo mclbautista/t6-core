@@ -1,0 +1,147 @@
+"""One claimed job, and the Resolve plan and apply handlers (moved from resolve-automation's executor, #860).
+
+A handler takes a `Job` and a `connect` (one fresh `scriptapp` connection per job) and returns an outcome word: `done`, `refused`,
+`invalid`, `failed` or `lost`. `run_job` is the guard every runner uses: a handler bug fails the job instead of leaving it claimed.
+"""
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from t6.client import APIError
+
+from . import backtrack, operations
+from .session import Refused, Session
+from .state import read_state
+
+PLAN, APPLY = "resolve.plan", "resolve.apply"
+
+
+class ClaimEnded(Exception):
+    """The claim is gone, or the API already ended the job (a refused check): stop, write nothing more."""
+
+
+class JobClient(Protocol):
+    """The four agent calls a running job makes (`t6.client.Client`, or the child process's line to the agent)."""
+
+    def agent_extend(self, job_id: int, token: str) -> None: ...
+    def agent_check(self, job_id: int, token: str, state: dict[str, Any]) -> None: ...
+    def agent_report(self, job_id: int, token: str, data: dict[str, Any]) -> None: ...
+    def agent_fail(self, job_id: int, token: str, reason: str, data: dict[str, Any] | None = None) -> None: ...
+
+
+def ended_by_refusal(error: APIError) -> bool:
+    """A 409 from `agent_check` that names a fingerprint mismatch (the job has ended refused); any other 409 is a lost claim."""
+    return error.status == 409 and "fingerprint_mismatch" in str(error)
+
+
+def utc_now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+@dataclass
+class Job:
+    data: Mapping[str, Any]
+    client: JobClient
+    now: Callable[[], dt.datetime] = utc_now
+    note: Callable[[dict[str, Any]], None] = field(default=lambda recorded: None)
+    """Tells the agent what is recorded so far (the restore point), so a kill can fail the job with it."""
+
+    @property
+    def id(self) -> int:
+        return int(self.data["job_id"])
+
+    @property
+    def kind(self) -> str:
+        return str(self.data["kind"])
+
+    @property
+    def token(self) -> str:
+        return str(self.data["token"])
+
+    @property
+    def payload(self) -> Mapping[str, Any]:
+        payload: Mapping[str, Any] = self.data["payload"]
+        return payload
+
+    def extend(self) -> None:
+        try:
+            self.client.agent_extend(self.id, self.token)
+        except APIError as error:
+            if error.status == 409:
+                raise ClaimEnded("claim lost") from error
+            raise
+
+    def report(self, data: dict[str, Any]) -> None:
+        self.client.agent_report(self.id, self.token, data)
+
+    def fail(self, reason: str, data: dict[str, Any] | None = None) -> None:
+        try:
+            self.client.agent_fail(self.id, self.token, reason[:300], data)
+        except APIError as error:
+            if error.status != 409:
+                raise
+
+
+def run_job(handler: Callable[[Job], str], job: Job) -> str:
+    """Run a handler; a lost claim is `lost`, any other error fails the job (`failed`)."""
+    try:
+        return handler(job)
+    except ClaimEnded:
+        return "lost"
+    except Exception as error:  # a handler bug must not leave the job claimed
+        job.fail(f"Agent error: {error}")
+        return "failed"
+
+
+def _require_project(session: Session, job: Job) -> None:
+    wanted = job.payload.get("resolve_project")
+    if session.project.GetName() != wanted:
+        raise Refused(f"The open Resolve project is {session.project.GetName()!r}, not {wanted!r}")
+
+
+def handle_plan(job: Job, connect: Callable[[], Any]) -> str:
+    try:
+        with Session(connect()) as session:
+            _require_project(session, job)
+            state = read_state(session)
+            session.restore_main()
+            job.report({"resolve_version": session.version(), "state": state})
+    except Refused as error:
+        job.fail(str(error))
+        return "failed"
+    return "done"
+
+
+def handle_apply(job: Job, connect: Callable[[], Any]) -> str:
+    """Re-read, check the fingerprint with the API, write the backtrack point, apply, validate, report. The main timeline is current on every path."""
+    recorded: dict[str, Any] = {}
+    try:
+        with Session(connect()) as session:
+            recorded["resolve_version"] = session.version()
+            _require_project(session, job)
+            ops = operations.validate(job.payload.get("operations"))
+            job.extend()
+            try:
+                job.client.agent_check(job.id, job.token, read_state(session))
+            except APIError as error:
+                if error.status == 409:  # the API ended the job refused (fingerprint) or the claim is gone; nothing was written
+                    return "refused" if ended_by_refusal(error) else "lost"
+                raise
+            finally:
+                session.restore_main()
+            recorded["restore_point"] = backtrack.write_restore_point(session, str(job.payload.get("turnover")), str(job.payload.get("verb", "apply")), job.now())
+            job.note(dict(recorded))
+            for op in ops:
+                job.extend()
+                operations.apply_one(session, op)
+            validation = operations.verify(read_state(session), ops, session.restore_main())
+            job.report({**recorded, "validation": validation})
+            return "done" if validation["ok"] else "invalid"
+    except ClaimEnded:
+        return "lost"
+    except Exception as error:
+        job.fail(str(error) or type(error).__name__, recorded or None)
+        return "failed"
