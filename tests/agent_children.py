@@ -38,6 +38,18 @@ class ScriptedAdapter:
         return "done"
 
 
+class SlowToStartAdapter(ScriptedAdapter):
+    """A `ScriptedAdapter` whose child takes `delay` seconds to start: unpickling it in the spawned child sleeps, as a slow import
+    or a busy machine would, before the job's own code runs."""
+
+    def __init__(self, delay: float) -> None:
+        self.delay = delay
+
+    def __setstate__(self, state: dict[str, float]) -> None:
+        time.sleep(state["delay"])
+        self.__dict__.update(state)
+
+
 def answer(value: int) -> int:
     return value * 2
 
