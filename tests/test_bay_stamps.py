@@ -166,6 +166,21 @@ class ObservationTests(BayStampCase):
         self.assertEqual([c['project_unique_id'] for c in bay['copies']], ['fake-project-uuid'])
         self.assertEqual(bay['other_copies'], [{'status': 'not_inspected: other_copies', 'project_name': 'Ep1', 'project_uuid': 'other-uuid', 'folder_path': 'Archive'}])
 
+    def test_a_copy_read_by_name_is_not_also_an_other_copy(self) -> None:
+        self.resolve.project_unique_id = None
+        self.scan(self.bay_a, copy('scanned-uuid'), copy('x', name='Other Show'))
+        self.observe()
+        bay = self.read()[self.bay_a]
+        self.assertEqual([c['matched_by'] for c in bay['copies']], ['name'])
+        self.assertEqual(bay['other_copies'], [])
+
+    def test_a_read_by_name_cannot_tell_which_of_two_same_named_copies_it_was_so_both_stay_other_copies(self) -> None:
+        self.resolve.project_unique_id = None
+        self.scan(self.bay_a, copy('u1'), copy('u2', folder='Archive'))
+        self.observe()
+        bay = self.read()[self.bay_a]
+        self.assertEqual([c['project_uuid'] for c in bay['other_copies']], ['u1', 'u2'])
+
     def test_a_bay_with_only_a_scan_has_no_observation_and_its_copies_are_other_copies(self) -> None:
         self.scan(self.bay_b, copy('u1'))
         bay = self.read()[self.bay_b]

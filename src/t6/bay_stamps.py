@@ -7,7 +7,8 @@ read of each project copy. `bay stamps <project>` reads them back. Nothing here 
 Results are never merged into one clean answer. A project copy is `observed` or `stale` (read more than 3 days ago), and each of its timelines
 has a stamp or the explicit result `no_stamp`. A Bay's last attempt may instead be `not_inspected: <reason>` or `failed: <reason>`. A Bay with
 no observation of the project reads `no_observation`, never "no stamps". A copy the scanner knows on the Bay that was not read is
-`not_inspected: other_copies`.
+`not_inspected: other_copies`. A copy read without a project unique ID is matched to the scanner's copy by name only when one scanned copy has
+that name; when several do, which one was read is unknown, so all of them stay `not_inspected: other_copies`.
 """
 from __future__ import annotations
 
@@ -26,10 +27,6 @@ from t6.resolve.agent_hosts import HostNames, open_hosts
 if TYPE_CHECKING:
     from t6.verbs import Outcome
 
-RESULTS = ("observed", "not_inspected", "failed")
-NOT_INSPECTED_REASONS = ("resolve_not_running", "no_project_open", "scripting_unavailable")
-
-
 def _iso(timestamp: float) -> str:
     return datetime.fromtimestamp(timestamp, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -38,6 +35,28 @@ def _status(result: str, reason: str | None, observed_at: float, now: float) -> 
     if now - observed_at > STALE_AFTER_SECONDS:
         return "stale"
     return result if reason is None else f"{result}: {reason}"
+
+
+def _other_copies(local_copies: list[dict[str, Any]], names: set[str], seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The scanner's copies of the Project on a Bay that no observation read."""
+    mine = [local for local in local_copies if local["project_name"] in names]
+    read_ids = {copy["project_unique_id"] for copy in seen if copy["project_unique_id"]}
+    for copy in seen:
+        same_name = [local for local in mine if local["project_name"] == copy["project_name"]]
+        if copy["project_unique_id"] is None and len(same_name) == 1:
+            read_ids.add(same_name[0]["project_uuid"])
+    return [{"status": "not_inspected: other_copies", "project_name": local["project_name"], "project_uuid": local["project_uuid"],
+             "folder_path": local["folder_path"]} for local in mine if local["project_uuid"] not in read_ids]
+
+
+def _bay_status(last: tuple[Any, ...] | None, seen: list[dict[str, Any]], newest: float | None, now: float) -> str:
+    """What a Bay says now. `last` is its coverage row (host, observed_at, result, reason, ...) and `newest` the time of its newest read copy.
+    A last try that read nothing wins over an older read, else the newest read copy, else `no_observation`."""
+    if last is not None and last[2] != "observed" and (newest is None or last[1] > newest):
+        return _status(last[2], last[3], last[1], now)
+    if seen:
+        return str(seen[0]["status"])
+    return "no_observation"
 
 
 class BayStamps:
@@ -107,19 +126,11 @@ class BayStamps:
             seen = [{"project_name": row[1], "project_unique_id": row[2], "matched_by": row[3], "host": row[4], "resolve_version": row[5],
                      "observed_at": _iso(row[6]), "status": _status("observed", None, row[6], now), "timelines": json.loads(row[7])}
                     for row in copies if row[0] == bay_id and row[1] in names]
-            observed_ids = {copy["project_unique_id"] for copy in seen if copy["project_unique_id"]}
-            others = [{"status": "not_inspected: other_copies", "project_name": local["project_name"], "project_uuid": local["project_uuid"],
-                       "folder_path": local["folder_path"]}
-                      for local in json.loads(scans[bay_id])["local_copies"] if local["project_name"] in names and local["project_uuid"] not in observed_ids] if bay_id in scans else []
+            others = _other_copies(json.loads(scans[bay_id])["local_copies"], names, seen) if bay_id in scans else []
             last = coverage.get(bay_id)
             attempt = None if last is None else {"status": _status(last[2], last[3], last[1], now), "result": last[2], "reason": last[3],
                                                  "observed_at": _iso(last[1]), "host": last[0], "resolve_version": last[4]}
             newest = max((row[6] for row in copies if row[0] == bay_id and row[1] in names), default=None)
-            if attempt is not None and last is not None and last[2] != "observed" and (newest is None or last[1] > newest):
-                status = attempt["status"]  # the last try read nothing: that is what the Bay says now, whatever an older read held
-            elif seen:
-                status = seen[0]["status"]
-            else:
-                status = "no_observation"
+            status = _bay_status(last, seen, newest, now)
             listed.append({"bay_id": bay_id, "page_id": page_id, "status": status, "coverage": attempt, "copies": seen, "other_copies": others})
         return Done(result={"project": project, "resolve_projects": sorted(names), "bays": listed})

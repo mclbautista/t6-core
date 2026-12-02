@@ -50,6 +50,7 @@ IDENTITY_PREFIX = 'agent:'
 PLAN, APPLY, PROBE, MARKERS, OBSERVE = 'resolve.plan', 'resolve.apply', 'premiere.probe', 'resolve.markers', 'resolve.observe'
 STAMP_OP = 'timeline.stamp'
 KINDS = (PLAN, APPLY, PROBE, MARKERS, OBSERVE)
+NOT_INSPECTED_REASONS = ('resolve_not_running', 'no_project_open', 'scripting_unavailable')
 LEASE_SECONDS = 300
 QUEUED_HOLD_SECONDS = 900
 RESTORE_FILES = ('drp', 'drt', 'otio')
@@ -466,8 +467,7 @@ def _observation(data: dict[str, Any]) -> dict[str, JsonValue]:
                            'matched_by': str(project['matched_by'])}
         body['timelines'] = [_timeline(timeline) for timeline in timelines]
     else:
-        reasons = ('resolve_not_running', 'no_project_open', 'scripting_unavailable')
-        if not isinstance(reason, str) or not reason.strip() or (result == 'not_inspected' and reason not in reasons) or data.get('project') is not None or data.get('timelines'):
+        if not isinstance(reason, str) or not reason.strip() or (result == 'not_inspected' and reason not in NOT_INSPECTED_REASONS) or data.get('project') is not None or data.get('timelines'):
             raise Invalid('a report that read nothing has a reason, no project and no timelines')
         body['reason'] = reason.strip()[:300]
     return body

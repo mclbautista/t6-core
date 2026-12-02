@@ -650,9 +650,10 @@ through Resolve's built-in MCP; those writes are the person's own, outside T6.
   declares its job kinds and answers `ready()` and `run(job)`; its app's MCP status is
   reported apart and never blocks a job. `agent list` shows each Mac's adapters, ready
   or not and why.
-- **Ready kinds**: the job kinds whose Adapter is ready now (the Resolve Adapter's are `resolve.plan`, `resolve.apply` and the read-only `resolve.observe`). A claim asks only for these,
-  so a closed app or a busy scripting connection leaves the job queued, not failed.
-  `agent list` shows them per Mac.
+- **Ready kinds**: the job kinds whose Adapter is ready now (the Resolve Adapter's are
+  `resolve.plan`, `resolve.apply` and the read-only `resolve.observe`). A claim asks only
+  for these, so a closed app or a busy scripting connection leaves the job queued, not
+  failed. `agent list` shows them per Mac.
 - **Heartbeat**: what the Agent reports every 30 s: versions, each Adapter ready or not
   and why, each app's MCP up or not, the open Resolve and Premiere projects, the
   **Pause** flag and the current job. Only the latest per host is kept. A Mac with no
