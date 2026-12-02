@@ -14,7 +14,6 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from t6.resolve.markers import MarkerFailure, ResolveMarker, TimelineMarkers
 from t6.resolve.timelines import ResolveTimeline
 
 
@@ -73,20 +72,3 @@ class FakeTimelineReader:
     def timelines(self, resolve_project: str) -> tuple[ResolveTimeline, ...] | None:
         found = self._projects.get(resolve_project)
         return None if found is None else tuple(found)
-
-
-class FakeMarkerReader:
-    """A `MarkerReader` for tests: the markers of stamped timelines held in memory per Resolve project. It records every
-    read in `reads` and has no write method, so a test can show the read job writes nothing."""
-
-    def __init__(self) -> None:
-        self._timelines: dict[tuple[str, str], TimelineMarkers] = {}
-        self.reads: list[tuple[str, str]] = []
-
-    def add(self, resolve_project: str, stamp: str, name: str, markers: list[ResolveMarker], uuid: str = "u") -> None:
-        self._timelines[(resolve_project, stamp)] = TimelineMarkers(uuid=uuid, name=name, stamp=stamp, markers=tuple(markers))
-
-    def markers(self, resolve_project: str, stamp: str) -> TimelineMarkers | MarkerFailure:
-        self.reads.append((resolve_project, stamp))
-        found = self._timelines.get((resolve_project, stamp))
-        return MarkerFailure("No timeline of the Resolve project carries that stamp") if found is None else found

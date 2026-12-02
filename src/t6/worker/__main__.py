@@ -968,14 +968,6 @@ def main(
                         queue_handlers = configured(environ, transcribe_client)
                     except (ValueError, ImportError) as error:
                         raise ConfigError(str(error)) from error
-            if settings.queue == 'resolve':
-                from t6.resolve import worker as resolve_worker
-                api_client = resolve_worker.ResolveQueue(transport, settings.secret)
-                if handlers is None:
-                    try:
-                        queue_handlers = resolve_worker.configured()
-                    except ValueError as error:
-                        raise ConfigError(str(error)) from error
             if settings.queue == FRAMEIO_QUEUE and handlers is None:
                 frameio = frameio or frameio_worker(
                     environ, *frameio_backend(environ), timers=ReviewTimerClient(transport, settings.secret).arm

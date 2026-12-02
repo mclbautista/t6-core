@@ -77,7 +77,7 @@ class ListUpInput(BaseModel):
 class ListImportInput(BaseModel):
     list_id: str
     read: str
-    """The `/tl` read: the timeline and its markers as the Resolve worker returned them."""
+    """The `/tl` read: the timeline and its markers as the T6 agent returned them."""
     color: str
     """The marker color to import (`Cyan`), as the color button showed it."""
     idempotency_key: str | None = None

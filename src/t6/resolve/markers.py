@@ -1,7 +1,6 @@
-"""Resolve timeline markers as a reader shows them: the read half of the Resolve worker's `resolve.markers` job (#751, spec #739).
+"""Resolve timeline markers as a reader shows them: the read of the T6 agent's `resolve.markers` job (#751, spec #739, #870).
 
-Values, the timecode rules and `timeline_markers`, which turns one scripting timeline into those values (the legacy worker's
-`ScriptingTimelines` and the T6 agent's `resolve.markers` job, #870, share it); no database. The read never writes: the stamp marker stays the only
+Values, the timecode rules and `timeline_markers`, which turns one scripting timeline into those values; no database. The read never writes: the stamp marker stays the only
 thing T6 writes in Resolve (ADR 0002, rule 10), so nothing here adds, changes or deletes a marker.
 
 A timeline is found by its stamp (the `t6t_` custom data of the first-frame marker), never by name. `frame` is the marker's
@@ -14,11 +13,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any
 
 __all__ = [
-    "MarkerFailure",
-    "MarkerReader",
     "ResolveMarker",
     "TimelineMarkers",
     "frame_timecode",
@@ -46,17 +43,6 @@ class TimelineMarkers:
     name: str
     stamp: str
     markers: tuple[ResolveMarker, ...]
-
-
-class MarkerReader(Protocol):
-    def markers(self, resolve_project: str, stamp: str) -> TimelineMarkers | MarkerFailure:
-        """The markers of the timeline carrying `stamp` in the Resolve project `<database>/<folder>/<project>`, or why not."""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class MarkerFailure:
-    reason: str
 
 
 _TIMECODE = re.compile(r"^(\d{1,2})[:;](\d{2})[:;](\d{2})[:;](\d{2})$")

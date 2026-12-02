@@ -78,7 +78,7 @@ class Flow:
         directory = tempfile.TemporaryDirectory()
         test.addCleanup(directory.cleanup)
         self.api = VerbAPI(People(self.registry, PreviewTokens('signing')), JobQueue(Path(directory.name) / 'queue'),
-                           {'secret-a': agent_identity('edit-a'), 'secret-b': agent_identity('edit-b'), 'resolve-secret': 'resolve', 'mcp-secret': 'mcp'}, lambda _: None)
+                           {'secret-a': agent_identity('edit-a'), 'secret-b': agent_identity('edit-b'), 'mcp-secret': 'mcp'}, lambda _: None)
         self.jobs = ResolveAgentJobs(self.registry)
         self.a, self.b = FakeAgent(self.api, 'secret-a', STATE), FakeAgent(self.api, 'secret-b', STATE)
 
@@ -131,19 +131,12 @@ class AgentIdentityTests(unittest.TestCase):
 
     def test_only_an_agent_identity_reaches_agent_routes_and_an_agent_reaches_nothing_else(self) -> None:
         flow = Flow(self)
-        self.assertEqual(flow.post('/v1/resolve/agent/claim', {}, 'secret-a'), 200)
-        for other in ('resolve-secret', 'mcp-secret'):
-            self.assertEqual(flow.post('/v1/resolve/agent/claim', {}, other), 403)
-        for path in ('/v1/resolve/claim', '/v1/project/list', '/v1/transcribe/claim', '/tap'):
+        self.assertEqual(flow.post('/v1/agent/claim', {}, 'secret-a'), 200)
+        self.assertEqual(flow.post('/v1/agent/claim', {}, 'mcp-secret'), 403)
+        for path in ('/v1/resolve/claim', '/v1/resolve/agent/claim', '/v1/project/list', '/v1/transcribe/claim', '/tap'):
             self.assertEqual(flow.post(path, {}, 'secret-a'), 403, path)
-        self.assertEqual(flow.post('/v1/resolve/agent/claim', {}, 'wrong'), 401)
-        self.assertEqual(flow.post('/v1/resolve/agent/nope', {}, 'secret-a'), 404)
-
-    def test_the_stamp_worker_cannot_use_the_agent_queue_either_way(self) -> None:
-        flow = Flow(self)
-        flow.enqueue('enqueue_plan', host='edit-a', resolve_project=REF, key='k')
-        self.assertEqual(flow.post('/v1/resolve/claim', {}, 'resolve-secret'), 200)  # its own route: no job of its own
-        self.assertIsNotNone(flow.jobs.queue.claim('agent-edit-a', 60))
+        self.assertEqual(flow.post('/v1/agent/claim', {}, 'wrong'), 401)
+        self.assertEqual(flow.post('/v1/agent/nope', {}, 'secret-a'), 404)
 
 
 class ClaimForHostTests(unittest.TestCase):
@@ -400,7 +393,7 @@ HEARTBEAT: dict[str, Any] = {
 
 
 class RouteTests(unittest.TestCase):
-    """D17: the routes move to `/v1/agent/*`; `/v1/resolve/agent/*` stays an alias."""
+    """D17: the routes move to `/v1/agent/*`; the `/v1/resolve/agent/*` alias is gone with the legacy worker (#861)."""
 
     def setUp(self) -> None:
         self.flow = Flow(self)
@@ -418,8 +411,8 @@ class RouteTests(unittest.TestCase):
         client.agent_heartbeat(HEARTBEAT)
         self.assertEqual(paths, ['/v1/agent/claim', '/v1/agent/heartbeat'])
 
-    def test_old_and_new_paths_answer_the_same(self) -> None:
-        for prefix in ('/v1/agent/', '/v1/resolve/agent/'):
+    def test_the_agent_paths_answer(self) -> None:
+        for prefix in ('/v1/agent/',):
             with self.subTest(prefix=prefix):
                 flow = Flow(self)
                 job = flow.enqueue('enqueue_plan', host='edit-a', resolve_project=REF, key='p')
@@ -434,13 +427,12 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(flow.respond(prefix + 'heartbeat', HEARTBEAT, 'secret-a').body, {'accepted': True})
                 self.assertEqual(flow.post(prefix + 'claim', {'kinds': ['nope']}, 'secret-a'), 400)
                 self.assertEqual(flow.post(prefix + 'nope', {}, 'secret-a'), 404)
-                for other in ('resolve-secret', 'mcp-secret'):
-                    self.assertEqual(flow.post(prefix + 'claim', {}, other), 403)
-                    self.assertEqual(flow.post(prefix + 'heartbeat', HEARTBEAT, other), 403)
+                self.assertEqual(flow.post(prefix + 'claim', {}, 'mcp-secret'), 403)
+                self.assertEqual(flow.post(prefix + 'heartbeat', HEARTBEAT, 'mcp-secret'), 403)
                 self.assertEqual(flow.post(prefix + 'claim', {}, 'wrong'), 401)
 
     def test_an_agent_identity_gets_403_anywhere_else(self) -> None:
-        for path in ('/v1/resolve/claim', '/v1/project/list', '/v1/transcribe/claim', '/tap', '/v1/commands', '/v1/agentx/claim', '/v1/resolve/agentclaim'):
+        for path in ('/v1/resolve/claim', '/v1/resolve/agent/claim', '/v1/project/list', '/v1/transcribe/claim', '/tap', '/v1/commands', '/v1/agentx/claim', '/v1/resolve/agentclaim'):
             self.assertEqual(self.flow.post(path, {}, 'secret-a'), 403, path)
 
 

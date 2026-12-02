@@ -2,7 +2,7 @@
 
 Each fleet Mac with Resolve Studio runs an agent with its own service identity `agent:<host>` (secret in `T6_API_SECRETS`).
 The agent never opens the database: it claims its own host's jobs through `/v1/agent/*` (`claim`, `extend`, `check`,
-`report`, `fail`; `/v1/resolve/agent/*` is an alias until #861), which call this module. A claim carries the agent's ready kinds (spec #856 D5). Nothing here writes Resolve; the agent does, behind a person's confirm.
+`report`, `fail`), which call this module. A claim carries the agent's ready kinds (spec #856 D5). Nothing here writes Resolve; the agent does, behind a person's confirm.
 
 A verb queues four kinds of job with the `enqueue_*` methods inside its own transaction:
 

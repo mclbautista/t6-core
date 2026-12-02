@@ -1910,8 +1910,8 @@ server (PostgreSQL 13.4, server app 20) on 2026-11-16.
 The agent protocol of spec #771 (#786). Each fleet Mac with Resolve Studio (and an assistant editor's Premiere Mac) has its own
 service identity `agent:<host>` (host: lower-case letters, digits, hyphens) and its own secret, mapped in `T6_API_SECRETS`, for example
 `{"<secret>": "agent:edit-a"}`. An agent identity reaches `POST /v1/agent/{claim,extend,check,report,fail,heartbeat}` and nothing else
-(403 anywhere else); the `resolve` identity and every other identity get 403 there. `/v1/resolve/agent/*` answers the same as an alias until
-the legacy Resolve worker is removed (#861). The typed client has `agent_claim`, `agent_extend`, `agent_check`, `agent_report`, `agent_fail`
+(403 anywhere else); every other identity gets 403 there. The `/v1/resolve/agent/*` alias was removed with the legacy Resolve worker
+(#861). The typed client has `agent_claim`, `agent_extend`, `agent_check`, `agent_report`, `agent_fail`
 and `agent_heartbeat`. Reaching the routes over the LAN (port 8081) is t6-netops#192.
 
 - **Claim for host, by ready kinds.** `claim` takes `kinds`, the agent's ready kinds, and returns the oldest job of one of those kinds queued
@@ -1971,35 +1971,14 @@ with `T6_API_URL` and `T6_API_SECRET` (the Mac's `agent:<host>` secret). It move
 - **Each scripting call has a time limit** (120 s, #579 rule 2). A Resolve call that does not answer in time (a modal prompt, a read-only
   `SaveProject`) fails the job with the reason `resolve_blocked: ...`; nothing retries it, and the job's child process is ended.
 
-### Resolve worker
+### Resolve worker (retired)
 
-`python -m t6.worker` with `T6_WORKER_QUEUE=resolve` runs `resolve.markers` jobs
-(the `/tl` read) on one Mac with Resolve Studio, until the read moves to the agent
-(#870) and the worker retires (#861). It no longer runs `resolve.stamp` jobs: the
-T6 agent writes the stamp (#863), and a `resolve.stamp` job queued before the
-upgrade fails with "no handler" (`t6 queue failed` lists it). It never opens the t6 database. It claims and
-finishes jobs through `POST /v1/resolve/{claim,extend,report,fail}` on the t6
-API's tailnet listener, which accept only the `resolve` identity. A job is never
-run again: any failure (Resolve not running, project locked or missing) ends it
-dead with the reason, `t6 queue failed` lists it and `t6 queue dismiss` clears it.
-The worker closes each Resolve project it loads (Resolve locks it until then)
-and switches back to the database that was current.
-
-| Variable | Meaning |
-| --- | --- |
-| `T6_SERVER_URL` | The t6 API on its tailnet listener (where the database is), not the VPS edge. |
-| `T6_WORKER_SECRET` | A secret that `T6_API_SECRETS` on the API maps to `resolve`. |
-| `T6_WORKER_QUEUE` | `resolve`. |
-| `RESOLVE_SCRIPT_API` | `/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting` |
-| `RESOLVE_SCRIPT_LIB` | `/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion/fusionscript.so` |
-| `PYTHONPATH` | Must include `$RESOLVE_SCRIPT_API/Modules/`. The worker exits 2 when `DaVinciResolveScript` cannot be imported. |
-
-Resolve must run in the logged-in user's session, with Preferences, System,
-General, External scripting using set to Local. Run the worker as a user
-LaunchAgent (`~/Library/LaunchAgents`, `KeepAlive` true, the variables above in
-`EnvironmentVariables`), not a LaunchDaemon, so it reaches that session. The host
-needs a tailnet tag that may reach the t6 API; the deploy itself is
-mclbautista/t6-netops#151.
+The legacy Resolve worker (`python -m t6.worker` with `T6_WORKER_QUEUE=resolve`) is retired (#861, spec #856 D12): the T6 agent
+writes the stamp (`timeline.stamp`, #863) and reads the markers for `/tl` and `/tlsync` (`resolve.markers`, #870). The
+`/v1/resolve/*` routes, the `resolve` identity and the `resolve` queue are gone: a `resolve` identity in `T6_API_SECRETS` now stops
+the API at start, so remove that secret first (t6-netops#203). Migration 83 dismisses every job still queued or claimed on the
+`resolve` queue and fails each pending Timeline whose stamp is not queued on an agent, with the reason "Resolve worker retired; link
+again once the agent stamps"; `timeline link` the timeline again to stamp it through the agent.
 
 ### CLI rename table
 

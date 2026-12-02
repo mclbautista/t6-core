@@ -16,9 +16,6 @@ from t6.agent.fake_resolve import FakeResolve, ProjectManager, Timeline
 from t6.agent.home import DEFAULT_LIMITS, AgentHome
 from t6.agent.resolve_adapter import ResolveAdapter
 from t6.resolve.agent_jobs import MARKERS, PLAN, Invalid, ResolveAgentJobs, agent_identity
-from t6.resolve.timelines import ScriptingTimelines
-from t6.resolve.worker import markers_handler
-from t6.worker.client import WorkerJob
 from test_person import MemoryRegistry
 
 STAMP = 't6t_' + 'a' * 32
@@ -56,47 +53,12 @@ class MarkersCase(unittest.TestCase):
     def run_once(self) -> str | None:
         return Agent(self.api, [ResolveAdapter(self.resolve.scriptapp)], self.home, runner=run_inline, version='0.0.0').run_once()
 
-    def legacy(self, stamp: str = STAMP) -> Any:
-        """What the legacy worker's `markers_handler` returned for the same timeline, its `ScriptingTimelines` reading this fake Resolve
-        (a project manager that can load only the open project stands in for the project server)."""
-        resolve = self.resolve
-
-        class Manager:
-            def __init__(self) -> None:
-                self.real = resolve.connect().GetProjectManager()
-
-            def __getattr__(self, name: str) -> Any:
-                return getattr(self.real, name)
-
-            def GetDatabaseList(self) -> list[dict[str, str]]:
-                return [{'DbType': 'Disk', 'DbName': 'Local Database'}]
-
-            def GotoRootFolder(self) -> bool:
-                return True
-
-            def OpenFolder(self, name: str) -> bool:
-                return name == 'Shows'
-
-            def GetProjectListInCurrentFolder(self) -> list[str]:
-                return ['show']
-
-            def LoadProject(self, name: str) -> Any:
-                return self.real.GetCurrentProject()
-
-        class App:
-            def GetProjectManager(self) -> Manager:
-                return Manager()
-
-        job = WorkerJob(1, 'resolve', 'resolve.markers', 'k', {'project': 't6p_x', 'resolve_project': REF, 'stamp': stamp, 'read': 'lt1'}, 't', 1)
-        return markers_handler(ScriptingTimelines(App))(job)
-
 
 class MarkersJobTests(MarkersCase):
-    def test_the_report_is_what_the_legacy_markers_handler_returned_without_the_stamp_marker(self) -> None:
+    def test_the_report_is_the_timeline_and_its_markers_without_the_stamp_marker(self) -> None:
         self.queue()
         self.assertEqual(self.run_once(), 'done')
         report = self.api.reports[1]
-        self.assertEqual(report, self.legacy())
         self.assertEqual(report, {'uuid': 'fake-uuid-2', 'name': 'Ep1 v3', 'stamp': STAMP, 'markers': [
             {'frame': 48, 'color': 'Cyan', 'name': 'Fix flicker', 'note': '', 'duration': 1, 'timecode': '01:00:02:00'},
             {'frame': 96, 'color': 'Red', 'name': 'Wrong plate', 'note': 'check the plate', 'duration': 2, 'timecode': '01:00:04:00'},
