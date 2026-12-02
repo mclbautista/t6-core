@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field
 
 if TYPE_CHECKING:
+    from t6.resolve.agent_hosts import HostNames
     from t6.verbs import Outcome
     from t6.vfxprep import VfxPrepStore
     from t6.vfxprep_export import VfxprepExport
@@ -187,9 +188,10 @@ class VfxPrepActivityOutput(BaseModel):
 
 
 class VfxPrepResolveWriteInput(BaseModel):
-    """The inputs every Resolve-bound write shares: the Package, where Resolve runs, and a finished `resolve.plan` job of its current state."""
+    """The inputs every Resolve-bound write shares: the Package, where Resolve runs, and a finished `resolve.plan` job of its current state.
+    Without `host`, the Mac with the Package's Project open is picked from the agents' heartbeats, else `NeedsPerson` with the Macs (#862)."""
     package: str
-    host: str
+    host: str | None = None
     resolve_project: str
     plan_job: int
     turnover: str
@@ -395,11 +397,15 @@ def export_entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
         verb('vfxprep', 'sheet', 'Read the rename tab of the Package Sheet', (), VfxPrepPackageInput, VfxPrepSheetOutput, 'reader',
              'Names by stable key, what changed, and the rename sheet CSV for vfxprep rename. Writes nothing.', vfxprep_sheet, read_only=True),
     )
+_host_names: ContextVar['HostNames | None'] = ContextVar('vfxprep_host_names', default=None)
+"""The server sets this for the writes: `project resolve` for Resolve project names and `machine list` for the Mac labels (#862)."""
+
+
 def _writes() -> 'VfxprepWrites':
     from t6.verbs import _people
     from t6.vfxprep_writes import VfxprepWrites
     people = _people()
-    return VfxprepWrites(people.registry, people.tokens, people)
+    return VfxprepWrites(people.registry, people.tokens, people, names=_host_names.get())
 
 
 def _write(verb: str, inputs: VfxPrepResolveWriteInput) -> 'Outcome':
