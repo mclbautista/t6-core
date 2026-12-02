@@ -26,6 +26,7 @@ from t6.server.verbs import VerbAPI
 from t6.verbs import BayDriftInput, BayScanReportInput, Done, Refused
 
 from test_bay_scan import report
+from http_helper import start_test_server
 
 NOW = datetime(2026, 11, 22, 3, 0, tzinfo=timezone.utc)
 
@@ -125,8 +126,7 @@ class DriftVerbTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         httpd = make_server(("127.0.0.1", 0), self.api)
-        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(httpd)
         self.addCleanup(httpd.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(httpd.shutdown)

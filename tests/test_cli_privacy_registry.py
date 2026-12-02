@@ -20,6 +20,7 @@ from t6.server.http import make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI, read_config_from_env
 from t6.verbs import Done, ProjectListInput
+from http_helper import start_test_server
 
 EXPECTED = {'people': [{'name': name} for name in ('Acme Studios', 'Acme', 'Acme Co', 'Borealis Pictures')],
             'projects': [{'name': 'Show One'}, {'name': 'Acme Studios Special'}], 'ids': []}
@@ -89,8 +90,7 @@ class PrivacyRegistryCommandTests(unittest.TestCase):
                       data_sources={'projects': 'ds-projects'})
         with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'}):
             server = make_server(('127.0.0.1', 0), api)
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
+            thread = start_test_server(server)
             self.addCleanup(thread.join)
             self.addCleanup(server.shutdown)
             self.addCleanup(server.server_close)

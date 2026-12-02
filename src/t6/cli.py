@@ -592,12 +592,8 @@ def _ops(args: argparse.Namespace) -> int:
     return 0 if args.command != "health" or result["ok"] else 1
 
 
-def main(
-    argv: Sequence[str] | None = None,
-    *,
-    open_notion: Callable[[str], NotionClient] = _open_notion,
-) -> int:
-    """Run a T6 command and return its exit status."""
+def _build_parser() -> argparse.ArgumentParser:
+    """Build the top-level T6 CLI argument parser."""
     parser = argparse.ArgumentParser(prog="t6")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("version", help="Print the installed version as JSON")
@@ -857,7 +853,18 @@ def main(
         route(commands, new, commands.choices[old], new.title() + " commands")
     camera_commands = next(a for a in cameras._actions if isinstance(a, argparse._SubParsersAction))
     route(camera_commands, "enrich", camera_commands.choices["update"], "Enrich a Camera")
+    return parser
 
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    open_notion: Callable[[str], NotionClient] = _open_notion,
+) -> int:
+    """Run a T6 command and return its exit status."""
+    from t6 import cli_jo, cli_studio, verbs
+
+    parser = _build_parser()
     raw = list(sys.argv[1:] if argv is None else argv)
     renames = {
         ("jo", "create"): "jo raise", ("cameras", "update"): "camera enrich", ("camera", "update"): "camera enrich",

@@ -17,6 +17,7 @@ from t6.server.verbs import VerbAPI, service_permissions_from_env
 from t6.server.app import Request, ServerConfig, WebhookApp
 from t6.operator import ActionStore, OperatorService
 from t6.verbs import catalogue
+from http_helper import start_test_server
 
 
 class VerbAPITests(unittest.TestCase):
@@ -39,8 +40,7 @@ class VerbAPITests(unittest.TestCase):
                       {'operator-secret': self.actor, 'staff-secret': self.staff, 'gateway-secret': 'gateway', 'reports-secret': 'reports', 'worker-secret': 'worker'}, lambda _: None)
         self.api = api
         self.server = make_server(('127.0.0.1', 0), api)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
+        self.thread = start_test_server(self.server)
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.thread.join)
         self.addCleanup(self.server.shutdown)

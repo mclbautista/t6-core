@@ -23,6 +23,7 @@ from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
 from t6.verbs import ConcernCountsInput, Done, Preview, Refused
 from test_person import MemoryRegistry
+from http_helper import start_test_server
 
 DAY = 24 * 60 * 60
 SOURCES = ('person', 'pm_notes_scan', 'date_rule', 'flag_rule', 'pm_notes_read', 'leave')
@@ -153,8 +154,7 @@ class CountsApiTests(unittest.TestCase):
             registry = SqliteProjectRegistry(directory + '/registry')
             api = VerbAPI(People(registry, PreviewTokens('key')), JobQueue(directory + '/queue'), {'secret': 'reports'}, lambda _: notion.client(), data_sources={'projects': 'projects'})
             server = make_server(('127.0.0.1', 0), api)
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
+            thread = start_test_server(server)
             try:
                 with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'}):
                     reply = Client(f'http://127.0.0.1:{server.server_port}', 'secret').concern_counts(ConcernCountsInput())

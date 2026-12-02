@@ -23,6 +23,8 @@ from t6.server.verbs import VerbAPI
 from t6.verbs import (Ambiguous, Done, MeetingNotesAppendInput, MeetingNotesCreateInput, MeetingNotesListInput,
                       MeetingNotesMarkSentInput, MeetingNotesTrashInput, NoteBlock, NoteSpan, Refused)
 
+from http_helper import start_test_server
+
 NOTES = "meeting_notes"
 SENT = "2026-11-16T10:00:00+08:00"
 MANILA = timezone(timedelta(hours=8))
@@ -55,8 +57,7 @@ class MeetingNotesVerbTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.server = make_server(("127.0.0.1", 0), api)
-        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(self.server)
         self.addCleanup(self.server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)

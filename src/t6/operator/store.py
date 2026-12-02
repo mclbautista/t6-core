@@ -146,6 +146,7 @@ class ActionStore:
         setup = sqlite3.connect(self._path, timeout=30, isolation_level=None)
         try:
             setup.execute("PRAGMA journal_mode=WAL")
+            setup.execute("PRAGMA synchronous=NORMAL")
         finally:
             setup.close()
         with self._transaction() as db:
@@ -161,6 +162,7 @@ class ActionStore:
         try:
             db = sqlite3.connect(self._path, timeout=30, isolation_level=None)
             try:
+                db.execute("PRAGMA synchronous=NORMAL")
                 db.execute("BEGIN IMMEDIATE")
                 try:
                     yield db

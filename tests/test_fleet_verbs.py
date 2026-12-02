@@ -20,6 +20,7 @@ from t6.server.http import make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
 from t6.verbs import CameraEnrichInput, Done, MachineEditInput, MachineEditItem, MachineFactsInput, MachineListInput, MachineSyncInput, Preview, Refused
+from http_helper import start_test_server
 
 BAYS = "bays"
 
@@ -47,8 +48,7 @@ class MachineVerbTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.server = make_server(("127.0.0.1", 0), self.api)
-        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        thread.start()
+        thread = start_test_server(self.server)
         self.addCleanup(self.server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)

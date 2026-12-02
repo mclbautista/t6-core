@@ -50,8 +50,8 @@ class DocumentGateway(test_lists.ListGateway):
         return 202, {'message_ref': self.refs[payload['idempotency_key']]}
 
 
-class ListHistoryTests(test_lists.ListTests):
-    """The setUp and helpers of `test_lists.ListTests`; `load_tests` below keeps its own tests from running twice."""
+class ListHistoryTests(test_lists.ListCase):
+    """The setUp and helpers of `test_lists.ListCase`."""
 
     gateway: DocumentGateway
 
