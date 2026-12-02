@@ -1,4 +1,5 @@
 """Overdue Drive reads and morning delivery with synthetic, temporary records."""
+import unittest
 from datetime import date, datetime
 
 from test_drive_reload import DriveReloadFixture, HEADER
@@ -133,3 +134,13 @@ class DriveReminderTests(DriveReloadFixture):
         self.assertEqual(len(self.gateway.calls), 1)
         self.assertEqual(self.gateway.calls[0]['idempotency_key'], 'drive-reminder:2026-11-26')
         self.assertFalse(self.worker.run_once())
+
+
+class OverdueVerbDescriptionTests(unittest.TestCase):
+    def test_verb_texts_name_the_same_threshold_as_the_constant(self) -> None:
+        from t6.drives.overdue import OVERDUE_DAYS
+        from t6.verbs import VERBS
+        texts = [f'{v.description} {v.rule}' for v in VERBS if (v.noun, v.verb) in {('drive', 'overdue'), ('drive', 'project-weekly')}]
+        self.assertEqual(len(texts), 2)
+        for text in texts:
+            self.assertIn(f'more than {OVERDUE_DAYS} ', text)
