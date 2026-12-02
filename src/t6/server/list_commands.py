@@ -100,12 +100,14 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
     list_id = lists.find_by_copy(chat, reply_to, moved=command == 'up') if type(reply_to) is int else None
     if list_id is None:
         return refuse(REPLY_HINT)
-    if command != 'copy' and lists.is_closed(list_id):
-        return Response(200, {'outcome': 'rejected'})  # A closed list is final: a reply gets no 👍 and no line.
+    closed = lists.is_closed(list_id)
     if command == 'history':
+        # A closed list still sends its history by DM, but gets no 👍 so the frozen copy stays quiet (#849).
         ListHistory(registry).request(list_id=list_id, telegram_id=sender, chat=chat, topic=topic if type(topic) is int else None,
-                                      message=message if type(message) is int else None, key=key)
+                                      message=message if type(message) is int and not closed else None, key=key)
         return Response(200, {'outcome': 'accepted'})
+    if command != 'copy' and closed:
+        return Response(200, {'outcome': 'rejected'})  # A closed list is final: a reply gets no 👍 and no line.
     if command == 'up':
         return _answer(api._dispatch(api.routes['/v1/list/up'], {**context, 'list_id': list_id, 'topic': topic if type(topic) is int else None}, person), refuse, command)
     if command == 'add':
