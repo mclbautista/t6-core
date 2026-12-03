@@ -3,8 +3,10 @@
 The agent sends `/v1/agent/heartbeat` every 30 s. A heartbeat replaces the host's previous row; `last_seen` is the server clock, never
 the agent's. A host whose last heartbeat is more than `UNOBSERVED_SECONDS` old reads as unobserved (`observed: false`), never as idle.
 
-The report: `agent_version`; `adapters`, each `{name, kinds, ready, reason, app_version, mcp_up}`; `projects`, the open
-`{resolve: [...], premiere: [...]}` projects; `pause`, `{who, when}` or null; `current_job`, a job id or null.
+The report: `agent_version`; `adapters`, each `{name, kinds, ready, reason, app_version, mcp_up}` and optionally `reason_code` (the
+not-ready reason as a code, #381); `projects`, the open `{resolve: [...], premiere: [...]}` projects; `pause`, `{who, when}` or null;
+`current_job`, a job id or null; and optionally `serial`, the Mac's serial number, which ties the host to its Bay (`bay_for_serial`,
+ADR 0008 decision 4). The optional keys are kept only when sent, so a heartbeat from an older agent reads as before.
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ from t6.resolve.agent_jobs import Forbidden, Invalid, agent_host
 UNOBSERVED_SECONDS = 90
 _ADAPTER_KEYS = {'name', 'kinds', 'ready', 'reason', 'app_version', 'mcp_up'}
 _REPORT_KEYS = {'agent_version', 'adapters', 'projects', 'pause', 'current_job'}
+_ADAPTER_OPTIONAL, _REPORT_OPTIONAL = {'reason_code'}, {'serial'}
 _APPS = ('resolve', 'premiere')
 
 
@@ -45,15 +48,19 @@ def _flag(value: object, what: str) -> bool:
 
 
 def _adapter(value: object) -> dict[str, JsonValue]:
-    if not isinstance(value, dict) or set(value) != _ADAPTER_KEYS:
+    if not isinstance(value, dict) or not _ADAPTER_KEYS <= set(value) <= _ADAPTER_KEYS | _ADAPTER_OPTIONAL:
         raise Invalid('each adapter needs ' + ', '.join(sorted(_ADAPTER_KEYS)))
-    return {'name': _text(value['name'], 'adapter name'), 'kinds': _texts(value['kinds'], 'adapter kinds'),
-            'ready': _flag(value['ready'], 'adapter ready'), 'reason': _optional_text(value['reason'], 'adapter reason'),
-            'app_version': _optional_text(value['app_version'], 'adapter app_version'), 'mcp_up': _flag(value['mcp_up'], 'adapter mcp_up')}
+    adapter: dict[str, JsonValue] = {
+        'name': _text(value['name'], 'adapter name'), 'kinds': _texts(value['kinds'], 'adapter kinds'),
+        'ready': _flag(value['ready'], 'adapter ready'), 'reason': _optional_text(value['reason'], 'adapter reason'),
+        'app_version': _optional_text(value['app_version'], 'adapter app_version'), 'mcp_up': _flag(value['mcp_up'], 'adapter mcp_up')}
+    if 'reason_code' in value:
+        adapter['reason_code'] = _optional_text(value['reason_code'], 'adapter reason_code')
+    return adapter
 
 
 def _report(data: object) -> dict[str, JsonValue]:
-    if not isinstance(data, dict) or set(data) != _REPORT_KEYS:
+    if not isinstance(data, dict) or not _REPORT_KEYS <= set(data) <= _REPORT_KEYS | _REPORT_OPTIONAL:
         raise Invalid('a heartbeat needs ' + ', '.join(sorted(_REPORT_KEYS)))
     adapters, projects, pause, job = data['adapters'], data['projects'], data['pause'], data['current_job']
     if not isinstance(adapters, list):
@@ -64,10 +71,14 @@ def _report(data: object) -> dict[str, JsonValue]:
         raise Invalid('pause is null or {who, when}')
     if job is not None and (not isinstance(job, int) or isinstance(job, bool)):
         raise Invalid('current_job is null or a job id')
-    return {'agent_version': _text(data['agent_version'], 'agent_version'), 'adapters': [_adapter(item) for item in adapters],
-            'projects': {app: _texts(projects[app], 'projects') for app in _APPS},
-            'pause': None if pause is None else {'who': _text(pause['who'], 'pause who'), 'when': _text(pause['when'], 'pause when')},
-            'current_job': job}
+    report: dict[str, JsonValue] = {
+        'agent_version': _text(data['agent_version'], 'agent_version'), 'adapters': [_adapter(item) for item in adapters],
+        'projects': {app: _texts(projects[app], 'projects') for app in _APPS},
+        'pause': None if pause is None else {'who': _text(pause['who'], 'pause who'), 'when': _text(pause['when'], 'pause when')},
+        'current_job': job}
+    if 'serial' in data:
+        report['serial'] = _text(data['serial'], 'serial')
+    return report
 
 
 class AgentHeartbeats:

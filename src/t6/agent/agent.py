@@ -40,8 +40,12 @@ def run_inline(adapter: Adapter, data: dict[str, Any], client: JobClient, *, lim
 
 class Agent:
     def __init__(self, client: AgentClient, adapters: Sequence[Adapter], home: AgentHome, *, runner: Runner = run_in_child,
-                 clock: Callable[[], float] = time.monotonic, now: Callable[[], dt.datetime] = utc_now, version: str | None = None) -> None:
+                 clock: Callable[[], float] = time.monotonic, now: Callable[[], dt.datetime] = utc_now, version: str | None = None,
+                 serial: Callable[[], str] | None = None) -> None:
+        """`serial` reads the Mac's serial number for the heartbeat, which ties the Mac to its Bay (#381); without it none is sent."""
         self.client, self.adapters, self.home, self.runner, self.clock, self.now = client, list(adapters), home, runner, clock, now
+        self.serial_source = serial
+        self.serial: str | None = None
         self.config = home.config()
         self.version = version or installed_version("t6")
         self.current_job: int | None = None
@@ -58,18 +62,30 @@ class Agent:
         return [kind for adapter in self.adapters if self.readiness[adapter.name].ready for kind in adapter.kinds]
 
     def report(self) -> dict[str, Any]:
-        """The heartbeat (#858): versions, each adapter ready or not and why, MCP status, open projects, pause, current job."""
+        """The heartbeat (#858): versions, each adapter ready or not and why (with a reason code where the adapter has one), MCP status, open
+        projects, pause, current job, and the Mac's serial when the agent has one (#381)."""
         pause = self.home.pause()
         projects: dict[str, list[str]] = {app: [] for app in _APPS}
         adapters = []
         for adapter in self.adapters:
             ready = self.readiness[adapter.name]
             adapters.append({"name": adapter.name, "kinds": list(adapter.kinds), "ready": ready.ready, "reason": ready.reason,
-                             "app_version": ready.app_version, "mcp_up": self.mcp[adapter.name]})
+                             "reason_code": ready.code, "app_version": ready.app_version, "mcp_up": self.mcp[adapter.name]})
             if adapter.name in projects:
                 projects[adapter.name] = list(ready.projects)
-        return {"agent_version": self.version, "adapters": adapters, "projects": projects,
-                "pause": {"who": pause["by"], "when": pause["at"]} if pause else None, "current_job": self.current_job}
+        report = {"agent_version": self.version, "adapters": adapters, "projects": projects,
+                  "pause": {"who": pause["by"], "when": pause["at"]} if pause else None, "current_job": self.current_job}
+        serial = self._serial()
+        return report if serial is None else {**report, "serial": serial}
+
+    def _serial(self) -> str | None:
+        """The Mac's serial, read once; None without a source or while it cannot be read (the next heartbeat tries again)."""
+        if self.serial is None and self.serial_source is not None:
+            try:
+                self.serial = self.serial_source()
+            except Exception:
+                return None
+        return self.serial
 
     def heartbeat(self) -> dict[str, Any]:
         """Send the heartbeat and rewrite `status.json` with it, sent or not."""

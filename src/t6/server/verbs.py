@@ -519,7 +519,7 @@ class VerbAPI:
         elif (entry.noun, entry.verb) == ('bay', 'stamps'):
             from t6.bay_stamps import BayStamps
             refusal = self.people.authorize(actor, entry.role)
-            outcome = refusal or BayStamps(self.people.registry).read(inputs.project)
+            outcome = refusal or BayStamps(self.people.registry).read(inputs.project, self._bay_lookup())
             # The reply holds project and timeline names, so it is masked like `bay scan list`.
             if isinstance(outcome, Done) and not self._reads_unmasked(actor):
                 outcome = self._masked_outcome(outcome)
@@ -1077,6 +1077,24 @@ class VerbAPI:
         if not self._has_custom_source() and 'T6_NOTION_TOKEN' not in os.environ:
             raise KeyError('T6_NOTION_TOKEN')
         return list(Fleet(self.notion_source, source).machines())
+
+    def _bay_lookup(self) -> Callable[[str], tuple[str | None, str]]:
+        """`_bay_of_serial` for many serials: the Bays rows are read once, on the first lookup, so a reply with no lookup reads none."""
+        from t6.bay_scan import BayScans, bay_for_serial
+        from t6.fleet import FleetSafetyError
+        from t6.notion import NotionError
+        read: list[Callable[[str], tuple[str | None, str]]] = []
+
+        def bay_of(serial: str) -> tuple[str | None, str]:
+            if not read:
+                try:
+                    machines, bound = self._bays_rows(), BayScans(self.people.registry).bound_pages()
+                    read.append(lambda wanted: bay_for_serial(wanted, machines, bound))
+                except (ValueError, KeyError, OSError, NotionError, FleetSafetyError) as error:
+                    why = f'The Bays rows cannot be read: {error}'
+                    read.append(lambda wanted: (None, why))
+            return read[0](serial)
+        return bay_of
 
     def _bay_of_serial(self, serial: str) -> tuple[str | None, str]:
         """The Bay a machine serial belongs to, or why none does: how an agent's `resolve.observe` report is tied to a Bay (ADR 0008 decision 4)."""

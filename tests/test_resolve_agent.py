@@ -537,6 +537,20 @@ class HeartbeatTests(unittest.TestCase):
             self.assertEqual(caught.exception.status, 400)
         self.assertEqual(self.heartbeats.get('edit-a'), {'host': 'edit-a', 'last_seen': 1_000.0, 'observed': True, **HEARTBEAT})
 
+    def test_a_heartbeat_may_carry_a_serial_and_reason_codes_and_one_without_them_is_still_read(self) -> None:
+        self.flow.set_clock(1_000.0)
+        self.flow.a.client.agent_heartbeat(HEARTBEAT)
+        self.assertEqual(self.heartbeats.get('edit-a'), {'host': 'edit-a', 'last_seen': 1_000.0, 'observed': True, **HEARTBEAT})
+        adapter = {**HEARTBEAT['adapters'][0], 'ready': False, 'reason': 'Resolve is not running', 'reason_code': 'resolve_not_running'}
+        newer = {**HEARTBEAT, 'serial': 'SERIAL-A', 'adapters': [adapter, HEARTBEAT['adapters'][1]]}
+        self.flow.a.client.agent_heartbeat(newer)
+        self.assertEqual(self.heartbeats.get('edit-a'), {'host': 'edit-a', 'last_seen': 1_000.0, 'observed': True, **newer})
+        for bad in ({**newer, 'serial': ''}, {**newer, 'serial': 7}, {**newer, 'adapters': [{**adapter, 'reason_code': 5}]},
+                    {**newer, 'adapters': [{**adapter, 'reason_code': ''}]}):
+            with self.subTest(bad=bad), self.assertRaises(APIError) as caught:
+                self.flow.a.client.agent_heartbeat(bad)
+            self.assertEqual(caught.exception.status, 400)
+
     def test_only_an_agent_identity_sends_a_heartbeat_and_only_for_its_own_host(self) -> None:
         self.assertEqual(self.flow.post('/v1/agent/heartbeat', {**HEARTBEAT, 'host': 'edit-b'}, 'secret-a'), 400)
         self.flow.a.client.agent_heartbeat(HEARTBEAT)

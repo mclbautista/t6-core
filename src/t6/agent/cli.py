@@ -19,10 +19,11 @@ def run(args: argparse.Namespace) -> int:
     from t6.client import Client
 
     from .agent import Agent
+    from .observe import machine_serial
     from .resolve_adapter import ResolveAdapter
 
     home = AgentHome()
-    Agent(Client(), [ResolveAdapter.installed(home.config().resolve_mcp_port)], home).run_forever()
+    Agent(Client(), [ResolveAdapter.installed(home.config().resolve_mcp_port)], home, serial=machine_serial).run_forever()
     return 0
 
 

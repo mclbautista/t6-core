@@ -39,6 +39,16 @@ Per bay, a **coverage** record says what the last try read, and why anything was
 No absence of evidence is a clean scan. A Bay that was never observed, or whose Mac sent no heartbeat, reads `no_observation`
 or `stale`; the old `unreachable` result (an SSH idea) does not exist on the agent route.
 
+**From the heartbeat.** A Mac whose Resolve adapter is not ready never runs the job, so its result comes from its heartbeat
+instead. Each heartbeat carries the Mac's serial and, for a Resolve adapter that is not ready, a reason code next to the readable
+reason: `resolve_not_running` (the Resolve process is not running), `scripting_unavailable` (the process runs, but scripting does
+not answer, is not set to Local or the test call fails) or `no_project_open`. A Bay whose Mac sent an observed heartbeat (within
+90 s) with one of these codes reads `not_inspected: <code>`. The heartbeat is tied to the Bay by its serial, through the same
+mapping as a report (ADR 0008 decision 4), never by host name; a heartbeat with no serial (an older agent) or a serial that maps to
+no Bay changes nothing. A read copy of the project that is not `stale` still wins: its stamps hold for 3 days. The heartbeat
+replaces `no_observation`, `stale` and the result of any earlier try, whatever its time, because it says what the Mac is doing now. A paused agent, or
+one that has not checked yet, sends no code, and its Bay reads as before.
+
 ## Access: only the project that is already open
 
 A Resolve-running path can read a project only through the scripting API, and loading a project makes it the editor's current
@@ -49,7 +59,8 @@ project, locks it and closes the one they had open. That disturbs an editor at w
 2. Treats every other project copy the scanner knows on the bay as `not_inspected: other_copies`. Coverage is partial by design,
    and the read says so. A bay's full set of copies stays the scanner's job (projects-only).
 3. Runs only when the agent's Resolve adapter is ready (Resolve is running, a scripting test call succeeds, a project is open).
-   This is the opposite of the scanner, which skips when Resolve is open, so the two paths never read the same moment.
+   This is the opposite of the scanner, which skips when Resolve is open, so the two paths never read the same moment. When the
+   adapter is not ready, the heartbeat's reason code gives the Bay its `not_inspected` result (above).
 
 If the owner later wants to read copies that are not open, that is a separate decision with an approved window and a named bay.
 
@@ -62,8 +73,10 @@ If the owner later wants to read copies that are not open, that is a separate de
 - It does not start Resolve, does not change scripting preferences, writes no stamp and does no fix. Stamping stays the agent's
   `timeline.stamp` operation behind a person's Confirm (ADR 0002 rule 10 and its amendment).
 - The agent runs it as a child process with the read-kind time limit (5 minutes, like `resolve.plan`), and each scripting call is
-  under the 120 s call limit. The agent never claims it when Resolve is not ready, so a job waits queued instead of failing. If
-  Resolve stops between the readiness test and the job, the job reports the matching `not_inspected` result. It never fails silently.
+  under the 120 s call limit. The agent never claims it when Resolve is not ready, so a job waits queued instead of failing, and
+  the heartbeat's reason code shows the Bay as `not_inspected` with the reason. If Resolve stops between the readiness test and the
+  job, the job reports the matching `not_inspected` result: a connection that answers nothing is `resolve_not_running` when the
+  Resolve process is gone and `scripting_unavailable` while it still runs. It never fails silently.
 - A `None` from a call that should return a value is `failed: scripting_not_ready`.
 - The first-frame stamp is read both ways (`GetMarkers` and `GetMarkerCustomData`, #579 rule 4). If they disagree the job is
   `failed`; a `None` from `GetMarkerCustomData` in a read-only session is not read as "no stamp".
@@ -85,7 +98,7 @@ The kind is **`resolve.observe`**, a read-only job kind on the Resolve adapter o
    - on demand by `bay stamps refresh <project>`, on each observed Mac with the Project open. A job already queued or claimed on a
      Mac is reused.
 4. **Reading.** `bay stamps <project>` (reader, also a `t6 mcp` tool) lists, per Bay, the project copies read with their
-   timelines, the Bay's coverage and `other_copies`. Replies hold project names, so they are masked like `bay scan list`. Both
+   timelines, the Bay's coverage, the not-ready `heartbeat` that set its result (or null) and `other_copies`. Replies hold project names, so they are masked like `bay scan list`. Both
    verbs are in `t6 commands --json`. The name `bay scan timelines` is not used, because the source is a running Resolve and not
    the scanner.
 
@@ -97,7 +110,7 @@ These are checked at the pilot, bay by bay, with the owner's yes. Until they are
 
 | Prerequisite | Until it is met |
 |---|---|
-| Resolve Studio with external scripting set to Local | `not_inspected: scripting_unavailable` (the adapter is not ready, so nothing is claimed) |
+| Resolve Studio with external scripting set to Local | `not_inspected: scripting_unavailable` (the adapter is not ready, so nothing is claimed; the heartbeat's reason code gives the result) |
 | The `t6` base Python can import `fusionscript` | `not_inspected: scripting_unavailable` |
 | `Project.GetUniqueId()` exists in the bay's Resolve version | the project unique ID is null and the copy is matched by name |
 | A Resolve woken from sleep answers `None` for about 10 minutes (#579, 175 Mac mini, Resolve 20.0.0.49) | `failed: scripting_not_ready` |

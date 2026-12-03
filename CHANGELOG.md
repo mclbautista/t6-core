@@ -4,6 +4,10 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- `bay stamps <project>` now names why a Mac's Resolve could not be read (#381, follow-up to #879). The agent only claims `resolve.observe` when its Resolve adapter is ready, so a Bay whose Resolve was closed read `no_observation` or `stale`. The agent heartbeat now carries the Mac's `serial` and, per adapter, a `reason_code` next to the readable `reason`: the Resolve adapter checks the Resolve process (`pgrep -x Resolve`) and reports `resolve_not_running`, `scripting_unavailable` or `no_project_open`. A Bay whose Mac's observed heartbeat (within 90 s) has one of these codes reads `not_inspected: <code>`, with the `heartbeat` that set it; the heartbeat is tied to the Bay by serial (`bay_for_serial`, ADR 0008 decision 4), with the Bays rows read once per reply and only when a heartbeat needs it. A read copy that is not stale still wins; otherwise the heartbeat replaces `no_observation`, `stale` and any earlier try's result, whatever its time, because it says what the Mac is doing now. Both new heartbeat keys are optional, so an older agent's heartbeat is still accepted and changes nothing. **Deploy order:** update the API before the agents; an API at 0.6.29 or older refuses a heartbeat with the new keys. In the `resolve.observe` job, a connection that answers nothing while the Resolve process runs is now `scripting_unavailable`, not `resolve_not_running`.
+
 ## [0.6.29] - 2026-12-03
 
 The T6 agent release (spec #856: #858 to #863 and #872), with bay stamps (#381) on top. `t6.agent` now ships in t6 with its Resolve adapter and the `/v1/agent/*` routes, so the fleet's agent package can pin this release; `timeline link` and `timeline restamp` stamp through the agent, and the legacy Resolve worker is retired. The database moves forward through migrations 67 to 84, so deploy by the usual path with a backup first. Remove the `resolve` identity from `T6_API_SECRETS` before the deploy (t6-netops#203): the API does not start while it is there.

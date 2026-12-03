@@ -16,11 +16,13 @@ from .jobs import Job
 @dataclass(frozen=True)
 class Readiness:
     """`ready()`'s answer: whether the adapter's kinds may be claimed now, and if not, why. `app_version` and `projects` (the open
-    projects) go into the heartbeat."""
+    projects) go into the heartbeat. `code` is the reason as a code where the adapter has one (the Resolve adapter's are
+    `t6.agent.observe.NOT_INSPECTED`); a pause or a readiness not checked yet has none."""
     ready: bool
     reason: str | None = None
     app_version: str | None = None
     projects: list[str] = field(default_factory=list)
+    code: str | None = None
 
 
 class Adapter(Protocol):
