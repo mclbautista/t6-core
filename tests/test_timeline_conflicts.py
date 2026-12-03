@@ -18,9 +18,6 @@ class ConflictCase(BayStampCase):
         assert isinstance(outcome, Done), outcome
         return outcome.result
 
-    def names(self, rows: list[dict[str, Any]]) -> list[list[str]]:
-        return [[t['name'] for t in row['timelines']] for row in rows]
-
 
 class FindingTests(ConflictCase):
     def test_duplicates_and_observed_missing_stamps_are_reported_with_bay_and_project_copy(self) -> None:
