@@ -556,6 +556,14 @@ class ThroughTheServerTests(unittest.TestCase):
         self.assertEqual([bay['status'] for bay in others], ['no_observation'])
         self.assertIsInstance(self.staff.bay_stamps(BayStampsInput(project=self.project)), Done)
 
+    def test_timeline_conflicts_reads_the_stamps_over_the_api_and_says_the_project_server_id_is_unknown_without_an_inventory(self) -> None:
+        from t6.verbs import TimelineConflictsInput
+        shown = self.reports.timeline_conflicts(TimelineConflictsInput(project=self.project))
+        assert isinstance(shown, Done), shown
+        self.assertEqual((shown.result['duplicates'], shown.result['unstamped'], shown.result['coverage']['complete']), ([], [], False))
+        self.assertEqual(shown.result['canonical']['reason'], 'server_project_id_unknown')
+        self.assertIsInstance(self.scanner.timeline_conflicts(TimelineConflictsInput(project=self.project)), Refused)
+
     def test_a_not_ready_heartbeat_with_a_serial_shows_its_reason_on_the_bay(self) -> None:
         from t6.verbs import BayStampsInput
         adapter = {**BEAT['adapters'][0], 'ready': False, 'reason': 'Resolve has no open project', 'reason_code': 'no_project_open'}

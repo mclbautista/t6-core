@@ -523,6 +523,13 @@ class VerbAPI:
             # The reply holds project and timeline names, so it is masked like `bay scan list`.
             if isinstance(outcome, Done) and not self._reads_unmasked(actor):
                 outcome = self._masked_outcome(outcome)
+        elif (entry.noun, entry.verb) == ('timeline', 'conflicts'):
+            from t6.timeline_conflicts import TimelineConflicts
+            refusal = self.people.authorize(actor, entry.role)
+            outcome = refusal or TimelineConflicts(self.people.registry).read(inputs.project, self._server_project_id)
+            # The reply holds project and timeline names, so it is masked like `bay stamps`.
+            if isinstance(outcome, Done) and not self._reads_unmasked(actor):
+                outcome = self._masked_outcome(outcome)
         elif (entry.noun, entry.verb) == ('bay', 'stamps refresh'):
             from t6.bay_stamps import BayStamps
             refusal = self.people.authorize(actor, entry.role)
@@ -1106,6 +1113,15 @@ class VerbAPI:
         except (ValueError, KeyError, OSError, NotionError, FleetSafetyError) as error:
             return None, f'The Bays rows cannot be read: {error}'
         return bay_for_serial(serial, machines, BayScans(self.people.registry).bound_pages())
+
+    def _server_project_id(self, ref: str) -> str | None:
+        """The project server's project ID for a Resolve-project Media location ref; None when the inventory is not wired, unreadable or has no ID."""
+        if self.server_projects is None:
+            return None
+        try:
+            return next((project.uuid for project in self.server_projects() if project.external_id == ref), None)
+        except (OSError, ValueError):
+            return None
 
     def _bay_drift(self, inputs: Any) -> Any:
         """Each Bay's last report against the project server's inventory. It reads and compares; nothing is written (`t6.bay_drift`)."""

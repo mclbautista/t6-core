@@ -125,7 +125,7 @@ munki ADR 0014: the agent is the delivery path, and the job is a read kind.
 - Reading stamps from a closed disk database (not shown to work; revisit only with an approved stamped control).
 - Writing, fixing or re-stamping (the agent's `timeline.stamp`, #863, behind a person's Confirm).
 - Loading other projects on a bay.
-- Comparing stamps across Bays or finding timeline conflicts (#274 reads this).
+- Comparing stamps across Bays or finding timeline conflicts: `timeline conflicts <project>` (#274, `t6.timeline_conflicts`) reads these observations and the bay scan reports, reports duplicates and observed `no_stamp` timelines with honest coverage, and never fixes anything.
 
 ## Acceptance criteria (from #381), and where they land
 
