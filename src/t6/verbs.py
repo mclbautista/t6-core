@@ -2491,6 +2491,20 @@ class TimelineListOutput(BaseModel):
     timelines: list[TimelineEntry]
 
 
+class TimelineConflictsInput(ReadInput):
+    project: str
+
+
+class TimelineConflictsOutput(BaseModel):
+    project: str
+    resolve_projects: list[str]
+    canonical: dict[str, Any]
+    duplicates: list[dict[str, Any]]
+    unstamped: list[dict[str, Any]]
+    not_current: list[dict[str, Any]]
+    coverage: dict[str, Any]
+
+
 def timeline_write(inputs: TimelineLinkInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.timeline import TimelineStore
     from t6.vfxprep_verbs import _host_names
@@ -2520,6 +2534,10 @@ def timeline_list(inputs: TimelineListInput, open_notion: Callable[..., Any]) ->
         return Done(result={'timelines': TimelineStore(people.registry, people.tokens).list(inputs.project)})
     except LookupError as error:
         return Refused(rule='project', reason=str(error))
+
+
+def timeline_conflicts(inputs: TimelineConflictsInput, open_notion: Callable[..., Any]) -> Outcome:
+    return Refused(rule="api", reason="Reads run on the t6 API")
 
 
 class DrivePracticeOutput(BaseModel):
@@ -3944,6 +3962,7 @@ VERBS: tuple[Verb, ...] = (
     Verb('timeline', 'link', 'Link a Resolve timeline and stamp it by code', (), TimelineLinkInput, TimelineWriteOutput, 'staff', 'The T6 agent on the Mac with the Project open in Resolve writes the stamp (--host names the Mac when not exactly one has it open: NeedsPerson); one Timeline per stamp. Without --stamp t6 creates the stamp and the preview shows it. Confirm records the Timeline pending and queues a plan, then an apply with one timeline.stamp operation after a restore point; the apply marks it stamped or failed with the reason. Linking a failed Timeline again queues it again. Preview and confirm.', timeline_write),
     Verb('timeline', 'restamp', 'Give a duplicated timeline a new stamp', (), TimelineRestampInput, TimelineRestampOutput, 'staff', 'For a copy carrying the stamp of a Timeline of the Project: t6 creates a new stamp, records the copy as a pending Timeline and queues the stamp through the T6 agent on the Mac with the Project open (--host otherwise), replacing the old stamp on it. The canonical Timeline keeps its stamp. Preview and confirm.', timeline_restamp),
     Verb('timeline', 'list', 'List Timelines of a Project', (), TimelineListInput, TimelineListOutput, 'reader', 'Read Timelines with their canonical copy and stamp state (pending, stamped, failed with the reason).', timeline_list, read_only=True),
+    Verb('timeline', 'conflicts', 'List duplicate and missing Timeline stamps read on the bays', (), TimelineConflictsInput, TimelineConflictsOutput, 'reader', 'Reads what `bay stamps` holds for the Project and lists timelines read in a current project copy that share a stamp (duplicates) or have no stamp (unstamped), each with its Bay and project copy, and the project-server copy as canonical only when it is actually shown (otherwise not_identifiable with the reason). A Bay that read nothing, a failed, skipped or unavailable read, a stale read and copies nobody read are listed under coverage and not_current: never as unstamped timelines, a clean scan or proof that every copy was examined. Reports only; nothing is stamped or fixed (timeline restamp does that, behind a Confirm).', timeline_conflicts, read_only=True),
     Verb('media', 'list', 'List Media locations', (), MediaListInput, MediaListOutput, 'reader', 'Read Media locations.', media_list, read_only=True),
     Verb('bay', 'book', 'Book a Bay', (), BayBookInput, BookingOutput, 'bookings', 'Overlaps require force.', booking_write),
     Verb('bay', 'list', 'List Bays', (), BayListInput, BayListOutput, 'reader', 'Read the Bays in the registry: each Bay ID with the page ID of its Notion row. Names stay in Notion.', bay_list, read_only=True),
@@ -4325,10 +4344,10 @@ def add_parsers(commands: Any) -> None:
                 parser.add_argument('--confirm')
             parser.set_defaults(registered_verb=entry)
             continue
-        if entry.handler in (timeline_write, timeline_restamp, timeline_list):
+        if entry.handler in (timeline_write, timeline_restamp, timeline_list, timeline_conflicts):
             parser = parser.add_parser(entry.verb, help=entry.description)
             parser.add_argument('project')
-            if entry.handler is not timeline_list:
+            if entry.handler not in (timeline_list, timeline_conflicts):
                 parser.add_argument('timeline')
                 parser.add_argument('--stamp', required=entry.handler is timeline_restamp)
                 parser.add_argument('--host')

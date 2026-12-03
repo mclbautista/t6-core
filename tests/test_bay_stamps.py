@@ -451,6 +451,14 @@ class ThroughTheServerTests(unittest.TestCase):
         self.assertEqual([bay['status'] for bay in others], ['no_observation'])
         self.assertIsInstance(self.staff.bay_stamps(BayStampsInput(project=self.project)), Done)
 
+    def test_timeline_conflicts_reads_the_stamps_over_the_api_and_says_the_project_server_id_is_unknown_without_an_inventory(self) -> None:
+        from t6.verbs import TimelineConflictsInput
+        shown = self.reports.timeline_conflicts(TimelineConflictsInput(project=self.project))
+        assert isinstance(shown, Done), shown
+        self.assertEqual((shown.result['duplicates'], shown.result['unstamped'], shown.result['coverage']['complete']), ([], [], False))
+        self.assertEqual(shown.result['canonical']['reason'], 'server_project_id_unknown')
+        self.assertIsInstance(self.scanner.timeline_conflicts(TimelineConflictsInput(project=self.project)), Refused)
+
     def test_a_service_that_may_only_post_bay_scans_cannot_queue_or_read_stamps(self) -> None:
         from t6.verbs import BayStampsInput, BayStampsRefreshInput
         self.assertIsInstance(self.scanner.bay_stamps(BayStampsInput(project=self.project)), Refused)

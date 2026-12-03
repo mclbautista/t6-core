@@ -208,7 +208,7 @@ report follow (#379, #380).
   ties it to a Bay through the serial and keeps the latest per Bay and project copy. `bay stamps <project>` shows each Bay as
   `observed` or `stale` (read more than 3 days ago), `not_inspected: <reason>`, `failed: <reason>` (`scripting_not_ready` when
   Resolve answered `None`) or `no_observation`, and copies nobody read as `not_inspected: other_copies`. None of these is `no_stamp`.
-  `bay stamps refresh <project>` queues a read on the Macs with the Project open; a schedule queues one for each Mac with an open
+  `timeline conflicts <project>` (reader) lists, over those reads, timelines sharing a stamp in one current project copy and timelines read with no stamp; a Bay or copy that was not read now is coverage, never an unstamped timeline or a clean scan; it fixes nothing. `bay stamps refresh <project>` queues a read on the Macs with the Project open; a schedule queues one for each Mac with an open
   Resolve project. See `docs/bay-stamp-observation.md`.
 
 ## Timelines
