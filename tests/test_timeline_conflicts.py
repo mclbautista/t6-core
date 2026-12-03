@@ -16,7 +16,7 @@ class ConflictCase(BayStampCase):
     def report(self, server_uuid: str | None = None) -> dict[str, Any]:
         outcome = TimelineConflicts(self.registry).read(self.project, None if server_uuid is None else (lambda ref: server_uuid))
         assert isinstance(outcome, Done), outcome
-        return outcome.result
+        return dict(outcome.result)
 
 
 class FindingTests(ConflictCase):
