@@ -103,8 +103,11 @@ class BayStampCase(unittest.TestCase):
             outcomes.append(outcome)
         return outcomes
 
+    def bay_of(self, serial: str) -> tuple[str | None, str]:
+        return self.bays.get(serial.strip().casefold()), 'No Bays row has this serial'
+
     def read(self) -> dict[str, Any]:
-        outcome = self.stamps.read(self.project)
+        outcome = self.stamps.read(self.project, self.bay_of)
         assert isinstance(outcome, Done), outcome
         return {bay['bay_id']: bay for bay in outcome.result['bays']}
 
@@ -272,6 +275,93 @@ class DistinctResultTests(BayStampCase):
                     'not_inspected: scripting_unavailable', 'not_inspected: other_copies', 'failed: scripting_not_ready'}
         self.assertEqual(len(statuses), 8)
         self.assertNotIn('no_stamp', statuses)
+
+
+class Beating(Bridge):
+    """The Bridge whose heartbeats reach the server side, as `/v1/agent/heartbeat` records them."""
+
+    def __init__(self, registry: MemoryRegistry, host: str, bays: dict[str, str]) -> None:
+        super().__init__(registry, host, bays)
+        self.registry = registry
+
+    def agent_heartbeat(self, report: dict[str, Any]) -> None:
+        AgentHeartbeats(self.registry).record(self.actor, report)
+
+
+class HeartbeatReasonTests(BayStampCase):
+    """A Mac whose Resolve adapter is not ready never runs `resolve.observe`; its observed heartbeat names why, tied to the Bay by serial (#381)."""
+
+    def heartbeat(self, *, process: bool = True, serial: str | None = SERIAL) -> None:
+        """One round of the real agent loop: the adapter's readiness, with `process` as the Resolve process check, sent as the heartbeat."""
+        adapter = ResolveAdapter(self.resolve.scriptapp, running=lambda: process, serial=lambda: SERIAL)
+        agent = Agent(Beating(self.registry, HOST, self.bays), [adapter], AgentHome(self.tmp / 'beat'), runner=run_inline, version='0.0.0',
+                      serial=None if serial is None else (lambda: serial))
+        agent.run_once()
+
+    def status(self) -> str:
+        return str(self.read()[self.bay_a]['status'])
+
+    def test_resolve_not_running_comes_from_the_heartbeat(self) -> None:
+        self.resolve.running = False
+        self.heartbeat(process=False)
+        self.assertEqual(self.status(), 'not_inspected: resolve_not_running')
+        self.assertEqual(self.read()[self.bay_b]['status'], 'no_observation')
+
+    def test_scripting_unavailable_comes_from_the_heartbeat(self) -> None:
+        self.resolve.running = False  # the process runs, but scriptapp answers None: scripting is off or not Local
+        self.heartbeat(process=True)
+        self.assertEqual(self.status(), 'not_inspected: scripting_unavailable')
+
+    def test_no_project_open_comes_from_the_heartbeat(self) -> None:
+        self.resolve.project_open = False
+        self.heartbeat()
+        self.assertEqual(self.status(), 'not_inspected: no_project_open')
+
+    def test_a_fresh_observation_wins_over_a_not_ready_heartbeat(self) -> None:
+        self.stamp('SH010', STAMP_A)
+        self.observe()
+        self.now += 60
+        self.resolve.running = False
+        self.heartbeat(process=False)
+        bay = self.read()[self.bay_a]
+        self.assertEqual((bay['status'], [t['stamp'] for t in bay['copies'][0]['timelines']]), ('observed', [None, STAMP_A]))
+
+    def test_a_not_ready_heartbeat_replaces_stale(self) -> None:
+        self.observe()
+        self.now += 3 * 86400 + 1
+        self.assertEqual(self.status(), 'stale')
+        self.resolve.project_open = False
+        self.heartbeat()
+        bay = self.read()[self.bay_a]
+        self.assertEqual((bay['status'], bay['copies'][0]['status']), ('not_inspected: no_project_open', 'stale'))
+
+    def test_an_unobserved_heartbeat_does_not_count(self) -> None:
+        self.resolve.running = False
+        self.heartbeat(process=False)
+        self.now += 91
+        self.assertEqual(self.status(), 'no_observation')
+
+    def test_a_heartbeat_without_a_serial_is_accepted_and_ties_to_no_bay(self) -> None:
+        self.resolve.running = False
+        self.heartbeat(process=False, serial=None)
+        self.assertEqual(AgentHeartbeats(self.registry).get(HOST)['adapters'][0]['reason_code'], 'resolve_not_running')  # type: ignore[index]
+        self.assertEqual(self.status(), 'no_observation')
+
+    def test_a_serial_that_maps_to_no_bay_changes_nothing(self) -> None:
+        self.resolve.running = False
+        self.heartbeat(process=False, serial='UNKNOWN')
+        self.assertEqual([bay['status'] for bay in self.read().values()], ['no_observation', 'no_observation'])
+
+    def test_a_paused_agent_has_no_reason_code_and_leaves_the_bay_as_it_is(self) -> None:
+        AgentHome(self.tmp / 'beat').set_pause('p_editor')
+        self.heartbeat()
+        self.assertIsNone(AgentHeartbeats(self.registry).get(HOST)['adapters'][0]['reason_code'])  # type: ignore[index]
+        self.assertEqual(self.status(), 'no_observation')
+
+    def test_the_codes_are_the_observe_paths_reasons(self) -> None:
+        from t6.agent.observe import NOT_INSPECTED
+        from t6.resolve.agent_jobs import NOT_INSPECTED_REASONS
+        self.assertEqual(set(NOT_INSPECTED), set(NOT_INSPECTED_REASONS))
 
 
 class AgentRouteTests(BayStampCase):
@@ -465,6 +555,14 @@ class ThroughTheServerTests(unittest.TestCase):
         others = [bay for bay_id, bay in bays.items() if bay_id != self.bay]
         self.assertEqual([bay['status'] for bay in others], ['no_observation'])
         self.assertIsInstance(self.staff.bay_stamps(BayStampsInput(project=self.project)), Done)
+
+    def test_a_not_ready_heartbeat_with_a_serial_shows_its_reason_on_the_bay(self) -> None:
+        from t6.verbs import BayStampsInput
+        adapter = {**BEAT['adapters'][0], 'ready': False, 'reason': 'Resolve has no open project', 'reason_code': 'no_project_open'}
+        self.agent.agent_heartbeat({**BEAT, 'serial': SERIAL.lower(), 'adapters': [adapter], 'projects': {'resolve': [], 'premiere': []}})
+        shown = self.reports.bay_stamps(BayStampsInput(project=self.project))
+        assert isinstance(shown, Done), shown
+        self.assertEqual({bay['bay_id']: bay['status'] for bay in shown.result['bays']}[self.bay], 'not_inspected: no_project_open')
 
     def test_a_service_that_may_only_post_bay_scans_cannot_queue_or_read_stamps(self) -> None:
         from t6.verbs import BayStampsInput, BayStampsRefreshInput
