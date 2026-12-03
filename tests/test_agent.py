@@ -71,7 +71,7 @@ class ReadyKindsTests(AgentCase):
         self.assertEqual(self.claims(), [])
         self.assertNotIn(1, self.api.ended)
         self.assertEqual(self.resolve_heartbeat(), {"name": "resolve", "kinds": ["resolve.plan", "resolve.apply", "resolve.markers", "resolve.observe"], "ready": False,
-                                                    "reason": CLOSED, "app_version": None, "mcp_up": False})
+                                                    "reason": CLOSED, "reason_code": "resolve_not_running", "app_version": None, "mcp_up": False})
         self.assertEqual(self.api.heartbeats[-1]["projects"], {"resolve": [], "premiere": []})
 
     def test_once_resolve_is_open_the_queued_job_runs(self) -> None:
@@ -102,7 +102,7 @@ class ReadyKindsTests(AgentCase):
     def test_a_ready_adapter_reports_its_version_and_open_project(self) -> None:
         self.agent().run_once()
         self.assertEqual(self.resolve_heartbeat(), {"name": "resolve", "kinds": ["resolve.plan", "resolve.apply", "resolve.markers", "resolve.observe"], "ready": True,
-                                                    "reason": None, "app_version": "19.1.0.0013", "mcp_up": False})
+                                                    "reason": None, "reason_code": None, "app_version": "19.1.0.0013", "mcp_up": False})
         self.assertEqual(self.api.heartbeats[-1]["projects"], {"resolve": ["WED"], "premiere": []})
         self.assertEqual(self.claims(), [["resolve.plan", "resolve.apply", "resolve.markers", "resolve.observe"]])
 
@@ -116,6 +116,47 @@ class ReadyKindsTests(AgentCase):
         self.api.queue("resolve.plan", PLAN)
         self.assertEqual(self.agent([ResolveAdapter(self.host.scriptapp, mcp_port=port)]).run_once(), "done")
         self.assertIs(self.resolve_heartbeat()["mcp_up"], False)
+
+    def test_the_process_check_gives_each_not_ready_resolve_its_reason_code(self) -> None:
+        def busy() -> Any:
+            raise RuntimeError("scripting connection refused")
+        cases: tuple[tuple[str, ResolveAdapter, dict[str, bool]], ...] = (("resolve_not_running", ResolveAdapter(self.host.scriptapp, running=lambda: False), {}),
+                 ("scripting_unavailable", ResolveAdapter(self.host.scriptapp, running=lambda: True), {"running": False}),  # scriptapp None, process up
+                 ("scripting_unavailable", ResolveAdapter(busy, running=lambda: True), {}),
+                 ("no_project_open", ResolveAdapter(self.host.scriptapp, running=lambda: True), {"project_open": False}))
+        for code, adapter, state in cases:
+            with self.subTest(code=code, state=state):
+                self.host.running, self.host.project_open = True, True
+                for name, value in state.items():
+                    setattr(self.host, name, value)
+                self.agent([adapter]).run_once()
+                heartbeat = self.resolve_heartbeat()
+                self.assertEqual((heartbeat["ready"], heartbeat["reason_code"]), (False, code))
+                self.assertTrue(heartbeat["reason"])  # the readable reason stays
+
+    def test_a_paused_agent_sends_no_reason_code(self) -> None:
+        self.home.set_pause("p_editor")
+        self.agent().run_once()
+        self.assertEqual((self.resolve_heartbeat()["ready"], self.resolve_heartbeat()["reason_code"]), (False, None))
+
+    def test_the_heartbeat_carries_the_serial_only_when_the_agent_has_one(self) -> None:
+        self.agent().run_once()
+        self.assertNotIn("serial", self.api.heartbeats[-1])
+        agent = Agent(self.api, [ResolveAdapter(self.host.scriptapp)], self.home, runner=run_inline, clock=self.clock, version="0.6.28", serial=lambda: "SERIAL-A")
+        agent.run_once()
+        self.assertEqual(self.api.heartbeats[-1]["serial"], "SERIAL-A")
+
+    def test_resolve_running_asks_pgrep_for_the_resolve_process(self) -> None:
+        from t6.agent.observe import PROCESS_CALL, resolve_running
+        for code, expected in ((0, True), (1, False)):
+            with self.subTest(code=code), mock.patch("t6.agent.observe.subprocess.run") as run:
+                run.return_value.returncode = code
+                self.assertIs(resolve_running(), expected)
+                self.assertEqual(run.call_args.args[0], PROCESS_CALL)
+        with mock.patch("t6.agent.observe.subprocess.run") as run:
+            run.return_value.returncode = 2
+            with self.assertRaises(RuntimeError):
+                resolve_running()
 
     def test_a_claimed_kind_no_adapter_runs_fails_the_job(self) -> None:
         class Everything(FakeAPI):

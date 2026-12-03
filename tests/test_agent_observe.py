@@ -71,9 +71,10 @@ class ObserveCase(unittest.TestCase):
         if stamp is not None or marker is not None:
             created.markers[0] = {"color": "Blue", "name": "T6", "note": "", "duration": 1, "customData": stamp or marker or ""}
 
-    def observe(self, connect: Any = None, serial: Any = None) -> dict[str, Any]:
+    def observe(self, connect: Any = None, serial: Any = None, running: Any = None) -> dict[str, Any]:
         self.api.queue("resolve.observe", {"host": "edit-a"})
-        adapter = ResolveAdapter(connect or self.connect, inspect=lambda: Readiness(True, None, "20", ["WED"]), now=NOW, serial=serial or (lambda: SERIAL))
+        adapter = ResolveAdapter(connect or self.connect, inspect=lambda: Readiness(True, None, "20", ["WED"]), now=NOW, serial=serial or (lambda: SERIAL),
+                                 running=running)
         import tempfile
         from pathlib import Path
         with tempfile.TemporaryDirectory() as tmp:
@@ -125,6 +126,14 @@ class ObserveCase(unittest.TestCase):
         self.host.project_open = True
         report = self.observe(connect=unavailable)
         self.assertEqual((report["result"], report["reason"], report["timelines"], report["project"]), ("not_inspected", "scripting_unavailable", [], None))
+
+    def test_no_connection_is_resolve_not_running_only_when_the_process_is_not_running(self) -> None:
+        self.host.running = False  # scriptapp answers None
+        report = self.observe(running=lambda: True)  # but the Resolve process runs: scripting is off or not Local
+        self.assertEqual((report["result"], report["reason"]), ("not_inspected", "scripting_unavailable"))
+        answers = [True, False]  # the process ran at the readiness test and quit before the job connected
+        report = self.observe(running=lambda: answers.pop(0))
+        self.assertEqual((report["result"], report["reason"], answers), ("not_inspected", "resolve_not_running", []))
 
     def test_none_from_a_call_that_must_answer_is_failed_scripting_not_ready_never_no_stamp(self) -> None:
         self.timeline("SH010", "t6t_aaa")
