@@ -46,7 +46,7 @@ not answer, is not set to Local or the test call fails) or `no_project_open`. A 
 90 s) with one of these codes reads `not_inspected: <code>`. The heartbeat is tied to the Bay by its serial, through the same
 mapping as a report (ADR 0008 decision 4), never by host name; a heartbeat with no serial (an older agent) or a serial that maps to
 no Bay changes nothing. A read copy of the project that is not `stale` still wins: its stamps hold for 3 days. The heartbeat
-replaces `no_observation`, `stale` and the result of an older try, because it says what the Mac is doing now. A paused agent, or
+replaces `no_observation`, `stale` and the result of any earlier try, whatever its time, because it says what the Mac is doing now. A paused agent, or
 one that has not checked yet, sends no code, and its Bay reads as before.
 
 ## Access: only the project that is already open

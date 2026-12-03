@@ -76,15 +76,15 @@ def _not_ready(heartbeats: list[dict[str, Any]], bay_of: BayOf | None) -> dict[s
     A heartbeat without a serial, or whose serial maps to no Bay, ties to none."""
     found: dict[str, dict[str, Any]] = {}
     for row in heartbeats:
-        serial = row.get('serial')
-        resolve = next((adapter for adapter in row['adapters'] if adapter['name'] == 'resolve'), None)
-        if bay_of is None or not row['observed'] or not serial or resolve is None or resolve['ready']:
+        serial = row.get("serial")
+        resolve = next((adapter for adapter in row["adapters"] if adapter["name"] == "resolve"), None)
+        if bay_of is None or not row["observed"] or not serial or resolve is None or resolve["ready"]:
             continue
-        if resolve.get('reason_code') not in NOT_INSPECTED_REASONS:
+        if resolve.get("reason_code") not in NOT_INSPECTED_REASONS:
             continue
         bay = bay_of(serial)[0]
-        if bay is not None and (bay not in found or row['last_seen'] > found[bay]['last_seen']):
-            found[bay] = {'host': row['host'], 'last_seen': row['last_seen'], 'reason_code': resolve['reason_code'], 'reason': resolve['reason']}
+        if bay is not None and (bay not in found or row["last_seen"] > found[bay]["last_seen"]):
+            found[bay] = {"host": row["host"], "last_seen": row["last_seen"], "reason_code": resolve["reason_code"], "reason": resolve["reason"]}
     return found
 
 
