@@ -1,83 +1,37 @@
-## Agent skills
+# t6-core
 
-### Issue tracker
+## Purpose & Boundaries
+- **Purpose**: Shared T6 Python library (`t6`, Python >= 3.11), `t6` CLI, API server, workers, and MCP server.
+- **Boundaries**: Public repo — never commit secrets, `.env`, DBs, real YAML configs, `data`, or real client/show/person names (`scripts/public_repo_safety.py`). `pyproject.toml` import-linter rules: `t6.domain` imports no other `t6` package; `t6.llm`/`t6.lookup`/`t6.privacy` avoid `t6.notion`, `t6.frameio`, `t6.server`, `t6.worker`, `t6.registry`; `t6.vfxprep_rules`, `t6.schedule`, and `t6.schedule_sync` stay pure; `t6.instagantt.live` stays below `t6.schedule_sync`. Consumer apps import only `t6.client` and `t6.verbs` (`docs/adr/0002-consumer-contract.md`); `t6.server` and `t6.worker` own credentials (`docs/adr/0003-one-owner-per-credential.md`).
 
-For issues and specs, use GitHub Issues for `mclbautista/t6-core`. Read `docs/agents/issue-tracker.md` before tracker work.
+## Repo Map
+- `src/t6/` — Core library (`domain`, `client`, `verbs`, `privacy`, `llm`, `lookup`, `drives`, `registry`, `server`, `worker`, adapters)
+- `tests/` — Pytest suites and synthetic `tests/fixtures/`
+- `scripts/` — `scripts/public_repo_safety.py`, `scripts/generate_models.py`, `scripts/image-smoke-test.sh`
+- `docs/` — `docs/agents/` protocols, `docs/adr/` ADRs, runbooks, and schemas
+- `apps-script/concerns-sheet/` — Google Apps Script helper (`clasp`)
+- `.github/workflows/` — CI (`ci`, `public-repo`, `public-repo-safety`, `image`, `schema-check`)
 
-### Triage labels
+## Commands
+- **Sync**: `uv sync --locked`
+- **Single test**: `uv run --locked pytest -q tests/test_public_repo_safety.py`
+- **Full lint**: `uv run --locked mypy && uv run --locked lint-imports && uv run --locked deptry src`
+- **Privacy contract**: `uv run --locked pytest -n auto -q tests/test_privacy_*.py tests/test_llm_task.py tests/test_public_repo_safety.py && uv run --locked python scripts/public_repo_safety.py --skip-secrets`
+- **Full suite**: `uv run --locked pytest -n auto -q`
+- **Build**: `uv build`
 
-For triage, use the five canonical labels mapped in `docs/agents/triage-labels.md`.
+## Guardrails & Gotchas
+- **Ruleset 27257691**: Keep the `Privacy contract` job name and triggers in `.github/workflows/ci.yml`; non-fork PRs check `T6_NAMES_DENYLIST` (`--require-names`).
+- **Runners & `.venv`**: Invoke tools via `uv run --locked`, not `.venv/bin` directly. Linux CI uses `TMPDIR=/dev/shm/ci-tmp` and `--basetemp=/dev/shm/ci-tmp`; macOS omits `/dev/shm`.
+- **Schema codegen**: Run `uv run --locked python scripts/generate_models.py` after editing `src/t6/notion/schema_snapshot.json` (`tests/test_notion_schema.py` verifies `--check`).
+- **Domain invariants**: Never alias `Drive` to Google Drive; never store linked chat text (`docs/adr/0007-no-chat-text.md`).
+- **Sandboxed tests**: Localhost HTTP (`127.0.0.1`) tests and `tests/test_install.py` require loopback sockets/package index access.
 
-### LLM task specs
-
-For new or changed LLM tasks, follow `docs/agents/llm-task-specs.md` when writing specs and tickets.
-
-### Domain docs
-
-This is a single-context repository. Before exploring the domain, read `docs/agents/domain.md` for discovery and vocabulary rules.
-
-## Coding guidelines
-
-Behavioral guidelines to reduce common LLM coding mistakes, adapted from [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills/blob/main/CLAUDE.md). The repo-specific rules above take precedence where they differ.
-
-**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
-
-### 1. Think Before Coding
-
-**Don't assume. Don't hide confusion. Surface tradeoffs.**
-
-Before implementing:
-- State your assumptions explicitly. If uncertain, ask.
-- If multiple interpretations exist, present them - don't pick silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
-
-### 2. Simplicity First
-
-**Minimum code that solves the problem. Nothing speculative.**
-
-- No features beyond what was asked.
-- No abstractions for single-use code.
-- No "flexibility" or "configurability" that wasn't requested.
-- No error handling for impossible scenarios.
-- If you write 200 lines and it could be 50, rewrite it.
-
-Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
-
-### 3. Surgical Changes
-
-**Touch only what you must. Clean up only your own mess.**
-
-When editing existing code:
-- Don't "improve" adjacent code, comments, or formatting.
-- Don't refactor things that aren't broken.
-- Match existing style, even if you'd do it differently.
-- If you notice unrelated dead code, mention it - don't delete it.
-
-When your changes create orphans:
-- Remove imports/variables/functions that YOUR changes made unused.
-- Don't remove pre-existing dead code unless asked.
-
-The test: Every changed line should trace directly to the user's request.
-
-### 4. Goal-Driven Execution
-
-**Define success criteria. Loop until verified.**
-
-Transform tasks into verifiable goals:
-- "Add validation" → "Write tests for invalid inputs, then make them pass"
-- "Fix the bug" → "Write a test that reproduces it, then make it pass"
-- "Refactor X" → "Ensure tests pass before and after"
-
-For multi-step tasks, state a brief plan:
-```
-1. [Step] → verify: [check]
-2. [Step] → verify: [check]
-3. [Step] → verify: [check]
-```
-
-Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
-
----
-
-**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+## Agent Skills & Deeper Docs
+- `CONTEXT.md` — Read before domain changes for canonical glossary (`Drive`, `Bay`, `Package`, `Concern`, `vfxprep`).
+- `docs/agents/domain.md` — Read before domain exploration or ADR work (`docs/adr/`).
+- `docs/agents/issue-tracker.md` — Read before creating, triaging, or closing GitHub issues.
+- `docs/agents/triage-labels.md` — Read before triaging issues (five canonical labels).
+- `docs/agents/llm-task-specs.md` — Read before adding or changing LLM tasks (`Eval cases` + live-run ticket).
+- `docs/handover-2026-11.md` — Read before ops changes for live state and settled rules.
+- `docs/deployment.md` — Read before editing `t6.server`, `t6.worker`, or `t6.mcp` config.
