@@ -16,6 +16,7 @@ section here as a plain mapping::
           model: some/model
           retention: zdr_enforced
           api_key_env: OPENROUTER_API_KEY
+          reasoning: false   # optional, OpenRouter only: turn default reasoning off
       tasks:
         summarise-v1: openrouter
 
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import urllib.parse
 from collections.abc import Mapping
 from typing import Any, TypeVar
 
@@ -34,7 +36,7 @@ from t6.llm.decisions import DECISIONS_URL, JEV_MODEL, OpenRouterDecisions
 from t6.llm.policy import RETENTIONS, Retention
 from t6.llm.transport import OpenAIChat, Provider, Send
 
-_PROVIDER_KEYS = frozenset({"base_url", "model", "retention", "api_key_env", "json_mode", "supports_images"})
+_PROVIDER_KEYS = frozenset({"base_url", "model", "retention", "api_key_env", "json_mode", "supports_images", "reasoning"})
 _TOP_KEYS = frozenset({"default", "providers", "tasks"})
 
 K = TypeVar("K")
@@ -55,6 +57,7 @@ class ProviderConfig:
     api_key_env: str
     json_mode: bool = True
     supports_images: bool = False
+    reasoning: bool | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -119,6 +122,7 @@ class LLMConfig:
             retention=entry.retention,
             json_mode=entry.json_mode,
             supports_images=entry.supports_images,
+            reasoning=entry.reasoning,
             **extra,
         )
 
@@ -137,14 +141,21 @@ def _provider(name: str, entry: object) -> ProviderConfig:
     supports_images = entry.get("supports_images", False)
     if not isinstance(supports_images, bool):
         raise ConfigError(f"{where}.supports_images must be true or false")
+    reasoning = entry.get("reasoning")
+    if "reasoning" in entry and not isinstance(reasoning, bool):
+        raise ConfigError(f"{where}.reasoning must be true or false")
+    base_url = _text(where, entry, "base_url")
+    if reasoning is False and urllib.parse.urlparse(base_url).hostname != "openrouter.ai":
+        raise ConfigError(f"{where}.reasoning: false is supported only on OpenRouter (base_url https://openrouter.ai/...)")
     return ProviderConfig(
         name=name,
-        base_url=_text(where, entry, "base_url"),
+        base_url=base_url,
         model=_text(where, entry, "model"),
         retention=retention,
         api_key_env=_text(where, entry, "api_key_env"),
         json_mode=json_mode,
         supports_images=supports_images,
+        reasoning=reasoning,
     )
 
 
