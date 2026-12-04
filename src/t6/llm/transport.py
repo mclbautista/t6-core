@@ -202,6 +202,10 @@ class OpenAIChat:
     ``retention`` is what this endpoint promises; it defaults to ``unknown``.
     For a ``zdr_enforced`` task on OpenRouter the request also carries
     ``provider.zdr: true``, which asks OpenRouter for zero data retention.
+    ``reasoning=False`` sends ``reasoning: {"effort": "none"}``, OpenRouter's
+    switch that turns off a model's default reasoning (billed as output tokens).
+    Only OpenRouter documents that field, so it is refused for other endpoints.
+    ``None`` (the default) and ``True`` send no ``reasoning`` field.
     Build providers from config with :class:`t6.llm.LLMConfig`.
     Image input requires an explicitly declared ``supports_images=True``
     for the configured endpoint and model; the default refuses before sending.
@@ -216,19 +220,24 @@ class OpenAIChat:
         retention: Retention = "unknown",
         json_mode: bool = True,
         supports_images: bool = False,
+        reasoning: bool | None = None,
         send: Send = _urlopen,
     ) -> None:
         if retention not in RETENTIONS:
             raise ValueError(f"retention must be one of {', '.join(RETENTIONS)}, got {retention!r}")
+        openrouter = urllib.parse.urlparse(base_url).hostname == "openrouter.ai"
+        if reasoning is False and not openrouter:
+            raise ValueError("reasoning=False is supported only on OpenRouter")
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._api_key = api_key
         self._model = model
         self._retention: Retention = retention
         self._json_mode = json_mode
         self._supports_images = supports_images
+        self._reasoning = reasoning
         self._temperature: float | None = None
         self._send = send
-        self._openrouter = urllib.parse.urlparse(base_url).hostname == "openrouter.ai"
+        self._openrouter = openrouter
 
     @property
     def model(self) -> str:
@@ -288,6 +297,8 @@ class OpenAIChat:
             payload["response_format"] = {"type": "json_object"}
         if zdr and self._openrouter:
             payload["provider"] = {"zdr": True}
+        if self._reasoning is False:
+            payload["reasoning"] = {"effort": "none"}
         headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
         raw = _post(self._send, self._url, headers, json.dumps(payload).encode(), timeout)
         return _completion(raw, self._model)

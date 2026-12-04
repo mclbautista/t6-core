@@ -112,6 +112,59 @@ class OpenAIChatTests(unittest.TestCase):
         self.assertNotIn("provider", send.requests[0][2])
         self.assertNotIn("provider", send.requests[1][2])
 
+    def test_reasoning_off_on_openrouter_sends_effort_none(self) -> None:
+        send = Recorder(body())
+        chat = OpenAIChat(base_url="https://openrouter.ai/api/v1", api_key="k", model="m", reasoning=False, send=send)
+        chat.complete([], timeout=1, zdr=True)
+        payload = send.requests[0][2]
+        self.assertEqual(payload["reasoning"], {"effort": "none"})
+        self.assertEqual(payload["provider"], {"zdr": True})
+
+    def test_reasoning_off_survives_with_temperature(self) -> None:
+        send = Recorder(body())
+        chat = OpenAIChat(base_url="https://openrouter.ai/api/v1", api_key="k", model="m", reasoning=False, send=send)
+        chat.with_temperature(0.2).complete([], timeout=1)
+        self.assertEqual(send.requests[0][2]["reasoning"], {"effort": "none"})
+
+    def test_no_reasoning_field_by_default(self) -> None:
+        send = Recorder(body())
+        OpenAIChat(base_url="https://openrouter.ai/api/v1", api_key="k", model="m", send=send).complete([], timeout=1)
+        OpenAIChat(base_url="https://openrouter.ai/api/v1", api_key="k", model="m", reasoning=True, send=send).complete([], timeout=1)
+        provider(send).complete([], timeout=1)
+        for request in send.requests:
+            self.assertNotIn("reasoning", request[2])
+
+    def test_reasoning_off_is_refused_off_openrouter(self) -> None:
+        with self.assertRaisesRegex(ValueError, "OpenRouter"):
+            provider(Recorder(body()), reasoning=False)
+
+    def test_reasoning_can_be_configured_per_provider(self) -> None:
+        entry = {"base_url": "https://openrouter.ai/api/v1", "api_key_env": "TEST_KEY",
+                 "model": "test/reasoner", "retention": "zdr_enforced", "reasoning": False}
+        config = LLMConfig.from_mapping({"default": "qwen", "providers": {"qwen": entry}})
+        self.assertIs(config.providers["qwen"].reasoning, False)
+        send = Recorder(body())
+        config.provider_for("summary-v1", env={"TEST_KEY": "k"}, send=send).complete([], timeout=1)
+        self.assertEqual(send.requests[0][2]["reasoning"], {"effort": "none"})
+
+    def test_reasoning_config_defaults_to_unset_and_requires_a_boolean(self) -> None:
+        entry = {"base_url": "https://openrouter.ai/api/v1", "api_key_env": "TEST_KEY",
+                 "model": "test/reasoner", "retention": "zdr_enforced"}
+        config = LLMConfig.from_mapping({"default": "qwen", "providers": {"qwen": entry}})
+        self.assertIsNone(config.providers["qwen"].reasoning)
+        send = Recorder(body())
+        config.provider_for("summary-v1", env={"TEST_KEY": "k"}, send=send).complete([], timeout=1)
+        self.assertNotIn("reasoning", send.requests[0][2])
+        for invalid in ("false", 0, None, {"effort": "none"}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ConfigError, "reasoning"):
+                LLMConfig.from_mapping({"providers": {"qwen": {**entry, "reasoning": invalid}}})
+
+    def test_reasoning_off_config_is_refused_off_openrouter(self) -> None:
+        entry = {"base_url": "https://api.deepseek.com", "api_key_env": "TEST_KEY",
+                 "model": "deepseek-chat", "retention": "unknown", "reasoning": False}
+        with self.assertRaisesRegex(ConfigError, r"llm\.providers\.ds\.reasoning.*OpenRouter"):
+            LLMConfig.from_mapping({"providers": {"ds": entry}})
+
     def test_json_mode_can_be_turned_off(self) -> None:
         send = Recorder(body())
         provider(send, json_mode=False).complete([], timeout=1)

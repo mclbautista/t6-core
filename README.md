@@ -2184,6 +2184,21 @@ synthetic names and the price at the time of writing (check the provider's page 
 Use it only for a task whose data policy allows the provider's retention; the floors above
 decide, not the price.
 
+Some models reason by default, and OpenRouter bills reasoning tokens as output tokens, so a short
+answer can cost many times its length. A provider entry can turn reasoning off with
+`"reasoning": false`. Every request to that provider then carries `"reasoning": {"effort": "none"}`,
+which OpenRouter documents as turning reasoning off
+([reasoning tokens](https://openrouter.ai/docs/use-cases/reasoning-tokens)). Leave the key out (or
+set `true`) to keep the model's default; no `reasoning` field is sent then. The value must be a
+boolean, and `false` is accepted only for a provider whose `base_url` is on `openrouter.ai`:
+anything else stops the server at start-up. A model whose reasoning is mandatory rejects
+`effort: "none"`, so check the model's page before setting it.
+
+```json
+"cheap": {"base_url": "https://openrouter.ai/api/v1", "model": "qwen/qwen3.7-flash",
+          "retention": "zdr_enforced", "api_key_env": "CHEAP_LLM_KEY", "reasoning": false}
+```
+
 Install the `server` extra for JSON Schema validation.
 
 POST `/v1/llm/run` with `task_name`, `prompt_template`, `output_schema`,
