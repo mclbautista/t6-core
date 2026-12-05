@@ -209,6 +209,44 @@ class OptionTests(unittest.TestCase):
             self.assertEqual(spy.call_count, 2)
             self.assertEqual(fixed_session._matcher.kinds, fixed_session._finder.kinds)
 
+    def test_fixed_text_ignores_short_codes_matching_technical_tokens_while_masking_keeps_them(self) -> None:
+        import json
+        from t6.privacy import FIXED_TEXT, Session
+
+        registry = Registry(
+            people=[Person("Dario Quill")],
+            projects=[
+                Project("Zephyr Hour", code="ZH"),
+                Project("Alpha", code="ID"),
+                Project("Bravo", code="ISO"),
+                Project("Charlie", code="MM"),
+                Project("Delta", code="DD"),
+                Project("Echo", code="YYYY"),
+            ],
+        )
+        fixed = Session(registry, (), FIXED_TEXT)
+        schema = {
+            "type": "object",
+            "properties": {
+                "line_id": {"type": "integer", "title": "Line Id"},
+                "date_iso": {"type": "string", "title": "Date Iso"},
+                "iso_date": {"type": "string", "title": "Iso Date"},
+            },
+        }
+        self.assertEqual(fixed.leaks("each with an id"), [])
+        self.assertEqual(fixed.leaks("Return dates as YYYY-MM-DD (ISO dates)"), [])
+        self.assertEqual(fixed.leaks(schema), [])
+        self.assertEqual(fixed.leaks(json.dumps(schema)), [])
+        self.assertEqual([leak.name for leak in fixed.leaks("Dario Quill")], ["Dario Quill"])
+        self.assertEqual([leak.name for leak in fixed.leaks("Zephyr Hour ZH")], ["Zephyr Hour", "ZH"])
+
+        for options in (NAMES, STRICT):
+            with self.subTest(options=options):
+                masked, _ = pseudonymize("each id has ID, ISO, MM and DD", registry, (), options)
+                self.assertIn("each id has", masked.text)
+                for code in ("ID", "ISO", "MM", "DD"):
+                    self.assertNotIn(code, masked.text)
+
 
 class FailClosedTests(unittest.TestCase):
     def test_restore_fails_closed_on_an_unknown_placeholder_in_both_presets(self) -> None:

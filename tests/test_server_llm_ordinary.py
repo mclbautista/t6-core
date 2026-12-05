@@ -260,3 +260,64 @@ class OrdinaryTitlePersonTests(unittest.TestCase):
 
         res_leak = self.run_llm(input_text='plain', reply='{"summary":"Viva"}')
         self.assertEqual((res_leak['outcome'], res_leak['rule'], res_leak['failure']), ('refused', 'masking', 'leak'))
+
+
+class TechnicalWordTests(unittest.TestCase):
+    """Technical prompt/schema tokens pass fixed-text checks even when short Project codes match (#883)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        registry = SqliteProjectRegistry(tmp.name + '/registry')
+        self.fake = FakeProvider()
+        names = Registry(
+            people=[Person('Dario Quill')],
+            projects=[
+                Project('Zephyr Hour', code='ZH'),
+                Project('Alpha', code='ID'),
+                Project('Bravo', code='ISO'),
+                Project('Charlie', code='MM'),
+                Project('Delta', code='DD'),
+                Project('Echo', code='YYYY'),
+            ],
+        )
+        service = LLMService({'fake': self.fake}, 'fake', names)
+        people = People(registry, PreviewTokens('test'), {'reports': frozenset({'llm'})})
+        self.api = VerbAPI(people, None, {'secret': 'reports'}, lambda *args: None, llm_service=service)
+
+    def call(self, body: dict[str, Any]) -> Any:
+        return self.api(Request('POST', '/v1/llm/run', {'Authorization': 'Bearer secret'}, json.dumps(body).encode())).body
+
+    def test_dry_run_allows_psr_style_prompt_and_pydantic_schema_with_short_codes(self) -> None:
+        from pydantic import BaseModel
+
+        class ConsolidationLike(BaseModel):
+            line_id: int
+            iso_date: str
+            date_iso: str
+
+        res = self.call({
+            'task_name': 'brief_consolidation',
+            'prompt_template': 'Notes lines (each with an id). Return dates as YYYY-MM-DD (ISO dates): {input}',
+            'output_schema': ConsolidationLike.model_json_schema(),
+            'input_text': 'plain status note',
+            'masking_preset': 'strict',
+            'dry_run': True,
+        })
+        self.assertEqual(res['outcome'], 'done', res)
+        self.assertTrue(res['result']['dry_run'])
+        self.assertEqual(self.fake.calls, [])
+
+    def test_dry_run_still_refuses_registered_person_or_nontrivial_project_in_prompt(self) -> None:
+        for text in ('Dario Quill: {input}', 'Zephyr Hour: {input}', 'ZH: {input}'):
+            with self.subTest(text=text):
+                res = self.call({
+                    'task_name': 'brief_consolidation',
+                    'prompt_template': text,
+                    'output_schema': SCHEMA,
+                    'input_text': 'plain',
+                    'masking_preset': 'strict',
+                    'dry_run': True,
+                })
+                self.assertEqual((res['outcome'], res['rule']), ('refused', 'masking'))
+        self.assertEqual(self.fake.calls, [])
