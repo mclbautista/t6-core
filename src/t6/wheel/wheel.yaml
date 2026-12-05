@@ -1,0 +1,11 @@
+# The default wheel (spec #889). The installer replaces this file on update; to change it, copy it to ~/.config/t6-wheel/wheel.yaml.
+hotkey: option+shift+w
+wheel:
+  - label: Normal
+    action: composite.set
+    mode: normal
+  - label: Difference
+    action: composite.set
+    mode: difference
+  - label: Undo last
+    action: undo.last

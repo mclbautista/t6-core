@@ -66,11 +66,12 @@ else:
                             "pillow<13,>=11; extra == 'llm'",
                             "rapidfuzz<4,>=3.9; extra == 'lookup'",
                             "cryptography<48,>=43; extra == 'google'",
+                            "pyyaml<7,>=6; extra == 'wheel'",
                         },
                     )
                     self.assertEqual(
                         set(installed["extras"]),
-                        {"client", "notion", "privacy", "llm", "frameio", "resolve", "instagantt", "lookup", "drives", "server", "worker", "transcribe", "google"},
+                        {"client", "notion", "privacy", "llm", "frameio", "resolve", "instagantt", "lookup", "drives", "server", "worker", "transcribe", "google", "wheel"},
                     )
                     # A fresh environment may include setuptools on Python 3.11.
                     allowed = {"t6", "pip", "setuptools"} | BASE_PACKAGES
