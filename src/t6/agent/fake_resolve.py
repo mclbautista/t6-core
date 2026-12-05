@@ -37,6 +37,7 @@ through FakeResolve.offline_items).
 """
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
@@ -92,6 +93,9 @@ class _Item:
     left: int = 0                   # LeftOffset
     right: int = 0                  # RightOffset
     bound_start: int | None = None  # nested only: nested.start_frame when the placement was made
+    track_type: str = "video"       # "audio" items live in _Timeline.audio, not in tracks
+    composite: int = 0              # CompositeMode (0 is Normal)
+    selected: bool = False          # in Timeline.GetSelectedClips (#891)
 
 
 @dataclass(eq=False)
@@ -106,6 +110,8 @@ class _Timeline:
     markers: dict[int, dict[str, Any]] = field(default_factory=dict)
     clip: _Clip | None = None       # its media pool entry
     uuid: str = ""                  # GetUniqueId
+    audio: list[_Item] = field(default_factory=list)   # audio items, not otherwise modelled (#891)
+    playhead: int = 0               # frames from the timeline start (#891)
 
     def content_length(self) -> int:
         return max((i.offset + i.duration for t in self.tracks.values() for i in t), default=0)
@@ -151,6 +157,10 @@ class FakeResolve:
         self.read_only = False                  # test switch: the project is open read-only (#579 results 2026-12-03, below)
         self.project_unique_id: str | None = "fake-project-uuid"  # Project.GetUniqueId; None is a Resolve whose project has no unique ID
         self.saves = 0                          # how many times ProjectManager.SaveProject saved
+        self.scripting_off = False              # test switch: Resolve runs but scripting does not answer (not set to Local): scriptapp returns None (#891)
+        self.scripting_broken = False           # test switch: DaVinciResolveScript cannot be imported: scriptapp raises RuntimeError (#891)
+        self.busy_connections = 0               # test switch: the next N connections block on every call, as when another scripting client holds Resolve (#891)
+        self.unblocked = False                  # set True to release blocked calls
         self.drop_marker_data = False           # test switch: AddMarker / UpdateMarkerCustomData answer True but keep no customData (a read-back mismatch)
         self._uuids = 0
         if main_timeline:
@@ -161,12 +171,45 @@ class FakeResolve:
     def scriptapp(self, name: str = "Resolve") -> "Resolve | None":
         if name != "Resolve":
             raise FakeResolveError("only scriptapp('Resolve') is modelled")
-        if not self.running:
+        if self.scripting_broken:
+            raise RuntimeError("DaVinciResolveScript cannot be imported")
+        if not self.running or self.scripting_off:
             return None
         self._connections += 1
+        if self.busy_connections:
+            self.busy_connections -= 1
+            return _Busy(self)  # type: ignore[return-value]
         r = Resolve(self, _Connection(self._connections))
         self._conn_objects[r._conn.id] = r
         return r
+
+    @property
+    def process_running(self) -> bool:
+        """Whether the Resolve process runs (what `pgrep -x Resolve` answers)."""
+        return self.running or self.scripting_off
+
+    def add_audio_item(self, offset: int, duration: int, clip: _Clip | None = None) -> "_Item":
+        """An audio item on the current timeline, for tests of selections that hold more than video."""
+        tl = self._d_current()
+        item = _Item(1, offset, duration, clip or tl.clip or _Clip("audio", "source", duration), track_type="audio")
+        tl.audio.append(item)
+        return item
+
+    def select(self, *items: Any) -> None:
+        """Make exactly these items (`_Item`, or the wrappers a scriptapp connection returned) the selection of the current timeline."""
+        data = [getattr(i, "_d", i) for i in items]
+        tl = self._d_current()
+        for i in [*(i for t in tl.tracks.values() for i in t), *tl.audio]:
+            i.selected = i in data
+
+    def set_playhead(self, frame: int) -> None:
+        """Put the playhead of the current timeline `frame` frames from its start."""
+        self._d_current().playhead = frame
+
+    def _d_current(self) -> _Timeline:
+        if self.project.current is None:
+            raise FakeResolveError("no current timeline")
+        return self.project.current
 
     def connect(self) -> "Resolve":
         """A connection for a test that needs one (Resolve running)."""
@@ -224,6 +267,20 @@ class FakeResolve:
 @dataclass(frozen=True)
 class _Connection:
     id: int
+
+
+class _Busy:
+    """A connection while another scripting client holds Resolve: every call blocks until the host's `unblocked` is True (#891)."""
+
+    def __init__(self, host: FakeResolve) -> None:
+        self._host = host
+
+    def __getattr__(self, name: str) -> Callable[..., Any]:
+        def blocked(*args: Any, **kwargs: Any) -> Any:
+            while not self._host.unblocked:
+                time.sleep(0.01)
+            raise FakeResolveError("released while busy")
+        return blocked
 
 
 class _Wrapper:
@@ -523,6 +580,19 @@ class Timeline(_Cached):
             raise FakeResolveError("only video tracks are modelled")
         return [self._r._w(_TimelineItem, i) for i in self._d.tracks.get(idx, [])] or []
 
+    def GetSelectedClips(self) -> "list[_TimelineItem]":
+        """The selected items, video and audio (Resolve 21.0.4 or later, spec #889)."""
+        items = [i for t in self._d.tracks.values() for i in t] + self._d.audio
+        return [self._r._w(_TimelineItem, i) for i in items if i.selected]
+
+    def GetCurrentVideoItem(self) -> "_TimelineItem | None":
+        """The item of the topmost video track under the playhead, or None."""
+        for track in sorted(self._d.tracks, reverse=True):
+            for i in self._d.tracks[track]:
+                if i.offset <= self._d.playhead < i.offset + i.duration:
+                    return self._r._w(_TimelineItem, i)
+        return None
+
     def GetSetting(self, key: str | None = None) -> Any:
         s = {"timelineResolutionWidth": str(self._d.width), "timelineResolutionHeight": str(self._d.height),
              "timelineFrameRate": str(self._d.fps), "useCustomSettings": "1" if self._d.custom_settings else "0"}
@@ -613,7 +683,7 @@ class _TimelineItem(_Wrapper):
         super().__init__(host, conn)
         self._d = data
         self._epoch = host.epoch
-        self._owner = next(t for t in host.project.timelines if any(data in tr for tr in t.tracks.values()))
+        self._owner = next(t for t in host.project.timelines if data in t.audio or any(data in tr for tr in t.tracks.values()))
 
     def _stale(self) -> bool:
         return self._epoch != self._host.epoch
@@ -642,3 +712,19 @@ class _TimelineItem(_Wrapper):
     def GetMediaPoolItem(self) -> Any:
         r = self._r
         return self._get(lambda: r._w(MediaPoolItem, self._d.clip))
+
+    def GetTrackTypeAndIndex(self) -> Any:
+        return self._get(lambda: [self._d.track_type, self._d.track])
+
+    def GetProperty(self, key: str | None = None) -> Any:
+        if key != "CompositeMode":
+            raise FakeResolveError("only CompositeMode is modelled")
+        return self._get(lambda: self._d.composite)
+
+    def SetProperty(self, key: str, value: Any) -> bool:
+        if key != "CompositeMode":
+            raise FakeResolveError("only CompositeMode is modelled")
+        if self._stale() or not isinstance(value, int):
+            return False
+        self._d.composite = value
+        return True
