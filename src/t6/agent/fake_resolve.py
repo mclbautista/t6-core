@@ -96,6 +96,7 @@ class _Item:
     track_type: str = "video"       # "audio" items live in _Timeline.audio, not in tracks
     composite: int = 0              # CompositeMode (0 is Normal)
     selected: bool = False          # in Timeline.GetSelectedClips (#891)
+    uuid: str = ""                  # GetUniqueId, made on first ask (#892)
 
 
 @dataclass(eq=False)
@@ -715,6 +716,12 @@ class _TimelineItem(_Wrapper):
 
     def GetTrackTypeAndIndex(self) -> Any:
         return self._get(lambda: [self._d.track_type, self._d.track])
+
+    def GetUniqueId(self) -> Any:
+        if not self._d.uuid:
+            self._host._uuids += 1
+            self._d.uuid = "fake-item-%d" % self._host._uuids
+        return self._get(lambda: self._d.uuid)
 
     def GetProperty(self, key: str | None = None) -> Any:
         if key != "CompositeMode":

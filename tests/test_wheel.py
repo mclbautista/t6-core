@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from t6.agent.fake_resolve import FakeResolve
-from t6.wheel.commands import COMPOSITE_MODES, run_command
+from t6.wheel.commands import COMPOSITE_MODES, UndoRecord, run_command
 from t6.wheel.server import Helper
 
 NORMAL, DIFFERENCE = COMPOSITE_MODES["normal"], COMPOSITE_MODES["difference"]
@@ -19,6 +19,7 @@ NORMAL, DIFFERENCE = COMPOSITE_MODES["normal"], COMPOSITE_MODES["difference"]
 
 class Fixture(unittest.TestCase):
     def setUp(self) -> None:
+        self.memory = UndoRecord()
         self.host = FakeResolve()
         self.host.version = "21.1.1.0005"
         self.host.add_source_clip("A001.mxf", frames=500)
@@ -34,7 +35,11 @@ class Fixture(unittest.TestCase):
         return [i._d.composite for i in items]
 
     def run_command(self, mode: str = "difference", **kwargs: Any) -> dict[str, Any]:
-        return run_command({"action": "composite.set", "mode": mode}, self.host.scriptapp, lambda: self.host.process_running, **kwargs)
+        return run_command({"action": "composite.set", "mode": mode}, self.host.scriptapp, lambda: self.host.process_running,
+                           memory=self.memory, **kwargs)
+
+    def undo(self) -> dict[str, Any]:
+        return run_command({"action": "undo.last"}, self.host.scriptapp, lambda: self.host.process_running, memory=self.memory)
 
 
 class TargetClipTests(Fixture):
@@ -73,6 +78,75 @@ class TargetClipTests(Fixture):
         before = self.host._connections
         self.run_command()
         self.assertEqual(self.host._connections - before, 1)
+
+
+class UndoLastTests(Fixture):
+    def three_mixed(self) -> list[Any]:
+        clips = self.place(1, 3)
+        clips[1]._d.composite = 1
+        clips[2]._d.composite = DIFFERENCE
+        self.host.select(*clips)
+        return clips
+
+    def test_undo_restores_every_earlier_mode_including_mixed_ones(self) -> None:
+        clips = self.three_mixed()
+        self.run_command("normal")
+        self.assertEqual(self.modes(*clips), [NORMAL] * 3)
+        answer = self.undo()
+        self.assertEqual((answer["ok"], answer["action"], answer["applied"], answer["error"]), (True, "undo.last", 3, None))
+        self.assertEqual(self.modes(*clips), [NORMAL, 1, DIFFERENCE])
+
+    def test_a_second_undo_answers_nothing_to_undo(self) -> None:
+        clips = self.three_mixed()
+        self.run_command("normal")
+        self.undo()
+        self.assertEqual(self.undo()["error"], "nothing_to_undo")
+        self.assertEqual(self.modes(*clips), [NORMAL, 1, DIFFERENCE])
+
+    def test_undo_with_no_earlier_action_answers_nothing_to_undo(self) -> None:
+        self.place(1)
+        answer = self.undo()
+        self.assertEqual((answer["ok"], answer["applied"], answer["error"]), (False, 0, "nothing_to_undo"))
+
+    def test_only_the_last_action_is_kept(self) -> None:
+        clip, = self.place(1)
+        self.run_command("difference")
+        self.run_command("normal")
+        self.undo()
+        self.assertEqual(self.modes(clip), [DIFFERENCE])
+        self.assertEqual(self.undo()["error"], "nothing_to_undo")
+
+    def test_a_timeline_switch_clears_the_record(self) -> None:
+        clip, = self.place(1)
+        self.run_command("difference")
+        other = self.host._make_timeline("OTHER", "01:00:00:00")
+        self.host._set_current(other)
+        self.assertEqual(self.undo()["error"], "nothing_to_undo")
+        self.host._set_current(next(t for t in self.host.project.timelines if t is not other))
+        self.assertEqual(self.undo()["error"], "nothing_to_undo")
+        self.assertEqual(self.modes(clip), [DIFFERENCE])
+
+    def test_a_project_switch_clears_the_record(self) -> None:
+        clip, = self.place(1)
+        self.run_command("difference")
+        self.host.project_unique_id = "another-project"
+        self.assertEqual(self.undo()["error"], "nothing_to_undo")
+        self.host.project_unique_id = "fake-project-uuid"
+        self.assertEqual(self.undo()["error"], "nothing_to_undo")
+        self.assertEqual(self.modes(clip), [DIFFERENCE])
+
+    def test_a_failed_set_leaves_the_earlier_record_alone(self) -> None:
+        clip, = self.place(1)
+        self.run_command("difference")
+        self.host.running = False
+        self.run_command("normal")
+        self.host.running = True
+        self.undo()
+        self.assertEqual(self.modes(clip), [NORMAL])
+
+    def test_undo_without_a_timeline_is_no_timeline(self) -> None:
+        self.host._set_current(None)
+        self.assertEqual(self.undo()["error"], "no_timeline")
 
 
 class ErrorCodeTests(Fixture):
@@ -151,6 +225,19 @@ class SocketTests(Fixture):
         clip, = self.place(1)
         answer = self.ask(b'{"action": "composite.set", "mode": "difference"}\n')
         self.assertEqual((answer["ok"], answer["applied"], answer["error"]), (True, 1, None))
+        self.assertEqual(self.modes(clip), [DIFFERENCE])
+
+    def test_undo_last_over_the_socket_and_a_restart_clears_it(self) -> None:
+        clip, = self.place(1)
+        self.ask(b'{"action": "composite.set", "mode": "difference"}\n')
+        self.assertEqual(self.ask(b'{"action": "undo.last"}\n')["applied"], 1)
+        self.assertEqual(self.modes(clip), [NORMAL])
+        self.ask(b'{"action": "composite.set", "mode": "difference"}\n')
+        self.stop()
+        self.helper = Helper(self.tmp / "wheel", self.log, self.host.scriptapp, lambda: self.host.process_running, 0.05)
+        threading.Thread(target=self.helper.serve_forever, daemon=True).start()
+        self.addCleanup(self.stop)
+        self.assertEqual(self.ask(b'{"action": "undo.last"}\n')["error"], "nothing_to_undo")
         self.assertEqual(self.modes(clip), [DIFFERENCE])
 
     def test_the_helper_keeps_serving_after_every_error(self) -> None:
