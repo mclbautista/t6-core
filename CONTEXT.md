@@ -835,6 +835,19 @@ Notion IDs, CI enforcement, version pins) are recorded in
 [the two queues](docs/adr/0006-two-queues.md), and
 [no chat text](docs/adr/0007-no-chat-text.md).
 
+## Resolve wheel
+
+The wheel menu for hand work in Resolve (spec #889). Its writes are the
+person's own, outside the T6 job path ([ADR 0002](docs/adr/0002-consumer-contract.md), rule 10).
+
+- **Wheel**: the radial menu the overlay draws at the cursor.
+- **Slice**: one entry on a Wheel; it runs one action or opens a Sub-wheel.
+- **Sub-wheel**: a nested Wheel; at most 8 Slices per ring.
+- **Helper**: `t6 wheel serve`, the Python process that talks to Resolve.
+- **Target clips**: the selected video clips (`Timeline.GetSelectedClips()`, Resolve 21.0.4 or later); if none, the top video clip under the playhead (`GetCurrentVideoItem()`).
+- **Undo last**: restore the composite modes recorded before the last wheel action.
+- **Layout file**: the YAML that defines the Wheels and Slices.
+
 ## Project
 
 A **client show** that T6 works on. Modelled in `t6.domain` (the descriptive
