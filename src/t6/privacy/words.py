@@ -55,8 +55,19 @@ MONTH_WORDS = frozenset(
 )
 """Month names and abbreviations. A name word that is a month is not hidden as a name word."""
 
+TECHNICAL_WORDS = frozenset("""
+id ids iso yyyy yy mm dd hh ss utc json url uri api llm csv xml html null none bool int str tbc tbd
+""".split())
+"""Technical, schema and date-format tokens common in app prompts and JSON schemas."""
+
 
 def is_ordinary(word: str) -> bool:
-    """True if ``word`` is an ordinary English word, a month name, or a common given name that is one."""
+    """True if ``word`` is an ordinary English word, a month name, or a technical/date-format token."""
     low = word.casefold()
-    return low in PLAIN_WORDS or low in COMMON_WORDS or low in EXTRA_ORDINARY or low in MONTH_WORDS
+    return (
+        low in PLAIN_WORDS
+        or low in COMMON_WORDS
+        or low in EXTRA_ORDINARY
+        or low in MONTH_WORDS
+        or low in TECHNICAL_WORDS
+    )
