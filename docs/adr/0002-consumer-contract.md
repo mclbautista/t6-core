@@ -2,6 +2,7 @@
 
 Date: 2026-11-13. Status: accepted; amended 2026-11-14, 2026-11-16 and 2026-11-22. Source: specs #115, #178 and #577.
 Amendment of rule 10 (many agents, hand writes through Resolve's MCP; #777, #857, spec #856): accepted 2026-12-03 by the owner in a comment on #857.
+Amendment of rule 10 (hand-work tools write through the scripting API; #890, spec #889): accepted 2026-12-06 by the owner in the spec #889 request.
 
 ## Context
 
@@ -94,6 +95,15 @@ Every app follows these ten rules. Each has its reason.
     through an MCP (D8). While a person's MCP session holds Resolve's one
     scripting connection, the agent's Resolve adapter is not ready and claims
     no Resolve job.
+
+    Amendment (#890, spec #889): a person's hand-work tool, such as the
+    Resolve wheel, may write Resolve through the scripting API on that
+    person's Mac, with no property allow-list. Such writes are the person's
+    own, like writes through Resolve's built-in MCP: no preview, no Confirm,
+    no restore point, and outside the T6 job path. T6 jobs and agents keep
+    the registered-verb, Confirm and restore-point rules above. The tool
+    opens its own scripting connection for each command and closes it, so it
+    does not hold Resolve's one connection between commands.
 
     The red lines stay absolute, with no exception and no confirm that lifts
     them:

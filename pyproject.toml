@@ -28,6 +28,7 @@ server = ["PyYAML>=6,<7", "jsonschema>=4.23,<5", "referencing>=0.35,<1", "crypto
 worker = []
 transcribe = ["elevenlabs>=2.78.0,<3", "httpx>=0.27,<1"]
 google = ["cryptography>=43,<48"]
+wheel = ["PyYAML>=6,<7"]
 
 [project.scripts]
 t6 = "t6.cli:main"
