@@ -13,11 +13,12 @@ import os
 import socket
 import socketserver
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 from .commands import UndoRecord, answer, run_command
+from .layout import DEFAULT_FILE, PERSONAL_FILE, layout_answer
 
 HOME_VARIABLE, LOG_VARIABLE = "T6_WHEEL_HOME", "T6_WHEEL_LOG"
 SOCKET_NAME = "wheel.sock"
@@ -47,13 +48,15 @@ def _logger(path: Path) -> logging.Logger:
 class Helper(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
 
-    def __init__(self, home: Path, log: Path, connect: Callable[[], Any], running: Callable[[], bool], limit: float) -> None:
+    def __init__(self, home: Path, log: Path, connect: Callable[[], Any], running: Callable[[], bool], limit: float,
+                 layout_files: Sequence[Path] = (PERSONAL_FILE, DEFAULT_FILE)) -> None:
         home.mkdir(parents=True, exist_ok=True)
         home.chmod(0o700)
         self.path = home / SOCKET_NAME
         self.path.unlink(missing_ok=True)
         self.connect, self.running, self.limit, self.log = connect, running, limit, _logger(log)
         self.undo = UndoRecord()  # in memory only: a helper restart clears it
+        self.layout_files = layout_files
         self.command_lock = threading.Lock()  # one scripting connection at a time from this helper
         old = os.umask(0o177)  # the socket file is created mode 600
         try:
@@ -67,6 +70,10 @@ class Helper(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
             request = json.loads(line)
         except ValueError:
             request = None
+        if isinstance(request, dict) and request.get("action") == "layout.get":  # a file read: no Resolve connection, no lock
+            result = layout_answer(self.layout_files)
+            self.log.info("%s layout.get result=%s", dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), result["error"] or "ok")
+            return result
         with self.command_lock:
             result = run_command(request, self.connect, self.running, self.limit, self.undo) if request is not None else answer(None, error="bad_request")
         self.log.info("%s %s mode=%s applied=%d skipped=%d result=%s", dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),

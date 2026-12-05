@@ -1503,6 +1503,9 @@ transcribe = [
     { name = "elevenlabs" },
     { name = "httpx" },
 ]
+wheel = [
+    { name = "pyyaml" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -1540,11 +1543,12 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], marker = "extra == 'resolve'", specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.7,<3" },
     { name = "pyyaml", marker = "extra == 'server'", specifier = ">=6,<7" },
+    { name = "pyyaml", marker = "extra == 'wheel'", specifier = ">=6,<7" },
     { name = "rapidfuzz", marker = "extra == 'lookup'", specifier = ">=3.9,<4" },
     { name = "referencing", specifier = ">=0.35,<1" },
     { name = "referencing", marker = "extra == 'server'", specifier = ">=0.35,<1" },
 ]
-provides-extras = ["client", "notion", "privacy", "llm", "frameio", "resolve", "instagantt", "lookup", "drives", "server", "worker", "transcribe", "google"]
+provides-extras = ["client", "notion", "privacy", "llm", "frameio", "resolve", "instagantt", "lookup", "drives", "server", "worker", "transcribe", "google", "wheel"]
 
 [package.metadata.requires-dev]
 dev = [
