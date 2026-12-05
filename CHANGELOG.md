@@ -4,6 +4,20 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+## [0.6.31] - 2026-12-06
+
+The wheel helper release (spec #889: #890 to #893). Install `t6[wheel]` on a Mac that runs the wheel helper.
+
+### Added
+
+- `t6 wheel serve`, the wheel helper for Resolve hand work (#891, #892, #893). It listens on a socket under `~/Library/Application Support/T6/wheel/` and answers `composite.set` (Normal or Difference on the selected video clips, or the top video clip under the playhead), `undo.last` and `layout.get`. The layout comes from `~/.config/t6-wheel/wheel.yaml`, then `/Library/Application Support/T6/wheel/wheel.yaml`; a default layout ships in the package. The Difference composite mode value is not yet measured on a live Resolve.
+- A `wheel` extra that carries PyYAML, which `t6 wheel serve` needs (#893).
+- ADR 0002 rule 10: hand-work tools may write to Resolve through the scripting API, and `CONTEXT.md` gains the wheel terms (#890).
+
+### Fixed
+
+- Technical prompt and schema tokens are treated as ordinary words by the privacy filter (#888).
+
 ## [0.6.30] - 2026-12-04
 
 ### Added
