@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .commands import answer, run_command
+from .commands import UndoRecord, answer, run_command
 
 HOME_VARIABLE, LOG_VARIABLE = "T6_WHEEL_HOME", "T6_WHEEL_LOG"
 SOCKET_NAME = "wheel.sock"
@@ -53,6 +53,7 @@ class Helper(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         self.path = home / SOCKET_NAME
         self.path.unlink(missing_ok=True)
         self.connect, self.running, self.limit, self.log = connect, running, limit, _logger(log)
+        self.undo = UndoRecord()  # in memory only: a helper restart clears it
         self.command_lock = threading.Lock()  # one scripting connection at a time from this helper
         old = os.umask(0o177)  # the socket file is created mode 600
         try:
@@ -67,7 +68,7 @@ class Helper(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         except ValueError:
             request = None
         with self.command_lock:
-            result = run_command(request, self.connect, self.running, self.limit) if request is not None else answer(None, error="bad_request")
+            result = run_command(request, self.connect, self.running, self.limit, self.undo) if request is not None else answer(None, error="bad_request")
         self.log.info("%s %s mode=%s applied=%d skipped=%d result=%s", dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                       result["action"], request.get("mode") if isinstance(request, dict) else None, result["applied"], result["skipped"],
                       result["error"] or "ok")
