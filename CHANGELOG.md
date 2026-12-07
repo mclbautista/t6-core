@@ -4,6 +4,12 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+## [0.6.32] - 2026-12-07
+
+### Changed
+
+- Frame.io review completion messages now use a shorter format: the last comment time, an optional Frame.io file version, the share URL, and an alternate Frame.io link (#897). This changes new messages only; messages already sent keep their existing format.
+
 ## [0.6.31] - 2026-12-06
 
 The wheel helper release (spec #889: #890 to #893). Install `t6[wheel]` on a Mac that runs the wheel helper.
