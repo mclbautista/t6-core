@@ -351,7 +351,7 @@ class MainWorkerCase(LinkCase):
         return {ref: message for ref, message in self.gateway.messages.items() if message['buttons']}
 
     def reviews(self) -> list[dict[str, Any]]:
-        return [message for message in self.gateway.messages.values() if 'finished commenting' in message['text']]
+        return [message for message in self.gateway.messages.values() if 'finished notes' in message['text']]
 
     def tap(self, payload: str, who: int = OPERATOR, chat: int = OPERATOR, ref: int = 1) -> dict[str, Any]:
         self.updates += 1
