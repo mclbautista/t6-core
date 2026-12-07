@@ -44,9 +44,9 @@ def report_header(moment: datetime) -> str:
 
 
 def long_date(moment: datetime | float) -> str:
-    """`12 Nov 2026, 19:05 (Manila)`. A number is epoch seconds."""
+    """`12 Nov 2026, 19:05`. A number is epoch seconds."""
     m = datetime.fromtimestamp(moment, MANILA) if isinstance(moment, (int, float)) else _manila(moment)
-    return f"{m:%d %b %Y, %H:%M} (Manila)"
+    return f"{m:%d %b %Y, %H:%M}"
 
 
 def briefing_date(day: date) -> str:

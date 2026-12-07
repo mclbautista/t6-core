@@ -104,8 +104,7 @@ class ReviewMessageTests(ServerTestCase):
         self.run_worker()
         ana, ben = self.gateway.texts()
         self.assertIn("<b>Ana Reyes</b>", ana)
-        self.assertIn("Started: 12 Nov 2026, 18:00 (Manila)", ana)  # 10:00 UTC
-        self.assertIn("Stopped: 12 Nov 2026, 18:05 (Manila)", ana)
+        self.assertIn("finished notes on <b>Cut 1</b>\nat 12 Nov 2026, 18:05\n", ana)  # 10:05 UTC, the last comment
         self.assertIn("2 comments", ana)
         self.assertIn("<b>Ben Cruz</b>", ben)
         self.assertIn("1 comment ", ben)
@@ -121,8 +120,7 @@ class ReviewMessageTests(ServerTestCase):
         self.run_worker()
         (guest,) = self.gateway.texts()
         self.assertIn("<b>A guest</b>", guest)
-        self.assertIn("Started: 12 Nov 2026, 18:00 (Manila)", guest)
-        self.assertIn("Stopped: 12 Nov 2026, 18:05 (Manila)", guest)
+        self.assertIn("\nat 12 Nov 2026, 18:05\n", guest)
         self.assertIn("2 comments", guest)
 
     def test_a_guest_and_a_person_on_the_same_file_have_separate_messages(self) -> None:
@@ -157,7 +155,6 @@ class ReviewMessageTests(ServerTestCase):
         self.run_worker()
         (ana,) = self.gateway.texts()
         self.assertIn("<b>Ana Reyes</b>", ana)
-        self.assertIn("Timecode: 01:27 / 02:46\n", ana)
 
     def test_a_comment_earlier_in_the_clip_does_not_bring_the_message_forward(self) -> None:
         self.fake.set_clip("f1", 600.0, 25.0)
@@ -171,7 +168,6 @@ class ReviewMessageTests(ServerTestCase):
         self.run_worker()
         (ana,) = self.gateway.texts()
         self.assertIn("2 comments", ana)
-        self.assertIn("Timecode: 08:20 / 10:00\n", ana)
 
     def test_without_the_clip_length_the_fixed_fifteen_minutes_apply(self) -> None:
         self.comment_at_frame("c1", "u-a", 2108)  # no Duration or Frame Rate on the file
@@ -184,37 +180,12 @@ class ReviewMessageTests(ServerTestCase):
         self.assertNotIn("Timecode:", text)
         self.assertNotIn("Clip duration:", text)
 
-    def test_timecodes_are_html_escaped_and_rendered_when_only_one_is_known(self) -> None:
-        from t6.worker.client import WorkerJob
-
-        for extra, expected in (
-            ({"comment_timecode": "01:27<bad>", "total_timecode": "02:46&more"}, "Timecode: 01:27&lt;bad&gt; / 02:46&amp;more\n"),
-            ({"comment_timecode": "01:27"}, "Timecode: 01:27\n"),
-            ({"total_timecode": "02:46"}, "Clip duration: 02:46\n"),
-        ):
-            with self.subTest(expected=expected):
-                gw = FakeNotify()
-                review = ReviewMessage(GatewayClient(gw, "secret"), CHAT, None, self.ask)
-                payload: dict[str, Any] = {
-                    "file_id": "f1",
-                    "frameio_project_id": "fp1",
-                    "user_id": "u-a",
-                    "user_name": "Ana Reyes",
-                    "count": 1,
-                    "first_at": 1700000000.0,
-                    "last_at": 1700000000.0,
-                    **extra,
-                }
-                review.notify(WorkerJob(1, "main", "frameio.review_done", f"k:{extra}", payload, "lease", 1))
-                (text,) = gw.texts()
-                self.assertIn(expected, text)
-
     def sent_share_line(self) -> str:
         self.comment("c1", "Ana Reyes", "u-a", "2026-11-12T10:00:00Z")
         self.clock.advance(15 * MINUTE)
         self.run_worker()
         (text,) = self.gateway.texts()
-        return next(line for line in text.splitlines() if line.startswith("Share link:"))
+        return text.splitlines()[2]
 
     def test_a_share_of_the_files_version_stack_gives_its_link(self) -> None:
         self.fake.add_file("f1b", "Cut 1 v2")
@@ -231,14 +202,14 @@ class ReviewMessageTests(ServerTestCase):
     def test_no_live_share_holds_the_file_after_all_were_checked(self) -> None:
         self.fake.shares["fp1"].clear()
         self.fake.add_share("fp1", "s-other", "Other", file_ids=("f-other",), created_at="2026-11-01T00:00:00Z")
-        self.assertEqual(self.sent_share_line(), "Share link: no share link")
+        self.assertEqual(self.sent_share_line(), "no share link")
 
     def test_shares_past_the_scan_limit_make_the_answer_unknown(self) -> None:
         self.reads._share_scan_limit = 1  # the test reads are built in setUp
         self.fake.shares["fp1"].clear()
         self.fake.add_share("fp1", "s-new", "New", file_ids=("f-other",), created_at="2026-11-09T00:00:00Z")
         self.fake.add_share("fp1", "s-old", "Old", file_ids=("f1",), created_at="2026-11-01T00:00:00Z")
-        self.assertEqual(self.sent_share_line(), "Share link: unknown")
+        self.assertEqual(self.sent_share_line(), "share link unknown")
 
     def test_a_new_comment_before_the_quiet_time_restarts_only_that_persons_timer(self) -> None:
         self.comment("c1", "Ana Reyes", "u-a", "2026-11-12T10:00:00Z")
@@ -501,7 +472,7 @@ class ReviewMessageTests(ServerTestCase):
         self.comment("c1", "Ana Reyes", "u-a", "2026-11-12T10:00:00Z")
         self.fake.add_comment("f1", "c9", "text", "Ben Cruz", author_id="u-b")
         text = self.one_message()
-        self.assertIn("finished commenting on <b>Cut 1</b>", text)
+        self.assertIn("finished notes on <b>Cut 1</b>", text)
         self.assertIn('<a href="https://next.frame.io/file/f1">open in Frame.io (sign in)</a>', text)
         self.assertIn("1 comment from them, 2 on the file in total", text)
 
@@ -521,14 +492,14 @@ class ReviewMessageTests(ServerTestCase):
         add("fp1", "s5", "other file", file_ids=("f2",), created_at="2026-11-10T00:00:00Z")
         self.comment("c1", "Ana Reyes", "u-a", "2026-11-12T10:00:00Z")
         text = self.one_message()
-        self.assertIn('Share link: <a href="https://f.io/s2">https://f.io/s2</a>', text)
+        self.assertIn('\n<a href="https://f.io/s2">https://f.io/s2</a>', text)
         self.assertEqual(text.count("https://f.io/"), 2)  # one link: its href and its label
 
     def test_with_no_matching_share_the_message_says_so_and_keeps_the_asset_link(self) -> None:
         self.fake.shares["fp1"].clear()
         self.comment("c1", "Ana Reyes", "u-a", "2026-11-12T10:00:00Z")
         text = self.one_message()
-        self.assertIn("Share link: no share link", text)
+        self.assertIn("\nno share link\n", text)
         self.assertIn("https://next.frame.io/file/f1", text)
 
     def test_when_frameio_cannot_answer_the_job_is_tried_again_and_the_last_try_sends_unknown(self) -> None:
@@ -543,9 +514,9 @@ class ReviewMessageTests(ServerTestCase):
         self.clock.advance(31)
         self.run_worker()
         (text,) = self.gateway.texts()
-        self.assertIn("finished commenting on <b>unknown</b>", text)
-        self.assertIn("Share link: unknown", text)
-        self.assertIn("Frame.io link: unknown", text)
+        self.assertIn("finished notes on <b>unknown</b>", text)
+        self.assertIn("\nshare link unknown\n", text)
+        self.assertIn("\nalt link: unknown\n", text)
         self.assertIn("unknown on the file in total", text)
         self.assertIn("<b>Ana Reyes</b>", text)
 

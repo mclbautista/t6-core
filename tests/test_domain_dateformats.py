@@ -30,8 +30,8 @@ class DateFormats(unittest.TestCase):
 
     def test_long_date_from_datetime_and_epoch(self) -> None:
         moment = datetime(2026, 11, 12, 11, 5, tzinfo=UTC)
-        self.assertEqual(f.long_date(moment), "12 Nov 2026, 19:05 (Manila)")
-        self.assertEqual(f.long_date(moment.timestamp()), "12 Nov 2026, 19:05 (Manila)")
+        self.assertEqual(f.long_date(moment), "12 Nov 2026, 19:05")
+        self.assertEqual(f.long_date(moment.timestamp()), "12 Nov 2026, 19:05")
 
 
     def test_briefing_date(self) -> None:
