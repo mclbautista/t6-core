@@ -8,10 +8,10 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from t6.person import SERVICES, People
+from t6.persons.person import SERVICES, People
 from t6.preview import PreviewTokens
-from t6.registry import sqlite as migrations
-from t6.registry.sqlite import RESOLVE_WORKER_RETIRED, RESOLVE_WORKER_RETIRED_VERSION, SqliteProjectRegistry
+from t6.projects.registry import sqlite as migrations
+from t6.projects.registry.sqlite import RESOLVE_WORKER_RETIRED, RESOLVE_WORKER_RETIRED_VERSION, SqliteProjectRegistry
 from t6.resolve.agent_jobs import agent_identity
 from t6.server.app import Request
 from t6.server.queue import JobQueue

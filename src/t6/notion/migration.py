@@ -16,8 +16,8 @@ from t6.notion.generated import DeliverablesRow, JobOrdersRow
 from t6.notion.models import project_from_page
 from t6.notion.source import NotionSource, as_source
 from t6.notion.sync import NotionClient
-from t6.registry import normalize_page_id
-from t6.registry.migration import LegacyProject
+from t6.projects.registry import normalize_page_id
+from t6.projects.registry.migration import LegacyProject
 
 __all__ = ["read_legacy_projects"]
 

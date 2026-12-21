@@ -9,9 +9,9 @@ from unittest.mock import patch
 from t6.client import APIError, Client
 from t6.notion.testing import FakeNotion, title, relation, rich_text, date, select
 from t6.notion.generated import JobOrdersRow, DeliverablesRow, MeetingNotesRow
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.server.http import make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
@@ -186,7 +186,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual((plain['playdate_end'], plain['prod_coor_supe_ids']), (None, []))
 
     def test_project_code_is_the_registrys_and_notion_project_code_is_notions(self) -> None:
-        from t6.registry import Registered, Rotation
+        from t6.projects.registry import Registered, Rotation
         from t6.verbs import ProjectGetInput, ProjectListInput
         from t6.notion.generated import ProjectsRow
         from t6.notion.testing import select
@@ -239,7 +239,7 @@ class ReadTests(unittest.TestCase):
     def test_deliverable_list_declared_schema_describes_the_reply(self) -> None:
         from t6.verbs import DeliverableListInput, DeliverableListOutput
         from t6.deliverable import DeliverableStore
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.verbs import Preview
         project = self.registry.register(actor='setup', idempotency_key='schema-project', notion_page_id=self.project['id'])
         assert isinstance(project, Registered)
@@ -280,7 +280,7 @@ class ReadTests(unittest.TestCase):
     def test_deliverable_candidates_includes_registered_pages_once_and_leaves_list_alone(self) -> None:
         from t6.verbs import DeliverableCandidatesInput, DeliverableListInput
         project = self.registry.register(actor='setup', idempotency_key='cand-project', notion_page_id=self.project['id'])
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         assert isinstance(project, Registered)
         result = self.client.deliverable_candidates(DeliverableCandidatesInput(project=project.project.id))
         assert isinstance(result, Done)
@@ -303,7 +303,7 @@ class ReadTests(unittest.TestCase):
     def test_concern_notes_scan_uses_masked_llm_and_records_change(self) -> None:
         from t6.llm.testing import FakeProvider
         from t6.server.llm import LLMService
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.verbs import ConcernScanInput, ConcernChangesInput
         from t6.notion.generated import ProjectsRow
         provider = FakeProvider().reply('{"choice":"new","quote":"Waiting on [person 1]","waiting_on":"[person 1]"}')
@@ -323,7 +323,7 @@ class ReadTests(unittest.TestCase):
         self.assertNotIn('Client Corp', str(provider.calls[0].messages))
 
     def test_concern_raise_owner_must_coordinate_the_project(self) -> None:
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.verbs import ConcernRaiseInput
         page = self.notion.add_page('projects', {'Name': title('Raise')})
         project = self.registry.register(actor='setup', idempotency_key='raise-project', notion_page_id=page['id'])
@@ -344,7 +344,7 @@ class ReadTests(unittest.TestCase):
             self.assertIsInstance(raised(owner), Preview)
 
     def test_raise_at_psr_lists_open_concerns_only_and_is_masked_for_a_service(self) -> None:
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.verbs import ConcernListInput
         page = self.notion.add_page('projects', {'Name': title('Psr')})
         project = self.registry.register(actor='setup', idempotency_key='psr-project', notion_page_id=page['id'])
@@ -362,7 +362,7 @@ class ReadTests(unittest.TestCase):
         self.assertIsInstance(self.client.concern_list(ConcernListInput(project=project.project.id)), Refused)
 
     def test_concern_raise_may_leave_owner_and_waiting_on_empty_unless_a_person_raises(self) -> None:
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.verbs import ConcernRaiseInput
         page = self.notion.add_page('projects', {'Name': title('Empty')})
         project = self.registry.register(actor='setup', idempotency_key='empty-project', notion_page_id=page['id'])
@@ -376,7 +376,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(person.rule, 'input')
 
     def seed_concerns(self) -> str:
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         page = self.notion.add_page('projects', {'Name': title('Open')})
         project = self.registry.register(actor='setup', idempotency_key='open-project', notion_page_id=page['id'])
         assert isinstance(project, Registered)
@@ -444,7 +444,7 @@ class ReadTests(unittest.TestCase):
 
     def test_the_three_main_reads_are_masked_for_the_mcp_service(self) -> None:
         import json
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.notion.generated import ProjectsRow
         from t6.server.app import Request
         page = self.notion.add_page('projects', {'Name': title('Masked'), ProjectsRow.notion_name('pm_notes'): rich_text('As of 2026-11-01\nWaiting on Client Corp')})
@@ -767,7 +767,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(got.result['job_order']['health_name'], 'Advanced')
 
     def test_jo_get_includes_t6_state_for_t6_reference(self) -> None:
-        from t6.job_order import JobOrderStore
+        from t6.job_orders.job_order import JobOrderStore
         from t6.notion.job_orders import JobOrders
         from t6.verbs import JoGetInput
         store = JobOrderStore(self.registry, PreviewTokens('key'))
@@ -1001,7 +1001,7 @@ class ReadTests(unittest.TestCase):
 
     def test_deliverable_reads_use_t6_identity(self) -> None:
         from t6.deliverable import DeliverableStore
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.verbs import DeliverableGetInput, DeliverableListInput, Preview
         project = self.registry.register(actor='setup', idempotency_key='deliverable-project', notion_page_id=self.project['id'])
         assert isinstance(project, Registered)
@@ -1198,7 +1198,7 @@ class ReadTests(unittest.TestCase):
             error.exception.close()
 
     def test_t6_ids_and_rotation_filters(self) -> None:
-        from t6.registry import Registered, Rotation
+        from t6.projects.registry import Registered, Rotation
         from t6.verbs import ProjectGetInput, ProjectListInput, JoListInput
         registered = self.registry.register(actor='setup', idempotency_key='p',
             notion_page_id=self.project['id'], code='EX', rotation=Rotation.IN)
@@ -1215,7 +1215,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(result.result['job_orders'][0]['project_id'], project_id)
 
     def test_project_resolve_in_text_scans_the_registry_codes(self) -> None:
-        from t6.registry import Rotation
+        from t6.projects.registry import Rotation
         from t6.verbs import ProjectResolveInput
         self.registry.register(actor='setup', idempotency_key='p', notion_page_id=self.project['id'], code='EXS', rotation=Rotation.IN)
         found = self.client.project_resolve(ProjectResolveInput(text='exs pilot cut', in_text=True))
@@ -1229,7 +1229,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(next_to_word.result['reason'], 'no_code_in_text')
 
     def test_project_resolve_without_in_text_is_unchanged(self) -> None:
-        from t6.registry import Rotation
+        from t6.projects.registry import Rotation
         from t6.verbs import ProjectResolveInput
         self.registry.register(actor='setup', idempotency_key='p', notion_page_id=self.project['id'], code='EXS', rotation=Rotation.IN)
         plain = self.client.project_resolve(ProjectResolveInput(text='EXS pilot cut'))
@@ -1298,7 +1298,7 @@ class ReadTests(unittest.TestCase):
         self.assertIsInstance(self.client.project_list(ProjectListInput()), Refused)
 
     def test_job_order_and_person_ids_are_present_in_reads(self) -> None:
-        from t6.job_order import JobOrderStore
+        from t6.job_orders.job_order import JobOrderStore
         from t6.notion.job_orders import JobOrders
         from t6.notion.reads import ContactReader
         from t6.verbs import JoListInput, PersonGetInput
@@ -1343,7 +1343,7 @@ class ReadTests(unittest.TestCase):
     def test_external_link_find_for_reports_instagantt_reads_media_locations(self) -> None:
         from t6.ids import EntityKind, T6Id
         from t6.media import MediaStore
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.verbs import ExternalLinkFindInput, Preview
         registered = self.registry.register(actor='setup', idempotency_key='timeline-project', notion_page_id=self.project['id'])
         assert isinstance(registered, Registered)
@@ -1580,7 +1580,7 @@ class ReadTests(unittest.TestCase):
     def test_remaining_verb_api_routes_use_notion_source_with_expected_freshness(self) -> None:
         from t6.notion import Freshness, NotionSource
         from t6.notion.testing import external_link_properties, package_spec_properties, project_properties
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.verbs import (
             CameraGetInput,
             DeliverableDefineInput,

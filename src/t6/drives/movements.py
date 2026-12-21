@@ -15,7 +15,7 @@ from t6.drives.importer import _cell_date, _read_log_sheet
 from t6.drives.mapping import project_ref
 from t6.drives.sheets import SheetSource
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Outcome
 
 

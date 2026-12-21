@@ -8,7 +8,7 @@ from t6.concerns.concern import ConcernStore, WEEK
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done, Preview, Refused
 from test_person import MemoryRegistry
 
@@ -178,7 +178,7 @@ class ConcernNotesTests(unittest.TestCase):
 class ConcernAutoScanTests(ConcernNotesTests):
     def api(self) -> Any:
         import tempfile
-        from t6.person import People
+        from t6.persons.person import People
         from t6.server import ServerConfig, WebhookApp
         from t6.server.queue import JobQueue
         from t6.server.verbs import VerbAPI

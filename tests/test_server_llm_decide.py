@@ -9,10 +9,10 @@ from typing import Any
 from t6.llm.decisions import DECISIONS_URL, JEV_MODEL, OpenRouterDecisions
 from t6.llm.config import ConfigError
 from t6.llm.testing import FakeProvider
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Person, Registry
-from t6.registry import SqliteProjectRegistry
+from t6.projects.registry import SqliteProjectRegistry
 from t6.server.app import Request
 from t6.server.llm import LLMService, service_from_env
 from t6.server.verbs import VerbAPI

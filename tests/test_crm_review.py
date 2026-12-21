@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from t6.domain import CrmStage
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 
 class StageRuleTests(unittest.TestCase):
@@ -31,7 +31,7 @@ class RegistryStageTests(unittest.TestCase):
         return str(found.project.id)  # type: ignore[union-attr]
 
     def test_the_newest_row_per_project_in_one_query_or_for_one_project(self) -> None:
-        from t6.registry.sqlite import latest_stages
+        from t6.projects.registry.sqlite import latest_stages
         first, second, third = self.register(1), self.register(2), self.register(3)
         with self.registry._transaction() as db:
             for project, at, stage in ((first, 1.0, 'Leads'), (first, 2.0, 'Onboarding'), (second, 3.0, 'Lost')):
@@ -67,7 +67,7 @@ class SharedLookupTests(unittest.TestCase):
         self.assertEqual([label for _, label in CRM_RELATIONS], ['Lead Owner', 'Delegate Producer', 'Line Producer', 'Prod Coor/Supe', 'Studio'])
 
     def test_a_telegram_id_finds_the_active_person(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
         from test_person import MemoryRegistry
         registry = MemoryRegistry()

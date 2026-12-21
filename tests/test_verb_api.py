@@ -7,10 +7,10 @@ from typing import Any
 from urllib.request import Request as HttpRequest, urlopen
 from unittest.mock import patch
 
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
-from t6.registry import Registered
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry import Registered
 from t6.server.http import make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI, service_permissions_from_env

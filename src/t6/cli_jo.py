@@ -164,7 +164,7 @@ def _get(client: NotionSource | NotionClient, data_source_id: str, ref: str) -> 
     from t6.domain.job_order_rules import parse_telegram_key
     from t6.notion.job_orders import JobOrders
 
-    from t6.job_order import JobOrderStore
+    from t6.job_orders.job_order import JobOrderStore
     from t6.preview import PreviewTokens
     from t6.verbs import _people
 

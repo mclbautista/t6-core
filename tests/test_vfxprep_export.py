@@ -105,7 +105,7 @@ class ExportTests(unittest.TestCase):
         fake = FakeNotion()
         reset = _sheets.set(self.sheets)
         try:
-            with patch.dict(os.environ, env, clear=True), patch('t6.registry.SqliteProjectRegistry', return_value=self.registry), \
+            with patch.dict(os.environ, env, clear=True), patch('t6.projects.registry.SqliteProjectRegistry', return_value=self.registry), \
                  patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _token: fake.client()), \
                  redirect_stdout(out), redirect_stderr(io.StringIO()):
                 main(list(args))

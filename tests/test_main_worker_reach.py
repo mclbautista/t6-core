@@ -24,13 +24,13 @@ from test_worker_review import FakeNotify
 
 from t6.domain.events import JsonValue
 from t6.deliverable import DeliverableStore
-from t6.job_order import JobOrderStore
+from t6.job_orders.job_order import JobOrderStore
 from t6.notion import codec
 from t6.notion.generated import DeliverablesRow
 from t6.operator import ActionStore, OperatorService
 from t6.preview import PreviewTokens
-from t6.project_writes import ProjectWrites
-from t6.registry import Registered, SqliteProjectRegistry
+from t6.projects.writes import ProjectWrites
+from t6.projects.registry import Registered, SqliteProjectRegistry
 from t6.server import Grant, JobQueue, Request, ServerConfig, WebhookApp
 from t6.server.testing import FakeClock
 from t6.verbs import Done, Preview
@@ -301,7 +301,7 @@ class InsideJobsTests(Reach, SyncTestCase):
         self.assertEqual(len(self.client.query_data_source("job-orders")), 1)
 
     def test_a_registry_write_through_a_verb_queues_its_sync_job_before_the_request_answers(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.server.verbs import VerbAPI
         project = self.new("ABC", "in", page=self.page())
         self.drain_main()
@@ -322,7 +322,7 @@ class InsideJobsTests(Reach, SyncTestCase):
 
     def verb_api(self) -> Any:
         """The /v1 API on this registry and app, for an operator and coordinator Person; the server is never restarted."""
-        from t6.person import People
+        from t6.persons.person import People
         from t6.server.verbs import VerbAPI
         person = "t6n_" + "a" * 32
         with self.registry._transaction() as db:

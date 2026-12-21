@@ -18,10 +18,10 @@ from t6.frameio.testing import FakeFrameio, StaticTokens
 from t6.ids import EntityKind, T6Id
 from t6.notion.generated import BaysRow, ProjectsRow
 from t6.notion.testing import FakeNotion, project_properties, title
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.project_start import ProjectStartStore
-from t6.registry import Registered
+from t6.projects.start import ProjectStartStore
+from t6.projects.registry import Registered
 from t6.verbs import VERBS, Done, Preview, Refused, catalogue, invoke
 from t6.worker import Worker
 from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
@@ -423,7 +423,7 @@ class ProjectStartTests(unittest.TestCase):
         self.assertEqual(self.totals(), (1, 2))
 
     def test_a_start_that_stopped_halfway_is_not_resumed_on_an_archived_project(self) -> None:
-        from t6.project_writes import ProjectWrites
+        from t6.projects.writes import ProjectWrites
         confirm = self.request()
         self.crashed_apply(confirm)
         writes = ProjectWrites(self.registry, self.people.tokens)
@@ -668,7 +668,7 @@ class ProjectStartWorkerTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 't6.sqlite3'
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         self.registry = SqliteProjectRegistry(self.path)
         with self.registry._transaction() as db:
             db.execute("INSERT INTO persons VALUES ('starter', 'staff', '[]', '[]', NULL, 0, 1)")

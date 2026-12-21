@@ -5,7 +5,7 @@ from urllib.parse import unquote
 
 from t6.notion import codec
 from t6.notion.editor import editor as notion_editor
-from t6.registry import normalize_page_id
+from t6.projects.registry import normalize_page_id
 
 from t6.notion.generated import DeliverablesRow
 from t6.notion.named import live_option_name

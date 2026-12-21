@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 import json
 from typing import Any
 
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 __all__ = ['HeldActivity', 'REVIEW_KIND', 'REVIEW_QUEUE']
 

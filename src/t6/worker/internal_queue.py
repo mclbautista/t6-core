@@ -12,7 +12,7 @@ import secrets
 import time
 
 from t6.domain.events import JsonValue
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.server.queue import Claim, DEFAULT_MAX_ATTEMPTS, JobResult, Submitted, _require_name
 from t6.worker.client import QueueRejected, WorkerJob
 

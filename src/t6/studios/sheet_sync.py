@@ -14,7 +14,7 @@ from urllib.parse import unquote
 from t6.domain.studio_time import MANILA
 from t6.domain.events import JsonValue
 from t6.domain.project_rules import StatusGroup, crm_stage, is_lead, status_gate
-from t6.registry.sqlite import latest_stages
+from t6.projects.registry.sqlite import latest_stages
 from t6.worker import WorkerJob
 from t6.worker.internal_queue import InternalJobQueue
 from t6.worker.runner import Handler
@@ -135,7 +135,7 @@ def install(handlers: Mapping[str, Handler], environ: Mapping[str, str],
     writer = configured_writer(environ)
     if writer is None or not environ.get('T6_DATABASE'):
         return dict(handlers)
-    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.projects.registry.sqlite import SqliteProjectRegistry
     registry = SqliteProjectRegistry(environ['T6_DATABASE'])
     from t6.notion.generated import ProjectsRow
     from t6.notion.projection import CRM_RELATIONS

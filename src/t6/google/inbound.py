@@ -27,9 +27,9 @@ from t6.google.config import (
     CALENDARS_VARIABLE, CHANNEL_TOKEN_VARIABLE, NOTIFY_URL_VARIABLE, bay_calendars, channel_token, credential_path, notify_url,
 )
 from t6.google.sync import BOOKING_SYNC_KIND, Names, event_body, event_id
-from t6.person import CALENDAR_ACTOR, People
+from t6.persons.person import CALENDAR_ACTOR, People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Preview, Refused
 from t6.worker.client import WorkerJob
 from t6.server.queue import Submitted

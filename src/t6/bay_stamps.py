@@ -27,8 +27,8 @@ from typing import TYPE_CHECKING, Any
 from t6.bay_scan import STALE_AFTER_SECONDS
 from t6.media import active_links
 from t6.media_links import MediaLink
-from t6.registry.core import normalize_page_id
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.core import normalize_page_id
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.resolve.agent_heartbeats import AgentHeartbeats
 from t6.resolve.agent_hosts import HostNames, open_hosts
 from t6.resolve.agent_jobs import NOT_INSPECTED_REASONS

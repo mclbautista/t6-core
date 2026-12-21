@@ -14,7 +14,7 @@ from t6.domain.list_index import DEFAULT_DELETE_MINUTES, DEFAULT_IDLE_DAYS, DEFA
 from t6.domain.panel_links import panel_url
 from t6.list_tokens import ListTokens
 from t6.lists import Lists
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.worker.gateway import GatewayClient, GatewayRejected
 from t6.worker.linked_chats import LinkedChats
 

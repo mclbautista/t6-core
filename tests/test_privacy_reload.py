@@ -10,10 +10,10 @@ from typing import Any
 from unittest.mock import patch
 
 from t6.domain.studio_time import MANILA
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Session
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.server.app import Request
 from t6.server.queue import JobQueue
 from t6.server.verbs import PrivacyList, VerbAPI, read_config_from_env

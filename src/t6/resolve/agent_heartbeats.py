@@ -15,7 +15,7 @@ import sqlite3
 from typing import Any
 
 from t6.domain.events import JsonValue
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.resolve.agent_jobs import Forbidden, Invalid, agent_host
 
 UNOBSERVED_SECONDS = 90

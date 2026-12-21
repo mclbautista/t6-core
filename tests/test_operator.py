@@ -12,7 +12,7 @@ from test_registry_service import READER_SECRET, WORKER_SECRET, WRITER_SECRET
 from test_server_app import TAP_SECRET, InProcess
 
 from t6.operator import ActionStore, OperatorService
-from t6.registry import SqliteProjectRegistry
+from t6.projects.registry import SqliteProjectRegistry
 from t6.server import Grant, Request, Response, ServerConfig, WebhookApp
 from t6.worker import QueueClient, Worker
 from t6.worker.gateway import GatewayClient

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from t6.client import APIError, Client
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.queue_dismiss import JobDismissals
 from t6.resolve.agent_heartbeats import UNOBSERVED_SECONDS, AgentHeartbeats

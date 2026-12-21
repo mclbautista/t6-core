@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from t6.domain.list_rules import ParsedItem
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Ambiguous, Done, NeedsPerson, Outcome, Refused
 
 ACK_EMOJI = '👍'

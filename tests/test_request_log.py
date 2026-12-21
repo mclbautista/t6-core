@@ -4,9 +4,9 @@ import tempfile
 import unittest
 from typing import Any
 
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.server.app import Request, Response
 from t6.server.verbs import VerbAPI, request_line
 

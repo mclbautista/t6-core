@@ -5,7 +5,7 @@ from test_registry_sync import SyncTestCase
 from test_registry_service import WORKER_SECRET
 from test_server_app import InProcess
 
-from t6.job_order import JobOrderStore
+from t6.job_orders.job_order import JobOrderStore
 from t6.notion import codec
 from t6.preview import PreviewTokens
 from t6.verbs import Done, Preview
@@ -187,7 +187,7 @@ class JoSyncTests(SyncTestCase):
         from unittest.mock import patch
         from t6.notion.generated import JobOrdersRow
         from t6.notion.jo_projection import JobOrderProjection
-        from t6.person import People
+        from t6.persons.person import People
         from t6.server.verbs import VerbAPI
         from t6.verbs import JoGetInput
         source = 'job-orders'
@@ -227,7 +227,7 @@ class JoSyncTests(SyncTestCase):
 
     def test_assignment_and_notes_are_projected_to_the_existing_page(self) -> None:
         from t6.notion.jo_projection import JobOrderProjection
-        from t6.person import People
+        from t6.persons.person import People
         from t6.notion.generated import JobOrdersRow
         project_page = self.page()
         project = self.new('SHOW', page=project_page)

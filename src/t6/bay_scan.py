@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from t6.registry.core import normalize_page_id
-from t6.registry.sqlite import SqliteProjectRegistry, _audit
+from t6.projects.registry.core import normalize_page_id
+from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
 if TYPE_CHECKING:  # `t6.verbs` imports the report model, so it is imported inside the methods that need it
     from t6.verbs import Outcome
 

@@ -8,7 +8,7 @@ renamed in Notion keeps its ID, so a rename needs no code change.
 `refresh_snapshot` rebuilds the snapshot from live Notion. The generated models in
 `t6.notion.generated` come from the snapshot, and `check_schema` diffs live
 Notion against it. It also audits the Projects pages against the Project
-registry (`t6.registry.check`).
+registry (`t6.projects.registry.check`).
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, Any
 from t6.notion import named
 from t6.notion.errors import NotionError
 from t6.notion.source import NotionSource, as_source
-from t6.registry import ProjectRegistry, RegistryUnavailable
-from t6.registry.check import ProjectFindings, audit_projects
+from t6.projects.registry import ProjectRegistry, RegistryUnavailable
+from t6.projects.registry.check import ProjectFindings, audit_projects
 
 if TYPE_CHECKING:
     from t6.notion.sync import NotionClient
@@ -134,7 +134,7 @@ def check_schema(
     `project_codes` audits the Projects data source against `registry`. A blank
     Project Code, a code several Projects kept on record and a Project out of
     rotation are all fine. Each real problem is a list of its own (see
-    `t6.registry.check.KINDS`): active collisions, unclassified Projects,
+    `t6.projects.registry.check.KINDS`): active collisions, unclassified Projects,
     unbound pages, unavailable bindings, missing pages and projection
     conflicts. Its `status` is `ok`, `findings`, or `incomplete`.
 

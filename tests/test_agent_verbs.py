@@ -9,7 +9,7 @@ from typing import Any
 
 from t6.domain.studio_time import MANILA
 from t6.mcp import MCPServer
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Registry
 from t6.resolve.agent_heartbeats import AgentHeartbeats

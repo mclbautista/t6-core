@@ -15,7 +15,7 @@ from typing import Any
 
 from t6.domain.list_rules import MarkerOrigin, marker_item, match_markers
 from t6.list_store import ack, bump, history, insert_items, open_list, revision, run
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.resolve.agent_hosts import pick_host
 from t6.resolve.agent_jobs import ResolveAgentJobs
 from t6.timeline import NO_HOST

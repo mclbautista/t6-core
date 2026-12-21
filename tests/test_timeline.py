@@ -10,7 +10,7 @@ from t6.frameio.model import Version
 from t6.ids import EntityKind, T6Id
 from t6.media import MediaStore
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.queue_dismiss import JobDismissals
 from t6.resolve.agent_heartbeats import AgentHeartbeats
 from t6.resolve.agent_jobs import LEASE_EXPIRED, ResolveAgentJobs, agent_identity

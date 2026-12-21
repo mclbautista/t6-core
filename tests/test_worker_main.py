@@ -157,7 +157,7 @@ class LoopTests(ServerTestCase):
     def test_the_main_worker_registers_chat_link_reminder_unavailable_without_gateway(self) -> None:
         import tempfile
         from pathlib import Path
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         from t6.worker.internal_queue import InternalJobQueue
 
         with tempfile.TemporaryDirectory() as folder:
@@ -184,7 +184,7 @@ class LoopTests(ServerTestCase):
         import tempfile
         from pathlib import Path
         from unittest.mock import patch
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         from t6.worker.internal_queue import InternalJobQueue
 
         sent: list[dict[str, object]] = []
@@ -302,7 +302,7 @@ class LoopTests(ServerTestCase):
         from t6.domain.studio_time import MANILA
         from t6.notion.generated import StudiosRow
         from t6.notion.testing import FakeNotion, multi_select, title
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         from t6.worker.internal_queue import InternalJobQueue
 
         fake = FakeNotion()

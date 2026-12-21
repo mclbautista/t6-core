@@ -23,8 +23,8 @@ from t6.domain.studio_time import MANILA
 from t6.drives import Assignment, CatalogEntry, CustodyEvent, CustodyKind, Drive, DriveStatus, DriveStore, FormFactor, Party, PartyKind, Ref, Role, catalog_entries, diff_catalog, fold_catalog, open_duplicate, parse_catalog_time
 from t6.drives.sqlite import SqliteDriveStore, audit_json
 from t6.preview import PreviewTokens
-from t6.registry.core import normalize_page_id
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.core import normalize_page_id
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Ambiguous, Outcome, Refused
 
 FACT_VERBS = ('add', 'edit', 'promote_serial')

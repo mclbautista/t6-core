@@ -11,7 +11,7 @@ Project over time.
 
 ## Decision
 
-T6 keeps one authoritative **Project registry** (`t6.registry`, SQLite, one
+T6 keeps one authoritative **Project registry** (`t6.projects.registry`, SQLite, one
 instance for all of T6). The registry owns:
 
 - the immutable, opaque **T6 Project ID**

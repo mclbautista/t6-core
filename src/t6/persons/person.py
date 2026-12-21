@@ -12,8 +12,8 @@ from t6 import vfxprep_grant
 from t6.google.sharing import PERMISSION as BOOKINGS, enqueue as enqueue_sharing
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry.core import normalize_page_id
-from t6.registry.sqlite import SqliteProjectRegistry, _audit
+from t6.projects.registry.core import normalize_page_id
+from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
 from t6.verbs import Done, Outcome, Refused
 from t6.vocabulary import PERSON_KINDS
 
@@ -273,7 +273,7 @@ class People:
                     return Refused(rule='role', reason='A role is required')
                 row = db.execute('SELECT id FROM projects WHERE id = ?', (project,)).fetchone()
                 if not row and isinstance(project, str):
-                    from t6.registry import normalize_code
+                    from t6.projects.registry import normalize_code
                     _, form = normalize_code(project)
                     row = db.execute("SELECT id FROM projects WHERE code_form = ? AND rotation = 'in'", (form,)).fetchone()
                 if not row:

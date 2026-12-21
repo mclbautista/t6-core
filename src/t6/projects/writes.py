@@ -5,7 +5,7 @@ import json
 import secrets
 
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry, _audit, _intend_sync
+from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit, _intend_sync
 from t6.verbs import Done, Outcome, Preview, Refused
 
 
@@ -44,7 +44,7 @@ class ProjectWrites:
                 return Done(result=json.loads(previous[1]))
             row = db.execute('SELECT id, revision FROM projects WHERE id = ?', (project,)).fetchone()
             if row is None:
-                from t6.registry import normalize_code
+                from t6.projects.registry import normalize_code
                 _, form = normalize_code(project)
                 matches = db.execute("SELECT id, revision FROM projects WHERE code_form = ? AND rotation = 'in'", (form,)).fetchall()
                 row = matches[0] if len(matches) == 1 else None

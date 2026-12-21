@@ -2,7 +2,7 @@
 import logging
 from collections.abc import Mapping
 
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 log = logging.getLogger("t6.drives")
 LIVE_VARIABLE = "T6_DRIVE_LIVE"

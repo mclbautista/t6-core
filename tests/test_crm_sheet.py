@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, unquote
 
 from test_drive_sheets import account
 
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.worker import WorkerJob
 from t6.worker.internal_queue import InternalJobQueue
 

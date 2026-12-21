@@ -25,7 +25,7 @@ from t6.domain.list_rules import ListItemView, ListView, continues_text, parse_i
 from t6.ids import EntityKind, T6Id
 from t6.list_store import ACK_EMOJI, KIND, ack, bump, history, insert_items, insert_package, label, open_list, placeholders, revision, run
 from t6.list_timelines import ListTimelines
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Ambiguous, Outcome, Refused
 
 __all__ = ['ACK_EMOJI', 'KIND', 'Lists']

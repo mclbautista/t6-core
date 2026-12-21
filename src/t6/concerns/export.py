@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from t6.domain.studio_time import MANILA
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.worker.client import HttpTransport, Transport
 
 DAY = 24 * 60 * 60

@@ -60,7 +60,7 @@ class ApprovalTests(unittest.TestCase):
         self.assertIsInstance(self.approvals.write('grant', {'approval': approval}, actor=self.actor), Refused)
 
     def test_project_activity_and_idempotent_request_retry(self) -> None:
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         self.registry._new_id = lambda: 't6p_' + '1' * 24
         project = self.registry.register(actor=self.actor, idempotency_key='project')
         assert isinstance(project, Registered)
@@ -124,7 +124,7 @@ class ApprovalTests(unittest.TestCase):
 
     def test_client_cut_targets_version_and_records_grant(self) -> None:
         from t6.deliverable import DeliverableStore
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.version import VersionStore
         self.registry._new_id = lambda: 't6p_' + '1' * 24
         project = self.registry.register(actor=self.actor, idempotency_key='project', notion_page_id='p')
@@ -175,7 +175,7 @@ class ApprovalCardTests(unittest.TestCase):
     def setUp(self) -> None:
         import tempfile
         from t6.operator import ActionStore, OperatorService
-        from t6.person import People
+        from t6.persons.person import People
         from t6.server import Grant, ServerConfig, WebhookApp
         from t6.server.queue import JobQueue
         from t6.server.verbs import VerbAPI
@@ -222,7 +222,7 @@ class ApprovalCardTests(unittest.TestCase):
             pass
 
     def test_group_link_command_delivers_approval_and_grant_confirms_link(self) -> None:
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         self.registry._new_id = lambda: 't6p_' + '3' * 24
         project = self.registry.register(actor=self.actor, idempotency_key='chat-project')
         assert isinstance(project, Registered)
@@ -261,8 +261,8 @@ class ApprovalCardTests(unittest.TestCase):
         self.assertEqual(self.actions.rejections()[0][0], 'not_allowed')
 
     def test_project_start_confirm_delivers_one_card_for_its_approval(self) -> None:
-        from t6.project_start import JOB_KIND, ProjectStartStore
-        from t6.registry import Registered
+        from t6.projects.start import JOB_KIND, ProjectStartStore
+        from t6.projects.registry import Registered
         from t6.worker import Worker
         from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
         self.registry._new_id = lambda: 't6p_' + '4' * 24
@@ -361,7 +361,7 @@ class ApprovalCardTests(unittest.TestCase):
         import json
         from typing import Any
         from test_operator import GATEWAY_SECRET, FakeGateway
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.worker import Worker
         from t6.worker.gateway import GatewayClient
         from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
@@ -403,7 +403,7 @@ class ApprovalCardTests(unittest.TestCase):
         import json
         from typing import Any
         from test_operator import GATEWAY_SECRET, FakeGateway
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.worker import Worker
         from t6.worker.gateway import GatewayClient
         from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
@@ -446,7 +446,7 @@ class ApprovalCardTests(unittest.TestCase):
         import json
         from typing import Any
         from test_operator import GATEWAY_SECRET, FakeGateway
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.worker import Worker
         from t6.worker.gateway import GatewayClient
         from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient

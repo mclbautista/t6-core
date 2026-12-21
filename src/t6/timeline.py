@@ -7,7 +7,7 @@ from typing import Any
 from t6 import verbflow
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.resolve.agent_hosts import HostNames, pick_host
 from t6.resolve.agent_jobs import ResolveAgentJobs, agent_identity
 from t6.resolve.timelines import TimelineReader

@@ -376,7 +376,7 @@ class NotionSourceTests(unittest.TestCase):
         from t6.notion.schema import check_schema, load_snapshot, refresh_snapshot
         from t6.notion.swing_drives import read_swing_drives
         from t6.notion.testing import external_link_properties, package_spec_properties
-        from t6.registry import Registered, SqliteProjectRegistry
+        from t6.projects.registry import Registered, SqliteProjectRegistry
         from t6.worker.client import WorkerJob
 
         notion = fake()

@@ -13,8 +13,8 @@ from typing import Any
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import RegistryError, normalize_code
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry import RegistryError, normalize_code
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Outcome, Refused
 
 _TOPIC_CODE = re.compile(r"^\s*([A-Za-z0-9]+)\s+-\s+")

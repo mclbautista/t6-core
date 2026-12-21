@@ -46,7 +46,7 @@ class DriveReminderTests(DriveReloadFixture):
         from t6.worker.gateway import GatewayClient
         from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
         from t6.preview import PreviewTokens
-        from t6.person import People
+        from t6.persons.person import People
         from typing import Any
 
         class Gateway:

@@ -21,7 +21,7 @@ from typing import Any
 
 from t6.drives import Assignment, Drive, DriveStore, Role, SourceRow
 from t6.drives.importer import ReviewItem
-from t6.registry.core import normalize_page_id
+from t6.projects.registry.core import normalize_page_id
 
 SWING_SOURCE = 'notion:swing_drives'
 """The `workbook` of an import receipt or exception from this database; the page ID is its `sheet`."""

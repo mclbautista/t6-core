@@ -4,7 +4,7 @@ import threading
 import unittest
 from urllib.error import URLError
 
-from t6.registry.core import RegistryUnavailable
+from t6.projects.registry.core import RegistryUnavailable
 from t6.worker.__main__ import INTERNAL_POLL_SECONDS, serve
 from t6.worker.client import QueueRejected, WorkerJob
 from t6.worker.runner import Worker

@@ -40,7 +40,7 @@ LIVE_READ_ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("notion/job_orders.py", "JobOrders._write_body", "list_block_children"): "Confirm appended paragraph blocks immediately after body write.",
     ("notion/job_orders.py", "JobOrders._read", "list_block_children"): "Read live page block body (block bodies are not mirrored).",
     ("notion/reads.py", "DeliverableReader.for_project", "query_data_source"): "Retry once live when mirrored project deliverables lookup misses.",
-    ("job_order.py", "find_forms", "list"): "Retry once live when mirrored duplicate-key lookup misses.",
+    ("job_orders/job_order.py", "find_forms", "list"): "Retry once live when mirrored duplicate-key lookup misses.",
     ("notion/meeting_notes.py", "MeetingNotes.create", "retrieve_page"): "Confirm saved Meeting Note immediately after create and block append.",
     ("notion/meeting_notes.py", "MeetingNotes.mark_sent", "retrieve_page"): "Confirm Meeting Note immediately after mark_sent update.",
     ("notion/schema.py", "refresh_snapshot", "retrieve_data_source"): "Refresh committed schema snapshot from live Notion data sources.",

@@ -14,11 +14,11 @@ from t6.server.llm import LLMService
 from test_server_llm_decide import Send
 from t6.notion.generated import ContactsRow, JobOrdersRow, ProjectsRow
 from t6.notion.testing import FakeNotion, relation, rich_text, select, title
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Person, Registry
-from t6.registry import Rotation
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry import Rotation
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.server.http import make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
@@ -354,12 +354,12 @@ class JoDraftJevTests(JoDraftFixture):
 
 class NextNumberTests(unittest.TestCase):
     def test_a_taken_number_steps_up(self) -> None:
-        from t6.jo_draft import next_number
+        from t6.job_orders.draft import next_number
         number, note = next_number([('#10', 'EDIT'), ('9', 'COOR')], lambda n: n in (11, 12))
         self.assertEqual((number, note), (13, '#13 (last: #10 EDIT)'))
 
     def test_parse_line_takes_the_code_the_tail_name_and_the_deliverable(self) -> None:
-        from t6.jo_draft import parse_line
+        from t6.job_orders.draft import parse_line
         line = parse_line("HBR ftr task export and upload seq 5 to a share, for Maya")
         assert line is not None
         self.assertEqual((line.code, line.assignee, line.deliverable), ('HBR', 'Maya', 'FTR'))

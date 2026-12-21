@@ -6,7 +6,7 @@ from t6.concerns.scan import ConcernScanner
 from t6.concerns.concern import ConcernStore, WEEK
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done, Preview, Refused, catalogue
 from test_person import MemoryRegistry
 
@@ -88,7 +88,7 @@ class ConcernTests(unittest.TestCase):
         self.assertEqual(self._get(concern)['state'], 'open')
 
     def test_jo_done_closes_linked_concern_and_manual_reopen_sticks(self) -> None:
-        from t6.job_order import JobOrderStore
+        from t6.job_orders.job_order import JobOrderStore
         jo = str(T6Id.mint(EntityKind.JOB_ORDER))
         with self.registry._transaction() as db:
             db.execute('INSERT INTO job_orders VALUES (?, ?, NULL, NULL, ?)', (jo, self.project, '{"status":"In progress"}'))
@@ -337,7 +337,7 @@ class ConcernQueueTests(unittest.TestCase):
     def test_raising_and_noting_submit_no_timers(self) -> None:
         import tempfile
         from pathlib import Path
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'db'

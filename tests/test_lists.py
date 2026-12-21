@@ -11,7 +11,7 @@ from test_abang import Gateway, MemoryRegistry
 from t6.lists import Lists
 from t6.notion.testing import FakeNotion
 from t6.package import PackageStore, delivery_kasado_since
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.server import Request, ServerConfig, WebhookApp
 from t6.server.queue import JobQueue
@@ -595,7 +595,7 @@ class ListTests(ListCase):
     def test_a_legacy_read_the_retirement_dismisses_ends_the_tl_and_the_tlsync_with_its_reason(self) -> None:
         """#870, #861: a `/tl` or `/tlsync` read queued to the legacy worker before the upgrade is dismissed by migration 83; the read
         ends with the reason and never stays "reading"."""
-        from t6.registry.sqlite import RESOLVE_WORKER_RETIRED, _retire_resolve_worker
+        from t6.projects.registry.sqlite import RESOLVE_WORKER_RETIRED, _retire_resolve_worker
         self.stamped()
         copy = self.make('TLR VFX shots\n- shot a')
         reader = self.reader()

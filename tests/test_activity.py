@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from cli_api_fake import client_patch
 from t6.cli import main
-from t6.registry import Registered, Rotation, SqliteProjectRegistry
+from t6.projects.registry import Registered, Rotation, SqliteProjectRegistry
 
 
 class ActivityTests(unittest.TestCase):

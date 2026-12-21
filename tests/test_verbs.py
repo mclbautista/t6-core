@@ -79,7 +79,7 @@ class VerbTests(unittest.TestCase):
         import os
         import tempfile
         from pathlib import Path
-        from t6.registry import Rotation, SqliteProjectRegistry
+        from t6.projects.registry import Rotation, SqliteProjectRegistry
         from t6.verbs import ActivityInput, project_activity
 
         with tempfile.TemporaryDirectory() as directory:

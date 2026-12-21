@@ -12,7 +12,7 @@ from t6.llm.testing import FakeProvider
 from t6.preview import PreviewTokens
 from t6.privacy import Registry
 from t6.server.llm import LLMService
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.ids import EntityKind, T6Id
 from test_person import MemoryRegistry
 

@@ -24,7 +24,7 @@ import hashlib
 import json
 
 from t6.domain.events import JsonValue
-from t6.registry.core import (
+from t6.projects.registry.core import (
     ChangeOutcome,
     Changed,
     CodeHeld,
@@ -36,7 +36,7 @@ from t6.registry.core import (
     normalize_code,
     normalize_page_id,
 )
-from t6.registry.refs import ProjectRefs
+from t6.projects.registry.refs import ProjectRefs
 
 __all__ = [
     "ClassifyReport",

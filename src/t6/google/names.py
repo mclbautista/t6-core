@@ -8,7 +8,7 @@ from uuid import UUID
 from t6.google.calendar import CalendarError
 from t6.notion import NotionClient, NotionError, NotionSource, as_source
 from t6.notion.reads import ContactReader, ProjectReader
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 
 class Identities(Protocol):

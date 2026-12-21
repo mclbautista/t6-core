@@ -14,9 +14,9 @@ from t6.studios.reminder import CrmReminder, LeadFacts, read_leads
 from t6.domain import CrmStage, Project
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.worker import Worker, WorkerJob
 from t6.worker.runner import Refused
 from t6.worker.gateway import GatewayClient
@@ -317,7 +317,7 @@ class StartupTests(unittest.TestCase):
     def test_worker_schedules_one_job_when_configured_and_none_without(self) -> None:
         import tempfile
         from pathlib import Path
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         from t6.worker.__main__ import main
         from test_worker_main import ENVIRON
         folder = tempfile.TemporaryDirectory()
@@ -341,7 +341,7 @@ class StartupTests(unittest.TestCase):
     def worker_env(self, owner: str) -> tuple[dict[str, str], Any]:
         import tempfile
         from pathlib import Path
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         from test_worker_main import ENVIRON
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

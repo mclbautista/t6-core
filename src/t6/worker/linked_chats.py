@@ -9,7 +9,7 @@ from html import escape
 
 from t6.abang import record
 from t6.chat_link import format_decision_notice
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.worker.gateway import GatewayClient
 from t6.worker.client import WorkerJob
 

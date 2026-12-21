@@ -4,8 +4,8 @@ import unittest
 from typing import Any
 
 from t6.ids import EntityKind, T6Id
-from t6.person import People
-from t6.registry import Registered
+from t6.persons.person import People
+from t6.projects.registry import Registered
 from t6.preview import PreviewTokens
 from t6.resolve.agent_jobs import ResolveAgentJobs, agent_identity
 from t6.verbs import Done, Preview, Refused

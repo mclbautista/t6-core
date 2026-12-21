@@ -27,7 +27,7 @@ from t6.notion.models import ProjectsProperties
 from t6.notion.generated import ProjectsRow
 from t6.notion.source import NotionSource, as_source
 from t6.notion.sync import NotionClient
-from t6.registry import normalize_page_id
+from t6.projects.registry import normalize_page_id
 from t6.worker.client import WorkerJob
 from t6.worker.registry import RegistryClient
 from t6.worker.runner import Handler, Refused

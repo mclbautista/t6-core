@@ -209,7 +209,7 @@ def _projects_resolve(
 
     projects = ProjectReader(client, data_source_id).list()
     if registry_db.is_file():
-        from t6.registry import ProjectRefs, RegistryUnavailable, SqliteProjectRegistry
+        from t6.projects.registry import ProjectRefs, RegistryUnavailable, SqliteProjectRegistry
 
         try:
             refs = ProjectRefs(SqliteProjectRegistry(registry_db))

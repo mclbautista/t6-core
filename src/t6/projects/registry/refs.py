@@ -16,7 +16,7 @@ from __future__ import annotations
 import dataclasses
 
 from t6.domain import Project
-from t6.registry.core import NOTION, PROJECT_ID_PREFIX, ProjectRegistry, RegisteredProject
+from t6.projects.registry.core import NOTION, PROJECT_ID_PREFIX, ProjectRegistry, RegisteredProject
 
 __all__ = ["ProjectRefs"]
 

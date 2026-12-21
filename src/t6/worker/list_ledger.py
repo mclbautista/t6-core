@@ -19,7 +19,7 @@ from t6.lists import Lists
 from t6.notion.list_ledger import LedgerFile, ListLedgerWriter
 from t6.notion.source import NotionSource, as_source
 from t6.notion.sync import NotionClient
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.worker.client import WorkerJob
 from t6.worker.runner import Refused
 

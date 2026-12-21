@@ -12,7 +12,7 @@ from t6.lookup import Normalizers
 from t6.lookup.scoring import wratio
 from t6.notion.generated import ContactsRow, ProjectsRow
 from t6.notion.source import NotionSource, as_source
-from t6.registry.core import normalize_page_id
+from t6.projects.registry.core import normalize_page_id
 
 
 def guesses(db: sqlite3.Connection, store: SqliteDriveStore, text: str, direction: str,

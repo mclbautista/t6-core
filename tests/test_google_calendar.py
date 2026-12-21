@@ -21,9 +21,9 @@ from test_person import MemoryRegistry
 class BookingCalendarSyncTests(unittest.TestCase):
     def setUp(self) -> None:
         from t6.ids import EntityKind, T6Id
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         env = patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'test'})
         env.start()
         self.addCleanup(env.stop)
@@ -257,7 +257,7 @@ class GoogleCredentialTests(unittest.TestCase):
         root = Path(__file__).parents[1] / 'src' / 't6'
         for path in root.rglob('*.py'):
             relative = path.relative_to(root).as_posix()
-            if relative.startswith(('google/', 'worker/')) or relative in ('bay.py', 'person.py', 'registry/sqlite.py', 'drives/sheets.py', 'schedule_read.py', 'studios/sheet_writer.py', 'studios/config.py', 'vfxprep_export.py'):
+            if relative.startswith(('google/', 'worker/')) or relative in ('bay.py', 'persons/person.py', 'projects/registry/sqlite.py', 'drives/sheets.py', 'schedule_read.py', 'studios/sheet_writer.py', 'studios/config.py', 'vfxprep_export.py'):
                 continue
             self.assertNotIn('t6.google', path.read_text(), relative)
 

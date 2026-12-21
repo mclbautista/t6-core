@@ -8,7 +8,7 @@ from unittest.mock import patch
 from test_abang import Gateway, MemoryRegistry
 from t6.notion.generated import ContactsRow
 from t6.notion.testing import FakeNotion, rich_text, title
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.server import Request, ServerConfig, WebhookApp
 from t6.server.queue import JobQueue
@@ -45,7 +45,7 @@ class AbangCommandTests(unittest.TestCase):
                 db.execute("INSERT INTO chat_links VALUES (?, ?, ?, ?, 'active')", (link, project, chat, topic))
             db.execute("INSERT INTO linked_chat_topics VALUES (-200, 5, 'Editorial')")
             db.execute("INSERT INTO projects (id, revision, code, code_form, rotation, created_at) VALUES ('p1', 1, 'ABC123', 'abc123', 'in', 0)")
-            from t6.registry.core import normalize_page_id
+            from t6.projects.registry.core import normalize_page_id
             db.execute("INSERT INTO bindings (system, page_id, project_id, bound_at, active) VALUES ('notion', ?, ?, 0, 1)", (normalize_page_id(page['id']), VENDOR))
         self.queue = queue = JobQueue(tmp.name + '/queue')
         self.api = VerbAPI(People(self.registry, PreviewTokens('test')), queue, {'gateway': 'gateway'}, lambda _: self.notion.client(),

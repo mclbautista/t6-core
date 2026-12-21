@@ -19,7 +19,7 @@ from typing import Any, TypeAlias
 
 from t6.domain.events import JsonValue
 from t6.ids import EntityKind, T6Id
-from t6.registry.core import (
+from t6.projects.registry.core import (
     NOTION,
     ActivityEntry,
     AuditEntry,

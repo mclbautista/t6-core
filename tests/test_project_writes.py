@@ -10,8 +10,8 @@ from unittest.mock import patch
 from cli_api_fake import client_patch
 from t6.cli import main
 from t6.preview import PreviewTokens, finish_preview_job, submit_preview_job
-from t6.project_writes import ProjectWrites
-from t6.registry import Registered, Rotation, SqliteProjectRegistry
+from t6.projects.writes import ProjectWrites
+from t6.projects.registry import Registered, Rotation, SqliteProjectRegistry
 from t6.verbs import Done, Outcome, Preview, Refused
 from t6.worker.internal_queue import InternalJobQueue
 
@@ -73,7 +73,7 @@ class ProjectWritesTests(unittest.TestCase):
         self.assertEqual(len(self.registry.pending_sync()), 2)
 
     def test_archive_is_idempotent_blocks_jo_and_can_resume(self) -> None:
-        from t6.job_order import JobOrderStore
+        from t6.job_orders.job_order import JobOrderStore
         before = len(self.registry.activity(self.project))
         for key in ('archive-one', 'archive-two'):
             preview = self.call('archive', key)
@@ -90,7 +90,7 @@ class ProjectWritesTests(unittest.TestCase):
         self.assertIsInstance(orders.write('raise', {'fields': {'project_id': self.project}}, actor='alice'), Preview)
 
     def test_project_role_assignment_is_visible_and_audited(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         people = People(self.registry, self.tokens)
         values = {'person_id': 'test-actor', 'project': self.project, 'role': 'editor'}
         for verb in ('assign', 'unassign'):

@@ -103,7 +103,7 @@ class VfxPrepWriteVerbTests(base.WritesTests):
 
     def _project(self) -> str:
         from t6.ids import EntityKind, T6Id
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         self.registry._new_id = lambda: str(T6Id.mint(EntityKind.PROJECT))
         project = self.registry.register(actor='setup', idempotency_key='setup', notion_page_id='project')
         assert isinstance(project, Registered)

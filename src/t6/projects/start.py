@@ -44,9 +44,9 @@ from t6.media import MediaStore
 from t6.frameio.project_folders import FrameioProjectWriter
 from t6.frameio.requests import Failed
 from t6.frameio_hold import HeldActivity
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Outcome, Preview, Refused
 from t6.worker.internal_queue import InternalJobQueue
 

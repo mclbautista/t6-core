@@ -3,8 +3,8 @@ import unittest
 
 from media_seed import link_media
 from t6.mcp import MCPServer
-from t6.registry import Registered
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry import Registered
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from http_helper import start_test_server
 
 
@@ -38,10 +38,10 @@ class MCPTests(unittest.TestCase):
 
     def test_mcp_api_masks_all_read_outcomes_except_for_operator(self) -> None:
         import json
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
         from t6.privacy import Person, Registry
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         from t6.server.app import Request
         from t6.server.verbs import VerbAPI
 
@@ -84,7 +84,7 @@ class MCPTests(unittest.TestCase):
     def test_project_activity_read_is_masked_for_the_mcp_service_and_a_non_operator_person(self) -> None:
         import json
         import tempfile
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
         from t6.privacy import Person, Registry
         from t6.server.app import Request
@@ -141,9 +141,9 @@ class MCPTests(unittest.TestCase):
 
     def test_staff_role_needs_an_active_staff_person(self) -> None:
         import tempfile
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         registry = SqliteProjectRegistry(tmp.name + '/registry')
@@ -160,7 +160,7 @@ class MCPTests(unittest.TestCase):
     def test_mcp_service_is_masked_without_the_mcp_header(self) -> None:
         import json
         import tempfile
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
         from t6.privacy import Person, Registry
         from t6.server.app import Request
@@ -201,7 +201,7 @@ class MCPTests(unittest.TestCase):
     def test_missing_privacy_registry_refuses_mcp_read(self) -> None:
         import json
         import tempfile
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
         from t6.server.app import Request
         from t6.server.verbs import VerbAPI

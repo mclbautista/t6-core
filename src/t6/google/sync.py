@@ -11,7 +11,7 @@ from typing import Any, Protocol
 from t6.domain.events import JsonValue
 from t6.google.calendar import Calendar, EventExists, EventNotFound
 from t6.google.config import CALENDARS_VARIABLE, bay_calendars, credential_path
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.worker.client import WorkerJob
 from t6.worker.runner import Handler, Refused
 
@@ -21,7 +21,7 @@ QUEUE = 'main'
 
 def enqueue(registry: SqliteProjectRegistry, db: sqlite3.Connection, booking: str, previous_bay: str | None, key: str, now: float) -> None:
     """Queue the write in the same transaction as the Booking change. `key` is the change's idempotency key."""
-    from t6.worker.internal_queue import InternalJobQueue  # imported here: t6.person imports the sharing module, and the queue imports t6.person
+    from t6.worker.internal_queue import InternalJobQueue  # imported here: t6.persons.person imports the sharing module, and the queue imports t6.persons.person
     InternalJobQueue(registry, clock=lambda: now).submit(QUEUE, BOOKING_SYNC_KIND, f'{booking}:{key}', {'booking_id': booking, 'previous_bay': previous_bay}, db=db)
 
 

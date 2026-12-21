@@ -41,7 +41,7 @@ from t6.notion.schema import diff_properties, load_snapshot
 from t6.notion.source import Freshness, NotionSource, as_source
 from t6.notion.sync import NotionClient
 from t6.notion.writes import Ambiguous, Rejected, update_row
-from t6.registry import normalize_page_id
+from t6.projects.registry import normalize_page_id
 
 JSON = dict[str, Any]
 

@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from t6.registry import Registered
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry import Registered
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.worker.gateway import GatewayClient, GatewayRejected
 from t6.worker.linked_chats import LinkedChats
 

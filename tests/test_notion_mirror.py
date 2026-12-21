@@ -31,10 +31,10 @@ from t6.notion import (
 from t6.notion.generated import ContactsRow, DeliverablesRow, JobOrdersRow, ProjectsRow
 from t6.notion.reads import ContactReader, DeliverableReader, ProjectReader
 from t6.notion.testing import FakeNotion, checkbox, date, multi_select, number, rich_text, select, title, relation
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import ProjectRefs, Registered, Rotation, SqliteProjectRegistry
-from t6.registry.core import normalize_page_id
+from t6.projects.registry import ProjectRefs, Registered, Rotation, SqliteProjectRegistry
+from t6.projects.registry.core import normalize_page_id
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
 from http_helper import start_test_server
@@ -2013,7 +2013,7 @@ class WorkerWriteThroughMirrorTests(unittest.TestCase):
         self.p1_t6_id = reg.project.id
 
     def test_write_through_hook_swallows_errors_and_updates_mirror_after_jo_raise_without_poll(self) -> None:
-        from t6.job_order import JobOrderStore
+        from t6.job_orders.job_order import JobOrderStore
         from t6.server import Grant, ServerConfig, WebhookApp
         from t6.worker.__main__ import WorkerSettings, configured_handlers
         from t6.worker.client import WorkerJob

@@ -7,7 +7,7 @@ history (see `docs/adr/0001-project-registry-owns-project-identity.md`).
 implementation the server runs.
 """
 
-from t6.registry.core import (
+from t6.projects.registry.core import (
     NOTION,
     PROJECT_ID_PREFIX,
     ActivityEntry,
@@ -35,8 +35,8 @@ from t6.registry.core import (
     normalize_code,
     normalize_page_id,
 )
-from t6.registry.refs import ProjectRefs
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.refs import ProjectRefs
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 __all__ = [
     "NOTION",

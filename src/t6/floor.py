@@ -13,7 +13,7 @@ from typing import Any
 
 from t6.domain.studio_time import MANILA
 from t6.package import delivery_kasado_since
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 BANGKO_VARIABLE = 'T6_BANGKO_DAYS'
 HAND_TO_MOUTH_VARIABLE = 'T6_HAND_TO_MOUTH_DAYS'

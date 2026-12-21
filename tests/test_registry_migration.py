@@ -22,7 +22,7 @@ from t6.drives.testing import InMemoryDriveStore
 from t6.lookup import Index, Lookup
 from t6.notion.migration import read_legacy_projects
 from t6.notion.testing import FakeNotion, external_link_properties, project_properties, relation, title
-from t6.registry import (
+from t6.projects.registry import (
     PROJECT_ID_PREFIX,
     CodeHeld,
     PageAlreadyBound,
@@ -30,7 +30,7 @@ from t6.registry import (
     RegistryError,
     Rotation,
 )
-from t6.registry.migration import LegacyProject, PreviewMismatch, apply, classify, preview
+from t6.projects.registry.migration import LegacyProject, PreviewMismatch, apply, classify, preview
 
 ACTOR = "operator"
 OTHER_PAGE = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -444,7 +444,7 @@ class CommandTests(MigrationTestCase):
         self.assertEqual(status, 2)
 
     def registry_count(self) -> int:
-        from t6.registry import SqliteProjectRegistry
+        from t6.projects.registry import SqliteProjectRegistry
 
         return len(SqliteProjectRegistry(self.db).list_projects())
 

@@ -41,7 +41,7 @@ from datetime import datetime
 from typing import Any
 
 from t6.domain.events import JsonValue
-from t6.registry.sqlite import RESOLVE_WORKER_RETIRED, SqliteProjectRegistry
+from t6.projects.registry.sqlite import RESOLVE_WORKER_RETIRED, SqliteProjectRegistry
 from t6.server.queue import Claim
 from t6.vfxprep_record import record_applied
 from t6.worker.internal_queue import InternalJobQueue, JobRecord

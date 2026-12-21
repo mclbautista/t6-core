@@ -15,9 +15,9 @@ from typing import Any
 
 from t6 import verbflow
 from t6.google.sheets import Sheets, SheetsError, configured_sheets as _configured
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry, _audit
+from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
 from t6.verbs import Outcome, Refused
 from t6.vfxprep import VfxPrepStore
 from t6.vfxprep_rules import (RENAME_TAB, TRACKER_TAB, SheetError, decode_sheet, encode_sheet, full_csv, rename_csv, rename_pairs, rename_tab_rows,

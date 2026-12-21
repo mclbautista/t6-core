@@ -16,7 +16,7 @@ from t6.list_store import queue_ack
 from t6.lists import Lists
 from t6.notion.source import NotionSource
 from t6.notion.sync import NotionClient
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 
 @dataclass(frozen=True, slots=True)
