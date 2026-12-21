@@ -10,10 +10,10 @@ from pydantic import BaseModel, ValidationError
 
 from test_drive_reload import DriveReloadFixture, HEADER
 from t6.client import Client
-from t6.server.http import make_server
-from t6.server.verbs import VerbAPI
+from t6.apps.server.http import make_server
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import VERBS, Done, MovementCorrectInput
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.worker.internal_queue import InternalJobQueue
 from http_helper import start_test_server
 
 

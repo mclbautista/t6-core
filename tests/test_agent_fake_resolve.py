@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from typing import Any
 
-from t6.agent.fake_resolve import FakeResolve, FakeResolveError, frames_to_tc, tc_to_frames
+from t6.apps.agent.fake_resolve import FakeResolve, FakeResolveError, frames_to_tc, tc_to_frames
 
 
 def pool_clip(resolve: Any, name: str) -> Any:

@@ -21,11 +21,11 @@ from t6.ids import EntityKind, T6Id
 from t6.deliverables.media import MediaStore
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
-from t6.server.app import Request
+from t6.apps.server.app import Request
 from t6.deliverables.version import VersionStore
 from t6.verbs import Done, Preview
-from t6.worker.__main__ import WorkerSettings, configured_handlers
-from t6.worker.client import WorkerJob
+from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+from t6.apps.worker.client import WorkerJob
 from test_person import MemoryRegistry
 
 KIND = 'frameio.file_versioned'

@@ -15,9 +15,9 @@ from t6.domain.studio_time import MANILA
 from t6.domain.events import JsonValue
 from t6.domain.project_rules import StatusGroup, crm_stage, is_lead, status_gate
 from t6.projects.registry.sqlite import latest_stages
-from t6.worker import WorkerJob
-from t6.worker.internal_queue import InternalJobQueue
-from t6.worker.runner import Handler
+from t6.apps.worker import WorkerJob
+from t6.apps.worker.internal_queue import InternalJobQueue
+from t6.apps.worker.runner import Handler
 
 KIND = 'crm.sheet_sync'
 TAB = 'Projects'

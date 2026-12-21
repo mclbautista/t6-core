@@ -83,9 +83,9 @@ If the owner later wants to read copies that are not open, that is a separate de
 
 ## Delivery: the T6 agent
 
-The kind is **`resolve.observe`**, a read-only job kind on the Resolve adapter of `t6.agent` (spec #856, #860).
+The kind is **`resolve.observe`**, a read-only job kind on the Resolve adapter of `t6.apps.agent` (spec #856, #860).
 
-1. **Agent side.** The adapter reads the open project (`t6.agent.observe`) and reports `{serial, observed_at, resolve_version,
+1. **Agent side.** The adapter reads the open project (`t6.apps.agent.observe`) and reports `{serial, observed_at, resolve_version,
    result, reason, project, timelines}`. The serial is the Mac's `IOPlatformSerialNumber`. The report goes through
    `/v1/agent/report` with the agent's own `agent:<host>` identity: **no new credential and no new write verb**.
 2. **API side.** The report is tied to a Bay through the serial and the Machine to Bays mapping, as a bay scan report is (ADR 0008

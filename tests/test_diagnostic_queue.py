@@ -6,10 +6,10 @@ import threading
 import unittest
 
 from t6.projects.registry import SqliteProjectRegistry
-from t6.server import JobQueue, ServerConfig, WebhookApp
-from t6.server.testing import FakeClock
-from t6.worker import QueueClient, QueueRejected
-from t6.worker.__main__ import main
+from t6.apps.server import JobQueue, ServerConfig, WebhookApp
+from t6.apps.server.testing import FakeClock
+from t6.apps.worker import QueueClient, QueueRejected
+from t6.apps.worker.__main__ import main
 from test_server_app import InProcess
 
 

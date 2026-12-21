@@ -13,17 +13,17 @@ from t6.integrations.frameio import FrameioRequest, FrameioResult, FrameioWorker
 from t6.integrations.frameio.api import FrameioApi
 from t6.integrations.frameio.reads import FrameioReads
 from t6.integrations.frameio.testing import FakeFrameio, StaticTokens
-from t6.worker import QueueClient, Worker
-from t6.worker.__main__ import ConfigError, WorkerSettings, configured_handlers
-from t6.worker.gateway import GatewayClient
-from t6.worker.review import ReviewMessage
-from t6.worker.review_timer import ReviewTimerClient
-from t6.worker.review_target import ReviewTarget
-from t6.worker.registry import RegistryClient
+from t6.apps.worker import QueueClient, Worker
+from t6.apps.worker.__main__ import ConfigError, WorkerSettings, configured_handlers
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.review import ReviewMessage
+from t6.apps.worker.review_timer import ReviewTimerClient
+from t6.apps.worker.review_target import ReviewTarget
+from t6.apps.worker.registry import RegistryClient
 from t6.projects.registry import Registered
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.projects.registry import Registered
-from t6.server.app import Grant, ServerConfig, WebhookApp
+from t6.apps.server.app import Grant, ServerConfig, WebhookApp
 from test_frameio_worker import FakeTokens
 from test_server_app import (
     FRAMEIO_WORKER_SECRET,
@@ -388,7 +388,7 @@ class ReviewMessageTests(ServerTestCase):
                                               {"Authorization": "Bearer registry-read-secret"}, b"")[0], 503)
 
     def test_a_404_from_the_media_locations_route_is_an_error_not_no_links(self) -> None:
-        from t6.worker.registry import RegistryRejected
+        from t6.apps.worker.registry import RegistryRejected
         config = ServerConfig(edge_routes=(), grants=(Grant(WORKER_SECRET, registry_read=True),))
         edge = WebhookApp(self.queue, config, self.clock)
         self.assertEqual(InProcess(edge).send("GET", "/registry/media-links/frameio-project",
@@ -402,7 +402,7 @@ class ReviewMessageTests(ServerTestCase):
     def test_the_main_worker_reads_media_locations_from_its_database_not_over_http(self) -> None:
         from t6.deliverables.media import MediaStore
         from t6.preview import PreviewTokens
-        from t6.worker.__main__ import review_media_links
+        from t6.apps.worker.__main__ import review_media_links
         registry = SqliteProjectRegistry(Path(self.directory.name) / "registry.sqlite3")
         registered = registry.register(actor="test", idempotency_key="register", notion_page_id="page-1", code="SHOW")
         assert isinstance(registered, Registered)

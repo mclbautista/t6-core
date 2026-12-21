@@ -10,12 +10,12 @@ from t6.domain.studio_time import MANILA
 from t6.deliverables.lists.history import ListHistory
 from t6.deliverables.lists.lists import Lists
 from t6.integrations.notion.testing import FakeNotion, title
-from t6.worker.client import WorkerJob
-from t6.worker.gateway import GatewayClient
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-from t6.worker.list_ledger import KIND, ListLedger
-from t6.worker.lists import ListCopies
-from t6.worker.runner import Worker
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker.list_ledger import KIND, ListLedger
+from t6.apps.worker.lists import ListCopies
+from t6.apps.worker.runner import Worker
 
 MAKER, OTHER, CHAT, TOPIC = test_lists.MAKER, test_lists.OTHER, test_lists.CHAT, test_lists.TOPIC
 

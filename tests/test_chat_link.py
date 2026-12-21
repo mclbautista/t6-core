@@ -62,9 +62,9 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_linking_and_unlinking_queue_a_subscription_update_at_once(self) -> None:
         from test_abang import Gateway
-        from t6.worker.client import WorkerJob
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.linked_chats import LinkedChats
+        from t6.apps.worker.client import WorkerJob
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.linked_chats import LinkedChats
         values = {'project': self.project, 'chat': -100, 'topic': 12}
         gateway = Gateway()
         worker = LinkedChats(self.registry, GatewayClient(gateway, 'secret'))
@@ -114,10 +114,10 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_gateway_silent_refusal(self) -> None:
         import tempfile
-        from t6.server import Request
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
-        from t6.server import ServerConfig, WebhookApp
+        from t6.apps.server import Request
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
+        from t6.apps.server import ServerConfig, WebhookApp
         with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', {'T6_PREVIEW_SIGNING_KEY': 'test'}):
             queue = JobQueue(tmp + '/queue')
             api = VerbAPI(People(self.registry, self.tokens), queue, {'gateway': 'gateway'}, lambda _: None, WebhookApp(queue, ServerConfig(), registry=self.registry))
@@ -133,9 +133,9 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_refused_commands_get_one_reply_each(self) -> None:
         import tempfile
-        from t6.server import Request, ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server import Request, ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', {'T6_PREVIEW_SIGNING_KEY': 'test'}):
             queue = JobQueue(tmp + '/queue')
             api = VerbAPI(People(self.registry, self.tokens), queue, {'gateway': 'gateway'}, lambda _: None, WebhookApp(queue, ServerConfig(), registry=self.registry))
@@ -197,9 +197,9 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_topic_name_prefills_link_command(self) -> None:
         import tempfile
-        from t6.server import Request, ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server import Request, ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         with self.registry._transaction() as db:
             db.execute("UPDATE projects SET code = 'ABC123', code_form = 'abc123', rotation = 'in' WHERE id = ?", (self.project,))
             db.execute("INSERT INTO linked_chat_topics VALUES (-100, 12, 'ABC123 - Edit')")
@@ -244,10 +244,10 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_grant_link_and_unlink_send_decision_notices_and_track_topic(self) -> None:
         from test_abang import Gateway
-        from t6.worker import Worker
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.linked_chats import LinkedChats
+        from t6.apps.worker import Worker
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.linked_chats import LinkedChats
 
         with self.registry._transaction() as db:
             db.execute("UPDATE projects SET code = 'ABC123', code_form = 'abc123', rotation = 'in' WHERE id = ?", (self.project,))
@@ -312,11 +312,11 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_deny_link_and_unlink_send_notice_with_person_name_and_fallbacks(self) -> None:
         from test_abang import Gateway
-        from t6.worker import Worker
-        from t6.worker.client import WorkerJob
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.linked_chats import LinkedChats
+        from t6.apps.worker import Worker
+        from t6.apps.worker.client import WorkerJob
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.linked_chats import LinkedChats
 
         with self.registry._transaction() as db:
             db.execute("UPDATE projects SET code = 'ABC123', code_form = 'abc123', rotation = 'in' WHERE id = ?", (self.project,))
@@ -395,9 +395,9 @@ class ChatLinkTests(unittest.TestCase):
     def test_decision_notice_is_idempotent_across_retries(self) -> None:
         from test_abang import Gateway
         from t6.chat_link import decided
-        from t6.worker.client import WorkerJob
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.linked_chats import LinkedChats
+        from t6.apps.worker.client import WorkerJob
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.linked_chats import LinkedChats
 
         values = {'project': self.project, 'chat': -100, 'topic': 12}
         done = self.approved('link-chat', values, 'idem')
@@ -441,10 +441,10 @@ class ChatLinkReminderTests(unittest.TestCase):
 
     def _runner(self, person_name: Any = None, operators: tuple[int, ...] = (900,)) -> tuple[Any, Any, Any]:
         from test_abang import Gateway
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.linked_chats import LinkedChats
-        from t6.worker.runner import Worker
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.linked_chats import LinkedChats
+        from t6.apps.worker.runner import Worker
 
         gateway = Gateway()
         linked = LinkedChats(self.registry, GatewayClient(gateway, 'secret'), operators, person_name=person_name)
@@ -559,10 +559,10 @@ class ChatLinkReminderTests(unittest.TestCase):
 
     def test_worker_retry_idempotency(self) -> None:
         from t6.chat_link import CHAT_LINK_REMINDER_SECONDS
-        from t6.worker.gateway import GatewayClient, GatewayRejected
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.linked_chats import LinkedChats
-        from t6.worker.runner import Worker
+        from t6.apps.worker.gateway import GatewayClient, GatewayRejected
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.linked_chats import LinkedChats
+        from t6.apps.worker.runner import Worker
 
         class FlakyGateway:
             def __init__(self) -> None:
@@ -619,9 +619,9 @@ class ProjectLinksVerbTests(unittest.TestCase):
         from t6.privacy import Registry as PrivacyRegistry
         from t6.projects.registry import Rotation
         from t6.projects.registry.sqlite import SqliteProjectRegistry
-        from t6.server.http import make_server
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server.http import make_server
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
 
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -1015,7 +1015,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
     def test_cli_and_catalogue(self) -> None:
         import contextlib
         import io
-        from t6.cli import main
+        from t6.apps.cli import main
 
         entry = next(v for v in catalogue() if v['noun'] == 'project' and v['verb'] == 'links')
         self.assertEqual(entry['role'], 'operator')

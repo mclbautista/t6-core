@@ -14,7 +14,7 @@ from typing import Protocol
 
 from t6.domain.events import JsonValue
 from t6.integrations.frameio.requests import CreateProjectFolders, Failed, Ok, RequestQueue, ask
-from t6.server.queue import JobQueue
+from t6.apps.server.queue import JobQueue
 
 DEFAULT_TIMEOUT_SECONDS = 60.0
 

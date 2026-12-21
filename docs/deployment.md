@@ -10,7 +10,7 @@ as you go.
 
 ## Shape
 
-The named forms `t6 server run` and `t6 worker run` call the same entry functions as `python -m t6.server` and `python -m t6.worker`, with the same environment variables and exit codes; the `python -m` forms keep working until the `apps` move (spec #899). The image's default command is `t6 server run`. `t6 admin registry migrate PATH` creates or upgrades a registry database and is safe to run twice; `t6 bay scan script` prints the path of the standalone bay scanner.
+The named forms `t6 server run` and `t6 worker run` are the only way in to the API server and a worker: `python -m t6.server` and `python -m t6.worker` no longer exist (spec #899). The image's default command is `t6 server run`. `t6 admin registry migrate PATH` creates or upgrades a registry database and is safe to run twice; `t6 bay scan script` prints the path of the standalone bay scanner.
 
 | Process | Where | Listens | Holds |
 | --- | --- | --- | --- |
@@ -40,8 +40,8 @@ one leak is one capability. An unset secret turns its route off (503).
 
 The MCP server is a read-only tool server for an MCP client such as a chat
 assistant. It speaks stdio, calls the t6 API for every read and owns no data.
-A client starts it as a child process with `t6 mcp` (or `python -m t6.mcp`,
-the same server) and talks to it over the child's stdin and stdout.
+A client starts it as a child process with `t6 mcp`
+and talks to it over the child's stdin and stdout.
 
 | Setting | Meaning |
 | --- | --- |
@@ -117,7 +117,7 @@ An example client entry (made-up values):
 - `failed_jobs`: queue jobs that failed after their attempts; read their `result`.
 - `pending_actions`: operator cards waiting for a tap.
 - `waiting_jobs`: jobs that are due and that nothing has taken for more than 15 minutes
-  (`WAITING_LIMIT_SECONDS` in `src/t6/ops.py`), by kind with the count and the oldest age in
+  (`WAITING_LIMIT_SECONDS` in `src/t6/apps/ops/backups.py`), by kind with the count and the oldest age in
   seconds, for the queue file (`queue`) and for the internal job table (`internal`). Typical
   cause: no running worker handles that kind. A job whose time is still in the future, or that a
   worker holds under a live lease, is not waiting. This is a problem now, not history:
@@ -324,7 +324,7 @@ The `main` jobs the API starts itself go to the internal job table in the t6 dat
 
 #### Project Start and Frame.io (netops note; no live setting is changed by the code)
 
-Confirm only requests the Approval and stores the Start as waiting: it does not ask Frame.io. When the Approval is granted (`approval grant`, in the API) a `project_start.apply` internal job on the `main` queue applies the Start, and the main worker asks the Frame.io worker for the Frame.io project and one folder per Deliverable (request `frameio.create_project_folders`, a write) through the `frameio` queue, with the same grant it uses for review asks (`T6_WORKER_SECRET` may submit to `frameio`); no new setting is needed. The main worker needs `T6_PREVIEW_SIGNING_KEY` for it, as for plans. A failed Start is applied again by confirming it again with the same key and token; that retry runs in the API, which asks the Frame.io worker itself. The API holds no Frame.io token and the Frame.io worker still never opens the t6 database: the apply records the answer as Media locations. Set these on the API (`t6.server`), which asks Frame.io for the retry:
+Confirm only requests the Approval and stores the Start as waiting: it does not ask Frame.io. When the Approval is granted (`approval grant`, in the API) a `project_start.apply` internal job on the `main` queue applies the Start, and the main worker asks the Frame.io worker for the Frame.io project and one folder per Deliverable (request `frameio.create_project_folders`, a write) through the `frameio` queue, with the same grant it uses for review asks (`T6_WORKER_SECRET` may submit to `frameio`); no new setting is needed. The main worker needs `T6_PREVIEW_SIGNING_KEY` for it, as for plans. A failed Start is applied again by confirming it again with the same key and token; that retry runs in the API, which asks the Frame.io worker itself. The API holds no Frame.io token and the Frame.io worker still never opens the t6 database: the apply records the answer as Media locations. Set these on the API (`t6.apps.server`), which asks Frame.io for the retry:
 
 - `T6_FRAMEIO_QUEUE_URL` and `T6_FRAMEIO_QUEUE_SECRET`: the queue server the Frame.io worker polls (the VPS) and a queue grant whose `submit` includes `frameio`. Without them the API uses its own queue file, which only works when the Frame.io worker polls that same queue. Without a reachable Frame.io worker the apply (or the retry) fails with rule `frameio` after `T6_FRAMEIO_WRITE_TIMEOUT_SECONDS` (default 60; the main worker always waits 60) and t6 is unchanged apart from the failure record; a retry is safe.
 

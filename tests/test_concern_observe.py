@@ -22,9 +22,9 @@ from t6.preview import PreviewTokens
 from t6.privacy import Person, Registry
 from t6.projects.registry import Registered
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.server.http import make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.apps.server.http import make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import ConcernObserveInput, Done, Refused
 from test_person import MemoryRegistry
 from http_helper import start_test_server
@@ -357,7 +357,7 @@ class ObserveCliTests(unittest.TestCase):
     def test_the_command_reads_the_findings_file_and_calls_the_verb(self) -> None:
         from contextlib import redirect_stdout
         from pathlib import Path
-        from t6.cli import main
+        from t6.apps.cli import main
         calls: list[Any] = []
 
         def call(_client: Any, noun: str, verb: str, inputs: Any) -> Any:

@@ -2,7 +2,7 @@
 import unittest
 
 from media_seed import link_media
-from t6.mcp import MCPServer
+from t6.apps.mcp import MCPServer
 from t6.projects.registry import Registered
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from http_helper import start_test_server
@@ -26,7 +26,7 @@ class MCPTests(unittest.TestCase):
         import io
         import json
         from contextlib import redirect_stdout
-        from t6.cli import main
+        from t6.apps.cli import main
 
         output = io.StringIO()
         with redirect_stdout(output):
@@ -42,8 +42,8 @@ class MCPTests(unittest.TestCase):
         from t6.preview import PreviewTokens
         from t6.privacy import Person, Registry
         from t6.projects.registry.sqlite import SqliteProjectRegistry
-        from t6.server.app import Request
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server.app import Request
+        from t6.apps.server.verbs import VerbAPI
 
         import tempfile
         tmp = tempfile.TemporaryDirectory()
@@ -87,8 +87,8 @@ class MCPTests(unittest.TestCase):
         from t6.persons.person import People
         from t6.preview import PreviewTokens
         from t6.privacy import Person, Registry
-        from t6.server.app import Request
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server.app import Request
+        from t6.apps.server.verbs import VerbAPI
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         registry = SqliteProjectRegistry(tmp.name + '/registry')
@@ -126,7 +126,7 @@ class MCPTests(unittest.TestCase):
     def test_a_reader_role_alone_does_not_make_a_tool(self) -> None:
         from dataclasses import replace
         from unittest.mock import patch
-        from t6 import mcp
+        from t6.apps import mcp
         from t6.verbs import VERBS
         unmarked = tuple(replace(v, read_only=False) if (v.noun, v.verb) == ('media', 'list') else v for v in VERBS)
         with patch.object(mcp, 'VERBS', unmarked):
@@ -163,8 +163,8 @@ class MCPTests(unittest.TestCase):
         from t6.persons.person import People
         from t6.preview import PreviewTokens
         from t6.privacy import Person, Registry
-        from t6.server.app import Request
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server.app import Request
+        from t6.apps.server.verbs import VerbAPI
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         registry = SqliteProjectRegistry(tmp.name + '/registry')
@@ -186,7 +186,7 @@ class MCPTests(unittest.TestCase):
 
     def test_server_reports_the_package_version(self) -> None:
         from unittest.mock import patch
-        with patch('t6.mcp.version', return_value='9.9.9'):
+        with patch('t6.apps.mcp.version', return_value='9.9.9'):
             reply = MCPServer(None).handle({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize'})
         assert reply is not None
         self.assertEqual(reply['result']['serverInfo']['version'], '9.9.9')
@@ -203,8 +203,8 @@ class MCPTests(unittest.TestCase):
         import tempfile
         from t6.persons.person import People
         from t6.preview import PreviewTokens
-        from t6.server.app import Request
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server.app import Request
+        from t6.apps.server.verbs import VerbAPI
 
         with tempfile.TemporaryDirectory() as directory:
             registry = SqliteProjectRegistry(directory + '/db')
@@ -215,7 +215,7 @@ class MCPTests(unittest.TestCase):
 
 
 class MCPStartTests(unittest.TestCase):
-    """`t6 mcp` and `python -m t6.mcp` are one server, and its API timeout is a setting."""
+    """`t6 mcp` and `python -m t6.apps.mcp` are one server, and its API timeout is a setting."""
     REQUESTS = ('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}\n'
                 '{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}\n')
 
@@ -253,8 +253,8 @@ class MCPStartTests(unittest.TestCase):
         import os
         from contextlib import redirect_stdout
         from unittest.mock import patch
-        from t6 import mcp
-        from t6.cli import main
+        from t6.apps import mcp
+        from t6.apps.cli import main
         output = io.StringIO()
         with patch.dict(os.environ, env), patch('sys.stdin', io.StringIO(self.REQUESTS)), redirect_stdout(output):
             if entry == 'cli':
@@ -276,7 +276,7 @@ class MCPStartTests(unittest.TestCase):
         import io
         import json
         from contextlib import redirect_stdout
-        from t6.cli import main
+        from t6.apps.cli import main
         output = io.StringIO()
         with redirect_stdout(output), self.assertRaises(SystemExit):
             main(['--help'])
@@ -290,8 +290,8 @@ class MCPStartTests(unittest.TestCase):
         import io
         import os
         from unittest.mock import patch
-        from t6 import mcp
-        with patch.dict(os.environ, env), patch('sys.stdin', io.StringIO('')), patch('t6.mcp.Client') as client:
+        from t6.apps import mcp
+        with patch.dict(os.environ, env), patch('sys.stdin', io.StringIO('')), patch('t6.apps.mcp.Client') as client:
             mcp.main()
         return float(client.call_args.kwargs['timeout'])
 

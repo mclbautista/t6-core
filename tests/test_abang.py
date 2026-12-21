@@ -11,8 +11,8 @@ from t6.abang import Abang
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _migrate
 from t6.verbs import Done, NeedsPerson, Preview
-from t6.worker.gateway import GatewayClient
-from t6.worker.linked_chats import LinkedChats
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.linked_chats import LinkedChats
 
 
 class MemoryRegistry(SqliteProjectRegistry):
@@ -132,9 +132,9 @@ class AbangTests(unittest.TestCase):
 
     def test_candidate_taps_allow_only_freelancer_and_forward_once(self) -> None:
         from t6.persons.person import People
-        from t6.server import Request, ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server import Request, ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         self.db.db.execute("INSERT INTO persons VALUES ('coordinator', 'staff', '[]', '[]', 43, 0, 1)")
         self.db.db.commit()
         self.write('request', {'person': 'vendor', 'destination': '-200', 'note': None}, 'candidate')
@@ -161,9 +161,9 @@ class AbangTests(unittest.TestCase):
 
     def test_no_keeps_request_open_for_a_later_reply(self) -> None:
         from t6.persons.person import People
-        from t6.server import Request, ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server import Request, ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         self.write('request', {'person': 'vendor', 'destination': '-200', 'note': None}, 'no-case')
         self.worker.tick()
         self.gateway.items = [{'seq': 1, 'kind': 'update', 'chat': -100, 'message_id': 104, 'from': {'id': 42}, 'has_file': True}]
@@ -181,8 +181,8 @@ class AbangTests(unittest.TestCase):
         self.assertEqual([call['message_id'] for call in forwards], [105])
 
     def test_nudge_at_three_days_and_not_after_cancel_or_delivery(self) -> None:
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.runner import Worker
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.runner import Worker
         now = [123.0]
         self.db._clock = lambda: now[0]
         queue = InternalJobQueue.__new__(InternalJobQueue)

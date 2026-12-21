@@ -5,7 +5,7 @@ import unittest
 from typing import Any
 from unittest.mock import patch
 
-from t6.cli import main
+from t6.apps.cli import main
 
 
 class RenameTests(unittest.TestCase):
@@ -21,19 +21,19 @@ class RenameTests(unittest.TestCase):
     def test_old_names_fail_naming_the_new_name_and_new_names_work(self) -> None:
         rows = [
             ("jo create", "jo raise", "--file x --data-sources x", "t6.verbs.run"),
-            ("contacts find", "person find", "name --data-sources x", "t6.cli_studio.run"),
-            ("projects resolve", "project resolve", "name --data-sources x", "t6.cli_studio.run"),
-            ("cameras get", "camera get", "--data-sources x", "t6.cli._cameras"),
-            ("cameras update", "camera enrich", "id --data-sources x", "t6.cli._cameras"),
-            ("migrate-projects", "admin registry migrate", "--data-sources x", "t6.cli._migrate_projects"),
-            ("classify-projects", "admin registry classify", "--decisions x --actor a", "t6.cli._classify_projects"),
-            ("check", "admin schema-check", "--data-sources x", "t6.cli._schema_check"),
-            ("schema-check", "admin schema-check", "--data-sources x", "t6.cli._schema_check"),
-            ("schema-snapshot", "admin snapshot", "--data-sources x --out x", "t6.cli._schema_snapshot"),
-            ("backup", "admin backup", "--into x", "t6.cli._ops"),
-            ("restore", "admin restore", "--from x", "t6.cli._ops"),
-            ("check-consumer", "admin consumer-check", "x", "t6.cli._check_consumer"),
-            ("drives-import-dry-run", "admin drive import", "x", "t6.cli._drives_import_dry_run"),
+            ("contacts find", "person find", "name --data-sources x", "t6.apps.cli_studio.run"),
+            ("projects resolve", "project resolve", "name --data-sources x", "t6.apps.cli_studio.run"),
+            ("cameras get", "camera get", "--data-sources x", "t6.apps.cli._cameras"),
+            ("cameras update", "camera enrich", "id --data-sources x", "t6.apps.cli._cameras"),
+            ("migrate-projects", "admin registry migrate", "--data-sources x", "t6.apps.cli._migrate_projects"),
+            ("classify-projects", "admin registry classify", "--decisions x --actor a", "t6.apps.cli._classify_projects"),
+            ("check", "admin schema-check", "--data-sources x", "t6.apps.cli._schema_check"),
+            ("schema-check", "admin schema-check", "--data-sources x", "t6.apps.cli._schema_check"),
+            ("schema-snapshot", "admin snapshot", "--data-sources x --out x", "t6.apps.cli._schema_snapshot"),
+            ("backup", "admin backup", "--into x", "t6.apps.cli._ops"),
+            ("restore", "admin restore", "--from x", "t6.apps.cli._ops"),
+            ("check-consumer", "admin consumer-check", "x", "t6.apps.cli._check_consumer"),
+            ("drives-import-dry-run", "admin drive import", "x", "t6.apps.cli._drives_import_dry_run"),
         ]
         for old, new, options, handler in rows:
             remote = old in ("contacts find", "projects resolve", "cameras get", "cameras update")

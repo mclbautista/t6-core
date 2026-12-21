@@ -4,7 +4,7 @@ This module owns the tables `lists`, `list_items`, `list_history`, `list_copies`
 The rules that need no database (parsing a body, numbering ranges, the text of a copy) are in `t6.domain.list_rules`; the
 rows every verb writes the same way (the idempotent run, history, the 👍, revisions, items) are in `t6.deliverables.lists.store`; the
 Timeline half (`/tl`, `/tlsync`, `/tloff`) is `t6.deliverables.lists.timelines`; the worker that posts and edits the copies is
-`t6.worker.lists`; the chat commands that call these verbs are in `t6.server.list_commands`.
+`t6.apps.worker.lists`; the chat commands that call these verbs are in `t6.apps.server.list_commands`.
 
 A list is a `packages` row with `kind = 'list'` and its own states, `open` and `closed`, so `PackageStore.list` and the floor
 reads (which read `delivery` Packages only) never see it. Its `revision` goes up on every change, and a copy is up to date
@@ -290,7 +290,7 @@ class Lists:
         return {'list_id': list_id, 'revision': closed_revision, 'changed': [], 'deliverable_id': found[0]}
 
     LEDGER_KIND = 'list.ledger'
-    """The internal job that writes the Notion ledger of a closed list (#745); its handler is `t6.worker.list_ledger`."""
+    """The internal job that writes the Notion ledger of a closed list (#745); its handler is `t6.apps.worker.list_ledger`."""
 
     def _on_close(self, db: Any, list_id: str, actor: str, now: float) -> None:
         """The close hook: runs once, inside the transaction that closes the list, after the `close` history row is written.
@@ -299,7 +299,7 @@ class Lists:
         for a list that stays open. The key is the list id: one job per list. The worker closes the copies on its own
         (edit to "Closed · see Notion", unpin) from `packages.state`.
         """
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
 
         InternalJobQueue(self.registry, clock=self.registry._clock).submit('main', self.LEDGER_KIND, list_id, {'list_id': list_id}, db=db)
 
@@ -421,7 +421,7 @@ class Lists:
         rows = sorted((row for row in self.index_rows(self.registry._clock(), projects=[found[0]]) if matches(row, word)), key=lambda row: -row.touched_at)
         return rows if limit is None else rows[:limit]
 
-    # What the chat commands ask the registry (`t6.server.list_commands`).
+    # What the chat commands ask the registry (`t6.apps.server.list_commands`).
 
     def chat_linked(self, chat: int, topic: int | None) -> bool:
         """Is this chat (and topic) linked to a Project, so lists may be made and used there?"""

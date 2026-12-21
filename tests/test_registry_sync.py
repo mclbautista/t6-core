@@ -16,10 +16,10 @@ from test_server_app import NOTION_TOKEN, InProcess, notion_request
 from t6.integrations.notion import codec
 from t6.integrations.notion.projection import ROTATION, T6_ID, ProjectProjection
 from t6.integrations.notion.testing import FakeNotion, project_properties
-from t6.server import Grant, Request, ServerConfig
-from t6.worker import QueueClient, Worker
-from t6.worker.__main__ import WorkerSettings, configured_handlers
-from t6.worker.registry import RegistryClient
+from t6.apps.server import Grant, Request, ServerConfig
+from t6.apps.worker import QueueClient, Worker
+from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+from t6.apps.worker.registry import RegistryClient
 
 PROJECTS = "11111111111111111111111111111111"
 OTHER_SOURCE = "22222222222222222222222222222222"

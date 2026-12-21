@@ -130,7 +130,7 @@ class ScriptTests(unittest.TestCase):
 
 class ScriptCommandTests(unittest.TestCase):
     def test_script_command_prints_the_path_of_a_standard_library_only_file(self) -> None:
-        from t6.cli import main as cli_main
+        from t6.apps.cli import main as cli_main
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

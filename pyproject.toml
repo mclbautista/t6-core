@@ -31,7 +31,7 @@ google = ["cryptography>=43,<48"]
 wheel = ["PyYAML>=6,<7"]
 
 [project.scripts]
-t6 = "t6.cli:main"
+t6 = "t6.apps.cli:main"
 
 [dependency-groups]
 dev = [
@@ -74,23 +74,23 @@ name = "t6.domain imports no other t6 package"
 type = "forbidden"
 source_modules = ["t6.domain"]
 forbidden_modules = [
-    "t6.consumer", "t6.drives", "t6.integrations.frameio", "t6.integrations.instagantt", "t6.integrations.llm", "t6.lookup", "t6.integrations.notion",
-    "t6.operator", "t6.ops", "t6.privacy", "t6.projects.registry", "t6.integrations.resolve", "t6.server", "t6.worker",
+    "t6.apps.ops.consumer", "t6.drives", "t6.integrations.frameio", "t6.integrations.instagantt", "t6.integrations.llm", "t6.lookup", "t6.integrations.notion",
+    "t6.apps.ops.operator", "t6.apps.ops.backups", "t6.privacy", "t6.projects.registry", "t6.integrations.resolve", "t6.apps.server", "t6.apps.worker",
 ]
 
 [[tool.importlinter.contracts]]
 name = "t6.integrations.llm, t6.lookup and t6.privacy stay clear of Notion, Frame.io and the worker"
 type = "forbidden"
 source_modules = ["t6.integrations.llm", "t6.lookup", "t6.privacy"]
-forbidden_modules = ["t6.integrations.notion", "t6.integrations.frameio", "t6.server", "t6.worker", "t6.projects.registry"]
+forbidden_modules = ["t6.integrations.notion", "t6.integrations.frameio", "t6.apps.server", "t6.apps.worker", "t6.projects.registry"]
 
 [[tool.importlinter.contracts]]
 name = "t6.deliverables.vfxprep.rules is pure: no adapters, server or worker"
 type = "forbidden"
 source_modules = ["t6.deliverables.vfxprep.rules"]
 forbidden_modules = [
-    "t6.integrations.google", "t6.integrations.notion", "t6.integrations.frameio", "t6.integrations.instagantt", "t6.integrations.llm", "t6.server", "t6.worker", "t6.client",
-    "t6.projects.registry", "t6.operator", "t6.integrations.resolve", "t6.drives", "t6.consumer", "t6.lookup", "t6.ops", "t6.privacy",
+    "t6.integrations.google", "t6.integrations.notion", "t6.integrations.frameio", "t6.integrations.instagantt", "t6.integrations.llm", "t6.apps.server", "t6.apps.worker", "t6.client",
+    "t6.projects.registry", "t6.apps.ops.operator", "t6.integrations.resolve", "t6.drives", "t6.apps.ops.consumer", "t6.lookup", "t6.apps.ops.backups", "t6.privacy",
 ]
 
 [[tool.importlinter.contracts]]
@@ -98,8 +98,8 @@ name = "t6.schedule is pure: no adapters, server or worker"
 type = "forbidden"
 source_modules = ["t6.schedule"]
 forbidden_modules = [
-    "t6.integrations.google", "t6.integrations.notion", "t6.integrations.frameio", "t6.integrations.instagantt", "t6.integrations.llm", "t6.server", "t6.worker", "t6.client",
-    "t6.projects.registry", "t6.operator", "t6.integrations.resolve",
+    "t6.integrations.google", "t6.integrations.notion", "t6.integrations.frameio", "t6.integrations.instagantt", "t6.integrations.llm", "t6.apps.server", "t6.apps.worker", "t6.client",
+    "t6.projects.registry", "t6.apps.ops.operator", "t6.integrations.resolve",
 ]
 
 [[tool.importlinter.contracts]]
@@ -107,8 +107,8 @@ name = "t6.integrations.instagantt.schedule_sync is pure: no adapters, server or
 type = "forbidden"
 source_modules = ["t6.integrations.instagantt.schedule_sync"]
 forbidden_modules = [
-    "t6.integrations.google", "t6.integrations.notion", "t6.integrations.frameio", "t6.integrations.llm", "t6.server", "t6.worker", "t6.client",
-    "t6.projects.registry", "t6.operator", "t6.integrations.resolve",
+    "t6.integrations.google", "t6.integrations.notion", "t6.integrations.frameio", "t6.integrations.llm", "t6.apps.server", "t6.apps.worker", "t6.client",
+    "t6.projects.registry", "t6.apps.ops.operator", "t6.integrations.resolve",
 ]
 
 [[tool.importlinter.contracts]]

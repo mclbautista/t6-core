@@ -13,7 +13,7 @@ from t6.integrations.frameio.project_folders import LocalFrameioQueue, ProjectFo
 from t6.integrations.frameio.reads import FrameioReads
 from t6.integrations.frameio.requests import from_job, to_payload
 from t6.integrations.frameio.testing import ACCOUNT, FakeFrameio, StaticTokens
-from t6.worker import QueueClient, Worker
+from t6.apps.worker import QueueClient, Worker
 from test_frameio_worker import FakeTokens, FrameioWorkerTestCase
 from test_server_app import FRAMEIO_WORKER_SECRET, InProcess
 
@@ -197,7 +197,7 @@ class QueueTests(FrameioWorkerTestCase):
 
     def test_the_read_api_has_no_route_for_it(self) -> None:
         from t6.integrations.frameio.readapi import ReadApi
-        from t6.server.app import Request
+        from t6.apps.server.app import Request
         api = ReadApi(self.real, 'read-secret')
         for method in ('POST', 'PUT', 'GET'):
             answer = api.handle(Request(method, '/frameio/projects', {'Authorization': 'Bearer read-secret'}, b'{}'))

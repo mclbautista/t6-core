@@ -391,7 +391,7 @@ class CommandTests(MigrationTestCase):
         self.db = directory / "cli-registry.sqlite3"
 
     def run_command(self, *argv: str) -> tuple[int, Any]:
-        from t6.cli import main
+        from t6.apps.cli import main
 
         out = io.StringIO()
         with (

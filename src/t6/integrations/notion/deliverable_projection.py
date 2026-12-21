@@ -12,7 +12,7 @@ from t6.integrations.notion.named import live_option_name
 from t6.integrations.notion.source import NotionSource, as_source
 from t6.integrations.notion.sync import NotionClient
 from t6.integrations.notion.writes import Ambiguous, Rejected, create_row
-from t6.worker.runner import Refused
+from t6.apps.worker.runner import Refused
 
 
 def projection_id() -> str:

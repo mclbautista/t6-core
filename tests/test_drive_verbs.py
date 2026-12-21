@@ -1027,17 +1027,17 @@ class DriveVerbTests(unittest.TestCase):
 
     def test_catalogue_and_cli(self) -> None:
         from cli_api_fake import client_patch
-        from t6.cli import main
+        from t6.apps.cli import main
         names = {(e['noun'], e['verb']) for e in catalogue()}
         self.assertTrue({('drive', verb) for verb in ('receive', 'release', 'return', 'retire', 'assign', 'unassign')} <= names)
         self.assertEqual({e['role'] for e in catalogue() if e['noun'] == 'drive' and not e['read_only']}, {'drives', 'gateway'})
         out = io.StringIO()
-        with patch.dict(os.environ, {'T6_PERSON_ID': 'keeper', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
+        with patch.dict(os.environ, {'T6_PERSON_ID': 'keeper', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
             status = main(['drive', 'retire', self.drives[0], self.projects[0], '--reason', 'dead'])
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(out.getvalue())['outcome'], 'preview')
         out = io.StringIO()
-        with patch.dict(os.environ, {'T6_PERSON_ID': 'reader', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
+        with patch.dict(os.environ, {'T6_PERSON_ID': 'reader', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
             status = main(['drive', 'get', '--drive', self.drives[0]])
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(out.getvalue())['result']['drive']['serial'], 'SYNTH-0')

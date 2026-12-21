@@ -1,9 +1,9 @@
 import sqlite3
 import unittest
 
-from t6.server.testing import FakeClock
-from t6.server.queue import DEFAULT_MAX_ATTEMPTS
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.server.testing import FakeClock
+from t6.apps.server.queue import DEFAULT_MAX_ATTEMPTS
+from t6.apps.worker.internal_queue import InternalJobQueue
 
 from t6.ids import EntityKind, T6Id
 from t6.projects.registry import Registered

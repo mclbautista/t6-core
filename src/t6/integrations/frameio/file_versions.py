@@ -16,7 +16,7 @@ from t6.integrations.frameio.requests import Failed, FileNotFound
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.deliverables.version import VersionStore
-from t6.worker.client import WorkerJob
+from t6.apps.worker.client import WorkerJob
 
 __all__ = ['EVENT_TYPES', 'FileLocation', 'FileNotFound', 'FileReader', 'FrameioFileVersions']
 

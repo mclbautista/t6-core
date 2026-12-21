@@ -18,7 +18,7 @@ import unittest
 from typing import Any
 from unittest.mock import patch
 
-from t6.cli import DataSourceConfig, _read_data_sources, read_data_source_configs
+from t6.apps.cli import DataSourceConfig, _read_data_sources, read_data_source_configs
 from t6.domain import Project
 from t6.integrations.notion import (
     MirrorReader,
@@ -35,8 +35,8 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import ProjectRefs, Registered, Rotation, SqliteProjectRegistry
 from t6.projects.registry.core import normalize_page_id
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from http_helper import start_test_server
 from t6.verbs import (
     CameraEnrichInput,
@@ -498,8 +498,8 @@ class MirrorSyncAndReadTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(self.db_path).st_mode), 0o600)
 
     def test_worker_and_off_switch_do_not_create_mirror_file(self) -> None:
-        from t6.server.__main__ import mirror_reader_from_env
-        from t6.worker.__main__ import mirror_syncer_from_env
+        from t6.apps.server.__main__ import mirror_reader_from_env
+        from t6.apps.worker.__main__ import mirror_syncer_from_env
 
         never_path = Path(self.tmp.name) / "never-created.sqlite"
         self.assertIsNone(mirror_syncer_from_env({"T6_NOTION_TOKEN": "t"}))
@@ -531,7 +531,7 @@ class MirrorSyncAndReadTests(unittest.TestCase):
         self.assertFalse(never_path.exists())
 
     def test_server_mirror_reader_respects_per_source_max_age(self) -> None:
-        from t6.server.__main__ import mirror_reader_from_env
+        from t6.apps.server.__main__ import mirror_reader_from_env
 
         writer = MirrorWriter(self.db_path, clock=self.clock)
         self.addCleanup(writer.close)
@@ -1025,7 +1025,7 @@ class _InProcessTransport:
     def send(
         self, method: str, path: str, headers: Mapping[str, str], body: bytes
     ) -> tuple[int, dict[str, Any]]:
-        from t6.server import Request
+        from t6.apps.server import Request
 
         answer = self.app.tailnet(Request(method, path, dict(headers), body))
         return answer.status, json.loads(json.dumps(dict(answer.body)))
@@ -1390,9 +1390,9 @@ class WebhookPageChangedMirrorTests(unittest.TestCase):
 
     def test_worker_configured_handlers_updates_mirror_and_isolates_failures(self) -> None:
         from t6.integrations.notion.projection import ROTATION, T6_ID
-        from t6.server import Grant, ServerConfig, WebhookApp
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
-        from t6.worker.client import WorkerJob
+        from t6.apps.server import Grant, ServerConfig, WebhookApp
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.client import WorkerJob
 
         self.fake.add_property(PROJECTS_DS, T6_ID, "rich_text")
         self.fake.add_property(PROJECTS_DS, ROTATION, "select")
@@ -2014,9 +2014,9 @@ class WorkerWriteThroughMirrorTests(unittest.TestCase):
 
     def test_write_through_hook_swallows_errors_and_updates_mirror_after_jo_raise_without_poll(self) -> None:
         from t6.job_orders.job_order import JobOrderStore
-        from t6.server import Grant, ServerConfig, WebhookApp
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
-        from t6.worker.client import WorkerJob
+        from t6.apps.server import Grant, ServerConfig, WebhookApp
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.client import WorkerJob
 
         # 1. Verify record_written_page safely logs error class and never raises on write-through failure
         def boom(_page: dict[str, Any]) -> None:
@@ -2207,8 +2207,8 @@ class ApiVerbRefreshMirrorTests(unittest.TestCase):
         ).tick()
 
     def _build_api(self, *, use_mirror: bool, with_tap_app: bool = True) -> tuple[VerbAPI, Any, Any]:
-        from t6.server import Grant, ServerConfig, WebhookApp
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.server import Grant, ServerConfig, WebhookApp
+        from t6.apps.worker.internal_queue import InternalJobQueue
 
         queue = JobQueue(Path(self.tmp.name) / "q.sqlite", self.clock)
         inside = InternalJobQueue(self.registry) if with_tap_app else None
@@ -2252,10 +2252,10 @@ class ApiVerbRefreshMirrorTests(unittest.TestCase):
 
     def test_api_writes_queue_mirror_refresh_with_unique_keys_and_worker_updates_mirror(self) -> None:
         from t6.domain.events import JobKind
-        from t6.server.http import make_server
+        from t6.apps.server.http import make_server
         from t6.client import Client
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.client import WorkerJob
 
         env = patch.dict(os.environ, {"T6_NOTION_TOKEN": "fake", "T6_PREVIEW_SIGNING_KEY": "key"})
         env.start()
@@ -2501,8 +2501,8 @@ class ApiVerbRefreshMirrorTests(unittest.TestCase):
         from t6.domain.events import JobKind
         from t6.integrations.notion.meeting_notes import MeetingNotes, note_from_page
         from t6.verbs import MeetingNotesListInput
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.client import WorkerJob
 
         env = patch.dict(os.environ, {"T6_NOTION_TOKEN": "fake", "T6_PREVIEW_SIGNING_KEY": "key"})
         env.start()
@@ -2553,7 +2553,7 @@ class ApiVerbRefreshMirrorTests(unittest.TestCase):
         # 3. VerbAPI meeting-notes create -> Done with 55 projects, and notion.mirror_refresh stores all 55
         api, inside, _queue = self._build_api(use_mirror=True, with_tap_app=True)
         from t6.client import Client
-        from t6.server.http import make_server
+        from t6.apps.server.http import make_server
         import threading
 
         server = make_server(("127.0.0.1", 0), api)
@@ -2792,8 +2792,8 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
         )
 
     def test_read_data_source_configs_from_env_and_worker_merge(self) -> None:
-        from t6.server.verbs import read_config_from_env, read_data_source_configs_from_env
-        from t6.worker.__main__ import mirror_data_sources_from_env
+        from t6.apps.server.verbs import read_config_from_env, read_data_source_configs_from_env
+        from t6.apps.worker.__main__ import mirror_data_sources_from_env
 
         cfg_path = Path(self.tmp.name) / "data-sources.json"
         cfg_path.write_text(
@@ -2866,10 +2866,10 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
         from t6.integrations.notion.package_specs import PackageSpecReader
         from t6.integrations.notion.reads import StudioReader
         from t6.integrations.notion.swing_drives import read_swing_drives
-        from t6.server.__main__ import mirror_reader_from_env
-        from t6.server.verbs import read_data_source_configs_from_env
+        from t6.apps.server.__main__ import mirror_reader_from_env
+        from t6.apps.server.verbs import read_data_source_configs_from_env
         from t6.verbs import DepartmentsInput, MeetingNotesListInput, StudioNoticesInput
-        from t6.worker.__main__ import mirror_syncer_from_env
+        from t6.apps.worker.__main__ import mirror_syncer_from_env
 
         cfg_path = Path(self.tmp.name) / "data-sources.json"
         raw_cfg: dict[str, Any] = {k: v for k, v in self.ds_ids.items()}
@@ -3251,7 +3251,7 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
         )
 
     def test_worker_main_runs_mirror_tick_with_and_without_linked_tick(self) -> None:
-        from t6.worker import __main__ as worker_main
+        from t6.apps.worker import __main__ as worker_main
 
         cfg_path = Path(self.tmp.name) / "data-sources.json"
         cfg_path.write_text(json.dumps({"bays": BAYS_DS}), encoding="utf-8")
@@ -3315,7 +3315,7 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
         with (
             patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client),
             patch.object(worker_main, "serve", side_effect=fake_serve),
-            patch("t6.worker.linked_chats.LinkedChats.tick") as mock_linked_tick,
+            patch("t6.apps.worker.linked_chats.LinkedChats.tick") as mock_linked_tick,
         ):
             rc2 = worker_main.main(environ=env_with_gateway, transport=_InProcessTransport(None))
         self.assertEqual(rc2, 0)
@@ -3323,7 +3323,7 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
         self.assertIsNotNone(MirrorReader(mirror_path_2, clock=self.clock).query_data_source(BAYS_DS))
 
     def test_worker_main_shares_single_mirror_writer_and_closes_on_shutdown(self) -> None:
-        from t6.worker import __main__ as worker_main
+        from t6.apps.worker import __main__ as worker_main
 
         cfg_path = Path(self.tmp.name) / "single-writer-sources.json"
         cfg_path.write_text(json.dumps({"bays": BAYS_DS}), encoding="utf-8")

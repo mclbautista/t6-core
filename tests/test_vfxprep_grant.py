@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import patch
 
 from cli_api_fake import client_patch
-from t6.cli import main
+from t6.apps.cli import main
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from test_person import MemoryRegistry
@@ -42,7 +42,7 @@ class VfxprepGrantTests(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         env = {'T6_PREVIEW_SIGNING_KEY': 'test', 'T6_PERSON_ID': actor}
         with patch.dict(os.environ, env, clear=True), patch('t6.projects.registry.SqliteProjectRegistry', return_value=self.registry), \
-             patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _token: None), \
+             patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _token: None), \
              redirect_stdout(out), redirect_stderr(err):
             main(list(args))
         return json.loads(out.getvalue())  # type: ignore[no-any-return]

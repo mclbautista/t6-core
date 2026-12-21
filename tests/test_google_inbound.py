@@ -13,9 +13,9 @@ from t6.integrations.google.sync import BOOKING_SYNC_KIND, CalendarSync, event_i
 from t6.integrations.google.testing import FakeCalendar, FakeIdentities, FakeNames
 from t6.integrations.notion.generated import BaysRow
 from t6.integrations.notion.testing import FakeNotion, title
-from t6.server.testing import FakeClock
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-from t6.worker.runner import Worker
+from t6.apps.server.testing import FakeClock
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker.runner import Worker
 from test_person import MemoryRegistry
 
 WRITER, VIEWER = 'writer@example.invalid', 'viewer@example.invalid'
@@ -300,7 +300,7 @@ class EditorNotNamed(InboundCase):
         from cryptography.hazmat.primitives.asymmetric import rsa
         from t6.integrations.google.http import GoogleCalendar, ServiceAccount
         from t6.integrations.google.testing import FakeHttp
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.client import WorkerJob
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
         account = ServiceAccount.from_json(jsonlib.dumps({'type': 'service_account', 'client_email': 'sync@example.invalid', 'private_key': pem, 'token_uri': 'https://oauth2.example.invalid/token'}))
@@ -336,7 +336,7 @@ class CalendarServiceActorIsNarrow(unittest.TestCase):
     def test_it_cannot_be_named_as_an_api_secret_or_given_a_service_grant(self) -> None:
         from t6.persons.person import People, SERVICES
         from t6.preview import PreviewTokens
-        from t6.server.verbs import service_permissions_from_env
+        from t6.apps.server.verbs import service_permissions_from_env
         self.assertNotIn('google-calendar', SERVICES)
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)
@@ -350,7 +350,7 @@ class InternalActorsAndParameters(unittest.TestCase):
     def test_frameio_is_a_named_internal_actor_with_no_role_and_no_api_secret(self) -> None:
         from t6.persons.person import FRAMEIO_ACTOR, INTERNAL_ACTORS, People, SERVICES
         from t6.preview import PreviewTokens
-        from t6.server.verbs import service_permissions_from_env
+        from t6.apps.server.verbs import service_permissions_from_env
         self.assertEqual(FRAMEIO_ACTOR, 'frameio')
         self.assertEqual(INTERNAL_ACTORS[FRAMEIO_ACTOR], frozenset())  # it records Versions and share views itself; it runs no verb
         self.assertNotIn(FRAMEIO_ACTOR, SERVICES)
@@ -417,7 +417,7 @@ class OurOwnWritesDoNotLoop(InboundCase):
 
 class NotificationsAreChecked(InboundCase):
     def handle(self, headers: dict[str, JsonValue]) -> Any:
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.client import WorkerJob
         return self.inbound.handle(WorkerJob(1, 'main', CHANGED_KIND, 'k', {'headers': headers}, 't', 1))
 
     def test_an_unknown_channel_is_ignored(self) -> None:
@@ -501,7 +501,7 @@ class ChannelRenewalTests(InboundCase):
         self.assertFalse({'chan-1', 'chan-2'} & set(self.calendar.channels))
 
     def test_the_secret_is_neither_stored_nor_printed(self) -> None:
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.client import WorkerJob
         result = self.renewal.handle(WorkerJob(1, 'main', RENEW_KIND, 'k', {}, 't', 1))
         self.assertNotIn(TOKEN, json.dumps(result))
         with self.registry._transaction() as db:
@@ -522,7 +522,7 @@ class ChannelRenewalTests(InboundCase):
 
     def test_no_address_or_token_means_no_inbound(self) -> None:
         from t6.integrations.google.inbound import NoInbound
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.client import WorkerJob
         result: Any = NoInbound().handle(WorkerJob(1, 'main', CHANGED_KIND, 'k', {}, 't', 1))
         self.assertEqual(result['event'], 'skipped')
 
@@ -594,7 +594,7 @@ class ConfigTests(unittest.TestCase):
     def test_without_the_notify_settings_both_jobs_finish_and_say_so(self) -> None:
         from t6.integrations.google.config import NOTIFY_URL_VARIABLE, CHANNEL_TOKEN_VARIABLE
         from t6.integrations.google.inbound import inbound_handlers
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.client import WorkerJob
         handlers = inbound_handlers({}, lambda: MemoryRegistry(), lambda registry: None)
         self.assertEqual(set(handlers), {CHANGED_KIND, RENEW_KIND})
         for kind, handler in handlers.items():

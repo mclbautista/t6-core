@@ -7,9 +7,9 @@ from unittest.mock import patch
 from t6.integrations.google.calendar import CalendarError
 from t6.integrations.google.sharing import RECONCILE_KIND, SHARING_KIND, SharingSync, short_hash
 from t6.integrations.google.testing import FakeCalendar, FakeIdentities
-from t6.server.testing import FakeClock
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-from t6.worker.runner import Worker
+from t6.apps.server.testing import FakeClock
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker.runner import Worker
 from test_person import MemoryRegistry
 
 EMAILS = {'ana': 'ana@example.invalid', 'ben': 'ben@example.invalid', 'cy': 'cy@example.invalid'}
@@ -272,7 +272,7 @@ class PersonChangesQueueSharingTests(SharingCase):
         self.assertEqual(self.jobs(SHARING_KIND), 1)
 
     def test_the_sharing_job_is_queued_through_the_internal_job_queue(self) -> None:
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         with patch.object(InternalJobQueue, 'submit', autospec=True, side_effect=InternalJobQueue.submit) as submit:
             self.person_verb('rebind', {'person_id': 'ana', 'page_id': 'a' * 32})
         self.assertEqual([call.args[2] for call in submit.call_args_list if call.args[2] == SHARING_KIND], [SHARING_KIND])
@@ -325,12 +325,12 @@ class NoCalendarTests(unittest.TestCase):
             self.assertIn('no calendar configured', str(result['reason']))
 
     def test_the_worker_registers_the_sharing_jobs_with_a_database(self) -> None:
-        from t6.worker.__main__ import sharing_calendar_handlers
+        from t6.apps.worker.__main__ import sharing_calendar_handlers
         self.assertEqual(set(sharing_calendar_handlers({})), {SHARING_KIND, RECONCILE_KIND})
 
 
 def _job() -> Any:
-    from t6.worker.client import WorkerJob
+    from t6.apps.worker.client import WorkerJob
     return WorkerJob(job_id=1, queue='main', kind='x', dedupe_key='k', payload={}, token='t', attempt=1)
 
 

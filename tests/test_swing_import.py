@@ -136,7 +136,7 @@ class SwingImportTests(unittest.TestCase):
         self.assertEqual([(i.sheet, i.reason) for i in self.store.exceptions()], [(page, 'no Name to label the Drive')])
 
     def test_cli_preview_apply_twice_on_the_t6_database(self) -> None:
-        from t6.cli import main
+        from t6.apps.cli import main
         from t6.projects.registry import SqliteProjectRegistry
         from t6.drives.sqlite import SqliteDriveStore
         held = self.row('SYNTH01', collaborators=[CONTACT_A], hd=('SSD',))

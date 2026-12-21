@@ -54,8 +54,8 @@ class PracticeTests(DriveReloadFixture):
     def test_nightly_queues_once_per_manila_day_and_failed_job_keeps_data(self) -> None:
         from datetime import datetime
         from t6.drives.nightly import NightlyReload
-        from t6.worker import Worker
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker import Worker
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
         now = [datetime.fromisoformat('2026-11-23T23:59:00+08:00').timestamp()]
         self.workbook({'SYNTHETIC BEFORE': [HEADER, ['Synthetic original', 'SAMPLE-ORIGINAL']]})
         self.reload()
@@ -83,8 +83,8 @@ class PracticeTests(DriveReloadFixture):
     def test_live_setting_on_start_ends_practice_reloads_nothing_and_refuses_reloads(self) -> None:
         from t6.drives.nightly import NightlyReload
         from t6.drives.practice import apply_live_setting
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker import Worker
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker import Worker
         queue = InternalJobQueue(self.registry)
         nightly = NightlyReload(self.registry, PreviewTokens('test'), queue)
         nightly.schedule()
@@ -131,8 +131,8 @@ class PracticeTests(DriveReloadFixture):
         self.assertFalse(hasattr(Client, 'drive_cutover'))
 
     def test_worker_startup_registers_and_restores_nightly_schedule(self) -> None:
-        from t6.worker.__main__ import main
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.__main__ import main
+        from t6.apps.worker.internal_queue import InternalJobQueue
         from test_worker_main import ENVIRON
         # An already-stopped worker still configures its handlers and durable timers.
         import threading
@@ -149,8 +149,8 @@ class PracticeTests(DriveReloadFixture):
 
     def test_worker_start_in_live_mode_reloads_nothing_and_schedules_no_nightly(self) -> None:
         import threading
-        from t6.worker.__main__ import main
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.__main__ import main
+        from t6.apps.worker.internal_queue import InternalJobQueue
         from test_worker_main import ENVIRON
         self.workbook({'SYNTHETIC BEFORE': [HEADER, ['Synthetic old', 'SAMPLE-OLD']]})
         self.reload()
@@ -179,8 +179,8 @@ class PracticeTests(DriveReloadFixture):
         from unittest.mock import patch
         from test_drive_sheets import SheetsHttp, account
         from t6.drives.nightly import NightlyReload
-        from t6.worker import Worker
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker import Worker
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
         self.workbook({'SYNTHETIC BEFORE': [HEADER, ['Synthetic previous', 'SAMPLE-PREVIOUS']]})
         self.reload()
         key = account()

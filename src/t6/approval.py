@@ -6,7 +6,7 @@ import secrets
 from typing import Any
 
 from t6.ids import EntityKind, T6Id
-from t6.operator.store import _validate_rule
+from t6.apps.ops.operator.store import _validate_rule
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry

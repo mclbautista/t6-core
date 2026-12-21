@@ -67,7 +67,7 @@ def apply_message(client: Any, data_source: str, people: Any, message: Any, give
     fields to write and the values the preview returns.
     """
     from uuid import UUID
-    from t6.cli_jo import check_fields
+    from t6.apps.cli_jo import check_fields
     from t6.domain import Contact
     from t6.domain.deadlines import deadline
     from t6.domain.job_order_rules import canonical_name, jo_key, normalize_department, parse_header, parse_number, telegram_key

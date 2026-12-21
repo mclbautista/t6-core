@@ -80,7 +80,7 @@ class BookingStore:
         """
         from datetime import datetime
         from t6.integrations.google.sync import BOOKING_SYNC_KIND
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         now = self.registry._clock() if now is None else now
         queued = 0
         with self.registry._transaction() as db:

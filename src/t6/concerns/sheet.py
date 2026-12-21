@@ -20,8 +20,8 @@ from t6.domain.events import JsonValue
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Outcome, Preview, Refused
-from t6.worker.client import WorkerJob
-from t6.worker.runner import Refused as JobRefused
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.runner import Refused as JobRefused
 
 ACTOR_PREFIX = 'sheet:'
 STALE = 'Changed since your last refresh'

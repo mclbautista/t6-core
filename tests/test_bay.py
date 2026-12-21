@@ -102,18 +102,18 @@ class BookingTests(unittest.TestCase):
 
     def sync_jobs(self, states: tuple[str, ...] = ('queued', 'claimed')) -> list[Any]:
         from t6.integrations.google.sync import BOOKING_SYNC_KIND
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         return InternalJobQueue(self.registry).find(BOOKING_SYNC_KIND, states=states)
 
     def settle_sync_jobs(self) -> None:
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         queue = InternalJobQueue(self.registry)
         for job in self.sync_jobs():
             queue.finish(job.job_id, {'event': 'skipped'})
 
     def test_a_booking_change_queues_its_sync_through_the_internal_job_queue(self) -> None:
         from t6.integrations.google.sync import BOOKING_SYNC_KIND
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         with patch.object(InternalJobQueue, 'submit', autospec=True, side_effect=InternalJobQueue.submit) as submit:
             booking = self.book('one', '2026-11-20T10:00:00+08:00', '2026-11-20T11:00:00+08:00')
         calls = [call for call in submit.call_args_list if call.args[2] == BOOKING_SYNC_KIND]
@@ -157,7 +157,7 @@ class BookingTests(unittest.TestCase):
         import tempfile
         from contextlib import redirect_stdout
         from pathlib import Path
-        from t6.cli import main
+        from t6.apps.cli import main
         from t6.projects.registry import SqliteProjectRegistry
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'registry.sqlite3'
@@ -192,7 +192,7 @@ class BookingTests(unittest.TestCase):
         from contextlib import redirect_stdout
         from unittest.mock import patch
         from cli_api_fake import client_patch
-        from t6.cli import main
+        from t6.apps.cli import main
         from t6.verbs import Preview, Refused
         values = {'bay': self.bays[0], 'person': 'editor', 'project': self.project, 'start': '2026-11-20T10:00:00+08:00', 'end': '2026-11-20T11:00:00+08:00', 'idempotency_key': 'stale'}
         preview = self.call('bay', 'book', values)
@@ -200,7 +200,7 @@ class BookingTests(unittest.TestCase):
         self.write('bay', 'book', {**values, 'idempotency_key': 'other'})
         self.assertIsInstance(self.call('bay', 'book', {**values, 'confirm': preview.token}), Refused)
         out = io.StringIO()
-        with patch.dict(os.environ, {'T6_PERSON_ID': 'writer', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
+        with patch.dict(os.environ, {'T6_PERSON_ID': 'writer', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
             status = main(['bay', 'book', self.bays[1], 'editor', self.project, '--start', '2026-11-20T10:00:00+08:00', '--end', '2026-11-20T11:00:00+08:00'])
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(out.getvalue())['outcome'], 'preview')
@@ -215,7 +215,7 @@ class BayCliTests(unittest.TestCase):
         from contextlib import redirect_stdout, redirect_stderr
         from pathlib import Path
         from unittest.mock import patch
-        from t6.cli import main
+        from t6.apps.cli import main
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)
         fake = FakeNotion()
@@ -247,7 +247,7 @@ class BayCliTests(unittest.TestCase):
         import tempfile
         from contextlib import redirect_stdout, redirect_stderr
         from pathlib import Path
-        from t6.cli import main
+        from t6.apps.cli import main
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)
         fake = FakeNotion()

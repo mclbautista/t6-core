@@ -4,7 +4,7 @@ Frame.io reads, Resolve `map_projects`, Instagantt linking and the review
 message each ask a `MediaLinks` for the active Media locations of one kind (and
 optionally one role). Where it comes from is a seam: the server reads its own
 database (`t6.deliverables.media.active_links`), a worker asks the server over the registry
-route (`t6.worker.registry.RegistryClient.media_links`), and tests use
+route (`t6.apps.worker.registry.RegistryClient.media_links`), and tests use
 `t6.testing.StaticMediaLinks`. Nothing here writes, and nothing here reads Notion.
 """
 

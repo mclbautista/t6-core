@@ -5,8 +5,8 @@ import hmac
 import json
 from typing import Any
 
-from t6.server import Request, WebhookApp
-from t6.server.routes import load_routes
+from t6.apps.server import Request, WebhookApp
+from t6.apps.server.routes import load_routes
 from test_server_app import ServerTestCase
 
 SECRET = "sheet-secret"

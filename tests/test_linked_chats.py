@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 from t6.projects.registry import Registered
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.worker.gateway import GatewayClient, GatewayRejected
-from t6.worker.linked_chats import LinkedChats
+from t6.apps.worker.gateway import GatewayClient, GatewayRejected
+from t6.apps.worker.linked_chats import LinkedChats
 
 
 class FakeGateway:
@@ -51,7 +51,7 @@ class LinkedChatTests(unittest.TestCase):
                 {'seq': 4, 'kind': 'event', 'chat': -100, 'event': 'member_left', 'user': {'id': 99}},
             ]
             worker = LinkedChats(registry, GatewayClient(fake, 'secret'))
-            with patch('t6.server.llm.LLMService.run') as llm, patch('t6.integrations.llm.task.run') as task_run:
+            with patch('t6.apps.server.llm.LLMService.run') as llm, patch('t6.integrations.llm.task.run') as task_run:
                 worker.tick()
                 llm.assert_not_called()
                 task_run.assert_not_called()

@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from cli_api_fake import client_patch
-from t6.cli import main
+from t6.apps.cli import main
 from t6.integrations.notion.generated import ContactsRow, ProjectsRow
 from t6.integrations.notion.testing import FakeNotion, rich_text, select, title
 

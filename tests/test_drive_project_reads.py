@@ -16,10 +16,10 @@ from t6.ids import EntityKind, T6Id
 from test_drive_guesses import OrderedShortlistProvider
 from t6.integrations.notion.generated import ProjectsRow
 from t6.integrations.notion.testing import project_properties, relation
-from t6.server.http import make_server
-from t6.server.verbs import VerbAPI
-from t6.worker import Worker
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.server.http import make_server
+from t6.apps.server.verbs import VerbAPI
+from t6.apps.worker import Worker
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from http_helper import start_test_server
 
 

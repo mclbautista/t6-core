@@ -9,7 +9,7 @@ import unittest
 
 
 def run_check(files: dict[str, str]) -> tuple[int, dict[str, list[dict[str, object]]]]:
-    from t6.consumer import apply_allowlist, check
+    from t6.apps.ops.consumer import apply_allowlist, check
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

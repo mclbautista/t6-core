@@ -9,14 +9,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_person import MemoryRegistry
-from t6.ops import health
+from t6.apps.ops.backups import health
 from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.queue_dismiss import JobDismissals
-from t6.server import JobQueue
-from t6.server.testing import FakeClock
+from t6.apps.ops.queue_dismiss import JobDismissals
+from t6.apps.server import JobQueue
+from t6.apps.server.testing import FakeClock
 from t6.verbs import VERBS, Done, Preview, QueueDismissInput, QueueFailedInput, Refused, invoke
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.worker.internal_queue import InternalJobQueue
 
 
 class InternalDismissTests(unittest.TestCase):
@@ -186,7 +186,7 @@ class EdgeDismissTests(unittest.TestCase):
         self.assertEqual(len(self.queue.dismissals()), 1)
 
     def test_the_admin_command_lists_and_dismisses(self) -> None:
-        from t6.cli import main
+        from t6.apps.cli import main
         job = self.failed_job()
 
         def run(*argv: str) -> tuple[int, str]:

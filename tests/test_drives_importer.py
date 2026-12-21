@@ -15,7 +15,7 @@ import unittest
 
 from openpyxl import Workbook
 
-from t6.cli import main
+from t6.apps.cli import main
 from t6.domain import Project
 from t6.drives import CustodyKind, DriveStatus, Ownership, Party, PartyKind, Ref, Role
 from t6.drives.importer import (

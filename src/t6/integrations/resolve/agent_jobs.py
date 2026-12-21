@@ -11,7 +11,7 @@ A verb queues five kinds of job with the `enqueue_*` methods inside its own tran
   `check`; a state whose fingerprint differs refuses the job for good. A report is accepted only after a `check` that passed.
 - `premiere.probe`: read-only on an assistant editor's Premiere Mac; the report is its structure and the XML export's path.
 - `resolve.markers` (#870): read-only, the read behind `/tl` and `/tlsync`: the markers of the timeline carrying a stamp, in the Resolve project
-  already open on the Mac. The report is the timeline and its markers (`markers_shape`); `t6.worker.lists` reads it.
+  already open on the Mac. The report is the timeline and its markers (`markers_shape`); `t6.apps.worker.lists` reads it.
 - `resolve.observe` (#381): read-only; the agent reads the stamps of the one project open in Resolve. The report names the Mac's serial, which
   is tied to a Bay (`bay_of`, as a bay scan report is), and is kept as that Bay's latest observation (`t6.bays.stamps`). It is queued on
   a schedule for each host whose heartbeat shows an open Resolve project (`enqueue_observations`) and on demand by `bay stamps refresh`.
@@ -42,9 +42,9 @@ from typing import Any
 
 from t6.domain.events import JsonValue
 from t6.projects.registry.sqlite import RESOLVE_WORKER_RETIRED, SqliteProjectRegistry
-from t6.server.queue import Claim
+from t6.apps.server.queue import Claim
 from t6.deliverables.vfxprep.record import record_applied
-from t6.worker.internal_queue import InternalJobQueue, JobRecord
+from t6.apps.worker.internal_queue import InternalJobQueue, JobRecord
 
 IDENTITY_PREFIX = 'agent:'
 PLAN, APPLY, PROBE, MARKERS, OBSERVE = 'resolve.plan', 'resolve.apply', 'premiere.probe', 'resolve.markers', 'resolve.observe'

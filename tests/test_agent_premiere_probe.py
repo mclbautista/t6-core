@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from t6.agent.premiere_probe import READ_ONLY_TOOLS, ProbeFailed, probe
+from t6.apps.agent.premiere_probe import READ_ONLY_TOOLS, ProbeFailed, probe
 
 NOW = dt.datetime(2026, 12, 1, 9, 30, 5, tzinfo=dt.timezone.utc)
 

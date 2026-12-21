@@ -24,10 +24,10 @@ from t6.domain.studio_time import MANILA
 from t6.drives.sheets import SheetSource
 from t6.persons.person import People
 from t6.projects.registry.sqlite import latest_stages
-from t6.worker import WorkerJob
-from t6.worker.gateway import GatewayClient
-from t6.worker.internal_queue import InternalJobQueue
-from t6.worker.runner import Refused
+from t6.apps.worker import WorkerJob
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue
+from t6.apps.worker.runner import Refused
 
 KIND = 'crm.reminder'
 HOUR = 10

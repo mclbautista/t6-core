@@ -10,7 +10,7 @@ from t6.integrations.llm.api import Done
 from t6.integrations.llm.evals import Attempt, Case, RunRecord, run_evals
 from t6.integrations.llm.testing import FakeProvider
 from t6.privacy import Person, Project, Registry
-from t6.server.llm import LLMService
+from t6.apps.server.llm import LLMService
 from t6.integrations.transcribe.srt import render_srt as render_transcript_srt
 from t6.integrations.transcribe.translate import TranslationError, parse_srt, render_srt, translate_cues, task_input
 from t6.integrations.transcribe.translate_evals import CASES, MUST_PASS, OFFLINE_REPLIES, grade_translation, names_for
@@ -144,11 +144,11 @@ class TranslateFlowTests(unittest.TestCase):
         from t6.persons.person import People
         from t6.preview import PreviewTokens
         from t6.projects.registry import Registered
-        from t6.server.app import Request
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server.app import Request
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         from t6.integrations.transcribe.worker import TranscribeQueue, TranscriptWorker
-        from t6.worker.runner import Worker
+        from t6.apps.worker.runner import Worker
         from media_seed import link_media
         from test_person import MemoryRegistry
         self.registry = MemoryRegistry()

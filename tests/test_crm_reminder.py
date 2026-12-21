@@ -17,10 +17,10 @@ from t6.ids import EntityKind, T6Id
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
-from t6.worker import Worker, WorkerJob
-from t6.worker.runner import Refused
-from t6.worker.gateway import GatewayClient
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker import Worker, WorkerJob
+from t6.apps.worker.runner import Refused
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from test_crm_log import FakeSheet, row
 from test_person import MemoryRegistry
 
@@ -318,7 +318,7 @@ class StartupTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from t6.projects.registry.sqlite import SqliteProjectRegistry
-        from t6.worker.__main__ import main
+        from t6.apps.worker.__main__ import main
         from test_worker_main import ENVIRON
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -354,7 +354,7 @@ class StartupTests(unittest.TestCase):
                 'T6_CRM_SHEET_ID': 'synthetic-crm', 'T6_CRM_DEFAULT_OWNER_PERSON_ID': owner}, registry
 
     def test_a_default_owner_who_cannot_be_messaged_stops_the_worker_at_startup(self) -> None:
-        from t6.worker.__main__ import main
+        from t6.apps.worker.__main__ import main
         stop = threading.Event()
         stop.set()
         for owner in ('nobody', 'mute'):
@@ -365,7 +365,7 @@ class StartupTests(unittest.TestCase):
             self.assertIn('T6_CRM_DEFAULT_OWNER_PERSON_ID', err.getvalue())
 
     def test_a_sheet_without_a_key_turns_the_features_off_with_a_warning(self) -> None:
-        from t6.worker.__main__ import main
+        from t6.apps.worker.__main__ import main
         stop = threading.Event()
         stop.set()
         env, registry = self.worker_env('mute')

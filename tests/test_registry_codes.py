@@ -6,7 +6,7 @@ from typing import Any
 
 from test_registry_service import PAGE, PAGE_DASHED, READER_SECRET, WORKER_SECRET, RegistryTestCase
 
-from t6.server import Request, Response
+from t6.apps.server import Request, Response
 
 OTHER_PAGE = "fedcba9876543210fedcba9876543210"
 

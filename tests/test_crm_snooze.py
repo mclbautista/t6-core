@@ -13,9 +13,9 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
 from t6.verbs import CrmSnoozeInput, CrmUnsnoozeInput, Done, Refused, crm_snooze, crm_unsnooze, invoke, VERBS
-from t6.worker import Worker
-from t6.worker.gateway import GatewayClient
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker import Worker
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from test_crm_reminder import Gateway, at
 from test_crm_log import FakeSheet
 from test_person import MemoryRegistry

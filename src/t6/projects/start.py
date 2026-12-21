@@ -48,7 +48,7 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Outcome, Preview, Refused
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.worker.internal_queue import InternalJobQueue
 
 QUEUE = 'main'
 JOB_KIND = 'project_start.preview'

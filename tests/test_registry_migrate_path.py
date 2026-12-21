@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from t6.cli import main
+from t6.apps.cli import main
 from t6.projects.registry import SqliteProjectRegistry
 
 

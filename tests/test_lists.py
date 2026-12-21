@@ -13,22 +13,22 @@ from t6.integrations.notion.testing import FakeNotion
 from t6.deliverables.package import PackageStore, delivery_kasado_since
 from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.server import Request, ServerConfig, WebhookApp
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.apps.server import Request, ServerConfig, WebhookApp
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import VERBS, Ambiguous, Done, Refused, invoke
-from t6.worker.gateway import GatewayClient
+from t6.apps.worker.gateway import GatewayClient
 from t6.domain.list_rules import visible_length
-from t6.worker.__main__ import ConfigError, list_limit
+from t6.apps.worker.__main__ import ConfigError, list_limit
 from t6.deliverables.lists.lists import Lists
-from t6.agent.agent import Agent, run_inline
-from t6.agent.fake_resolve import FakeResolve
-from t6.agent.home import AgentHome
-from t6.agent.resolve_adapter import ResolveAdapter
+from t6.apps.agent.agent import Agent, run_inline
+from t6.apps.agent.fake_resolve import FakeResolve
+from t6.apps.agent.home import AgentHome
+from t6.apps.agent.resolve_adapter import ResolveAdapter
 from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
 from t6.integrations.resolve.agent_jobs import agent_identity
 from t6.integrations.resolve.markers import ResolveMarker
-from t6.worker.lists import ListCopies
+from t6.apps.worker.lists import ListCopies
 from test_resolve_agent import HEARTBEAT, InProcessClient
 
 MAKER, OTHER, STRANGER = 't6n_' + '1' * 32, 't6n_' + '2' * 32, 9
@@ -1225,7 +1225,7 @@ class ListTests(ListCase):
 
 
     def test_the_moved_line_links_to_the_new_copy_in_a_supergroup(self) -> None:
-        from t6.worker.lists import _link
+        from t6.apps.worker.lists import _link
         self.assertEqual(_link(-1001234567, 9, 55), 'https://t.me/c/1234567/9/55')
         self.assertEqual(_link(-1001234567, None, 55), 'https://t.me/c/1234567/55')
         self.assertIsNone(_link(-5, None, 55))

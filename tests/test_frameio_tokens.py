@@ -12,7 +12,7 @@ import urllib.parse
 
 from t6.integrations.frameio import SignInRequired
 from t6.integrations.frameio.tokens import AUTHORIZE_URL, EXPIRY_MARGIN_SECONDS, TOKEN_URL, AdobeTokens, AdobeUnavailable
-from t6.server.testing import FakeClock
+from t6.apps.server.testing import FakeClock
 
 CLIENT_ID = "client-1"
 CLIENT_SECRET = "client-secret-1"

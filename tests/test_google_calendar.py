@@ -12,9 +12,9 @@ from t6.integrations.google.sync import BOOKING_SYNC_KIND, CalendarSync
 from t6.integrations.google.testing import FakeCalendar, FakeNames
 from t6.integrations.notion.generated import BaysRow
 from t6.integrations.notion.testing import FakeNotion, title
-from t6.server.testing import FakeClock
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-from t6.worker.runner import Worker
+from t6.apps.server.testing import FakeClock
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker.runner import Worker
 from test_person import MemoryRegistry
 
 
@@ -203,14 +203,14 @@ class MainWorkerHandlerTests(unittest.TestCase):
     ENVIRON = {'T6_SERVER_URL': 'http://edge.invalid', 'T6_WORKER_SECRET': 'w', 'T6_WORKER_QUEUE': 'main', 'T6_API_URL': 'http://api.invalid'}
 
     def handlers(self, **extra: str) -> dict[str, Any]:
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
         environ = {**self.ENVIRON, **extra}
         return configured_handlers(environ, WorkerSettings.from_env(environ), None).get('main', {})  # type: ignore[arg-type]
 
     def test_the_main_worker_with_a_database_handles_calendar_jobs_even_with_no_calendar(self) -> None:
         handlers = self.handlers(T6_DATABASE='/nonexistent/t6.sqlite3')
         self.assertIn(BOOKING_SYNC_KIND, handlers)
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.client import WorkerJob
         result = handlers[BOOKING_SYNC_KIND](WorkerJob(1, 'main', BOOKING_SYNC_KIND, 'x', {'booking_id': 'x', 'previous_bay': None}, 't', 1))
         self.assertIn('no calendar configured', str(result))
 
@@ -220,7 +220,7 @@ class MainWorkerHandlerTests(unittest.TestCase):
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import rsa
         from t6.integrations.google.config import CREDENTIAL_VARIABLE
-        from t6.worker.__main__ import ConfigError
+        from t6.apps.worker.__main__ import ConfigError
         pem = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
         with tempfile.TemporaryDirectory() as directory:
             credential = Path(directory) / 'account.json'
@@ -233,7 +233,7 @@ class MainWorkerHandlerTests(unittest.TestCase):
 
     def test_calendars_without_a_credential_count_as_no_calendar(self) -> None:
         handlers = self.handlers(T6_DATABASE='/nonexistent/t6.sqlite3', T6_GOOGLE_BAY_CALENDARS='{"b": "c"}')
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.client import WorkerJob
         result = handlers[BOOKING_SYNC_KIND](WorkerJob(1, 'main', BOOKING_SYNC_KIND, 'x', {'booking_id': 'x', 'previous_bay': None}, 't', 1))
         self.assertIn('no calendar configured', str(result))
 
@@ -257,7 +257,7 @@ class GoogleCredentialTests(unittest.TestCase):
         root = Path(__file__).parents[1] / 'src' / 't6'
         for path in root.rglob('*.py'):
             relative = path.relative_to(root).as_posix()
-            if relative.startswith(('integrations/google/', 'worker/')) or relative in ('bays/bay.py', 'persons/person.py', 'projects/registry/sqlite.py', 'drives/sheets.py', 'integrations/instagantt/schedule_read.py', 'studios/sheet_writer.py', 'studios/config.py', 'deliverables/vfxprep/export.py'):
+            if relative.startswith(('integrations/google/', 'apps/worker/')) or relative in ('bays/bay.py', 'persons/person.py', 'projects/registry/sqlite.py', 'drives/sheets.py', 'integrations/instagantt/schedule_read.py', 'studios/sheet_writer.py', 'studios/config.py', 'deliverables/vfxprep/export.py'):
                 continue
             self.assertNotIn('t6.integrations.google', path.read_text(), relative)
 

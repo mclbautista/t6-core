@@ -8,8 +8,8 @@ from typing import Any, Callable, Collection, Mapping
 
 from t6.integrations.transcribe.folder import FolderPreview, OverHoursCap, UnreadableClips, preview_folder, run_folder
 from t6.integrations.transcribe.srt import _offset_seconds
-from t6.worker.client import WorkerJob
-from t6.worker.client import QueueClient, Transport
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.client import QueueClient, Transport
 from t6.domain.events import JsonValue
 
 

@@ -64,25 +64,25 @@ LIVE_READ_ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("bays/fleet/bays.py", "Fleet._check_schema", "retrieve_data_source"): "Check live Bays schema before fleet sync or edit.",
     ("bays/fleet/bays.py", "Fleet._moved", "retrieve_page"): "Confirm Bays row was not edited or moved right before write.",
     ("bays/fleet/bays.py", "Fleet._write", "retrieve_page"): "Read back saved Machine row immediately after fleet update.",
-    ("cli.py", "_migrate_people", "list"): "One-off Contacts migration reads live Notion rows.",
-    ("cli.py", "_migrate_job_orders", "list"): "One-off Job Orders migration reads live Notion rows.",
-    ("cli.py", "_migrate_bays", "query_data_source"): "One-off Bays migration reads live Notion rows.",
-    ("cli.py", "_migrate_deliverables", "query_data_source"): "One-off Deliverables migration reads live Notion rows.",
-    ("cli.py", "_import_swing", "read_swing_drives"): "One-off Swing Drives migration reads live Notion rows.",
-    ("cli_jo.py", "_get", "get"): "Confirm live Job Order fields on jo get.",
-    ("cli_jo.py", "_get", "find_by_telegram_key"): "Confirm live Job Order by Telegram key on jo get.",
+    ("apps/cli.py", "_migrate_people", "list"): "One-off Contacts migration reads live Notion rows.",
+    ("apps/cli.py", "_migrate_job_orders", "list"): "One-off Job Orders migration reads live Notion rows.",
+    ("apps/cli.py", "_migrate_bays", "query_data_source"): "One-off Bays migration reads live Notion rows.",
+    ("apps/cli.py", "_migrate_deliverables", "query_data_source"): "One-off Deliverables migration reads live Notion rows.",
+    ("apps/cli.py", "_import_swing", "read_swing_drives"): "One-off Swing Drives migration reads live Notion rows.",
+    ("apps/cli_jo.py", "_get", "get"): "Confirm live Job Order fields on jo get.",
+    ("apps/cli_jo.py", "_get", "find_by_telegram_key"): "Confirm live Job Order by Telegram key on jo get.",
     ("verbs.py", "deliverable_define.project_type", "retrieve_page"): "Read live Project Type when defining a Deliverable.",
     ("integrations/notion/mirror.py", "MirrorSyncer.rescan_source", "query_data_source"): "Full mirror rescan reads live Notion data source rows.",
     ("integrations/notion/mirror.py", "MirrorSyncer.rescan_source", "retrieve_data_source"): "Full mirror rescan reads live Notion data source metadata.",
     ("integrations/notion/mirror.py", "MirrorSyncer.poll_source", "query_data_source"): "Incremental mirror poll queries live Notion changes since high-water mark.",
     ("integrations/notion/mirror.py", "MirrorWriter.handle_page_changed", "retrieve_page"): "Refresh latest Notion page properties on notion.page_changed webhook event.",
     ("integrations/notion/mirror.py", "MirrorWriter.refresh_page", "retrieve_page"): "Refresh latest Notion page properties after API verb write.",
-    ("server/verbs.py", "VerbAPI._dispatch", "PackageSpecReader"): "Read live Package Spec during deliverable.deliver.",
-    ("server/verbs.py", "VerbAPI._meeting_notes", "retrieve_page"): "Verify live Meeting Note state before mutation and read back after write.",
-    ("server/verbs.py", "VerbAPI._typed_read", "list"): "Retry once against live Notion when a mirrored read finds no match.",
-    ("server/verbs.py", "VerbAPI._typed_read", "find_all_by_telegram_key"): "Confirm live Job Order by Telegram key on jo get.",
-    ("server/verbs.py", "VerbAPI._typed_read", "retrieve_page"): "Confirm live Job Order parent data source on jo get.",
-    ("server/verbs.py", "VerbAPI._typed_read.blocks", "list_block_children"): "Read live Meeting Note block body (block bodies are not mirrored).",
+    ("apps/server/verbs.py", "VerbAPI._dispatch", "PackageSpecReader"): "Read live Package Spec during deliverable.deliver.",
+    ("apps/server/verbs.py", "VerbAPI._meeting_notes", "retrieve_page"): "Verify live Meeting Note state before mutation and read back after write.",
+    ("apps/server/verbs.py", "VerbAPI._typed_read", "list"): "Retry once against live Notion when a mirrored read finds no match.",
+    ("apps/server/verbs.py", "VerbAPI._typed_read", "find_all_by_telegram_key"): "Confirm live Job Order by Telegram key on jo get.",
+    ("apps/server/verbs.py", "VerbAPI._typed_read", "retrieve_page"): "Confirm live Job Order parent data source on jo get.",
+    ("apps/server/verbs.py", "VerbAPI._typed_read.blocks", "list_block_children"): "Read live Meeting Note block body (block bodies are not mirrored).",
 }
 
 
@@ -288,7 +288,7 @@ def find_direct_notion_read_violations(source: str, relpath: str) -> list[str]:
                         f"{relpath}:{node.lineno} ({scope or '<module>'}): direct `{ast.unparse(node.func)}(...)` not on a NotionSource"
                     )
             if target in RAW_CLIENT_CALLABLES and not inside_notion_source_call:
-                is_open_notion_def = relpath == "cli.py" and scope == "_open_notion" and target == "NotionClient"
+                is_open_notion_def = relpath == "apps/cli.py" and scope == "_open_notion" and target == "NotionClient"
                 if not is_open_notion_def:
                     violations.append(
                         f"{relpath}:{node.lineno} ({scope or '<module>'}): raw `{target}(...)` outside NotionSource"

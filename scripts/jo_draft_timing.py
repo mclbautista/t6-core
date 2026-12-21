@@ -21,7 +21,7 @@ from t6.privacy import Registry
 
 
 def _registry(path: str | None) -> Registry:
-    from t6.server.verbs import _read_privacy_names
+    from t6.apps.server.verbs import _read_privacy_names
 
     if not path:
         raise SystemExit("give --privacy-registry or set T6_READ_PRIVACY_REGISTRY: only masked text is sent")

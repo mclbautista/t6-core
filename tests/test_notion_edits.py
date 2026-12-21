@@ -30,8 +30,8 @@ class NotionEditTests(SyncTestCase):
         from t6.preview import PreviewTokens
         from t6.verbs import Preview, Done
         from t6.integrations.notion.jo_projection import JobOrderProjection
-        from t6.worker import QueueClient, Worker
-        from t6.worker.registry import RegistryClient
+        from t6.apps.worker import QueueClient, Worker
+        from t6.apps.worker.registry import RegistryClient
         from test_registry_service import WORKER_SECRET
         from test_server_app import InProcess
         page = self.page()
@@ -241,7 +241,7 @@ class NotionEditTests(SyncTestCase):
         from t6.integrations.notion.edits import NotionEdits
         from t6.preview import PreviewTokens
         from t6.verbs import Done, Preview
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         page = self.page()
         project = self.new('SHOW', page=page)
         store = JobOrderStore(self.registry, PreviewTokens('secret'))
@@ -279,7 +279,7 @@ class NotionEditTests(SyncTestCase):
         self.drain()
         self.assertEqual(codec.select(self.notion.page(page)['properties']['Health']), 'At Risk')
         self.assertTrue(any(item.kind == 'notion_project_health' for item in self.registry.review_items()))
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         self.assertIsNone(InternalJobQueue(self.registry._path, clock=self.clock).claim('main'))  # no operator ping (#548)
         with self.registry._transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM audit WHERE action='notion_state_flagged'").fetchone()[0], 1)
@@ -291,8 +291,8 @@ class NotionEditTests(SyncTestCase):
         from t6.preview import PreviewTokens
         from t6.verbs import Preview, Done
         from t6.integrations.notion.jo_projection import JobOrderProjection
-        from t6.worker import QueueClient, Worker
-        from t6.worker.registry import RegistryClient
+        from t6.apps.worker import QueueClient, Worker
+        from t6.apps.worker.registry import RegistryClient
         from test_registry_service import WORKER_SECRET
         from test_server_app import InProcess
         page = self.page()

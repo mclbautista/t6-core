@@ -9,8 +9,8 @@ import unittest
 
 from t6.domain import Project
 from t6.projects.registry import PROJECT_ID_PREFIX, SqliteProjectRegistry
-from t6.server import Grant, JobQueue, Request, Response, ServerConfig, WebhookApp
-from t6.server.testing import FakeClock
+from t6.apps.server import Grant, JobQueue, Request, Response, ServerConfig, WebhookApp
+from t6.apps.server.testing import FakeClock
 
 WRITER_SECRET = "registry-writer-secret"
 READER_SECRET = "registry-reader-secret"

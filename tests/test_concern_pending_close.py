@@ -46,9 +46,9 @@ class PendingCloseTests(unittest.TestCase):
     def make_api(self) -> Any:
         from t6.persons.person import People
         from t6.privacy import Registry
-        from t6.server import ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server import ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         queue = JobQueue(tmp.name + '/queue')
@@ -58,7 +58,7 @@ class PendingCloseTests(unittest.TestCase):
 
     def call(self, path: str, body: dict[str, Any], telegram_id: int = CLOSER) -> dict[str, Any]:
         """The gateway acting as a Person: its secret plus the Person's Telegram user id."""
-        from t6.server.app import Request
+        from t6.apps.server.app import Request
         headers = {'Authorization': 'Bearer gateway', 'X-Telegram-User-Id': str(telegram_id)}
         with patch.dict('os.environ', {'T6_PREVIEW_SIGNING_KEY': 'secret'}):
             return dict(self.api(Request('POST', path, headers, json.dumps(body).encode())).body)
@@ -97,7 +97,7 @@ class PendingCloseTests(unittest.TestCase):
         return err.getvalue()
 
     def listed(self, mode: str = 'open') -> dict[str, Any]:
-        from t6.server.app import Request
+        from t6.apps.server.app import Request
         body = json.dumps({mode: True, 'project': self.project}).encode()
         return dict(dict(self.api(Request('POST', '/v1/concern/list', {'Authorization': 'Bearer unmasked'}, body)).body)['result'])
 

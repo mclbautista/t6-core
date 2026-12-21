@@ -11,9 +11,9 @@ from t6.ids import EntityKind, T6Id
 from t6.persons.person import AUTO_ACTOR, People
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
-from t6.server import Request, ServerConfig, WebhookApp
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.apps.server import Request, ServerConfig, WebhookApp
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import Preview
 from test_person import MemoryRegistry
 

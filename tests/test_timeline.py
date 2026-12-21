@@ -11,7 +11,7 @@ from t6.ids import EntityKind, T6Id
 from t6.deliverables.media import MediaStore
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
-from t6.queue_dismiss import JobDismissals
+from t6.apps.ops.queue_dismiss import JobDismissals
 from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
 from t6.integrations.resolve.agent_jobs import LEASE_EXPIRED, ResolveAgentJobs, agent_identity
 from t6.integrations.resolve.testing import FakeTimelineReader

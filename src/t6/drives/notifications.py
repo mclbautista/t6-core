@@ -15,9 +15,9 @@ from t6.drives.movements import latest_custody
 from t6.drives.practice import practice_mode
 from t6.drives.sqlite import SqliteDriveStore
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.worker import WorkerJob
-from t6.worker.gateway import GatewayClient
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.worker import WorkerJob
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue
 
 KIND = 'drive.item.notify'
 
