@@ -25,4 +25,4 @@ def add_parsers(commands: Any) -> None:
     wheel = commands.add_parser("wheel", help="The wheel menu helper for Resolve hand work")
     verbs = wheel.add_subparsers(dest="wheel_command", required=True)
     verbs.add_parser("serve", help="Serve wheel commands on a Unix socket under ~/Library/Application Support/T6/wheel/ (T6_WHEEL_HOME)"
-                     ).set_defaults(agent_local=serve)
+                     ).set_defaults(local_command=serve)

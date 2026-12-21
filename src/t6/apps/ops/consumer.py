@@ -125,10 +125,18 @@ def _t6_refused(module: str) -> bool:
     return not any(module == allowed or module.startswith(allowed + ".") for allowed in _ALLOWED_T6)
 
 
+_ADAPTERS = ("t6.notion", "t6.llm", "t6.integrations.notion", "t6.integrations.llm")
+
+
+def _is_adapter(module: str) -> bool:
+    """True for the Notion and LLM adapters, at their current and their earlier module paths."""
+    return any(module == adapter or module.startswith(adapter + ".") for adapter in _ADAPTERS)
+
+
 def _module_runs(text: str, file: str, line: int) -> list[Finding]:
     """`python -m t6.<module>` in ``text``: apps start t6-core programs with a `t6 ...` command instead."""
     return [Finding(file, line, "t6-module", f"runs python -m {match.group(1)}; use a t6 command")
-            for match in _MODULE_RUN.finditer(text) if _t6_refused(match.group(1))]
+            for match in _MODULE_RUN.finditer(text)]
 
 
 def _docstring_nodes(tree: ast.AST) -> set[int]:
@@ -147,7 +155,7 @@ def _scan(tree: ast.AST, file: str) -> list[Finding]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "t6.integrations.notion" or alias.name.startswith("t6.integrations.notion.") or alias.name == "t6.integrations.llm" or alias.name.startswith("t6.integrations.llm."):
+                if _is_adapter(alias.name):
                     findings.append(Finding(file, node.lineno, "adapter-import", f"imports {alias.name}"))
                 elif _t6_refused(alias.name):
                     findings.append(Finding(file, node.lineno, "t6-import", f"imports {alias.name}"))
@@ -162,7 +170,7 @@ def _scan(tree: ast.AST, file: str) -> list[Finding]:
                         for alias in node.names
                         if alias.name not in {"notion", "llm"} and (alias.name == "*" or _t6_refused(f"t6.{alias.name}"))
                     )
-                elif module == "t6.integrations.notion" or module.startswith("t6.integrations.notion.") or module == "t6.integrations.llm" or module.startswith("t6.integrations.llm."):
+                elif _is_adapter(module):
                     findings.append(Finding(file, node.lineno, "adapter-import", f"imports from {module}"))
                 elif _t6_refused(module):
                     findings.append(Finding(file, node.lineno, "t6-import", f"imports {module}"))

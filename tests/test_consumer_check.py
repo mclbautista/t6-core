@@ -67,6 +67,10 @@ class CheckConsumerTests(unittest.TestCase):
 
     def test_each_generated_import_form_fails(self) -> None:
         for source in (
+            "import t6.notion.generated\n",
+            "import t6.notion.generated as g\n",
+            "from t6.notion.generated import Project\n",
+            "from t6.notion import generated\n",
             "import t6.integrations.notion.generated\n",
             "import t6.integrations.notion.generated as g\n",
             "from t6.integrations.notion.generated import Project\n",
@@ -134,16 +138,18 @@ class CheckConsumerTests(unittest.TestCase):
             ("run.py", "import subprocess\nsubprocess.run(['python', '-m', 't6.worker'])\n"),
             ("compose.yaml", "services:\n  s:\n    command: python3 -m t6.worker\n"),
             ("cmd.json", '{"cmd": ["python", "-m", "t6.bay_scanner"]}\n'),
+            ("run.py", "x = 'python -m t6.client'\n"),
+            ("run.py", "x = 'python -m t6.verbs'\n"),
         ):
             with self.subTest(file=name, text=text):
                 code, report = run_check({name: text})
                 self.assertEqual(code, 1)
                 self.assertEqual([f["rule"] for f in report["findings"]], ["t6-module"])
 
-    def test_t6_commands_and_the_two_public_modules_pass(self) -> None:
+    def test_t6_commands_and_unrelated_modules_pass(self) -> None:
         for name, text in (
             ("run.py", "import subprocess\nsubprocess.run('t6 server run')\nsubprocess.run(['python', '-m', 't6'])\n"),
-            ("run.py", "x = 'python -m t6.client'\ny = 'python -m t6.verbs'\nz = 'python -m pytest tests.t6_helpers'\n"),
+            ("run.py", "z = 'python -m pytest tests.t6_helpers'\n"),
             ("compose.yaml", "services:\n  s:\n    command: t6 worker run\n"),
         ):
             with self.subTest(text=text):
@@ -163,7 +169,10 @@ class CheckConsumerTests(unittest.TestCase):
         self.assertEqual(sorted(f["rule"] for f in report["findings"]), ["allowlist", "t6-module"])
 
     def test_adapter_imports_and_credentials_fail(self) -> None:
-        for source in ("import t6.integrations.notion", "from t6 import notion", "import t6.integrations.llm.transport", "from t6.integrations.llm import config"):
+        for source in (
+            "import t6.notion", "from t6 import notion", "import t6.llm.transport", "from t6.llm import config",
+            "import t6.integrations.notion", "import t6.integrations.llm.transport", "from t6.integrations.llm import config",
+        ):
             with self.subTest(source=source):
                 self.assert_flags(source, "adapter-import")
         for key in ("T6_NOTION_TOKEN", "OPENAI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"):

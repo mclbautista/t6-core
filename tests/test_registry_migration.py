@@ -403,6 +403,14 @@ class CommandTests(MigrationTestCase):
         text = out.getvalue()
         return status, json.loads(text) if text else None
 
+    def test_a_path_applies_the_schema_without_the_notion_extra(self) -> None:
+        path = Path(self.directory.name) / "schema-only.sqlite3"
+        blocked = {"t6.integrations.notion.migration": None}
+        with mock.patch.dict("sys.modules", blocked):
+            status, report = self.run_command("admin", "registry", "migrate", str(path))
+        self.assertEqual((status, report), (0, {"registry": str(path), "migrated": True}))
+        self.assertTrue(path.exists())
+
     def test_preview_then_apply_then_classify_then_a_rerun(self) -> None:
         base = ("--data-sources", str(self.sources), "--registry-db", str(self.db))
         status, shown = self.run_command("admin", "registry", "migrate", *base)

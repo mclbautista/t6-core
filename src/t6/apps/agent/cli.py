@@ -49,9 +49,9 @@ def add_parsers(commands: Any) -> None:
         or agent.add_subparsers(dest="agent_verb", required=True)
     verbs.add_parser("run", help="Run the agent on this Mac: claim this Mac's ready jobs, run each in a child process, send the heartbeat",
                      description="Reads T6_API_URL and T6_API_SECRET (the agent:<host> secret), and config.json in the agent folder "
-                     "(T6_AGENT_HOME, default ~/Library/Application Support/T6/agent).").set_defaults(agent_local=run)
+                     "(T6_AGENT_HOME, default ~/Library/Application Support/T6/agent).").set_defaults(local_command=run)
     paused = verbs.add_parser("pause", help="Stop new claims on this Mac; a running job finishes. Survives restarts")
     paused.add_argument("--by", help="who paused (default: this account)")
-    paused.set_defaults(agent_local=pause)
-    verbs.add_parser("resume", help="Clear the pause on this Mac").set_defaults(agent_local=resume)
-    verbs.add_parser("status", help="Print this Mac's last heartbeat (status.json) and the pause flag").set_defaults(agent_local=status)
+    paused.set_defaults(local_command=pause)
+    verbs.add_parser("resume", help="Clear the pause on this Mac").set_defaults(local_command=resume)
+    verbs.add_parser("status", help="Print this Mac's last heartbeat (status.json) and the pause flag").set_defaults(local_command=status)

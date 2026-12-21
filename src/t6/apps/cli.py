@@ -408,14 +408,14 @@ def _registry_schema(path: Path) -> int:
 def _migrate_projects(
     args: argparse.Namespace, open_notion: Callable[[str], NotionClient]
 ) -> int:
+    if args.path is not None:
+        return _registry_schema(args.path)
     try:
         from t6.integrations.notion.migration import read_legacy_projects
         from t6.projects.registry import SqliteProjectRegistry
         from t6.projects.registry.migration import PreviewMismatch, apply, preview
     except ImportError:
         return _fail("migrate-projects needs the notion extra: pip install 't6[notion]'")
-    if args.path is not None:
-        return _registry_schema(args.path)
     if args.data_sources is None:
         return _fail("give --data-sources FILE, or a registry PATH to apply its schema only")
     token = os.environ.get(TOKEN_VARIABLE)
@@ -632,14 +632,14 @@ def _add_run_commands(commands: Any) -> None:
     for noun, run, text in (("server", _run_server, "Run the API server (same as python -m t6.apps.server)"),
                             ("worker", _run_worker, "Run a queue worker (same as python -m t6.apps.worker)")):
         group = commands.add_parser(noun, help=text).add_subparsers(dest=f"{noun}_command", required=True)
-        group.add_parser("run", help=text).set_defaults(agent_local=run)
+        group.add_parser("run", help=text).set_defaults(local_command=run)
     bay = commands.choices.get("bay") or commands.add_parser("bay", help="Bay commands")
     bay_verbs = next(a for a in bay._actions if isinstance(a, argparse._SubParsersAction))
     scan = bay_verbs.choices.get("scan") or bay_verbs.add_parser("scan", help="Bay scan reports")
     scan_verbs = next(a for a in scan._actions if isinstance(a, argparse._SubParsersAction))
     scan_verbs.add_parser(
         "script", help="Print the absolute path of the standalone bay scanner file in this release"
-    ).set_defaults(agent_local=_print_scanner_path)
+    ).set_defaults(local_command=_print_scanner_path)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -968,8 +968,8 @@ def main(
     if args.command == "commands":
         print(json.dumps(verbs.catalogue(), ensure_ascii=False, indent=2))
         return 0
-    if hasattr(args, "agent_local"):
-        return int(args.agent_local(args))
+    if hasattr(args, "local_command"):
+        return int(args.local_command(args))
     if hasattr(args, "registered_verb"):
         return verbs.run(args, open_notion)
     legacy_verbs = {
