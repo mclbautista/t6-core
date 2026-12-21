@@ -1077,8 +1077,8 @@ def main(
                 queue_handlers = {**queue_handlers, 'drive.reminder': reminder.handle}
             if environ.get('T6_CRM_SHEET_ID') and environ.get('T6_CRM_DEFAULT_OWNER_PERSON_ID') and environ.get('T6_NOTION_TOKEN') \
                     and environ.get('T6_NOTION_PROJECTS_DATA_SOURCE'):
-                from t6.crm.config import crm_roles, crm_source
-                from t6.crm.reminder import KIND as CRM_REMINDER, CrmReminder, read_leads
+                from t6.studios.config import crm_roles, crm_source
+                from t6.studios.reminder import KIND as CRM_REMINDER, CrmReminder, read_leads
                 from t6.notion import NotionClient, NotionError, NotionSource
                 from t6.notion.generated import ProjectsRow
                 from t6.notion.reads import ProjectReader
@@ -1166,12 +1166,12 @@ def main(
                     pass  # Retry on the next worker poll.
             tick = linked_tick
         if settings.queue == "main":
-            from t6.crm.config import missing_key_warning
+            from t6.studios.config import missing_key_warning
 
             if (warning := missing_key_warning(environ)) is not None:
                 print(f"t6.worker: {warning}", file=sys.stderr)
         if settings.queue == "main" and environ.get("T6_CRM_SHEET_ID") and environ.get("T6_NOTION_TOKEN"):
-            from t6.crm.sheet_sync import install as install_crm_sheet
+            from t6.studios.sheet_sync import install as install_crm_sheet
             from t6.notion import NotionClient, NotionError, NotionSource
             from t6.notion.generated import ProjectsRow
 

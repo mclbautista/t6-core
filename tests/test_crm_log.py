@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Any
 from unittest.mock import patch
 
-from t6.crm.log import CrmLog, due_reminders, links_by_kind, read_log
+from t6.studios.log import CrmLog, due_reminders, links_by_kind, read_log
 
 A = 't6p_' + 'a' * 24
 B = 't6p_' + 'b' * 24
@@ -101,13 +101,13 @@ class DerivedTests(unittest.TestCase):
 
 class ConfigTests(unittest.TestCase):
     def test_off_without_the_setting_or_without_credentials(self) -> None:
-        from t6.crm.config import crm_source
+        from t6.studios.config import crm_source
         self.assertIsNone(crm_source({}))
         self.assertIsNone(crm_source({'T6_CRM_SHEET_ID': '  '}))
         self.assertIsNone(crm_source({'T6_CRM_SHEET_ID': 'synthetic'}))  # the worker warns at startup
 
     def test_sheet_source_reads_with_the_readonly_scope(self) -> None:
-        from t6.crm.config import crm_source
+        from t6.studios.config import crm_source
         from test_drive_sheets import SheetsHttp, account
         http = SheetsHttp()
         http.tab_rows = {'Log': [list(HEADER)]}

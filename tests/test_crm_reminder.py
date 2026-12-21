@@ -9,8 +9,8 @@ from typing import Any
 from unittest.mock import patch
 
 from t6.concern import _insert
-from t6.crm.config import CrmRoles, crm_roles
-from t6.crm.reminder import CrmReminder, LeadFacts, read_leads
+from t6.studios.config import CrmRoles, crm_roles
+from t6.studios.reminder import CrmReminder, LeadFacts, read_leads
 from t6.domain import CrmStage, Project
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
@@ -260,7 +260,7 @@ class CrmReminderTests(unittest.TestCase):
         self.assertEqual(self.sent(), {700000002: f'Hi,\nReminders\nQuote due 2026-11-20: Running Show, note\nQuote due 2026-11-21: {unread}, note'})
 
     def test_a_snoozed_billing_holder_does_not_give_the_post_producer_a_second_copy(self) -> None:
-        from t6.crm.snooze import Snoozes
+        from t6.studios.snooze import Snoozes
         self.person('pat', 700000011)
         self.person('fin', 700000012)
         project = self.lead('Q', CrmStage.LEADS, '2026-11-30', ())
@@ -333,7 +333,7 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(main(base, {'main': {}}, stop=stop), 0)
         self.assertEqual(InternalJobQueue(registry).find('crm.reminder'), [])
         env = {**base, 'T6_CRM_SHEET_ID': 'synthetic-crm', 'T6_CRM_DEFAULT_OWNER_PERSON_ID': 'cyril'}
-        with patch('t6.crm.config.crm_source', lambda _: FakeSheet([])):
+        with patch('t6.studios.config.crm_source', lambda _: FakeSheet([])):
             for _ in range(2):
                 self.assertEqual(main(env, {'main': {}}, stop=stop), 0)
         self.assertEqual(len(InternalJobQueue(registry).find('crm.reminder')), 1)
@@ -360,7 +360,7 @@ class StartupTests(unittest.TestCase):
         for owner in ('nobody', 'mute'):
             env, _ = self.worker_env(owner)
             err = StringIO()
-            with patch('t6.crm.config.crm_source', lambda _: FakeSheet([])), redirect_stderr(err):
+            with patch('t6.studios.config.crm_source', lambda _: FakeSheet([])), redirect_stderr(err):
                 self.assertEqual(main(env, {'main': {}}, stop=stop), 2, owner)
             self.assertIn('T6_CRM_DEFAULT_OWNER_PERSON_ID', err.getvalue())
 

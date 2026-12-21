@@ -14,9 +14,9 @@ from datetime import date, datetime, time as daytime, timedelta
 from typing import Any
 
 from t6.concern import ConcernStore
-from t6.crm.config import CrmRoles
-from t6.crm.log import CrmLog, StageChange, due_reminders, read_log
-from t6.crm.snooze import Snoozes
+from t6.studios.config import CrmRoles
+from t6.studios.log import CrmLog, StageChange, due_reminders, read_log
+from t6.studios.snooze import Snoozes
 from t6.domain import CrmStage, Project
 from t6.domain.events import JsonValue
 from t6.domain.project_rules import crm_stage, is_lead

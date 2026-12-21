@@ -396,8 +396,8 @@ CARD_LINKS_TIMEOUT_SECONDS = 5.0
 def _card_links(project_id: str) -> tuple[dict[str, list[str]], bool]:
     """The Project's CRM Log links for the card, and whether the read failed. Off (no CRM Sheet) is no links, not a failure."""
     from concurrent.futures import ThreadPoolExecutor
-    from t6.crm.config import crm_source
-    from t6.crm.log import card_links, read_log
+    from t6.studios.config import crm_source
+    from t6.studios.log import card_links, read_log
 
     def read() -> dict[str, list[str]]:
         source = crm_source(os.environ)
@@ -474,7 +474,7 @@ class CrmUnsnoozeOutput(BaseModel):
 
 
 def _snoozer() -> tuple[Any, str] | Refused:
-    from t6.crm.snooze import Snoozes
+    from t6.studios.snooze import Snoozes
     actor = _actor.get()
     person = _people().get(actor)
     if person is None or not person['active'] or person['kind'] != 'staff':
@@ -519,8 +519,8 @@ class ProjectCrmLinksOutput(BaseModel):
 def project_crm_links(inputs: ProjectCrmLinksInput, open_notion: Callable[..., Any]) -> Outcome:
     """A Project's CRM Log links grouped by kind, in one read of the CRM Sheet."""
     from t6.chat_link import ChatLinks
-    from t6.crm.config import SHEET_VARIABLE, crm_source
-    from t6.crm.log import links_by_kind, read_log
+    from t6.studios.config import SHEET_VARIABLE, crm_source
+    from t6.studios.log import links_by_kind, read_log
 
     with _people().registry._transaction() as db:
         row = ChatLinks._resolve_project(db, inputs.project)

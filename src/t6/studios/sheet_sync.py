@@ -131,7 +131,7 @@ class SheetSyncTrigger:
 def install(handlers: Mapping[str, Handler], environ: Mapping[str, str],
             read_page: Callable[[str], tuple[str, str] | None], *, status_property: str = '') -> dict[str, Handler]:
     """The handlers with the Sheet sync added; unchanged when the CRM Sheet is not configured."""
-    from t6.crm.sheet_writer import configured_writer
+    from t6.studios.sheet_writer import configured_writer
     writer = configured_writer(environ)
     if writer is None or not environ.get('T6_DATABASE'):
         return dict(handlers)
