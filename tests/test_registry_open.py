@@ -17,7 +17,7 @@ from unittest.mock import patch
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 ROWS = 20_000
-BUDGET = 1.0  # CPU seconds; about 0.07s with the index, about 6s without it
+BUDGET = 0.2  # CPU seconds for two opens; about 0.025s with the index (8x headroom), about 6s without it
 
 
 class RegistryOpenTests(unittest.TestCase):
