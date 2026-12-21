@@ -115,6 +115,14 @@ class TestSkipMarkerCase(unittest.TestCase):
     def test_ordinary_line_passes(self) -> None:
         self.assertEqual(self.check("src/a.py", "x = 1"), [])
 
+    def test_xctest_expected_failure_fails(self) -> None:
+        self.assertIn("skip-marker", self.check("Tests/AppTests/A.swift", "        XCTExpectFailure(\"known\")"))
+
+    def test_skip_named_code_in_production_source_passes(self) -> None:
+        for line in ["def skip(count):", "    return skip(3)", "@skip"]:
+            with self.subTest(line=line):
+                self.assertEqual(self.check("src/pagination.py", line), [])
+
 
 class TestAssertionLossCase(unittest.TestCase):
     def test_net_loss_fails(self) -> None:
@@ -165,7 +173,7 @@ class TestCiChangeCase(unittest.TestCase):
         self.assertEqual(rules(modify(".github/workflows/ci.yml", added=["      - run: echo hi"])), ["ci-change"])
 
     def test_config_files_fail(self) -> None:
-        for path in ["pytest.ini", "tox.ini", ".coveragerc", "tests/conftest.py", "jest.config.js", "codecov.yml"]:
+        for path in ["pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", ".coveragerc", "tests/conftest.py", "jest.config.js", "codecov.yml"]:
             with self.subTest(path=path):
                 self.assertIn("ci-change", rules(modify(path, added=["x"])))
 
@@ -192,6 +200,9 @@ class TestCiChangeCase(unittest.TestCase):
         for line in (7, 8, 11, 12):
             with self.subTest(line=line):
                 self.assertEqual(self.pyproject_rules(line), ["ci-change"])
+
+    def test_pyproject_pytest_env_table_fails(self) -> None:
+        self.assertEqual(rules(modify("pyproject.toml", added=["[tool.pytest_env]"])), ["ci-change"])
 
     def test_pyproject_packaging_key_in_coverage_table_is_a_known_false_positive(self) -> None:
         self.assertEqual(self.pyproject_rules(12, 'include = ["y/*"]'), ["ci-change"])

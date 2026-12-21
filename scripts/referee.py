@@ -9,7 +9,7 @@ The script reads the diff only. It never imports, builds or runs the code
 under review. Rules:
 
 1. test-removed: a test file is deleted or moved to a non-test path.
-2. skip-marker: an added line skips a test or lets a check fail open
+2. skip-marker: an added line skips a test (in test files, workflows and test config) or lets a check fail open
    (skip, xfail, ``continue-on-error``, ``|| true``, ``--ignore``, ``--deselect``).
 3. assertion-loss: test files lose more assertion lines than they gain.
 4. ci-change: the diff touches a CI workflow or test or coverage configuration.
@@ -46,6 +46,7 @@ SKIP_MARKERS = [
     (re.compile(r"\bmark\.(skip|skipif|xfail)\b"), "skip or xfail marker"),
     (re.compile(r"(?<![\w.])(skip|xfail|importorskip)\(|\.(skipTest|importorskip)\("), "skip or xfail call"),
     (re.compile(r"\bXCTSkip\w*"), "skip marker"),
+    (re.compile(r"\bXCTExpectFailure\w*"), "xfail marker"),
     (re.compile(r"@(Disabled|Ignore)\b"), "skip marker"),
     (re.compile(r"[(,]\s*\.disabled\b"), "skip marker"),
     (re.compile(r"\bunittest\.(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
@@ -57,6 +58,9 @@ SKIP_MARKERS = [
     (re.compile(r"(^|\s)--ignore(=|\s|$)"), "test excluded from the run"),
     (re.compile(r"(^|\s)--deselect(=|\s|$)"), "test excluded from the run"),
 ]
+# Details of the command-line and CI settings; these are checked in any file. The other
+# markers are code and count only in test files, workflows and test configuration.
+ANYWHERE_DETAILS = {"fail-open setting", "fail-open command", "test excluded from the run"}
 SKIP_EXEMPT_SUFFIXES = {".md", ".rst", ".txt"}
 
 ASSERTION = re.compile(
@@ -68,7 +72,7 @@ STRING_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 TRAILING_COMMENT = re.compile(r"\s+(#\s.*|//.*)$")
 
 CONFIG_NAMES = {
-    "pytest.ini", "tox.ini", ".coveragerc", "conftest.py", "setup.cfg", "noxfile.py",
+    "pytest.ini", "pytest.toml", ".pytest.ini", ".pytest.toml", "tox.ini", ".coveragerc", "conftest.py", "setup.cfg", "noxfile.py",
     "codecov.yml", ".codecov.yml", ".nycrc", ".nycrc.json",
 }
 CONFIG_PATTERNS = [re.compile(r"^(jest|vitest|karma)\.config\.[A-Za-z]+$")]
@@ -79,7 +83,7 @@ SHARED_CONFIG_LINES = {
     "package.json": re.compile(r'"(test|jest|vitest|coverage|nyc|c8)'),
 }
 # pyproject.toml counts when any changed line sits inside one of these tables, whatever the key.
-PYPROJECT_TEST_TABLE = re.compile(r"^\s*\[\[?\s*tool\.(pytest|coverage)\b")
+PYPROJECT_TEST_TABLE = re.compile(r"^\s*\[\[?\s*tool\.(pytest|coverage)")
 TOML_TABLE = re.compile(r"^\s*\[")
 
 HEADER = re.compile(r"^diff --git (.+)$")
@@ -264,14 +268,16 @@ def find_hits(diff: str, read: FileReader | None = None) -> list[Hit]:
             action = "deleted" if change.deleted else f"moved to {change.new_path}"
             hits.append(Hit(change.old_path, 1, "test-removed", f"test file {action}"))
 
+        config = is_config(change, read)
+        in_scope = is_test_path(change.new_path) or config
         if not change.deleted and PurePosixPath(change.new_path).suffix not in SKIP_EXEMPT_SUFFIXES:
             for number, text in change.added:
                 for pattern, detail in SKIP_MARKERS:
-                    if pattern.search(text):
+                    if (in_scope or detail in ANYWHERE_DETAILS) and pattern.search(text):
                         hits.append(Hit(change.new_path, number, "skip-marker", detail))
                         break
 
-        if is_config(change, read):
+        if config:
             path = change.old_path if change.deleted or change.old_path != change.new_path else change.new_path
             hits.append(Hit(path, 1, "ci-change", "CI workflow or test configuration changed"))
 
