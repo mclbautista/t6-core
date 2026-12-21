@@ -9,7 +9,7 @@ from datetime import date, datetime, time as daytime, timedelta
 from zoneinfo import ZoneInfo
 
 from t6.domain.events import JsonValue
-from t6.drive_reads import overdue
+from t6.drives.reads import overdue
 from t6.drives.practice import practice_mode
 from t6.drives.inbox import inbox
 from t6.drives.notifications import dm_target

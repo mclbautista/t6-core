@@ -532,7 +532,7 @@ def _import_swing(args: argparse.Namespace, open_notion: Callable[..., Any]) -> 
     from t6.notion import NotionError
     from t6.notion.swing_drives import read_swing_drives
     from t6.projects.registry import SqliteProjectRegistry
-    from t6.swing_import import import_swing_drives
+    from t6.drives.swing_import import import_swing_drives
     token = os.environ.get(TOKEN_VARIABLE)
     if not token:
         return _fail(f"set {TOKEN_VARIABLE} to a Notion integration token")

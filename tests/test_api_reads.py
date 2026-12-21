@@ -467,7 +467,7 @@ class ReadTests(unittest.TestCase):
 
     def seed_drive(self, label: str) -> str:
         """Register a Drive the way a person does: `drive add`, preview then confirm."""
-        from t6.drive_verbs import DriveVerbs
+        from t6.drives.verbs import DriveVerbs
         verbs = DriveVerbs(self.registry, PreviewTokens('seed-signing'))
         values = {'label': label}
         preview = verbs.write('add', values, actor='setup', idempotency_key='seed-' + label)

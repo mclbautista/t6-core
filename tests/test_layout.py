@@ -24,12 +24,12 @@ AGREED = frozenset({
 
 NOT_YET_MOVED = frozenset({
     "agent", "cli", "cli_jo", "cli_studio",
-    "consumer", "deliverable", "deliverable_templates", "drive_reads", "drive_verbs",
+    "consumer", "deliverable", "deliverable_templates",
     "floor", "frameio", "frameio_hold", "google", "init_data", "instagantt",
     "list_history", "list_models", "list_names", "list_store", "list_timelines", "list_tokens", "lists", "llm",
     "mcp", "media", "media_links", "media_migration", "notion", "notion_edits", "operator", "ops", "package",
     "privacy_build", "queue_dismiss",
-    "resolve", "server", "swing_import", "transcribe",
+    "resolve", "server", "transcribe",
     "transcript", "verb_calls", "version", "vfxprep", "vfxprep_export", "vfxprep_grant", "vfxprep_plans",
     "vfxprep_premiere", "vfxprep_read", "vfxprep_record", "vfxprep_rules", "vfxprep_stored", "vfxprep_undo",
     "vfxprep_verbs", "vfxprep_writes", "wheel", "worker",

@@ -2,7 +2,7 @@
 
 Swing Drives live once, in t6.drives; this database is imported and then
 retired. The reader only reads, and it hands raw fields to the importer
-(`t6.swing_import`). Properties are read by name, as the live data source has
+(`t6.drives.swing_import`). Properties are read by name, as the live data source has
 them: Name, In Use, Last Moved, Collaborator (a relation to Contacts), Format
 (the name has a trailing space), HD Type and Short Notes. There is no Serial
 and no Projects property. Person-In-Charge (a Notion user) and For Bawi are

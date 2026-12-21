@@ -28,7 +28,7 @@ class DriveStoreSeamTests(unittest.TestCase):
         call only what the protocol names (preview bookkeeping lives in the verb flow, not on the store)."""
         import ast
         import inspect
-        from t6 import drive_verbs
+        from t6.drives import verbs as drive_verbs
         from t6.drives import DriveStore
         protocol = {name for name in dir(DriveStore) if not name.startswith('_')}
         used = set()
@@ -108,7 +108,7 @@ class DriveVerbTests(unittest.TestCase):
         self.seed_inventory()
         real = self.registry._transaction
         with patch.object(self.registry, '_transaction', side_effect=real) as opened:
-            from t6 import drive_reads
+            from t6.drives import reads as drive_reads
             from t6.verbs import DriveListInput, drive_read
             with patch('t6.verbs._people', return_value=self.people):
                 done = drive_read(DriveListInput(), lambda *a, **k: None)
@@ -372,7 +372,7 @@ class DriveVerbTests(unittest.TestCase):
             DriveListInput(offset=-1)
 
     def test_drive_list_serial_filter_does_not_scan_all_drives(self) -> None:
-        from t6 import drive_reads
+        from t6.drives import reads as drive_reads
 
         self.seed_inventory()
         with patch.object(self.store, 'list_drives', side_effect=AssertionError('should not scan all drives')):
@@ -482,7 +482,7 @@ class DriveVerbTests(unittest.TestCase):
         import ast
         import inspect
         import re
-        from t6 import drive_reads
+        from t6.drives import reads as drive_reads
         from t6.drives import DriveStore
         protocol = {name for name in dir(DriveStore) if not name.startswith('_')}
         tree = ast.parse(inspect.getsource(drive_reads))
@@ -850,7 +850,7 @@ class DriveVerbTests(unittest.TestCase):
         import inspect
         import re
         import typing
-        from t6 import drive_verbs
+        from t6.drives import verbs as drive_verbs
         tree = ast.parse(inspect.getsource(drive_verbs))
         imported = [alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names]
         self.assertEqual([name for name in imported if name.startswith('_')], [])
