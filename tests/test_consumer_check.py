@@ -128,6 +128,40 @@ class CheckConsumerTests(unittest.TestCase):
         self.assertEqual(sorted(f["rule"] for f in report["findings"]), ["allowlist", "t6-import"])
         self.assertIn("unknown exception rule", str(report["findings"]))
 
+    def test_python_dash_m_t6_module_runs_fail_in_code_and_config(self) -> None:
+        for name, text in (
+            ("run.py", "import subprocess\nsubprocess.run('python -m t6.server')\n"),
+            ("run.py", "import subprocess\nsubprocess.run(['python', '-m', 't6.worker'])\n"),
+            ("compose.yaml", "services:\n  s:\n    command: python3 -m t6.worker\n"),
+            ("cmd.json", '{"cmd": ["python", "-m", "t6.bay_scanner"]}\n'),
+        ):
+            with self.subTest(file=name, text=text):
+                code, report = run_check({name: text})
+                self.assertEqual(code, 1)
+                self.assertEqual([f["rule"] for f in report["findings"]], ["t6-module"])
+
+    def test_t6_commands_and_the_two_public_modules_pass(self) -> None:
+        for name, text in (
+            ("run.py", "import subprocess\nsubprocess.run('t6 server run')\nsubprocess.run(['python', '-m', 't6'])\n"),
+            ("run.py", "x = 'python -m t6.client'\ny = 'python -m t6.verbs'\nz = 'python -m pytest tests.t6_helpers'\n"),
+            ("compose.yaml", "services:\n  s:\n    command: t6 worker run\n"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(run_check({name: text}), (0, {"findings": []}))
+
+    def test_the_cli_reports_a_python_dash_m_run(self) -> None:
+        code, report = run_check_cli({"deploy.py": "CMD = 'python -m t6.server'\n"})
+        self.assertEqual((code, [f["rule"] for f in report["findings"]]), (1, ["t6-module"]))
+
+    def test_a_python_dash_m_run_can_be_allowed_until_it_expires(self) -> None:
+        entry = {"name": "migration", "file": "deploy.py", "rule": "t6-module", "expires": "9999-12-31"}
+        files = {"deploy.py": "CMD = 'python -m t6.server'\n", ".t6-consumer-allowlist.json": json.dumps([entry])}
+        code, report = run_check(files)
+        self.assertEqual((code, report["findings"]), (0, []))
+        files[".t6-consumer-allowlist.json"] = json.dumps([{**entry, "expires": "2000-01-01"}])
+        code, report = run_check(files)
+        self.assertEqual(sorted(f["rule"] for f in report["findings"]), ["allowlist", "t6-module"])
+
     def test_adapter_imports_and_credentials_fail(self) -> None:
         for source in ("import t6.notion", "from t6 import notion", "import t6.llm.transport", "from t6.llm import config"):
             with self.subTest(source=source):

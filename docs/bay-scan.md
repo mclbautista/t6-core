@@ -6,7 +6,7 @@ project server. Design: [ADR 0008](adr/0008-bay-scanner-boundary.md). Facts abou
 
 ## The scan script
 
-`src/t6/bay_scanner.py` is one Python file that uses only the standard library and runs on Munki's own Python
+The scanner (`t6 bay scan script` prints its path) is one Python file that uses only the standard library and runs on Munki's own Python
 (`/usr/local/munki/munki-python`). It reads the bay's serial number, copies each project's `Project.db` to a temporary folder,
 reads only the copies (`mode=ro&immutable=1`), deletes them and prints one report as a line of JSON on stdout. It posts
 nothing, holds no credential, installs nothing and leaves nothing behind. It never starts Resolve, and when a process
@@ -22,7 +22,7 @@ The report format is `t6.bay_scan.BayScanReport` (format version 1). A test runs
 Do this only with the owner's yes for the bay. From a machine that can reach the bay over SSH (the Mac mini):
 
 ```sh
-ssh <bay> '/usr/local/munki/munki-python -' < src/t6/bay_scanner.py
+ssh <bay> '/usr/local/munki/munki-python -' < "$(t6 bay scan script)"
 ```
 
 The script goes in on stdin, so nothing is copied to the bay and nothing has to be removed. To run a copy of the file from a

@@ -371,5 +371,17 @@ class LoopTests(ServerTestCase):
             )
 
 
+
+class NamedCommandTest(unittest.TestCase):
+    def test_worker_run_calls_the_same_entry_function_and_passes_its_exit_status(self) -> None:
+        from unittest.mock import patch
+
+        from t6.cli import main as cli_main
+
+        for status in (0, 2):
+            with self.subTest(status=status), patch("t6.worker.__main__.main", return_value=status) as entry:
+                self.assertEqual(cli_main(["worker", "run"]), status)
+                entry.assert_called_once_with()
+
 if __name__ == "__main__":
     unittest.main()

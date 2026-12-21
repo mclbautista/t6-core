@@ -58,7 +58,7 @@ webhook server, the worker and poll-and-diff.
 
 ## Webhook server, queue and worker
 
-`t6.server` runs on the VPS: `python -m t6.server`. `t6.worker` runs on the
+`t6.server` runs on the VPS: `t6 server run` (`python -m t6.server` still works). `t6.worker` runs on the
 Mac mini. Both use the standard library; the `server` extra adds the packages
 that the edge route file and the API need.
 
@@ -88,7 +88,7 @@ that the edge route file and the API need.
 - **Worker.** `Worker(QueueClient(HttpTransport(url), secret), "main", handlers)`
   claims, runs and acks one job per `run_once()`. The server never calls a
   worker.
-- **Worker entrypoint.** `python -m t6.worker` polls one queue in a loop,
+- **Worker entrypoint.** `t6 worker run` (`python -m t6.worker`) polls one queue in a loop,
   sleeps between empty polls and exits cleanly on SIGTERM. It exits with code 2
   and a message on stderr when a required variable is missing or no handler is
   registered for its queue. The `main` queue gets the
@@ -176,7 +176,11 @@ provider.
 Every app uses t6-core for Notion, LLMs, privacy, Frame.io, Resolve and the
 fleet, through the API. An app imports only `t6.client` and `t6.verbs` and calls
 the verbs; the rules run in the API, and an app holds no Notion token or LLM key.
-`t6 admin consumer-check` enforces it (see
+`t6 admin consumer-check` enforces it. Outside repos reach t6-core only through
+`t6.client`, `t6.verbs` or a `t6 ...` command: `t6 server run`, `t6 worker run`,
+`t6 bay scan script` and `t6 admin registry migrate PATH` replace the
+`python -m t6.server`, `python -m t6.worker`, bay scanner lookup and registry
+class import (see
 [Check an app follows the consumer contract](#check-an-app-follows-the-consumer-contract)).
 The sections below on the domain model, lookup, privacy, LLM, Notion and
 fleet modules describe what t6-core itself runs; an app does not import them. The rules are in
@@ -1747,7 +1751,10 @@ a Frame.io share link) is a finding too; record it in the allow-list as a
 import from the `t6` package, in any `.py` file including tests, is a
 `t6-import` finding that names the file, the line and the module, for example
 `imports t6.domain.deadlines`; the rules run in the API, so the app calls it
-instead. Python docstrings and
+instead. A `python -m t6.<module>` run (in a `.py` string or list such as
+`["python", "-m", "t6.server"]`, or in a compose, YAML, JSON or TOML file) is a
+`t6-module` finding: use `t6 server run`, `t6 worker run` or another `t6` command
+(an allow-list entry for rule `t6-module` may cover it until it expires). Python docstrings and
 virtualenv or cache directories are skipped. The command prints JSON and exits
 1 for findings, or 2 if the path does not exist.
 
@@ -1786,8 +1793,8 @@ role; the default is the server.
 ```sh
 docker build -t t6:dev .                      # linux/amd64 hosts only
 scripts/image-smoke-test.sh t6:dev            # `t6 version`, then the server answers
-docker run --rm t6:dev python -m t6.server    # the server (VPS)
-docker run --rm t6:dev python -m t6.worker    # a worker (Mac mini)
+docker run --rm t6:dev t6 server run          # the server (VPS; the image default)
+docker run --rm t6:dev t6 worker run          # a worker (Mac mini)
 ```
 
 Pull requests build the image and run the smoke test; nothing is pushed.
