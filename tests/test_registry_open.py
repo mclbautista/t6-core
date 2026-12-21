@@ -17,7 +17,9 @@ from unittest.mock import patch
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 ROWS = 20_000
-BUDGET = 2.0  # seconds; about 0.02s with the index, about 6s without it
+# Two opens may cost at most this many times one full scan of audit and activity on the same machine.
+# Measured: about 1.8x with the index (3x headroom), 10x work is about 18x, no index is about 400x.
+BUDGET_SCANS = 6
 
 
 class RegistryOpenTests(unittest.TestCase):
@@ -37,6 +39,13 @@ class RegistryOpenTests(unittest.TestCase):
             return (db.execute('SELECT COUNT(*) FROM audit').fetchone()[0],
                     db.execute('SELECT COUNT(*) FROM activity').fetchone()[0])
 
+    def scan_cpu_seconds(self) -> float:
+        started = time.process_time()
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute('SELECT * FROM audit').fetchall()
+            db.execute('SELECT * FROM activity').fetchall()
+        return time.process_time() - started
+
     def test_backfill_looks_up_activity_by_index(self) -> None:
         with closing(sqlite3.connect(self.path)) as db:
             plan = [row[3] for row in db.execute(
@@ -46,10 +55,11 @@ class RegistryOpenTests(unittest.TestCase):
 
     def test_reopening_with_existing_activity_is_fast_and_copies_nothing(self) -> None:
         self.assertEqual(self.counts(), (ROWS, ROWS))
-        started = time.perf_counter()
+        scan = min(self.scan_cpu_seconds() for _ in range(5))
+        started = time.process_time()
         SqliteProjectRegistry(self.path)
         SqliteProjectRegistry(self.path)
-        self.assertLess(time.perf_counter() - started, BUDGET)
+        self.assertLess(time.process_time() - started, BUDGET_SCANS * scan)
         self.assertEqual(self.counts(), (ROWS, ROWS))
 
     def test_new_audit_rows_are_still_backfilled_once(self) -> None:
