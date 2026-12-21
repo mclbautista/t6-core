@@ -53,7 +53,7 @@ class ImageExtrasTests(unittest.TestCase):
             "import os, sys, tempfile\n"
             "sys.modules['openpyxl'] = None\n"
             "from t6.drives.sqlite import SqliteDriveStore\n"
-            "from t6.registry.sqlite import SqliteProjectRegistry\n"
+            "from t6.projects.registry.sqlite import SqliteProjectRegistry\n"
             "print(SqliteDriveStore(SqliteProjectRegistry(os.path.join(tempfile.mkdtemp(), 'registry.sqlite'))).exceptions())\n"
         )
         done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)

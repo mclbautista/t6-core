@@ -11,7 +11,7 @@ from typing import Any
 
 from t6.domain.studio_time import MANILA
 from t6.drives.photos import PhotoError, photo_dir, store_file
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Outcome, Refused
 
 

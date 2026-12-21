@@ -37,9 +37,9 @@ from typing import TYPE_CHECKING, Any, Protocol
 from t6.domain.events import JsonValue
 from t6.media import MediaStore, active_links
 from t6.operator.store import Action, ActionStore, Claim
-from t6.person import STAFF_RULE, People
+from t6.persons.person import STAFF_RULE, People
 from t6.verbs import Done, Preview, Refused
-from t6.registry import (
+from t6.projects.registry import (
     NOTION,
     Changed,
     CodeHeld,
@@ -59,7 +59,7 @@ from t6.registry import (
 if TYPE_CHECKING:  # t6.frameio imports t6.server, which imports this package, so the names are only for the checker
     from t6.frameio.model import FrameioProject
     from t6.frameio.requests import Failed
-    from t6.project_start import ProjectStartStore
+    from t6.projects.start import ProjectStartStore
 
 __all__ = ["Button", "Card", "OperatorService", "TapResult", "PREFIX"]
 
@@ -554,7 +554,7 @@ class OperatorService:
         return None if row is None else str(row[0])
 
     def _start_store(self) -> "ProjectStartStore":
-        from t6.project_start import ProjectStartStore
+        from t6.projects.start import ProjectStartStore
 
         assert self._people is not None
         return ProjectStartStore(self._people.registry, self._people.tokens)

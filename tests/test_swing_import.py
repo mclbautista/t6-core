@@ -137,7 +137,7 @@ class SwingImportTests(unittest.TestCase):
 
     def test_cli_preview_apply_twice_on_the_t6_database(self) -> None:
         from t6.cli import main
-        from t6.registry import SqliteProjectRegistry
+        from t6.projects.registry import SqliteProjectRegistry
         from t6.drives.sqlite import SqliteDriveStore
         held = self.row('SYNTH01', collaborators=[CONTACT_A], hd=('SSD',))
         self.row('SYNTH02', in_use=False)

@@ -13,9 +13,9 @@ import httpx
 from t6.client import Client
 from t6.domain import Ring
 from t6.notion.testing import FakeNotion, checkbox, date, rich_text, select, title
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.server.http import make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI

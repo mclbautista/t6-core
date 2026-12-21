@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from t6.bay_scan import BayScans
 from t6.bay_stamps import BayStamps
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 if TYPE_CHECKING:
     from t6.verbs import Outcome

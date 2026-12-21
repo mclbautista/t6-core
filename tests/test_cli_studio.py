@@ -152,7 +152,7 @@ class StudioCommandTests(unittest.TestCase):
         self.assertEqual(result["candidates"][0]["id"], self.alpha["id"])
 
     def test_a_reused_code_is_settled_by_the_registry_rotation(self) -> None:
-        from t6.registry import Rotation, SqliteProjectRegistry
+        from t6.projects.registry import Rotation, SqliteProjectRegistry
 
         old = self.fake.add_page(PROJECTS, {ProjectsRow.notion_name("name"): title("Old ALP"), ProjectsRow.notion_name("project_code"): select("ALP")})
         with tempfile.TemporaryDirectory() as directory:

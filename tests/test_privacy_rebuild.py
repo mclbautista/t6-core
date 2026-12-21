@@ -13,7 +13,7 @@ from t6.notion.source import NotionSource
 from t6.notion.testing import FakeNotion, multi_select, title
 from t6.privacy import Session
 from t6.privacy_build import Rebuild, next_rebuild_day, schedule_daily_rebuild
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.server.verbs import PrivacyList, read_config_from_env
 from t6.worker import Worker
 from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient

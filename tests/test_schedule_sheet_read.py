@@ -19,9 +19,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import ValidationError
 
 from t6.client import Client
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.schedule.contract import CellFill
 from t6.schedule import ScheduleSnapshot, UnsupportedLayout, extract_schedule, parse_request, parse_response
 from t6.server.http import make_server

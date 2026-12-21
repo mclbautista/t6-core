@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from t6.domain.events import JsonValue
-from t6.registry.core import ProjectRegistry, Rotation, normalize_code, normalize_page_id
+from t6.projects.registry.core import ProjectRegistry, Rotation, normalize_code, normalize_page_id
 
 __all__ = ["KINDS", "ProjectFindings", "audit_projects"]
 

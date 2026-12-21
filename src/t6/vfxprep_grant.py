@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from t6.registry.sqlite import _audit
+from t6.projects.registry.sqlite import _audit
 
 PERMISSION = 'vfxprep_write'
 """Not a row of `person_permissions`: it has a scope and an expiry, so it lives in `vfxprep_grants`."""

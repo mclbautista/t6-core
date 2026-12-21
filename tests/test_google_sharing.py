@@ -20,7 +20,7 @@ DAY = 86400
 
 class SharingCase(unittest.TestCase):
     def setUp(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
         env = patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'test'})
         env.start()

@@ -18,7 +18,7 @@ from urllib.parse import unquote
 import weakref
 
 from t6.notion.client import RequestPacer
-from t6.registry.core import normalize_page_id
+from t6.projects.registry.core import normalize_page_id
 
 if TYPE_CHECKING:
     from t6.notion.source import NotionSource

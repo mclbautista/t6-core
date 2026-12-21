@@ -25,12 +25,12 @@ from urllib.parse import urlsplit
 from pydantic import ValidationError
 
 from t6.frameio.project_folders import LocalFrameioQueue, QueueFrameioWriter
-from t6.person import AUTO_ACTOR, BAY_SCANNER, PERMISSIONS, SERVICES, People
+from t6.persons.person import AUTO_ACTOR, BAY_SCANNER, PERMISSIONS, SERVICES, People
 from t6.resolve.agent_jobs import agent_host
 from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_reply
 from t6.server.app import Request, Response, WebhookApp
 from t6.server.queue import MAIN_QUEUE
-from t6.registry.sqlite import _audit
+from t6.projects.registry.sqlite import _audit
 from t6.verbs import VERBS, Done, Preview, Refused, catalogue, invoke
 from t6.vocabulary import PERSON_KINDS
 
@@ -145,7 +145,7 @@ class VerbAPI:
         if mirror is None:
             return
         import secrets
-        from t6.registry.core import normalize_page_id
+        from t6.projects.registry.core import normalize_page_id
         norm = normalize_page_id(page_id)
         if not norm:
             return
@@ -849,7 +849,7 @@ class VerbAPI:
         from t6.notion import NotionError
         from t6.notion.contacts import Contacts
         from t6.notion.writes import Rejected, Ambiguous as WriteAmbiguous
-        from t6.registry.core import normalize_page_id
+        from t6.projects.registry.core import normalize_page_id
         from t6.verbs import Ambiguous
         key = inputs.idempotency_key or secrets.token_hex(16)
         if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
@@ -932,8 +932,8 @@ class VerbAPI:
         from t6.notion import NotionError
         from t6.notion.meeting_notes import MeetingNotes, note_from_page
         from t6.notion.writes import Ambiguous as WriteAmbiguous, Rejected
-        from t6.registry import ProjectRefs
-        from t6.registry.core import normalize_page_id
+        from t6.projects.registry import ProjectRefs
+        from t6.projects.registry.core import normalize_page_id
         from t6.verbs import Ambiguous
         kinds = ('paragraph', 'heading_1', 'heading_2', 'heading_3', 'bulleted_list_item', 'numbered_list_item', 'to_do', 'toggle')
         registry = self.people.registry
@@ -1128,7 +1128,7 @@ class VerbAPI:
         from t6.bay_drift import drift
         from t6.bay_scan import BayScans
         from t6.media import active_links
-        from t6.registry.core import normalize_page_id
+        from t6.projects.registry.core import normalize_page_id
         if self.server_projects is None:
             return Refused(rule='config', reason='The project server inventory is not configured')
         links = active_links(self.people.registry, 'resolve-project', 'working')
@@ -1305,7 +1305,7 @@ class VerbAPI:
         from t6.lookup import Index, Lookup
         from t6.notion import NotionError
         from t6.notion.reads import ContactReader
-        from t6.registry.core import normalize_page_id
+        from t6.projects.registry.core import normalize_page_id
         token, source = os.environ.get(TOKEN_VARIABLE), self.data_sources.get('contacts')
         if (not token and not self._has_custom_source()) or not source:
             return None
@@ -1331,7 +1331,7 @@ class VerbAPI:
         from t6.concerns.scan import ConcernScanner
         from t6.concerns.task import ClassifyRefused, classify
         from t6.concerns.pm_notes import archive
-        from t6.registry import Rotation
+        from t6.projects.registry import Rotation
         from t6.verbs import ProjectNotesInput
         if self.llm_service is None:
             return False
@@ -1406,7 +1406,7 @@ class VerbAPI:
         """`jo draft`: the Project, its next JO number, the assignee and the standing cc, laid out by the formatter."""
         from datetime import date, datetime
         from t6.domain.studio_time import MANILA
-        from t6.jo_draft import Steps, build_draft, classify_answer, line_deadline, next_number, other_names, parse_line, questions
+        from t6.job_orders.draft import Steps, build_draft, classify_answer, line_deadline, next_number, other_names, parse_line, questions
         from t6.verbs import JoFindInput, JoListInput, PersonFindInput, PersonGetInput, ProjectResolveInput, StandingCcInput
 
         def read(noun: str, verb: str, request: Any) -> Any:
@@ -1462,7 +1462,7 @@ class VerbAPI:
             return gathered
         project, assigned, number, note, cc_handle, past = gathered
         jev: dict[str, Any] = {}
-        from t6.jo_draft import pick_candidates
+        from t6.job_orders.draft import pick_candidates
         candidates = pick_candidates(line.task, past)
         copied = steps.run('jev_match', lambda: self._jo_match(line, candidates, jev)) if candidates and self.llm_service else None
         lookups: list[str] = []
@@ -1490,7 +1490,7 @@ class VerbAPI:
         Jev sees only the line's task and each candidate's Task, Purpose and Mode of Transfer, masked
         and with links and passwords withheld. `jev` gets the model, tokens and cost for the run report.
         """
-        from t6.jo_draft import candidate_text, pick_match
+        from t6.job_orders.draft import candidate_text, pick_match
         from t6.llm.api import LLMDecideInput
         from t6.verbs import Done as _Done
 
@@ -1523,7 +1523,7 @@ class VerbAPI:
         Jev sees the line's task and the closest past Job Order, masked, and never a name to look up.
         Returns the names of the lookups that ran, for the run report.
         """
-        from t6.jo_draft import candidate_text, other_names
+        from t6.job_orders.draft import candidate_text, other_names
         from t6.llm.api import LLMDecideInput
         from t6.verbs import Done as _Done, JoGetInput, PersonFindInput
 
@@ -1578,8 +1578,8 @@ class VerbAPI:
         from t6.notion.meeting_notes import note_from_page
         from t6.domain.job_order_rules import status_group, is_active, is_done, health_flags, health_name
         from t6.domain import project_rules
-        from t6.registry import ProjectRefs, RegistryError
-        from t6.registry.core import normalize_page_id
+        from t6.projects.registry import ProjectRefs, RegistryError
+        from t6.projects.registry.core import normalize_page_id
         from t6.cli import TOKEN_VARIABLE
         if (noun, verb) == ('concern', 'list'):
             from t6.concerns.concern import ConcernStore
@@ -1788,13 +1788,13 @@ class VerbAPI:
                 cameras = get_cameras(notion, self.data_sources['cameras'], page_id=inputs.page_id)
                 return Done(result={'cameras': [{'page_id': c['id'], 'name': c['name'] or '', 'tags': c['tags']} for c in cameras]})
             if noun == 'lead':
-                from t6.registry.sqlite import latest_stages
+                from t6.projects.registry.sqlite import latest_stages
                 from t6.verbs import LeadListOutput, LeadRead
                 now = self.people.registry._clock()
                 with self.people.registry._transaction() as db:
                     current = latest_stages(db)
                 from t6.notion.reads import ContactReader, StudioReader
-                from t6.registry.core import normalize_page_id
+                from t6.projects.registry.core import normalize_page_id
                 raw = ProjectReader(notion, self.data_sources['projects']).list()
                 contact_names = {normalize_page_id(c.page_id): c.name for c in ContactReader(notion, self.data_sources['contacts']).list()} if raw and 'contacts' in self.data_sources else {}
                 studio_names = {normalize_page_id(page): name for page, name in StudioReader(notion, self.data_sources['studios']).titles().items()} if raw and 'studios' in self.data_sources else {}
@@ -1890,7 +1890,7 @@ class VerbAPI:
             if noun == 'jo':
                 jo_reader = JobOrders(notion, self.data_sources['job_orders'])
                 if verb == 'get':
-                    from t6.job_order import JobOrderStore
+                    from t6.job_orders.job_order import JobOrderStore
                     from t6.preview import PreviewTokens
                     from uuid import UUID
                     record = JobOrderStore(self.people.registry, PreviewTokens('read-only')).get(inputs.ref)
@@ -1932,7 +1932,7 @@ class VerbAPI:
                                       state=record['state'], history=record['history'])
                     return Done(result={'job_order': result})
                 if verb == 'find':
-                    from t6.job_order import find_forms
+                    from t6.job_orders.job_order import find_forms
                     located = find_forms(jo_reader, self.people.registry, inputs)
                     if isinstance(located, Refused):
                         return located

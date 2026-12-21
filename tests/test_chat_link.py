@@ -6,9 +6,9 @@ from unittest.mock import patch
 from test_person import MemoryRegistry
 from t6.approval import Approvals
 from t6.chat_link import ChatLinks
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done, Preview, Refused, catalogue
 from http_helper import start_test_server
 
@@ -617,8 +617,8 @@ class ProjectLinksVerbTests(unittest.TestCase):
         import threading
         from t6.notion.testing import FakeNotion, project_properties
         from t6.privacy import Registry as PrivacyRegistry
-        from t6.registry import Rotation
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry import Rotation
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         from t6.server.http import make_server
         from t6.server.queue import JobQueue
         from t6.server.verbs import VerbAPI
@@ -711,7 +711,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
 
     def test_out_of_rotation_and_unknown_projects(self) -> None:
         from t6.client import Client
-        from t6.registry import Rotation
+        from t6.projects.registry import Rotation
         from t6.verbs import ProjectLinksInput
 
         self.registry._new_id = lambda: 't6p_' + 'b' * 24
@@ -737,7 +737,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
         from t6.client import Client
         from t6.notion import NotionError
         from t6.notion.source import NotionSource
-        from t6.registry import Rotation
+        from t6.projects.registry import Rotation
         from t6.verbs import ProjectLinksInput
 
         self.registry._new_id = lambda: 't6p_' + 'c' * 24

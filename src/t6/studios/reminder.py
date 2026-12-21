@@ -22,8 +22,8 @@ from t6.domain.events import JsonValue
 from t6.domain.project_rules import crm_stage, is_lead
 from t6.domain.studio_time import MANILA
 from t6.drives.sheets import SheetSource
-from t6.person import People
-from t6.registry.sqlite import latest_stages
+from t6.persons.person import People
+from t6.projects.registry.sqlite import latest_stages
 from t6.worker import WorkerJob
 from t6.worker.gateway import GatewayClient
 from t6.worker.internal_queue import InternalJobQueue

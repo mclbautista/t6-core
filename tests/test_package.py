@@ -7,7 +7,7 @@ from t6.notion.package_specs import PackageSpecReader
 from t6.notion.testing import FakeNotion, package_spec_properties
 from t6.package import PackageStore
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done, Preview, Refused, catalogue
 from test_person import MemoryRegistry
 
@@ -102,7 +102,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(self._get(package)['state'], 'handed_off')
 
     def test_registered_list_and_check_use_authenticated_person(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.verbs import PackageCheckInput, PackageListInput, VERBS, invoke
         values = {'deliverable': 'delivery', 'kind': 'Color', 'to': 'Color', 'recipient': 'recipient'}
         package = self.write('prepare', values, 'prepare')['package_id']
@@ -195,8 +195,8 @@ class PackageTests(unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
-        from t6.registry import sqlite as migrations
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry import sqlite as migrations
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         with TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
             with patch.object(migrations, '_MIGRATIONS', tuple(m for m in migrations._MIGRATIONS if m[0] < 69)):

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from t6.cli import main
-from t6.registry import SqliteProjectRegistry
+from t6.projects.registry import SqliteProjectRegistry
 
 
 def tables(path: Path) -> set[str]:

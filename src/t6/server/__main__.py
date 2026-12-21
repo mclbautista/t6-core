@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from t6.operator import ActionStore, OperatorService
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import SqliteProjectRegistry
+from t6.projects.registry import SqliteProjectRegistry
 from t6.server.autoscan import autoscan_at, run_forever
 from t6.server.observe_schedule import observe_every, run_forever as observe_forever
 from t6.server.app import Request, Response, ServerConfig, WebhookApp

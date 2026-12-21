@@ -10,7 +10,7 @@ from t6.deliverable import write_milestone
 from t6.drives.sqlite import SqliteDriveStore
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Ambiguous, Done, Outcome, Refused
 
 
@@ -217,7 +217,7 @@ class PackageStore:
     def deliver(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None = None, confirm: str | None = None) -> Outcome:
         from datetime import datetime
         from t6.domain.studio_time import MANILA
-        from t6.registry.core import normalize_page_id
+        from t6.projects.registry.core import normalize_page_id
 
         if values.get('carrier') not in ('drive', 'frameio-share', 'transfer-link'):
             return Refused(rule='carrier', reason='Unknown carrier')

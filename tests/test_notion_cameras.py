@@ -21,7 +21,7 @@ class CamerasCommandTests(unittest.TestCase):
     def setUp(self) -> None:
         from unittest.mock import patch
         from test_person import MemoryRegistry
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)

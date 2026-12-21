@@ -1,7 +1,7 @@
 """Seed a Media location the way a person does: through `media link`, preview then confirm."""
 from t6.media import MediaStore
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Preview
 
 

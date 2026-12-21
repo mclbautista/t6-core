@@ -12,7 +12,7 @@ from t6.notion.errors import NotionError
 from t6.notion.reads import ContactReader
 from t6.notion.source import NotionSource
 from t6.notion.sync import NotionClient
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 
 def notion_page(registry: SqliteProjectRegistry, entity: str) -> str | None:

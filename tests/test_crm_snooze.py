@@ -9,9 +9,9 @@ from t6.studios.config import CrmRoles
 from t6.studios.reminder import CrmReminder, LeadFacts
 from t6.domain import CrmStage
 from t6.ids import EntityKind, T6Id
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import CrmSnoozeInput, CrmUnsnoozeInput, Done, Refused, crm_snooze, crm_unsnooze, invoke, VERBS
 from t6.worker import Worker
 from t6.worker.gateway import GatewayClient

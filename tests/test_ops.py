@@ -10,7 +10,7 @@ from test_operator import OPERATOR, PAGE_A, PAGE_B, OperatorTestCase
 from t6 import ops
 from t6.cli import main as cli_main
 from t6.operator import ActionStore, OperatorService
-from t6.registry import SqliteProjectRegistry
+from t6.projects.registry import SqliteProjectRegistry
 from t6.server import JobQueue, WebhookApp
 
 

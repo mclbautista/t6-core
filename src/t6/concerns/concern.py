@@ -10,9 +10,9 @@ import statistics
 from typing import Any
 
 from t6.ids import EntityKind, T6Id
-from t6.person import AUTO_ACTOR, People
+from t6.persons.person import AUTO_ACTOR, People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry, concern_key
+from t6.projects.registry.sqlite import SqliteProjectRegistry, concern_key
 from t6.verbs import Done, Outcome, Refused
 from t6.domain.studio_time import MANILA
 

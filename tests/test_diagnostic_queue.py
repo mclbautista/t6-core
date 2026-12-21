@@ -5,7 +5,7 @@ import tempfile
 import threading
 import unittest
 
-from t6.registry import SqliteProjectRegistry
+from t6.projects.registry import SqliteProjectRegistry
 from t6.server import JobQueue, ServerConfig, WebhookApp
 from t6.server.testing import FakeClock
 from t6.worker import QueueClient, QueueRejected

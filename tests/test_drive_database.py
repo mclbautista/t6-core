@@ -62,7 +62,7 @@ class DriveDatabaseTests(unittest.TestCase):
         import tempfile
         from t6.drives import Ref
         from t6.drives.importer import import_per_project_workbook
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from test_drives_importer import write_workbook, make_lookup, LOGGED_BY
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)
@@ -154,7 +154,7 @@ class DriveDatabaseTests(unittest.TestCase):
         from pathlib import Path
         from t6.drives import Ref
         from t6.drives.importer import import_log_sheet_workbook
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         from test_drives_importer import write_workbook, make_lookup, LOGGED_BY
         with tempfile.TemporaryDirectory() as folder:
             path = write_workbook(folder, {'Movements': [
@@ -223,7 +223,7 @@ class DriveDatabaseTests(unittest.TestCase):
 
     def test_project_queries_follow_registry_binding(self) -> None:
         from t6.drives import Assignment, Ref
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)
         registry._new_id = lambda: 't6p_0123456789abcdef01234567'
@@ -262,7 +262,7 @@ class DriveDatabaseTests(unittest.TestCase):
     def test_receipt_prevents_new_exception_after_project_binding_changes(self) -> None:
         import tempfile
         from t6.drives.importer import import_per_project_workbook
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from test_drives_importer import write_workbook, make_lookup, LOGGED_BY
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)
@@ -283,7 +283,7 @@ class DriveDatabaseTests(unittest.TestCase):
         from datetime import date
         from t6.drives import Assignment, CustodyEvent, CustodyKind, DriveStatus, DriveStore, Ref, Role
         from t6.drives.testing import InMemoryDriveStore
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
 
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)
@@ -332,7 +332,7 @@ class DriveDatabaseTests(unittest.TestCase):
     def test_sqlite_bulk_reads_handle_more_than_500_drive_ids_and_migration_50_indexes_exist(self) -> None:
         from datetime import date
         from t6.drives import Assignment, CustodyEvent, CustodyKind, DriveStatus, Ref, Role
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
 
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)
@@ -374,8 +374,8 @@ class DriveDatabaseTests(unittest.TestCase):
         from unittest.mock import patch
         from t6.domain.studio_time import MANILA
         from t6.drives import CatalogEntry, CatalogOutOfOrder
-        from t6.registry import sqlite as migrations
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry import sqlite as migrations
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
 
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'db'

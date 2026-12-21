@@ -13,7 +13,7 @@ from unittest import mock
 from cli_api_fake import client_patch
 from t6.cli import main
 from t6.notion.generated import ContactsRow, JobOrdersRow
-from t6.registry import Registered, SqliteProjectRegistry
+from t6.projects.registry import Registered, SqliteProjectRegistry
 from t6.notion.testing import FakeNotion, rich_text, select, title
 
 JOB_ORDERS, CONTACTS = "ds-jo", "ds-contacts"

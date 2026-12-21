@@ -3,7 +3,7 @@ import unittest
 from t6.ids import EntityKind, T6Id
 from t6.media import DatabaseMediaLinks, MediaStore
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done, Preview
 from test_person import MemoryRegistry
 
@@ -340,7 +340,7 @@ class FrameioProjectLinkTests(unittest.TestCase):
     """`frameio project link` and `unlink` wrap the Media location rules for kind frameio-project."""
 
     def setUp(self) -> None:
-        from t6.registry import Rotation
+        from t6.projects.registry import Rotation
         self.registry = MemoryRegistry()
         self.addCleanup(self.registry.db.close)
         self.registry._new_id = lambda: str(T6Id.mint(EntityKind.PROJECT))

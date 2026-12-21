@@ -11,7 +11,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Protocol
 
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.resolve.agent_heartbeats import AgentHeartbeats
 from t6.resolve.agent_jobs import APPLY
 

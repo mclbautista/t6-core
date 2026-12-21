@@ -27,9 +27,9 @@ DAY = 86400
 class InboundCase(unittest.TestCase):
     def setUp(self) -> None:
         from t6.ids import EntityKind, T6Id
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         env = patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'test'})
         env.start()
         self.addCleanup(env.stop)
@@ -324,7 +324,7 @@ class EditorNotNamed(InboundCase):
 
 class CalendarServiceActorIsNarrow(unittest.TestCase):
     def test_the_calendar_actor_may_run_booking_verbs_and_nothing_else(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)
@@ -334,7 +334,7 @@ class CalendarServiceActorIsNarrow(unittest.TestCase):
             self.assertIsNotNone(people.authorize('google-calendar', role), role)
 
     def test_it_cannot_be_named_as_an_api_secret_or_given_a_service_grant(self) -> None:
-        from t6.person import People, SERVICES
+        from t6.persons.person import People, SERVICES
         from t6.preview import PreviewTokens
         from t6.server.verbs import service_permissions_from_env
         self.assertNotIn('google-calendar', SERVICES)
@@ -348,7 +348,7 @@ class CalendarServiceActorIsNarrow(unittest.TestCase):
 
 class InternalActorsAndParameters(unittest.TestCase):
     def test_frameio_is_a_named_internal_actor_with_no_role_and_no_api_secret(self) -> None:
-        from t6.person import FRAMEIO_ACTOR, INTERNAL_ACTORS, People, SERVICES
+        from t6.persons.person import FRAMEIO_ACTOR, INTERNAL_ACTORS, People, SERVICES
         from t6.preview import PreviewTokens
         from t6.server.verbs import service_permissions_from_env
         self.assertEqual(FRAMEIO_ACTOR, 'frameio')

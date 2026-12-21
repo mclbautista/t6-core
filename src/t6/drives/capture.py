@@ -31,7 +31,7 @@ from t6.notion.source import NotionSource
 from t6.worker import WorkerJob
 
 from t6.drives.recording import recording_input
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, DriveCaptureInput, Outcome, Refused
 from t6.worker.internal_queue import InternalJobQueue
 

@@ -12,9 +12,9 @@ from t6.drives import Assignment, Drive, DuplicateAssignment, Ref, Role, Unknown
 from t6.drives.sqlite import SqliteDriveStore
 from t6.drives.testing import InMemoryDriveStore
 from t6.ids import EntityKind, T6Id
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import VERBS, Ambiguous, Done, Preview, Refused, catalogue, invoke
 from test_person import MemoryRegistry
 

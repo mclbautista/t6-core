@@ -122,13 +122,13 @@ class Episode:
 class Project(NotionEntity):
     """A client show. Identity: T6 Project ID. Human key: Project Code.
 
-    `t6_id` is the T6 Project ID from the Project registry (`t6.registry`).
+    `t6_id` is the T6 Project ID from the Project registry (`t6.projects.registry`).
     Two Projects with a T6 ID are the same Project when the IDs match, whatever
     their page IDs say: a replacement Notion page keeps the Project. A Project
     not yet registered has no T6 ID and is identified by its page ID. `key` is
     that identity in either form, and equality is on `key`. A Project read
     before registration is therefore a different value from the same Project
-    read after it: compare through `t6.registry.ProjectRefs.same`.
+    read after it: compare through `t6.projects.registry.ProjectRefs.same`.
     """
 
     t6_id: str | None = field(default=None, compare=False)

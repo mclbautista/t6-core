@@ -11,7 +11,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 
 from t6.domain.studio_time import MANILA
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 KEEP_DAYS = 90
 USAGE_WEEKS = 12

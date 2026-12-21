@@ -21,7 +21,7 @@ from t6.notion.generated import MODELS, BaysRow, JobOrdersRow, ProjectsRow
 from t6.notion.model import NotionModel
 from t6.notion.schema import check_schema, load_snapshot
 from t6.notion.testing import FakeNotion, project_properties
-from t6.registry import Rotation, SqliteProjectRegistry
+from t6.projects.registry import Rotation, SqliteProjectRegistry
 
 ROOT = Path(__file__).resolve().parents[1]
 JOB_ORDERS = "ds-job-orders"

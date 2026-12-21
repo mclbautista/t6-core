@@ -6,7 +6,7 @@ carries the page's `last_edited` time. Fields are addressed by property ID throu
 Relations come back as page IDs.
 
 Project Code identity and the registry are separate: this mapping fills the
-page fields only (`t6_id` and `rotation` stay empty; see `t6.registry`).
+page fields only (`t6_id` and `rotation` stay empty; see `t6.projects.registry`).
 """
 
 from __future__ import annotations

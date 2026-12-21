@@ -9,7 +9,7 @@ from unittest.mock import patch
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done
 from test_person import MemoryRegistry
 
@@ -108,7 +108,7 @@ class HistoryTests(unittest.TestCase):
             db.execute("UPDATE projects SET rotation = 'in' WHERE id = ?", (self.project,))
 
     def api(self) -> Any:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.privacy import Registry
         from t6.server import ServerConfig, WebhookApp
         from t6.server.queue import JobQueue

@@ -22,7 +22,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from t6.registry.sqlite import _audit
+from t6.projects.registry.sqlite import _audit
 from t6.vfxprep_plans import STAMP_FRAME, stamp_for
 from t6.vfxprep_stored import package_profile, package_spec
 

@@ -851,7 +851,7 @@ person's own, outside the T6 job path ([ADR 0002](docs/adr/0002-consumer-contrac
 ## Project
 
 A **client show** that T6 works on. Modelled in `t6.domain` (the descriptive
-fields, read from Notion) and `t6.registry` (identity).
+fields, read from Notion) and `t6.projects.registry` (identity).
 
 - **Project registry**: the single T6-wide record of which Projects exist. It
   owns each Project's ID, code, rotation, bindings and audit history. Notion

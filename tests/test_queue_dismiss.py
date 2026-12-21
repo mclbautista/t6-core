@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from test_person import MemoryRegistry
 from t6.ops import health
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.queue_dismiss import JobDismissals
 from t6.server import JobQueue
@@ -74,7 +74,7 @@ class InternalDismissTests(unittest.TestCase):
     def test_health_stops_counting_a_dismissed_job(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'registry.sqlite'
-            from t6.registry import SqliteProjectRegistry
+            from t6.projects.registry import SqliteProjectRegistry
             registry = SqliteProjectRegistry(path)
             queue = InternalJobQueue(registry, clock=lambda: 1000.0, max_attempts=1)
             queue.submit('main', 'sample.kind', 'k1')

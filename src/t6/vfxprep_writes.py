@@ -13,9 +13,9 @@ from typing import Any
 
 from t6 import verbflow
 from t6.package import PackageStore, gate_refusal
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry, _audit
+from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
 from t6.resolve.agent_jobs import APPLY, PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
 from t6.resolve.agent_hosts import HostNames, pick_host
 from t6.verbs import NeedsPerson, Outcome, Refused

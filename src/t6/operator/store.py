@@ -18,8 +18,8 @@ import sqlite3
 import time
 
 from t6.domain.events import JsonValue
-from t6.registry.core import RegistryUnavailable
-from t6.person import PERMISSIONS, STAFF_RULE
+from t6.projects.registry.core import RegistryUnavailable
+from t6.persons.person import PERMISSIONS, STAFF_RULE
 
 __all__ = ["Action", "ActionStore", "Claim"]
 

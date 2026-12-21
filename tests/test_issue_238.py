@@ -15,7 +15,7 @@ from t6.notion.generated import DeliverablesRow, ProjectsRow
 from t6.notion.testing import FakeNotion, project_properties
 from t6.notion_edits import NotionEdits
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done, Preview, Refused
 from t6.worker.client import WorkerJob
 
@@ -91,7 +91,7 @@ class TemplateProjectionTests(unittest.TestCase):
         return DeliverablesRow.from_page(self.client.retrieve_page(self.page(identifier))).status
 
     def test_registered_define_uses_notion_and_accepts_override(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.verbs import DeliverableDefineInput, VERBS, invoke
 
         with self.db._transaction() as db:

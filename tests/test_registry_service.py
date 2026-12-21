@@ -8,7 +8,7 @@ from typing import Any
 import unittest
 
 from t6.domain import Project
-from t6.registry import PROJECT_ID_PREFIX, SqliteProjectRegistry
+from t6.projects.registry import PROJECT_ID_PREFIX, SqliteProjectRegistry
 from t6.server import Grant, JobQueue, Request, Response, ServerConfig, WebhookApp
 from t6.server.testing import FakeClock
 

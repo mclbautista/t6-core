@@ -8,7 +8,7 @@ from t6.domain.events import JsonValue
 from t6.notion.generated import JobOrdersRow
 from t6.notion import codec
 from t6.notion.editor import editor as notion_editor
-from t6.registry import normalize_page_id
+from t6.projects.registry import normalize_page_id
 from urllib.parse import unquote
 from t6.notion.job_orders import JobOrders
 from t6.notion.model import encode

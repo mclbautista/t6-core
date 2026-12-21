@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 PHOTO_VARIABLE = "T6_DRIVE_PHOTO_DIR"
 LIMIT = 10 * 1024 * 1024  # bytes, after decoding

@@ -116,7 +116,7 @@ class SyncTestCase(CodesTestCase):
 class ProjectionTests(SyncTestCase):
     def test_hold_and_resume_project_status_reach_notion(self) -> None:
         from t6.preview import PreviewTokens
-        from t6.project_writes import ProjectWrites
+        from t6.projects.writes import ProjectWrites
         from t6.verbs import Preview, Done
         page = self.page()
         project = self.new('ABC', 'in', page=page)
@@ -134,7 +134,7 @@ class ProjectionTests(SyncTestCase):
 
     def status_change(self, verb: str, reason: str | None, options: list[str]) -> tuple[str, Any]:
         from t6.preview import PreviewTokens
-        from t6.project_writes import ProjectWrites
+        from t6.projects.writes import ProjectWrites
         from t6.verbs import Preview
         page = self.page()
         project = self.new('ABC', 'in', page=page)

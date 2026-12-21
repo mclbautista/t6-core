@@ -37,7 +37,7 @@ from t6.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecide
 
 if TYPE_CHECKING:
     from t6.notion.source import NotionSource
-    from t6.person import People
+    from t6.persons.person import People
 
 
 _actor: ContextVar[str] = ContextVar("verb_actor", default="")
@@ -146,7 +146,7 @@ class ActivityOutput(BaseModel):
 
 def project_activity(inputs: ActivityInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
-    from t6.registry import RegistryError, normalize_code
+    from t6.projects.registry import RegistryError, normalize_code
 
     try:
         since = None
@@ -226,8 +226,8 @@ class ProjectStartOutput(BaseModel):
 
 
 def project_start(inputs: ProjectStartInput, open_notion: Callable[..., Any]) -> Outcome:
-    """Queue the plan job, read its Preview (or the Start's state) with `job`, or request the Approval with `confirm`; the rules are in `t6.project_start`."""
-    from t6.project_start import ProjectStartStore
+    """Queue the plan job, read its Preview (or the Start's state) with `job`, or request the Approval with `confirm`; the rules are in `t6.projects.start`."""
+    from t6.projects.start import ProjectStartStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -264,8 +264,8 @@ class ProjectWriteOutput(BaseModel):
 def _project_write(inputs: ProjectHoldInput | ProjectResumeInput, verb: str) -> Outcome:
     from t6.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
     from t6.preview import PreviewTokens
-    from t6.project_writes import ProjectWrites
-    from t6.registry import RegistryError
+    from t6.projects.writes import ProjectWrites
+    from t6.projects.registry import RegistryError
 
     key = os.environ.get("T6_PREVIEW_SIGNING_KEY", "")
     if not key:
@@ -421,7 +421,7 @@ def _links_card(links: Any, project: str) -> Outcome:
 
 def _asker_can_link(people: People, inputs: ProjectLinksInput) -> bool:
     """Whether the asker (the Person with that Telegram ID, else the caller when it is a Person) may use `/link`."""
-    from t6.person import SERVICES
+    from t6.persons.person import SERVICES
 
     asker = people.by_telegram(inputs.asker_telegram_id) if inputs.asker_telegram_id is not None else None
     asker = asker or (None if _actor.get() in SERVICES else _actor.get())
@@ -627,7 +627,7 @@ class LegacyPersonGetInput(BaseModel):
 def _people() -> People:
     import secrets
     from t6.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
-    from t6.person import People
+    from t6.persons.person import People
     from t6.preview import PreviewTokens
     registry = _registry.get() or _open_registry(Path(os.environ.get(REGISTRY_DB_VARIABLE, DEFAULT_REGISTRY_DB)))
     if registry is None:
@@ -865,7 +865,7 @@ def jo_write(inputs: JoRaiseInput | JoAssignInput | JoReassignInput | JoNoteInpu
     A `JoRaiseInput.message` is raw text: the rules (Name, number, Department, deadline, keys) run here, never in the caller."""
     from t6.cli import TOKEN_VARIABLE, _read_data_sources
     from t6.cli_jo import check_fields, prepare_fields
-    from t6.job_order import JobOrderStore
+    from t6.job_orders.job_order import JobOrderStore
     from t6.notion import NotionError
     from t6.preview import PreviewTokens
 
@@ -895,7 +895,7 @@ def jo_write(inputs: JoRaiseInput | JoAssignInput | JoReassignInput | JoNoteInpu
                 return Refused(rule="config", reason="The job_orders data source is not configured")
             notion = _verb_notion_source(open_notion, token or "")
             if inputs.message is not None:
-                from t6.job_order import apply_message
+                from t6.job_orders.job_order import apply_message
                 built = apply_message(notion, data_source, _people(), inputs.message, inputs.fields or {}, no_project=inputs.no_project,
                                       aliases=os.environ.get("T6_DEPARTMENT_ALIASES", ""))
                 if isinstance(built, Refused):
@@ -2573,7 +2573,7 @@ def drive_mapping_propose(inputs: BaseModel, open_notion: Callable[..., Any]) ->
     from t6.drives.mapping import propose_mapping
     from t6.drives.sheets import SheetSource, WorkbookSheetSource, configured_sources
     from t6.notion.reads import ProjectReader
-    from t6.registry import ProjectRefs
+    from t6.projects.registry import ProjectRefs
     assert isinstance(inputs, DriveMappingProposeInput)
     token = os.environ.get(TOKEN_VARIABLE)
     if _notion_source.get() is None and not token:

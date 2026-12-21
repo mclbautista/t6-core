@@ -89,7 +89,7 @@ class ShowProfileReaderTests(unittest.TestCase):
 
 class ProfileSnapshotOnPackageTests(unittest.TestCase):
     def setUp(self) -> None:
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         self.registry = MemoryRegistry()
         self.addCleanup(self.registry.db.close)
         self.registry._new_id = lambda: str(T6Id.mint(EntityKind.PROJECT))

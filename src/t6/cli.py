@@ -142,7 +142,7 @@ def _open_registry(path: Path) -> Any:
     A missing file is not created: an empty registry would make every page look
     unbound. The check reports `None` as an incomplete audit.
     """
-    from t6.registry import RegistryUnavailable, SqliteProjectRegistry
+    from t6.projects.registry import RegistryUnavailable, SqliteProjectRegistry
 
     if not path.is_file():
         return None
@@ -212,9 +212,9 @@ def _migrate_people(args: argparse.Namespace, open_notion: Callable[..., Any]) -
     import pwd
     from t6.notion.contacts import Contacts
     from t6.notion import NotionError
-    from t6.person import People
+    from t6.persons.person import People
     from t6.preview import PreviewTokens
-    from t6.registry import SqliteProjectRegistry
+    from t6.projects.registry import SqliteProjectRegistry
     token = os.environ.get(TOKEN_VARIABLE)
     if not token:
         return _fail(f"set {TOKEN_VARIABLE} to a Notion integration token")
@@ -238,11 +238,11 @@ def _migrate_people(args: argparse.Namespace, open_notion: Callable[..., Any]) -
 
 def _migrate_job_orders(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     import pwd
-    from t6.job_order import JobOrderStore
+    from t6.job_orders.job_order import JobOrderStore
     from t6.notion import NotionError
     from t6.notion.job_orders import JobOrders
     from t6.preview import PreviewTokens
-    from t6.registry import SqliteProjectRegistry
+    from t6.projects.registry import SqliteProjectRegistry
     token = os.environ.get(TOKEN_VARIABLE)
     if not token:
         return _fail(f"set {TOKEN_VARIABLE} to a Notion integration token")
@@ -280,7 +280,7 @@ def _migrate_bays(args: argparse.Namespace, open_notion: Callable[..., Any]) -> 
     from t6.notion import NotionError
     from t6.notion.generated import BaysRow
     from t6.notion.reads import is_live
-    from t6.registry import SqliteProjectRegistry
+    from t6.projects.registry import SqliteProjectRegistry
     token = os.environ.get(TOKEN_VARIABLE)
     if not token:
         return _fail(f"set {TOKEN_VARIABLE} to a Notion integration token")
@@ -327,7 +327,7 @@ def _privacy_registry(args: argparse.Namespace, open_notion: Callable[..., Any])
 def _calendar_resync(args: argparse.Namespace) -> int:
     from t6.bay import BookingStore
     from t6.preview import PreviewTokens
-    from t6.registry import SqliteProjectRegistry
+    from t6.projects.registry import SqliteProjectRegistry
     try:
         queued = BookingStore(SqliteProjectRegistry(args.registry_db), PreviewTokens("calendar-resync")).resync_calendar()
     except (OSError, ValueError) as error:
@@ -364,7 +364,7 @@ def _migrate_deliverables(args: argparse.Namespace, open_notion: Callable[..., A
     from urllib.parse import unquote
     from t6.notion.reads import is_live
     from t6.preview import PreviewTokens
-    from t6.registry import SqliteProjectRegistry
+    from t6.projects.registry import SqliteProjectRegistry
     token = os.environ.get(TOKEN_VARIABLE)
     if not token:
         return _fail(f"set {TOKEN_VARIABLE} to a Notion integration token")
@@ -395,7 +395,7 @@ def _migrate_deliverables(args: argparse.Namespace, open_notion: Callable[..., A
 
 def _registry_schema(path: Path) -> int:
     """Open the registry at `path`, which creates or upgrades its schema."""
-    from t6.registry import RegistryUnavailable, SqliteProjectRegistry
+    from t6.projects.registry import RegistryUnavailable, SqliteProjectRegistry
 
     try:
         SqliteProjectRegistry(path)
@@ -410,8 +410,8 @@ def _migrate_projects(
 ) -> int:
     try:
         from t6.notion.migration import read_legacy_projects
-        from t6.registry import SqliteProjectRegistry
-        from t6.registry.migration import PreviewMismatch, apply, preview
+        from t6.projects.registry import SqliteProjectRegistry
+        from t6.projects.registry.migration import PreviewMismatch, apply, preview
     except ImportError:
         return _fail("migrate-projects needs the notion extra: pip install 't6[notion]'")
     if args.path is not None:
@@ -441,8 +441,8 @@ def _migrate_projects(
 
 
 def _classify_projects(args: argparse.Namespace) -> int:
-    from t6.registry import RegistryError, Rotation, SqliteProjectRegistry
-    from t6.registry.migration import classify
+    from t6.projects.registry import RegistryError, Rotation, SqliteProjectRegistry
+    from t6.projects.registry.migration import classify
 
     try:
         decisions: Any = json.loads(args.decisions.read_text(encoding="utf-8"))
@@ -481,7 +481,7 @@ def _drives_import_dry_run(args: argparse.Namespace) -> int:
     from t6.drives.testing import InMemoryDriveStore
     from t6.ids import EntityKind, T6Id
     from t6.lookup import Index, Lookup
-    from t6.registry import SqliteProjectRegistry
+    from t6.projects.registry import SqliteProjectRegistry
 
     if args.apply and not args.preview:
         return _fail("--apply needs --preview FILE")
@@ -531,7 +531,7 @@ def _import_swing(args: argparse.Namespace, open_notion: Callable[..., Any]) -> 
     from t6.drives.sqlite import SqliteDriveStore
     from t6.notion import NotionError
     from t6.notion.swing_drives import read_swing_drives
-    from t6.registry import SqliteProjectRegistry
+    from t6.projects.registry import SqliteProjectRegistry
     from t6.swing_import import import_swing_drives
     token = os.environ.get(TOKEN_VARIABLE)
     if not token:

@@ -4,8 +4,8 @@ import time
 from collections.abc import Callable, Mapping
 
 from t6.domain.events import JsonValue
-from t6.person import FRAMEIO_ACTOR
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.persons.person import FRAMEIO_ACTOR
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.worker.client import WorkerJob
 from t6.worker.runner import Handler, Refused
 

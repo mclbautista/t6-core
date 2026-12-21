@@ -141,9 +141,9 @@ class EvalCaseTests(unittest.TestCase):
 class TranslateFlowTests(unittest.TestCase):
     def setUp(self) -> None:
         from t6.ids import EntityKind, T6Id
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         from t6.server.app import Request
         from t6.server.queue import JobQueue
         from t6.server.verbs import VerbAPI

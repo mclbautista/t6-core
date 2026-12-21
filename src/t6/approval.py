@@ -7,10 +7,10 @@ from typing import Any
 
 from t6.ids import EntityKind, T6Id
 from t6.operator.store import _validate_rule
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
-from t6.registry.core import normalize_page_id
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.core import normalize_page_id
 from t6.verbs import Done, Outcome, Refused
 
 GATES = ('vfx committee', 'client cut', 'grade', 'delivery sign-off', 'drive wipe', 'fleet promotion', 'project start')
@@ -150,7 +150,7 @@ class Approvals:
             db.execute('INSERT INTO activity (project_id, subject_id, at, actor, action, summary, audit_id) VALUES (?, ?, ?, ?, ?, ?, ?)', (project[0] if project and project[0] else approval_id, approval_id, now, actor, 'approval_' + verb, summary, cursor.lastrowid))
             if verb != 'request':
                 from t6.chat_link import decided as chat_link_decided
-                from t6.project_start import decided
+                from t6.projects.start import decided
                 decided(self.registry, db, approval_id, verb, actor, plan['reason'], now, cursor.lastrowid)
                 chat_link_decided(self.registry, db, approval_id, verb, actor, plan['reason'], now)
             db.execute('INSERT INTO used_preview_tokens VALUES (?)', (nonce,))

@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from t6.domain.studio_time import MANILA
-from t6.registry.sqlite import SqliteProjectRegistry, _audit
+from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
 
 MAX_DAYS = 30
 

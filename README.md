@@ -10,7 +10,7 @@ Where this README says `pip install 't6[extra]'`, use the same form with the
 extra, for example
 `pip install 't6[notion] @ git+https://github.com/mclbautista/t6-core.git@v0.6.32'`.
 The base package has no third-party runtime dependencies and includes
-`t6.domain`, `t6.lookup`, `t6.drives`, `t6.registry`, and the `t6` command.
+`t6.domain`, `t6.lookup`, `t6.drives`, `t6.projects.registry`, and the `t6` command.
 
 Domain terms are defined in [`CONTEXT.md`](CONTEXT.md).
 
@@ -194,7 +194,7 @@ Tools meant for studio Macs ship as Munki packages (one shared `t6` base package
 
 ## Project registry
 
-`t6.registry` gives every Project a permanent T6 Project ID that does not
+`t6.projects.registry` gives every Project a permanent T6 Project ID that does not
 depend on its Project Code or its Notion page. The registry owns identity,
 code, rotation, page bindings and audit history; Notion owns the descriptive
 fields. The decision is recorded in
@@ -306,7 +306,7 @@ the webhook to `page.created`, `page.deleted`, `page.undeleted` and
 
 ### Migrating existing Projects
 
-`t6.registry.migration` registers the Projects that already exist in Notion,
+`t6.projects.registry.migration` registers the Projects that already exist in Notion,
 without breaking anything that points at their pages. Run it once, beside the
 registry file: the CLI opens the SQLite file directly, so run it on the host
 that serves it. SQLite takes turns between it and the running server.

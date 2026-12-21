@@ -49,7 +49,7 @@ from t6.domain.studio_people import operator_ids
 from t6.frameio_hold import HeldActivity
 from t6.operator import PREFIX as OPERATOR_PREFIX
 from t6.operator import Card, OperatorService, TapResult
-from t6.registry import (
+from t6.projects.registry import (
     AuditEntry,
     Changed,
     ChangeOutcome,
@@ -67,7 +67,7 @@ from t6.registry import (
     Rotation,
     Shown,
 )
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.server.routes import Route
 from t6.server.queue import DIAGNOSTIC_QUEUE, FRAMEIO_QUEUE, MAIN_QUEUE, JobQueue, Submitted
 from t6.server.signatures import WebhookRejected, verify_frameio, verify_notion, verify_sheet
@@ -889,7 +889,7 @@ class WebhookApp:
                 return Response(405)
             if not any(g.registry_read for g in grants):
                 return Response(403, {"error": "registry read not allowed"})
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {"error": "versions unavailable"})
             with registry._transaction() as db:
@@ -906,7 +906,7 @@ class WebhookApp:
             if not any(g.registry_read for g in grants):
                 return Response(403, {"error": "registry read not allowed"})
             from t6.media import active_links
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {"error": "media locations unavailable"})
             return Response(200, {"links": [
@@ -917,7 +917,7 @@ class WebhookApp:
                 return Response(405)
             if not any(g.registry_read for g in grants):
                 return Response(403, {"error": "registry read not allowed"})
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {"error": "chat links unavailable"})
             project = registry.get_by_page(steps[1])
@@ -957,7 +957,7 @@ class WebhookApp:
             if not isinstance(dates, dict) or not all(k in ('playdate', 'submission_deadline', 'archival_deadline') and (v is None or isinstance(v, str)) for k, v in dates.items()) or not isinstance(coordinators, list) or not all(isinstance(p, str) for p in coordinators):
                 return Response(400, {'error': 'invalid Project dates'})
             from t6.notion_edits import NotionEdits
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {'error': 'Notion edits unavailable'})
             return Response(200, NotionEdits(registry).project_dates(steps[1], dates, coordinators))
@@ -972,7 +972,7 @@ class WebhookApp:
             if field not in ("status", "health") or not (option_id is None or isinstance(option_id, str)) or not (status is None or isinstance(status, str)) or not isinstance(editor, str) or not isinstance(event, str) or not (editor_id is None or isinstance(editor_id, str)):
                 return Response(400, {"error": "invalid Notion observation"})
             from t6.notion_edits import NotionEdits
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {"error": "Notion edits unavailable"})
             return Response(200, NotionEdits(registry).project_status(steps[1], status, editor, event, editor_id, field, option_id))
@@ -988,7 +988,7 @@ class WebhookApp:
                     or not isinstance(names, list) or not all(isinstance(name, str) for name in names):
                 return Response(400, {'error': 'invalid CRM edit'})
             from t6.notion_edits import NotionEdits
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {'error': 'Notion edits unavailable'})
             return Response(200, NotionEdits(registry).crm_edit(steps[1], label, names, editor, event))
@@ -1002,7 +1002,7 @@ class WebhookApp:
             if not isinstance(values, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str)) for k, v in values.items()):
                 return Response(400, {"error": "invalid projection"})
             from t6.notion_edits import NotionEdits
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {"error": "Notion edits unavailable"})
             return Response(200, NotionEdits(registry).projection(steps[1], values, record=notion_body.get("record") is True, initialize=notion_body.get("initialize") is True))
@@ -1016,7 +1016,7 @@ class WebhookApp:
             if not isinstance(shown, dict) or not isinstance(changed, list) or not all(isinstance(v, str) for v in changed) or not isinstance(editor, str) or not isinstance(event, str):
                 return Response(400, {'error': 'invalid Notion observation'})
             from t6.notion_edits import NotionEdits
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {'error': 'Notion edits unavailable'})
             editor_id = observation.get('editor_id')
@@ -1031,7 +1031,7 @@ class WebhookApp:
             if not isinstance(shown, dict) or not isinstance(changed, list) or not all(isinstance(v, str) for v in changed) or not isinstance(editor, str) or not isinstance(event, str):
                 return Response(400, {"error": "invalid Notion observation"})
             from t6.notion_edits import NotionEdits
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {"error": "Notion edits unavailable"})
             return Response(200, NotionEdits(registry).job_order(steps[1], shown, changed, editor, event, editor_id=notion_body.get("editor_id") if isinstance(notion_body.get("editor_id"), str) else None))
@@ -1199,7 +1199,7 @@ class WebhookApp:
             if not set(relations) <= {label for _, label in CRM_RELATIONS}:
                 return Response(400, {"error": "relations are lists of names by label"})
             from t6.notion_edits import NotionEdits
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {"error": "Notion edits unavailable"})
             return Response(200, NotionEdits(registry).register_created_page(steps[1], event, status, option_id, syncer.actor, relations))

@@ -15,8 +15,8 @@ from t6.concerns.sheet import ConcernsSheetSubmit
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry import Registered
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Preview
 from t6.worker.client import WorkerJob
 from t6.worker.runner import Refused as JobRefused

@@ -30,9 +30,9 @@ class BayMigrationTests(unittest.TestCase):
 
 class BookingTests(unittest.TestCase):
     def setUp(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         import os
         from unittest.mock import patch
         env = patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'test'})
@@ -158,7 +158,7 @@ class BookingTests(unittest.TestCase):
         from contextlib import redirect_stdout
         from pathlib import Path
         from t6.cli import main
-        from t6.registry import SqliteProjectRegistry
+        from t6.projects.registry import SqliteProjectRegistry
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'registry.sqlite3'
             registry = SqliteProjectRegistry(path)
@@ -227,7 +227,7 @@ class BayCliTests(unittest.TestCase):
             source.write_text(json.dumps({'bays': 'bays'}))
             def run(*args: str) -> Any:
                 out = io.StringIO()
-                with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'}, clear=True), patch('t6.registry.SqliteProjectRegistry', return_value=registry), redirect_stdout(out), redirect_stderr(io.StringIO()):
+                with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'}, clear=True), patch('t6.projects.registry.SqliteProjectRegistry', return_value=registry), redirect_stdout(out), redirect_stderr(io.StringIO()):
                     self.assertEqual(main(list(args), open_notion=lambda _: fake.client()), 0)
                 return json.loads(out.getvalue())
             args = ('admin', 'bay', 'migrate', '--data-sources', str(source))
@@ -261,7 +261,7 @@ class BayCliTests(unittest.TestCase):
             source.write_text(json.dumps({'bays': 'bays'}))
             def run(*args: str) -> Any:
                 out = io.StringIO()
-                with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'}, clear=True), patch('t6.registry.SqliteProjectRegistry', return_value=registry), redirect_stdout(out), redirect_stderr(io.StringIO()):
+                with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'}, clear=True), patch('t6.projects.registry.SqliteProjectRegistry', return_value=registry), redirect_stdout(out), redirect_stderr(io.StringIO()):
                     self.assertEqual(main(list(args), open_notion=lambda _: fake.client()), 0)
                 return json.loads(out.getvalue())
             args = ('admin', 'bay', 'migrate', '--data-sources', str(source), '--type', 'Suite')

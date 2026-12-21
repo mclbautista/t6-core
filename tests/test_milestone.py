@@ -8,7 +8,7 @@ from test_person import MemoryRegistry
 from t6.deliverable import DeliverableStore
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 
 
 class MilestoneTests(unittest.TestCase):

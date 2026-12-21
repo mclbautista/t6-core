@@ -90,7 +90,7 @@ class DriveGuessFixture(DriveReloadFixture):
     def project(self, name: str, code: str, contact: str | None = None, active: bool = True) -> str:
         from t6.notion.generated import ProjectsRow
         from t6.notion.testing import project_properties, relation
-        from t6.registry import Rotation
+        from t6.projects.registry import Rotation
         page = self.notion.add_page('synthetic-projects', {**project_properties(name=name),
                     ProjectsRow.notion_name('t6_post_coordinator'): relation(*([contact] if contact else []))})
         registered = self.registry.register(actor='setup', idempotency_key=code, notion_page_id=page['id'], code=code,

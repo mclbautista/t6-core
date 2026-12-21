@@ -6,14 +6,14 @@ from typing import Any
 
 from t6.domain import CrmStage
 from t6.domain.project_rules import crm_stage, is_lead
-from t6.job_order import JobOrderStore
+from t6.job_orders.job_order import JobOrderStore
 from t6.notion import named
 from t6.notion.schema import load_snapshot
 from t6.preview import PreviewTokens
-from t6.person import NOTION_ACTOR, People
-from t6.registry import normalize_page_id
-from t6.registry import PageAlreadyBound, Registered
-from t6.registry.sqlite import SqliteProjectRegistry, _audit, _close_review, _open_review, latest_stages
+from t6.persons.person import NOTION_ACTOR, People
+from t6.projects.registry import normalize_page_id
+from t6.projects.registry import PageAlreadyBound, Registered
+from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit, _close_review, _open_review, latest_stages
 from t6.verbs import Done, Preview, Refused
 
 
@@ -231,7 +231,7 @@ class NotionEdits:
         return {'outcome': 'recorded'}
 
     def project_status(self, page: str, status: str | None, editor: str, event: str, editor_id: str | None, field: str = "status", option_id: str | None = None) -> dict[str, Any]:
-        from t6.project_writes import ProjectWrites
+        from t6.projects.writes import ProjectWrites
         page = normalize_page_id(page)
         project = self.registry.get_by_page(page)
         if project is None:

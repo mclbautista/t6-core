@@ -10,8 +10,8 @@ from typing import Any
 
 from t6.concerns.concern import CHRONIC_DAYS, SOURCES, ConcernStore, _close, _insert
 from t6.domain.studio_time import MANILA
-from t6.person import AUTO_ACTOR
-from t6.registry.sqlite import _audit, concern_key
+from t6.persons.person import AUTO_ACTOR
+from t6.projects.registry.sqlite import _audit, concern_key
 from t6.verbs import Done, Outcome, Refused
 
 OBSERVED = ('flag_rule', 'pm_notes_read', 'leave')

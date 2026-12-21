@@ -11,8 +11,8 @@ from typing import Any
 
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry.core import normalize_page_id
-from t6.registry.sqlite import SqliteProjectRegistry, _intend_sync
+from t6.projects.registry.core import normalize_page_id
+from t6.projects.registry.sqlite import SqliteProjectRegistry, _intend_sync
 from t6.verbs import Done, Outcome, Refused
 
 

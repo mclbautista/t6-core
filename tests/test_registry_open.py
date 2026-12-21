@@ -14,7 +14,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 ROWS = 20_000
 BUDGET = 2.0  # seconds; about 0.02s with the index, about 6s without it
@@ -60,7 +60,7 @@ class RegistryOpenTests(unittest.TestCase):
         self.assertEqual(self.counts(), (ROWS + 1, ROWS + 1))
 
     def test_the_previous_release_opens_a_file_with_the_index(self) -> None:
-        from t6.registry import sqlite as migrations
+        from t6.projects.registry import sqlite as migrations
         with patch.object(migrations, '_MIGRATIONS', migrations._MIGRATIONS[:-2]):
             SqliteProjectRegistry(self.path)
         self.assertEqual(self.counts(), (ROWS, ROWS))

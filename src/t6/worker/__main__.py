@@ -329,7 +329,7 @@ def configured_handlers(
                         flush=True,
                     )
             else:
-                from t6.registry.sqlite import SqliteProjectRegistry
+                from t6.projects.registry.sqlite import SqliteProjectRegistry
                 from t6.worker.internal_queue import InternalJobQueue
 
                 rebuild_queue = (
@@ -358,7 +358,7 @@ def configured_handlers(
 
         track_send = None
         if environ.get("T6_DATABASE"):
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             from t6.worker.linked_chats import LinkedChats
             track_send = LinkedChats(SqliteProjectRegistry(environ["T6_DATABASE"]), gateway).track_send
         is_linked, hold, is_held = None, None, None
@@ -366,7 +366,7 @@ def configured_handlers(
             # Review activity on a Frame.io project no show holds waits in the t6 database (this worker opens it)
             # and one operator card per project asks for the show (#272).
             from t6.frameio_hold import HeldActivity
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             from t6.worker.review_hold import HoldUnlinked
 
             held = HeldActivity(SqliteProjectRegistry(environ["T6_DATABASE"]))
@@ -427,7 +427,7 @@ def configured_handlers(
         from t6.drives.capture import CaptureResolver
         from t6.llm.config import ConfigError, LLMConfig, decisions_from
         from t6.llm.drive_photo_match import PHOTO_MATCH
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
 
         capture_config: dict[str, Any] = {}
         photo_provider = None
@@ -456,7 +456,7 @@ def configured_handlers(
 def list_ledger_handlers(environ: Mapping[str, str], token: str) -> dict[str, Handler]:
     """`list.ledger` (an internal job queued when a list closes, #745): writes the list to Notion. It opens the t6 database, so it is the main worker's."""
     from t6.notion import NotionClient, NotionSource
-    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.projects.registry.sqlite import SqliteProjectRegistry
     from t6.worker.list_ledger import KIND, list_ledger_handler
 
     return {KIND: list_ledger_handler(SqliteProjectRegistry(environ['T6_DATABASE']), NotionSource(lambda: NotionClient(token)))}
@@ -489,7 +489,7 @@ def file_versions_handler(environ: Mapping[str, str]) -> Handler:
     """
     from t6.frameio.client import FrameioReader
     from t6.frameio.file_versions import FrameioFileVersions
-    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     reader = FrameioReader(HttpTransport(environ["T6_FRAMEIO_READ_URL"].strip(), timeout=60), environ["T6_FRAMEIO_READ_SECRET"])
 
@@ -506,8 +506,8 @@ def project_start_handler(environ: Mapping[str, str]) -> Handler:
     the Preview token is signed with `T6_PREVIEW_SIGNING_KEY`, the API's key.
     """
     from t6.preview import PreviewTokens
-    from t6.project_start import ProjectStartStore
-    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.projects.start import ProjectStartStore
+    from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     def project_type(page: str) -> str | None:
         token = environ.get("T6_NOTION_TOKEN")
@@ -547,8 +547,8 @@ def project_start_apply_handler(environ: Mapping[str, str], frameio: FrameioProj
     carries the Project Type's template and the Project's name.
     """
     from t6.preview import PreviewTokens
-    from t6.project_start import ProjectStartStore
-    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.projects.start import ProjectStartStore
+    from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     store = ProjectStartStore(SqliteProjectRegistry(environ["T6_DATABASE"]), PreviewTokens(environ["T6_PREVIEW_SIGNING_KEY"]))
     return lambda job: store.run_apply(job.payload, frameio)
@@ -564,7 +564,7 @@ def concerns_sheet_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
     from t6.concerns.sheet import ConcernsSheetSubmit
     from t6.google.names import notion_names
     from t6.preview import PreviewTokens
-    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     registry = SqliteProjectRegistry(environ["T6_DATABASE"])
     names = notion_names(environ, registry, "the export carries Project and Person names") if environ.get("T6_NOTION_TOKEN") else None
@@ -578,7 +578,7 @@ def booking_calendar_handler(environ: Mapping[str, str]) -> Handler:
     the Project's and the Person's names, so calendars without `T6_NOTION_TOKEN` are a `ConfigError`.
     """
     from t6.google.sync import Names, calendar_handler
-    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     def names(registry: SqliteProjectRegistry) -> Names:
         from t6.google.names import notion_names
@@ -598,7 +598,7 @@ def inbound_calendar_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
     `T6_GOOGLE_CHANNEL_TOKEN` is missing. The names and emails come from Notion, so `T6_NOTION_TOKEN` is required with them.
     """
     from t6.google.inbound import inbound_handlers
-    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     def names(registry: SqliteProjectRegistry) -> object:
         from t6.google.names import notion_names
@@ -618,7 +618,7 @@ def sharing_calendar_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
     Notion, so `T6_NOTION_TOKEN` is required with them.
     """
     from t6.google.sharing import sharing_handlers
-    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     def identities(registry: SqliteProjectRegistry) -> object:
         from t6.google.names import notion_names
@@ -747,7 +747,7 @@ def review_media_links(environ: Mapping[str, str], registry: MediaLinks) -> Medi
     if not environ.get("T6_DATABASE"):
         return registry
     from t6.media import DatabaseMediaLinks
-    from t6.registry.sqlite import SqliteProjectRegistry
+    from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     return DatabaseMediaLinks(SqliteProjectRegistry(environ["T6_DATABASE"]))
 
@@ -873,7 +873,7 @@ def _wait_with_internal_checks(
     worker: Worker, stop: threading.Event, poll_seconds: float, clock: Callable[[], float]
 ) -> None:
     """Wait `poll_seconds`, running the internal jobs that fall due meanwhile; `stop` ends the wait at once."""
-    from t6.registry.core import RegistryUnavailable  # what the job table raises when the database is locked or gone
+    from t6.projects.registry.core import RegistryUnavailable  # what the job table raises when the database is locked or gone
 
     deadline = clock() + poll_seconds
     while not stop.is_set():
@@ -992,7 +992,7 @@ def main(
 
             internal_client = InternalQueueClient(InternalJobQueue(environ["T6_DATABASE"]))
         if internal_client is not None and settings.queue == "main":
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
 
             def concern_silence(job: WorkerJob) -> bool:
                 return True  # A Concern never goes quiet or expires: acknowledge a legacy job and change nothing.
@@ -1020,19 +1020,19 @@ def main(
             }
         if settings.queue == 'main' and environ.get('T6_DATABASE'):
             from t6.drives.practice import apply_live_setting
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
 
             apply_live_setting(SqliteProjectRegistry(environ['T6_DATABASE']), environ)  # ADR 0010: before the nightly reload is scheduled
         if settings.queue == "main" and environ.get("T6_DATABASE") and JobKind.PRIVACY_REGISTRY_REBUILD.value in queue_handlers:
             from t6.privacy_build import schedule_daily_rebuild
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             from t6.worker.internal_queue import InternalJobQueue
 
             schedule_daily_rebuild(InternalJobQueue(SqliteProjectRegistry(environ["T6_DATABASE"])))
         if settings.queue == 'main' and environ.get('T6_DATABASE') and environ.get('T6_DRIVE_PROJECT_SPREADSHEET_ID'):
             from t6.drives.nightly import NightlyReload
             from t6.preview import PreviewTokens
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             from t6.worker.internal_queue import InternalJobQueue
 
             if not environ.get('T6_PREVIEW_SIGNING_KEY'):
@@ -1043,7 +1043,7 @@ def main(
             nightly.schedule()
             queue_handlers = {**queue_handlers, 'drive.reload': nightly.handle}
         if settings.queue == "main" and environ.get("T6_DATABASE") and environ.get("T6_GATEWAY_URL") and environ.get("T6_GATEWAY_SECRET"):
-            from t6.registry.sqlite import SqliteProjectRegistry
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
             from t6.worker.linked_chats import LinkedChats
             from t6.domain.studio_people import operator_ids
             from t6.worker.gateway import GatewayRejected
@@ -1064,7 +1064,7 @@ def main(
             }
             if environ.get('T6_DRIVE_CUSTODIAN_PERSON_ID') or environ.get('T6_DRIVE_DM_CHAT_ID'):
                 from t6.drives.reminder import MorningReminder
-                from t6.person import People
+                from t6.persons.person import People
                 from t6.preview import PreviewTokens
                 from t6.worker.internal_queue import InternalJobQueue
 
@@ -1082,7 +1082,7 @@ def main(
                 from t6.notion import NotionClient, NotionError, NotionSource
                 from t6.notion.generated import ProjectsRow
                 from t6.notion.reads import ProjectReader
-                from t6.person import People
+                from t6.persons.person import People
                 from t6.preview import PreviewTokens
                 from t6.worker.internal_queue import InternalJobQueue
 

@@ -1,7 +1,7 @@
 """Practice mode and live mode (ADR 0010) through the Drive verbs on a temporary database."""
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import SqliteProjectRegistry
+from t6.projects.registry import SqliteProjectRegistry
 from t6.verbs import Done, Preview, Refused
 from test_drive_reload import DriveReloadFixture, HEADER
 

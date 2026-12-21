@@ -6,8 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from t6.ids import EntityKind, T6Id
-from t6.registry import Registered
-from t6.registry.sqlite import _MIGRATIONS, SqliteProjectRegistry
+from t6.projects.registry import Registered
+from t6.projects.registry.sqlite import _MIGRATIONS, SqliteProjectRegistry
 
 # Migration numbers come from the code, so a renumber at merge needs no edit here.
 VERSIONS = [version for version, _, _ in _MIGRATIONS]
@@ -74,7 +74,7 @@ class MigrationTests(unittest.TestCase):
                 self.assertIn('project_id', [row[1] for row in db.execute('PRAGMA table_info(bindings)')])
 
     def test_version_sixteen_upgrades_with_all_features(self) -> None:
-        from t6.registry import sqlite as migrations
+        from t6.projects.registry import sqlite as migrations
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
             with patch.object(migrations, '_MIGRATIONS', migrations._MIGRATIONS[:43]):
@@ -85,7 +85,7 @@ class MigrationTests(unittest.TestCase):
                 self.assertIsNotNone(db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'milestones'").fetchone())
 
     def test_version_nineteen_upgrades_packages(self) -> None:
-        from t6.registry import sqlite as migrations
+        from t6.projects.registry import sqlite as migrations
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
             with patch.object(migrations, '_MIGRATIONS', migrations._MIGRATIONS[:44]):
@@ -97,7 +97,7 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual(db.execute('SELECT MAX(version) FROM schema_version').fetchone(), (LATEST,))
 
     def test_database_at_main_schema_upgrades_through_the_phase_3_migrations(self) -> None:
-        from t6.registry import sqlite as migrations
+        from t6.projects.registry import sqlite as migrations
         main_latest = 32  # the last migration the 0.5.0 release carries; the phase 3 migrations follow it
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
@@ -143,7 +143,7 @@ class MigrationTests(unittest.TestCase):
                 registry.bind_entity('notion', page.replace('-', ''), T6Id.mint(EntityKind.PERSON), actor='other')
 
     def test_timelines_linked_before_the_stamp_state_migrate_as_stamped(self) -> None:
-        from t6.registry import sqlite as migrations
+        from t6.projects.registry import sqlite as migrations
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
             with patch.object(migrations, '_MIGRATIONS', migrations._MIGRATIONS[:47]):
@@ -172,7 +172,7 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(reopened.activity(media), ())
 
     def test_newer_schema_compatibility(self) -> None:
-        from t6.registry import RegistryError
+        from t6.projects.registry import RegistryError
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
             SqliteProjectRegistry(path)
@@ -185,8 +185,8 @@ class MigrationTests(unittest.TestCase):
                 SqliteProjectRegistry(path)
 
     def test_forward_only_test_migration_blocks_older_release(self) -> None:
-        from t6.registry import RegistryError
-        from t6.registry import sqlite as migrations
+        from t6.projects.registry import RegistryError
+        from t6.projects.registry import sqlite as migrations
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
             SqliteProjectRegistry(path)
@@ -197,7 +197,7 @@ class MigrationTests(unittest.TestCase):
 
     def test_migration_61_backfills_open_chat_link_approvals(self) -> None:
         import json
-        from t6.registry import sqlite as migrations
+        from t6.projects.registry import sqlite as migrations
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
             with patch.object(migrations, '_MIGRATIONS', migrations._MIGRATIONS[:60]):
@@ -215,7 +215,7 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(rows, [('main', 'chat_link_reminder', 't6a_open', json.dumps({'approval': 't6a_open'}, separators=(',', ':')), 1000.0 + 86400, 'queued', 1000.0)])
 
     def test_project_and_other_entity_cannot_share_notion_page(self) -> None:
-        from t6.registry import PageAlreadyBound
+        from t6.projects.registry import PageAlreadyBound
         with tempfile.TemporaryDirectory() as directory:
             registry = SqliteProjectRegistry(Path(directory) / 'db')
             page = '12345678-1234-1234-1234-123456789abc'
@@ -228,7 +228,7 @@ class SnoozeRemovalMigrationTests(unittest.TestCase):
     """Migration 56: snooze is gone. Every snoozed Concern is reopened with no override; no row is deleted."""
 
     def test_snoozed_rows_become_open_with_no_override_and_other_rows_are_untouched(self) -> None:
-        from t6.registry import sqlite as migrations
+        from t6.projects.registry import sqlite as migrations
         from t6.concerns.concern import ConcernStore
         from t6.preview import PreviewTokens
         with tempfile.TemporaryDirectory() as directory:
@@ -256,7 +256,7 @@ class ConcernMigrationTests(unittest.TestCase):
     """Migration 44: the Concern carries its text and source, and may have no owner."""
 
     def seeded(self, path: Path) -> str:
-        from t6.registry import sqlite as migrations
+        from t6.projects.registry import sqlite as migrations
         with patch.object(migrations, '_MIGRATIONS', migrations._MIGRATIONS[:43]):
             registry = SqliteProjectRegistry(path)
             project = registry.register(actor='setup', idempotency_key='setup')
@@ -305,7 +305,7 @@ class ConcernMigrationTests(unittest.TestCase):
                     db.execute('DELETE FROM concern_notes')
 
     def test_the_previous_release_opens_and_writes_the_migrated_file(self) -> None:
-        from t6.registry import sqlite as migrations
+        from t6.projects.registry import sqlite as migrations
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
             project = self.seeded(path)
@@ -323,7 +323,7 @@ class ConcernMigrationTests(unittest.TestCase):
             self.assertEqual((record['text'], record['source']), ('Waiting on lab', 'person'))
 
     def test_the_release_before_the_listings_table_opens_the_migrated_file(self) -> None:
-        from t6.registry import sqlite as migrations
+        from t6.projects.registry import sqlite as migrations
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
             project = self.seeded(path)

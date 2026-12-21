@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from test_person import MemoryRegistry
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.verbs import Done, Outcome, Preview, Refused, VERBS, PersonPermissionInput, invoke
 
@@ -99,7 +99,7 @@ class SeedOnOpenTests(unittest.TestCase):
     def test_open_does_not_seed_before_person_migration(self) -> None:
         import tempfile
         from pathlib import Path
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         with tempfile.TemporaryDirectory() as directory:
             with patch.dict('os.environ', {'T6_OPERATOR_IDS': '42'}):
                 registry = SqliteProjectRegistry(Path(directory) / 'db')

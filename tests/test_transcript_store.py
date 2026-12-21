@@ -6,7 +6,7 @@ from t6.server.queue import DEFAULT_MAX_ATTEMPTS
 from t6.worker.internal_queue import InternalJobQueue
 
 from t6.ids import EntityKind, T6Id
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from test_person import MemoryRegistry
 
 

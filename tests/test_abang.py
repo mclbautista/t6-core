@@ -9,7 +9,7 @@ from typing import Any
 
 from t6.abang import Abang
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry, _migrate
+from t6.projects.registry.sqlite import SqliteProjectRegistry, _migrate
 from t6.verbs import Done, NeedsPerson, Preview
 from t6.worker.gateway import GatewayClient
 from t6.worker.linked_chats import LinkedChats
@@ -131,7 +131,7 @@ class AbangTests(unittest.TestCase):
         self.assertFalse(any(call[1] == '/forward' for call in self.gateway.calls))
 
     def test_candidate_taps_allow_only_freelancer_and_forward_once(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.server import Request, ServerConfig, WebhookApp
         from t6.server.queue import JobQueue
         from t6.server.verbs import VerbAPI
@@ -160,7 +160,7 @@ class AbangTests(unittest.TestCase):
         self.assertEqual(self.db.db.execute("SELECT count(*) FROM audit WHERE action = 'tap_rejected'").fetchone()[0], 1)
 
     def test_no_keeps_request_open_for_a_later_reply(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.server import Request, ServerConfig, WebhookApp
         from t6.server.queue import JobQueue
         from t6.server.verbs import VerbAPI
