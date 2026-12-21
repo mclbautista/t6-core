@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from t6.domain import CrmStage
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 
 class StageRuleTests(unittest.TestCase):
@@ -31,7 +31,7 @@ class RegistryStageTests(unittest.TestCase):
         return str(found.project.id)  # type: ignore[union-attr]
 
     def test_the_newest_row_per_project_in_one_query_or_for_one_project(self) -> None:
-        from t6.registry.sqlite import latest_stages
+        from t6.projects.registry.sqlite import latest_stages
         first, second, third = self.register(1), self.register(2), self.register(3)
         with self.registry._transaction() as db:
             for project, at, stage in ((first, 1.0, 'Leads'), (first, 2.0, 'Onboarding'), (second, 3.0, 'Lost')):
@@ -42,7 +42,7 @@ class RegistryStageTests(unittest.TestCase):
             self.assertNotIn(third, latest_stages(db, third))
 
     def test_the_stage_changes_lookup_costs_one_transaction_however_many_projects(self) -> None:
-        from t6.crm.reminder import stage_changes
+        from t6.studios.reminder import stage_changes
         ids = [self.register(number) for number in range(1, 4)]
         opened: list[int] = []
         real = self.registry._transaction
@@ -63,11 +63,11 @@ class RegistryStageTests(unittest.TestCase):
 
 class SharedLookupTests(unittest.TestCase):
     def test_the_lead_relations_are_listed_once(self) -> None:
-        from t6.notion.projection import CRM_RELATIONS
+        from t6.integrations.notion.projection import CRM_RELATIONS
         self.assertEqual([label for _, label in CRM_RELATIONS], ['Lead Owner', 'Delegate Producer', 'Line Producer', 'Prod Coor/Supe', 'Studio'])
 
     def test_a_telegram_id_finds_the_active_person(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
         from test_person import MemoryRegistry
         registry = MemoryRegistry()

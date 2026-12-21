@@ -5,9 +5,9 @@ Frame.io's Share object has no list of its files. The files come from `GET /shar
 
 import unittest
 
-from t6.frameio.api import FrameioApi, FrameioError
-from t6.frameio.reads import FrameioReads
-from t6.frameio.testing import FakeFrameio, StaticTokens
+from t6.integrations.frameio.api import FrameioApi, FrameioError
+from t6.integrations.frameio.reads import FrameioReads
+from t6.integrations.frameio.testing import FakeFrameio, StaticTokens
 
 ACCOUNT = "acc-1"
 PROJECT = "fp1"
@@ -151,13 +151,13 @@ class ShareSettingsTest(unittest.TestCase):
     """`T6_FRAMEIO_SHARE_CACHE_SECONDS` and `T6_FRAMEIO_SHARE_SCAN_LIMIT` on the Frame.io worker."""
 
     def test_the_defaults_are_sixty_minutes_and_thirty_shares(self) -> None:
-        from t6.frameio.reads import SHARE_CACHE_SECONDS, SHARE_SCAN_LIMIT
+        from t6.integrations.frameio.reads import SHARE_CACHE_SECONDS, SHARE_SCAN_LIMIT
 
         self.assertEqual(SHARE_CACHE_SECONDS, 3600.0)
         self.assertEqual(SHARE_SCAN_LIMIT, 30)
 
     def test_settings_are_read_and_bad_values_refused(self) -> None:
-        from t6.worker.__main__ import ConfigError, _number_setting
+        from t6.apps.worker.__main__ import ConfigError, _number_setting
 
         read = _number_setting
         self.assertEqual(read({}, "X", 3600.0, minimum=0), 3600.0)
@@ -175,8 +175,8 @@ class ReviewAskTimeTest(unittest.TestCase):
     """The review message waits longer for the share links, and the leases cover the waits (#301)."""
 
     def test_the_share_links_get_a_longer_wait_than_the_other_reads(self) -> None:
-        from t6.frameio.requests import Comments, FileInfo, ShareLinks
-        from t6.worker.__main__ import REVIEW_ASK_SECONDS, SHARE_ASK_SECONDS, review_ask_seconds
+        from t6.integrations.frameio.requests import Comments, FileInfo, ShareLinks
+        from t6.apps.worker.__main__ import REVIEW_ASK_SECONDS, SHARE_ASK_SECONDS, review_ask_seconds
 
         self.assertEqual(review_ask_seconds(ShareLinks(frameio_project_id="fp1")), SHARE_ASK_SECONDS)
         self.assertEqual(review_ask_seconds(FileInfo(file_id="f1")), REVIEW_ASK_SECONDS)
@@ -184,11 +184,11 @@ class ReviewAskTimeTest(unittest.TestCase):
         self.assertGreater(SHARE_ASK_SECONDS, REVIEW_ASK_SECONDS)
 
     def test_the_main_lease_covers_the_three_asks_of_one_review_message(self) -> None:
-        from t6.worker.__main__ import MAIN_LEASE_SECONDS, REVIEW_ASK_SECONDS, SHARE_ASK_SECONDS
+        from t6.apps.worker.__main__ import MAIN_LEASE_SECONDS, REVIEW_ASK_SECONDS, SHARE_ASK_SECONDS
 
         self.assertGreater(MAIN_LEASE_SECONDS, 2 * REVIEW_ASK_SECONDS + SHARE_ASK_SECONDS)
 
     def test_the_frameio_lease_covers_a_cold_share_lookup(self) -> None:
-        from t6.worker.__main__ import FRAMEIO_LEASE_SECONDS, SHARE_ASK_SECONDS
+        from t6.apps.worker.__main__ import FRAMEIO_LEASE_SECONDS, SHARE_ASK_SECONDS
 
         self.assertGreaterEqual(FRAMEIO_LEASE_SECONDS, 2 * SHARE_ASK_SECONDS)

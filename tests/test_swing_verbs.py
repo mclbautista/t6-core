@@ -12,9 +12,9 @@ from t6.drives import Assignment, Drive, DuplicateAssignment, Ref, Role, Unknown
 from t6.drives.sqlite import SqliteDriveStore
 from t6.drives.testing import InMemoryDriveStore
 from t6.ids import EntityKind, T6Id
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import VERBS, Ambiguous, Done, Preview, Refused, catalogue, invoke
 from test_person import MemoryRegistry
 
@@ -224,20 +224,20 @@ class SwingVerbTests(unittest.TestCase):
 
     def test_cli_swing_assign_preview(self) -> None:
         from cli_api_fake import client_patch
-        from t6.cli import main
+        from t6.apps.cli import main
         out = io.StringIO()
-        with patch.dict(os.environ, {'T6_PERSON_ID': 'keeper', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
+        with patch.dict(os.environ, {'T6_PERSON_ID': 'keeper', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
             status = main(['swing', 'assign', self.drives[0], self.projects[0], '--return-date', '2026-11-20'])
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(out.getvalue())['outcome'], 'preview')
 
     def test_cli_swing_assign_to_a_person_without_project_and_unassign_by_person(self) -> None:
         from cli_api_fake import client_patch
-        from t6.cli import main
+        from t6.apps.cli import main
         self.write('assign', {'drive': self.drives[0], 'target': PERSON}, 'p')
         for argv in (['swing', 'assign', self.drives[1], PERSON], ['swing', 'unassign', self.drives[0], '--person', PERSON]):
             out = io.StringIO()
-            with patch.dict(os.environ, {'T6_PERSON_ID': 'keeper', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
+            with patch.dict(os.environ, {'T6_PERSON_ID': 'keeper', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
                 self.assertEqual(main(argv), 0)
             self.assertEqual(json.loads(out.getvalue())['outcome'], 'preview')
 

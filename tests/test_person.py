@@ -12,13 +12,13 @@ from typing import Iterator
 from unittest.mock import patch
 
 from cli_api_fake import client_patch
-from t6.cli import main
-from t6.notion.generated import ContactsRow
-from t6.notion.testing import FakeNotion, rich_text, title
-from t6.person import People
+from t6.apps.cli import main
+from t6.integrations.notion.generated import ContactsRow
+from t6.integrations.notion.testing import FakeNotion, rich_text, title
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.core import normalize_page_id
-from t6.registry.sqlite import SqliteProjectRegistry, _migrate
+from t6.projects.registry.core import normalize_page_id
+from t6.projects.registry.sqlite import SqliteProjectRegistry, _migrate
 from t6.verbs import Refused
 
 
@@ -76,8 +76,8 @@ class PersonTests(unittest.TestCase):
     def command(self, *args: str) -> dict:  # type: ignore[type-arg]
         out, err = io.StringIO(), io.StringIO()
         with patch.dict(os.environ, self.env, clear=True), \
-             patch('t6.registry.SqliteProjectRegistry', return_value=self.registry), \
-             patch('t6.cli._open_registry', return_value=self.registry), \
+             patch('t6.projects.registry.SqliteProjectRegistry', return_value=self.registry), \
+             patch('t6.apps.cli._open_registry', return_value=self.registry), \
              redirect_stdout(out), redirect_stderr(err):
             status = main(list(args), open_notion=lambda token: self.fake.client())
         self.assertIn(status, (0, 2), err.getvalue())

@@ -4,14 +4,14 @@ import unittest
 import tempfile
 from typing import Any
 
-from t6.llm.testing import FakeProvider
-from t6.person import People
+from t6.integrations.llm.testing import FakeProvider
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Person, Registry
-from t6.registry import SqliteProjectRegistry
-from t6.server.app import Request
-from t6.server.llm import LLMService, service_from_env
-from t6.server.verbs import VerbAPI
+from t6.projects.registry import SqliteProjectRegistry
+from t6.apps.server.app import Request
+from t6.apps.server.llm import LLMService, service_from_env
+from t6.apps.server.verbs import VerbAPI
 
 
 class LLMAPITests(unittest.TestCase):

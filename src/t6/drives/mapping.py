@@ -13,7 +13,7 @@ from t6.domain import Project
 from t6.drives.sheets import SheetSource
 from t6.lookup import Index, Lookup, Normalizers, Policy
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Outcome, Refused
 
 

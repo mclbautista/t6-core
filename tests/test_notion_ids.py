@@ -10,10 +10,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from t6.cli import main
-from t6.notion.model import NotionModel, OptionId, notion
-from t6.notion.schema import check_schema, drift_markdown, fix_snapshot, refresh_snapshot
-from t6.notion.testing import FakeNotion, rich_text, select, title
+from t6.apps.cli import main
+from t6.integrations.notion.model import NotionModel, OptionId, notion
+from t6.integrations.notion.schema import check_schema, drift_markdown, fix_snapshot, refresh_snapshot
+from t6.integrations.notion.testing import FakeNotion, rich_text, select, title
 
 SOURCE = "ds-shows"
 SNAPSHOT = {

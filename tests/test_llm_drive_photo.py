@@ -9,10 +9,10 @@ from pathlib import Path
 
 from pydantic import JsonValue
 
-from t6.llm import Image
-from t6.llm.drive_photo import read_drive_photo
-from t6.llm.drive_photo_evals import CASES, OFFLINE_REPLIES, grade_photo
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm import Image
+from t6.integrations.llm.drive_photo import read_drive_photo
+from t6.integrations.llm.drive_photo_evals import CASES, OFFLINE_REPLIES, grade_photo
+from t6.integrations.llm.testing import FakeProvider
 
 
 def photo(directory: str) -> Image:

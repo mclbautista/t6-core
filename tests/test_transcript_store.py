@@ -1,12 +1,12 @@
 import sqlite3
 import unittest
 
-from t6.server.testing import FakeClock
-from t6.server.queue import DEFAULT_MAX_ATTEMPTS
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.server.testing import FakeClock
+from t6.apps.server.queue import DEFAULT_MAX_ATTEMPTS
+from t6.apps.worker.internal_queue import InternalJobQueue
 
 from t6.ids import EntityKind, T6Id
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from test_person import MemoryRegistry
 
 
@@ -15,7 +15,7 @@ from media_seed import link_media
 
 class TranscriptStoreTests(unittest.TestCase):
     def test_history_and_project_activity(self) -> None:
-        from t6.transcript import TranscriptStore
+        from t6.deliverables.transcript import TranscriptStore
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)
         registry._new_id = lambda: str(T6Id.mint(EntityKind.PROJECT))
@@ -35,7 +35,7 @@ class TranscriptStoreTests(unittest.TestCase):
             db.execute('DELETE FROM transcript_history')
 
     def test_the_dead_job_sweep_buries_jobs_of_the_transcribe_queue_only(self) -> None:
-        from t6.transcript import TranscriptStore
+        from t6.deliverables.transcript import TranscriptStore
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)
         clock = FakeClock()

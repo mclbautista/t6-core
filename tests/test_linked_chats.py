@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from t6.registry import Registered
-from t6.registry.sqlite import SqliteProjectRegistry
-from t6.worker.gateway import GatewayClient, GatewayRejected
-from t6.worker.linked_chats import LinkedChats
+from t6.projects.registry import Registered
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.apps.worker.gateway import GatewayClient, GatewayRejected
+from t6.apps.worker.linked_chats import LinkedChats
 
 
 class FakeGateway:
@@ -51,7 +51,7 @@ class LinkedChatTests(unittest.TestCase):
                 {'seq': 4, 'kind': 'event', 'chat': -100, 'event': 'member_left', 'user': {'id': 99}},
             ]
             worker = LinkedChats(registry, GatewayClient(fake, 'secret'))
-            with patch('t6.server.llm.LLMService.run') as llm, patch('t6.llm.task.run') as task_run:
+            with patch('t6.apps.server.llm.LLMService.run') as llm, patch('t6.integrations.llm.task.run') as task_run:
                 worker.tick()
                 llm.assert_not_called()
                 task_run.assert_not_called()
@@ -62,7 +62,7 @@ class LinkedChatTests(unittest.TestCase):
                 self.assertNotIn(secret, '\n'.join(db.iterdump()))
                 db.execute("INSERT INTO deliverables (id, project_id, code) VALUES ('t6v_trailer', ?, 'TLR')", (project.project.id,))
             # A list command's body is verb input (ADR 0007): its items are kept in the list's tables. The chat text around it is not.
-            from t6.lists import Lists
+            from t6.deliverables.lists.lists import Lists
             from t6.verbs import Done
             self.assertIsInstance(Lists(registry).make({'text': 'TLR shots\n- shot one', 'chat': -100, 'topic': 7}, actor='person', idempotency_key='list-1'), Done)
             with closing(sqlite3.connect(path)) as db, db:

@@ -9,11 +9,11 @@ from typing import Any, cast
 
 import test_lists
 from t6.domain.list_history_csv import csv_filename, history_csv
-from t6.list_history import ListHistory
-from t6.lists import Lists
-from t6.worker.gateway import GatewayClient
-from t6.worker.lists import ListCopies
-from t6.worker.list_history import HINT, ListHistoryDMs
+from t6.deliverables.lists.history import ListHistory
+from t6.deliverables.lists.lists import Lists
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.lists import ListCopies
+from t6.apps.worker.list_history import HINT, ListHistoryDMs
 
 MAKER, OTHER, CHAT, TOPIC = test_lists.MAKER, test_lists.OTHER, test_lists.CHAT, test_lists.TOPIC
 
@@ -136,7 +136,7 @@ class ListHistoryTests(test_lists.ListCase):
         self.assertIn('Reply to a list', self.replies()[1])
 
     def test_the_person_column_shows_contact_names_and_falls_back_to_the_id(self) -> None:
-        from t6.notion.testing import FakeNotion, title
+        from t6.integrations.notion.testing import FakeNotion, title
         copy = self.prepare()
         self.command(8, 'done', '1', reply_to=copy)
         notion = FakeNotion()

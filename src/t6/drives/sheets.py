@@ -7,7 +7,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from t6.google.http import Http, ServiceAccount
+    from t6.integrations.google.http import Http, ServiceAccount
 
 
 class SheetSource(Protocol):
@@ -63,7 +63,7 @@ class GoogleSheetsSource:
         import json
         import time
         from urllib.parse import quote, urlencode
-        from t6.google.http import GRANT
+        from t6.integrations.google.http import GRANT
         form = urlencode({'grant_type': GRANT, 'assertion': self._account.assertion(
             time.time(), 'https://www.googleapis.com/auth/spreadsheets.readonly')}).encode()
         status, raw = self._http.send('POST', self._account.token_uri,
@@ -113,8 +113,8 @@ class GoogleSheetsSource:
 
 def configured_sources(environ: Mapping[str, str]) -> tuple[SheetSource, SheetSource]:
     """Both spreadsheet IDs and the service account file come from configuration."""
-    from t6.google.http import ServiceAccount, UrllibHttp
-    from t6.google.config import CREDENTIAL_VARIABLE
+    from t6.integrations.google.http import ServiceAccount, UrllibHttp
+    from t6.integrations.google.config import CREDENTIAL_VARIABLE
     keys = ('T6_DRIVE_PROJECT_SPREADSHEET_ID', 'T6_DRIVE_TRACKER_SPREADSHEET_ID', CREDENTIAL_VARIABLE)
     if any(not environ.get(key) for key in keys):
         raise ValueError('Set ' + ', '.join(keys))

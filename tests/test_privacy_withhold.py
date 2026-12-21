@@ -163,7 +163,7 @@ class IsolationTests(unittest.TestCase):
         probe = (
             "import sys, json, t6.privacy\n"
             "print(json.dumps(sorted(m for m in sys.modules "
-            "if m.startswith(('t6.notion', 'notion_client', 'http', 'urllib.request', 'socket')))))"
+            "if m.startswith(('t6.integrations.notion', 'notion_client', 'http', 'urllib.request', 'socket')))))"
         )
         output = subprocess.run(
             [sys.executable, "-c", probe], check=True, capture_output=True, text=True

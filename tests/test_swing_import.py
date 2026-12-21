@@ -12,9 +12,9 @@ from unittest.mock import patch
 from t6.drives import Drive, Ownership, Role
 from t6.drives.testing import InMemoryDriveStore
 from t6.ids import EntityKind, T6Id
-from t6.notion.swing_drives import SwingDrivesProperties as P, read_swing_drives
-from t6.notion.testing import FakeNotion, checkbox, date, multi_select, relation, rich_text, select, title
-from t6.swing_import import SWING_SOURCE, _row_key, import_swing_drives
+from t6.integrations.notion.swing_drives import SwingDrivesProperties as P, read_swing_drives
+from t6.integrations.notion.testing import FakeNotion, checkbox, date, multi_select, relation, rich_text, select, title
+from t6.drives.swing_import import SWING_SOURCE, _row_key, import_swing_drives
 
 CONTACT_A = 'a' * 32
 CONTACT_B = 'b' * 32
@@ -136,8 +136,8 @@ class SwingImportTests(unittest.TestCase):
         self.assertEqual([(i.sheet, i.reason) for i in self.store.exceptions()], [(page, 'no Name to label the Drive')])
 
     def test_cli_preview_apply_twice_on_the_t6_database(self) -> None:
-        from t6.cli import main
-        from t6.registry import SqliteProjectRegistry
+        from t6.apps.cli import main
+        from t6.projects.registry import SqliteProjectRegistry
         from t6.drives.sqlite import SqliteDriveStore
         held = self.row('SYNTH01', collaborators=[CONTACT_A], hd=('SSD',))
         self.row('SYNTH02', in_use=False)

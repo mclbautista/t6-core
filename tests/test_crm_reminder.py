@@ -8,19 +8,19 @@ from io import StringIO
 from typing import Any
 from unittest.mock import patch
 
-from t6.concern import _insert
-from t6.crm.config import CrmRoles, crm_roles
-from t6.crm.reminder import CrmReminder, LeadFacts, read_leads
+from t6.concerns.concern import _insert
+from t6.studios.config import CrmRoles, crm_roles
+from t6.studios.reminder import CrmReminder, LeadFacts, read_leads
 from t6.domain import CrmStage, Project
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
-from t6.worker import Worker, WorkerJob
-from t6.worker.runner import Refused
-from t6.worker.gateway import GatewayClient
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.projects.registry import Registered
+from t6.apps.worker import Worker, WorkerJob
+from t6.apps.worker.runner import Refused
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from test_crm_log import FakeSheet, row
 from test_person import MemoryRegistry
 
@@ -260,7 +260,7 @@ class CrmReminderTests(unittest.TestCase):
         self.assertEqual(self.sent(), {700000002: f'Hi,\nReminders\nQuote due 2026-11-20: Running Show, note\nQuote due 2026-11-21: {unread}, note'})
 
     def test_a_snoozed_billing_holder_does_not_give_the_post_producer_a_second_copy(self) -> None:
-        from t6.crm.snooze import Snoozes
+        from t6.studios.snooze import Snoozes
         self.person('pat', 700000011)
         self.person('fin', 700000012)
         project = self.lead('Q', CrmStage.LEADS, '2026-11-30', ())
@@ -317,8 +317,8 @@ class StartupTests(unittest.TestCase):
     def test_worker_schedules_one_job_when_configured_and_none_without(self) -> None:
         import tempfile
         from pathlib import Path
-        from t6.registry.sqlite import SqliteProjectRegistry
-        from t6.worker.__main__ import main
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
+        from t6.apps.worker.__main__ import main
         from test_worker_main import ENVIRON
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -333,7 +333,7 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(main(base, {'main': {}}, stop=stop), 0)
         self.assertEqual(InternalJobQueue(registry).find('crm.reminder'), [])
         env = {**base, 'T6_CRM_SHEET_ID': 'synthetic-crm', 'T6_CRM_DEFAULT_OWNER_PERSON_ID': 'cyril'}
-        with patch('t6.crm.config.crm_source', lambda _: FakeSheet([])):
+        with patch('t6.studios.config.crm_source', lambda _: FakeSheet([])):
             for _ in range(2):
                 self.assertEqual(main(env, {'main': {}}, stop=stop), 0)
         self.assertEqual(len(InternalJobQueue(registry).find('crm.reminder')), 1)
@@ -341,7 +341,7 @@ class StartupTests(unittest.TestCase):
     def worker_env(self, owner: str) -> tuple[dict[str, str], Any]:
         import tempfile
         from pathlib import Path
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         from test_worker_main import ENVIRON
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -354,18 +354,18 @@ class StartupTests(unittest.TestCase):
                 'T6_CRM_SHEET_ID': 'synthetic-crm', 'T6_CRM_DEFAULT_OWNER_PERSON_ID': owner}, registry
 
     def test_a_default_owner_who_cannot_be_messaged_stops_the_worker_at_startup(self) -> None:
-        from t6.worker.__main__ import main
+        from t6.apps.worker.__main__ import main
         stop = threading.Event()
         stop.set()
         for owner in ('nobody', 'mute'):
             env, _ = self.worker_env(owner)
             err = StringIO()
-            with patch('t6.crm.config.crm_source', lambda _: FakeSheet([])), redirect_stderr(err):
+            with patch('t6.studios.config.crm_source', lambda _: FakeSheet([])), redirect_stderr(err):
                 self.assertEqual(main(env, {'main': {}}, stop=stop), 2, owner)
             self.assertIn('T6_CRM_DEFAULT_OWNER_PERSON_ID', err.getvalue())
 
     def test_a_sheet_without_a_key_turns_the_features_off_with_a_warning(self) -> None:
-        from t6.worker.__main__ import main
+        from t6.apps.worker.__main__ import main
         stop = threading.Event()
         stop.set()
         env, registry = self.worker_env('mute')

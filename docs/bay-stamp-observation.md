@@ -83,9 +83,9 @@ If the owner later wants to read copies that are not open, that is a separate de
 
 ## Delivery: the T6 agent
 
-The kind is **`resolve.observe`**, a read-only job kind on the Resolve adapter of `t6.agent` (spec #856, #860).
+The kind is **`resolve.observe`**, a read-only job kind on the Resolve adapter of `t6.apps.agent` (spec #856, #860).
 
-1. **Agent side.** The adapter reads the open project (`t6.agent.observe`) and reports `{serial, observed_at, resolve_version,
+1. **Agent side.** The adapter reads the open project (`t6.apps.agent.observe`) and reports `{serial, observed_at, resolve_version,
    result, reason, project, timelines}`. The serial is the Mac's `IOPlatformSerialNumber`. The report goes through
    `/v1/agent/report` with the agent's own `agent:<host>` identity: **no new credential and no new write verb**.
 2. **API side.** The report is tied to a Bay through the serial and the Machine to Bays mapping, as a bay scan report is (ADR 0008
@@ -125,7 +125,7 @@ munki ADR 0014: the agent is the delivery path, and the job is a read kind.
 - Reading stamps from a closed disk database (not shown to work; revisit only with an approved stamped control).
 - Writing, fixing or re-stamping (the agent's `timeline.stamp`, #863, behind a person's Confirm).
 - Loading other projects on a bay.
-- Comparing stamps across Bays or finding timeline conflicts: `timeline conflicts <project>` (#274, `t6.timeline_conflicts`) reads these observations and the bay scan reports, reports duplicates and observed `no_stamp` timelines with honest coverage, and never fixes anything.
+- Comparing stamps across Bays or finding timeline conflicts: `timeline conflicts <project>` (#274, `t6.bays.timeline_conflicts`) reads these observations and the bay scan reports, reports duplicates and observed `no_stamp` timelines with honest coverage, and never fixes anything.
 
 ## Acceptance criteria (from #381), and where they land
 

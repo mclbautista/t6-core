@@ -10,19 +10,19 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from t6.agent.agent import Agent, run_inline
-from t6.agent.fake_resolve import FakeResolve
-from t6.agent.home import AgentHome
-from t6.agent.operations import validate
-from t6.agent.resolve_adapter import ResolveAdapter
-from t6.agent.session import Refused as AgentRefused
+from t6.apps.agent.agent import Agent, run_inline
+from t6.apps.agent.fake_resolve import FakeResolve
+from t6.apps.agent.home import AgentHome
+from t6.apps.agent.operations import validate
+from t6.apps.agent.resolve_adapter import ResolveAdapter
+from t6.apps.agent.session import Refused as AgentRefused
 from t6.client import APIError
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
-from t6.resolve.agent_heartbeats import AgentHeartbeats
-from t6.resolve.agent_jobs import APPLY, PLAN, ClaimLost, FingerprintMismatch, ResolveAgentJobs, agent_identity
-from t6.timeline import TimelineStore
+from t6.projects.registry import Registered
+from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
+from t6.integrations.resolve.agent_jobs import APPLY, PLAN, ClaimLost, FingerprintMismatch, ResolveAgentJobs, agent_identity
+from t6.bays.timeline import TimelineStore
 from t6.verbs import Done, NeedsPerson, Preview
 from test_person import MemoryRegistry
 from test_resolve_agent import HEARTBEAT
@@ -137,7 +137,7 @@ class StampThroughAgentTests(unittest.TestCase):
     def test_a_stamp_queued_on_the_agent_when_the_worker_retires_fails_then_lands_when_the_agent_stamps(self) -> None:
         """#861 D26: the retirement migration leaves no Timeline `pending`. A stamp already queued on the agent (#863) fails with the reason
         like the rest, and the agent's own outcome still settles it: stamped when it writes, failed with its reason when it cannot."""
-        from t6.registry.sqlite import RESOLVE_WORKER_RETIRED, _retire_resolve_worker
+        from t6.projects.registry.sqlite import RESOLVE_WORKER_RETIRED, _retire_resolve_worker
         self.confirm(self.store.write, {'project': self.project, 'timeline': 'Ep1 v1', 'stamp': STAMP}, 'one')
         with self.registry._transaction() as db:
             _retire_resolve_worker(db)
@@ -146,7 +146,7 @@ class StampThroughAgentTests(unittest.TestCase):
         self.assertEqual(self.timeline(STAMP), ('stamped', None, 'fake-uuid-1'))
 
     def test_a_stamp_queued_on_the_agent_when_the_worker_retires_takes_the_agents_failure_reason(self) -> None:
-        from t6.registry.sqlite import _retire_resolve_worker
+        from t6.projects.registry.sqlite import _retire_resolve_worker
         self.resolve.read_only = True
         self.confirm(self.store.write, {'project': self.project, 'timeline': 'Ep1 v1', 'stamp': STAMP}, 'one')
         with self.registry._transaction() as db:
@@ -188,8 +188,8 @@ class StampThroughAgentTests(unittest.TestCase):
 
     def test_a_stamp_seen_only_in_get_markers_is_still_the_stamp(self) -> None:
         """In a read-only session GetMarkerCustomData answers None while GetMarkers holds the stamp: None is never "no stamp"."""
-        from t6.agent.operations import first_frame_stamp
-        from t6.agent.session import Session
+        from t6.apps.agent.operations import first_frame_stamp
+        from t6.apps.agent.session import Session
         self.resolve.project.timelines[0].markers[0] = {'color': 'Blue', 'name': 'T6', 'note': '', 'duration': 1, 'customData': STAMP}
         self.resolve.read_only = True
         session = Session(self.resolve.connect())

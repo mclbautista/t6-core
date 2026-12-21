@@ -16,7 +16,7 @@ Packages.
 | Shot-code pattern | Text | Regular expression a shot code must match (default `^[A-Z][A-Z0-9]*_\d{3,}$`). |
 | Frame rate | Number | Frames per second (default 24). |
 | Naming pattern | Text | Per-shot timeline name. Only `{shot}`, `{category}`, `{task}`, `{track}`; `{shot}` and `{track}` are required (default `{shot}_{category}_{task}_{track}`). |
-| Category rules | Text | One `Category \| Colour \| regex` per line, first match wins (default: the studio rules in `t6.vfxprep_rules.categories`). |
+| Category rules | Text | One `Category \| Colour \| regex` per line, first match wins (default: the studio rules in `t6.deliverables.vfxprep.rules.categories`). |
 
 Bad text (a track that is not `V<number>`, a regular expression that does not
 compile, an unknown naming field) refuses the prepare and names the page. Two

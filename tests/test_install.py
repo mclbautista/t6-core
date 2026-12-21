@@ -37,10 +37,10 @@ class InstallationTests(unittest.TestCase):
                     self.run_command(python, "-m", "pip", "install", f"{wheel}{extra}")
                     self.run_command(python, "-c", "import t6.domain; import t6.lookup; import t6.drives, t6.drives.testing")
                     if not extra:
-                        self.run_command(python, "-c", "import t6.transcribe; from t6.transcribe import render_srt")
+                        self.run_command(python, "-c", "import t6.integrations.transcribe; from t6.integrations.transcribe import render_srt")
                         self.run_command(python, "-c", """
 try:
-    import t6.transcribe.adapter
+    import t6.integrations.transcribe.adapter
 except ImportError as error:
     assert 't6[transcribe]' in str(error)
 else:
@@ -76,10 +76,10 @@ else:
                     # A fresh environment may include setuptools on Python 3.11.
                     allowed = {"t6", "pip", "setuptools"} | BASE_PACKAGES
                     if extra == "[client]":
-                        self.run_command(python, "-c", "import sys; import t6.client; assert not any(x.startswith(('t6.server', 't6.notion')) for x in sys.modules)")
+                        self.run_command(python, "-c", "import sys; import t6.client; assert not any(x.startswith(('t6.apps.server', 't6.integrations.notion')) for x in sys.modules)")
                     if extra == "[notion]":
                         allowed |= NOTION_PACKAGES
-                        self.run_command(python, "-c", "import t6.notion, t6.notion.testing")
+                        self.run_command(python, "-c", "import t6.integrations.notion, t6.integrations.notion.testing")
                     self.assertLessEqual(set(installed["packages"]), allowed)
                     output = self.run_command(environment / "bin" / "t6", "version")
                     self.assertEqual(json.loads(output), {"version": "0.6.32"})

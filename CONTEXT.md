@@ -471,7 +471,7 @@ One policy matches a mention to a Contact (`t6.lookup`):
 ## Departments
 
 Job Orders belong to a **Department**. Notion's `Department` options are the
-truth: `t6.notion.departments.get_departments` reads them live, with option
+truth: `t6.integrations.notion.departments.get_departments` reads them live, with option
 IDs. t6-core owns the display order (TOC, AE, OE, COOR, COLOR, VFX, SOUND,
 ADMIN, then any other Department A to Z, then none) and the alias `TO` for
 `TOC`. MISC is not a Department, unless a reader asks for it (`departments --include-misc`). A token that matches no live option is an
@@ -604,7 +604,7 @@ contacts and days in stage.
 
 ## Fleet
 
-A **Machine** is a computer in the fleet; the Bays row is its record. `t6.fleet`
+A **Machine** is a computer in the fleet; the Bays row is its record. `t6.bays.fleet`
 owns the Machine to Bays mapping and the fleet facts: Serial Number, Munki
 Manifest, Ring, Munki Client Version, Last Check-in and OS Version.
 
@@ -780,7 +780,7 @@ Modelled in `t6.schedule`; layout in [schedule-monthly-calendar.md](docs/schedul
 
 ## Live schedule
 
-Modelled in `t6.instagantt` (spec #696, contract `t6.instagantt.live`). The browser sits behind the worker; callers see only these models.
+Modelled in `t6.integrations.instagantt` (spec #696, contract `t6.integrations.instagantt.live`). The browser sits behind the worker; callers see only these models.
 
 - **ScheduleWorker**: the service interface to the live Instagantt project: `read` returns a LiveScheduleSnapshot, `apply`
   returns an ApplyResult. `BrowserScheduleWorker` also has `reconcile`, which is not on the interface yet.
@@ -796,7 +796,7 @@ Modelled in `t6.instagantt` (spec #696, contract `t6.instagantt.live`). The brow
 
 ## Change plan
 
-Modelled in `t6.schedule_sync` (spec #695, ticket #814). Pure: no browser, network or model.
+Modelled in `t6.integrations.instagantt.schedule_sync` (spec #695, ticket #814). Pure: no browser, network or model.
 
 - **ChangePlan**: `ChangePlan/v1`, the planner's output from a ScheduleSnapshot, a
   live Instagantt read and a last-verified baseline: ordered `edits` and
@@ -851,7 +851,7 @@ person's own, outside the T6 job path ([ADR 0002](docs/adr/0002-consumer-contrac
 ## Project
 
 A **client show** that T6 works on. Modelled in `t6.domain` (the descriptive
-fields, read from Notion) and `t6.registry` (identity).
+fields, read from Notion) and `t6.projects.registry` (identity).
 
 - **Project registry**: the single T6-wide record of which Projects exist. It
   owns each Project's ID, code, rotation, bindings and audit history. Notion
@@ -938,7 +938,7 @@ chat with `/list CODE name`, on one Deliverable. It is a Package of kind `list` 
 own states, `open` and `closed`. It is not a delivery Package (no Package Spec, no
 checklist of the Spec, never in the floor reads), not a Drive list or an Inventory, not
 a "review list" of Contact matching and not the Concern list of a brief. "List" alone
-means an ad-hoc list only inside `t6.lists` and the `list` verbs; elsewhere write what
+means an ad-hoc list only inside `t6.deliverables.lists.lists` and the `list` verbs; elsewhere write what
 it is a list of.
 
 - A **list item** has a number, counted from 1 in the order added, that never changes
@@ -983,7 +983,7 @@ bindings. Project bindings and registry behavior continue as before.
 
 ## Notion reads
 
-Every Notion read goes through the reader layer (`t6.notion.source.NotionSource`),
+Every Notion read goes through the reader layer (`t6.integrations.notion.source.NotionSource`),
 never directly through `NotionClient` or `open_notion` (enforced by the AST
 guard in `tests/test_notion_read_guard.py`).
 
@@ -995,6 +995,6 @@ guard in `tests/test_notion_read_guard.py`).
   lookups, unmirrored page block bodies (`list_block_children`), webhook
   reconciliation, one-off migrations, or explicit live reads like `jo get`.
 - **Allowlisted reasons**: every `freshness="live"` call site outside
-  `t6.notion.source` must be listed in `LIVE_READ_ALLOWLIST` in
+  `t6.integrations.notion.source` must be listed in `LIVE_READ_ALLOWLIST` in
   `tests/test_notion_read_guard.py` with a one-line reason explaining why live
   Notion is required.

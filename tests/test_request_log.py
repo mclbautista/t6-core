@@ -4,11 +4,11 @@ import tempfile
 import unittest
 from typing import Any
 
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
-from t6.server.app import Request, Response
-from t6.server.verbs import VerbAPI, request_line
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.apps.server.app import Request, Response
+from t6.apps.server.verbs import VerbAPI, request_line
 
 LINE = re.compile(r't6\.server: request time=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z identity=(\S+) verb=(\S+) outcome=(\S+) ms=\d+')
 
@@ -81,7 +81,7 @@ class RequestLogTests(unittest.TestCase):
 
     def test_refused_reads_log_fixed_reason_codes_without_leaking_text(self) -> None:
         from unittest.mock import patch
-        from t6.notion import NotionError
+        from t6.integrations.notion import NotionError
 
         class FailingNotion:
             def __init__(self, error: Exception) -> None:

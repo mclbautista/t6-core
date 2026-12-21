@@ -12,17 +12,17 @@ from typing import Any
 from unittest.mock import patch
 
 from cli_api_fake import client_patch
-from t6.cli import main
+from t6.apps.cli import main
 from t6.ids import EntityKind, T6Id
-from t6.mcp import MCPServer
-from t6.notion.package_specs import ChecklistItem, PackageSpecReader
-from t6.notion.testing import FakeNotion, package_spec_properties, show_profile_properties
-from t6.package import PackageStore
-from t6.person import People
+from t6.apps.mcp import MCPServer
+from t6.integrations.notion.package_specs import ChecklistItem, PackageSpecReader
+from t6.integrations.notion.testing import FakeNotion, package_spec_properties, show_profile_properties
+from t6.deliverables.package import PackageStore
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import VERBS, catalogue
-from t6.vfxprep_verbs import (VfxPrepActivityOutput, VfxPrepGetOutput, VfxPrepListOutput, VfxPrepShotsOutput, VfxPrepStatusOutput)
+from t6.deliverables.vfxprep.verbs import (VfxPrepActivityOutput, VfxPrepGetOutput, VfxPrepListOutput, VfxPrepShotsOutput, VfxPrepStatusOutput)
 from test_person import MemoryRegistry
 
 NOW = 1_800_000_000.0
@@ -66,8 +66,8 @@ class VfxPrepPrepareTests(unittest.TestCase):
     def command(self, actor: str, *args: str) -> dict[str, Any]:
         out = io.StringIO()
         env = {'T6_PREVIEW_SIGNING_KEY': 'test', 'T6_PERSON_ID': actor, 'T6_NOTION_TOKEN': 'x'}
-        with patch.dict(os.environ, env, clear=True), patch('t6.registry.SqliteProjectRegistry', return_value=self.registry), \
-             patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _token: self.fake.client()), \
+        with patch.dict(os.environ, env, clear=True), patch('t6.projects.registry.SqliteProjectRegistry', return_value=self.registry), \
+             patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _token: self.fake.client()), \
              redirect_stdout(out), redirect_stderr(io.StringIO()):
             main(list(args))
         return json.loads(out.getvalue())  # type: ignore[no-any-return]
@@ -197,7 +197,7 @@ class VfxPrepPrepareTests(unittest.TestCase):
 
     def test_a_read_logs_a_due_grant_expiry_and_shows_live_grants(self) -> None:
         package = self.package()
-        from t6 import vfxprep_grant
+        from t6.deliverables.vfxprep import grant as vfxprep_grant
         with self.registry._transaction() as db:
             vfxprep_grant.grant(db, 'editor', package, NOW + 100, 'owner', NOW)
             vfxprep_grant.grant(db, 'outsider', package, NOW + 5000, 'owner', NOW)

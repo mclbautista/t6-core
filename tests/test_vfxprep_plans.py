@@ -3,7 +3,7 @@ import copy
 import unittest
 from typing import Any
 
-from t6.vfxprep_plans import (Clip, Plate, PlanRefusal, Shot, marker_operations, nest_operations, rename_operations, stamp_for, validate_name,
+from t6.deliverables.vfxprep.plans import (Clip, Plate, PlanRefusal, Shot, marker_operations, nest_operations, rename_operations, stamp_for, validate_name,
                               validate_state, validate_timecode, video_track)
 
 START = 86400

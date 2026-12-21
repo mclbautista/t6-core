@@ -1,6 +1,6 @@
 """Notion webhook edits reconcile through the real worker and fake Notion."""
 from test_registry_sync import SyncTestCase
-from t6.notion import codec
+from t6.integrations.notion import codec
 
 
 class NotionEditTests(SyncTestCase):
@@ -26,19 +26,19 @@ class NotionEditTests(SyncTestCase):
                             for entry in self.registry.activity(project['id'])))
 
     def test_job_order_status_edit_runs_submit(self) -> None:
-        from t6.job_order import JobOrderStore
+        from t6.job_orders.job_order import JobOrderStore
         from t6.preview import PreviewTokens
         from t6.verbs import Preview, Done
-        from t6.notion.jo_projection import JobOrderProjection
-        from t6.worker import QueueClient, Worker
-        from t6.worker.registry import RegistryClient
+        from t6.integrations.notion.jo_projection import JobOrderProjection
+        from t6.apps.worker import QueueClient, Worker
+        from t6.apps.worker.registry import RegistryClient
         from test_registry_service import WORKER_SECRET
         from test_server_app import InProcess
         page = self.page()
         project = self.new('SHOW', page=page)
         self.drain()
         from t6.ids import EntityKind, T6Id
-        from t6.person import People
+        from t6.persons.person import People
         people = People(self.registry, PreviewTokens('secret'))
         person_preview = people.write('add', {'page_id': 'contact', 'kind': 'staff'}, actor='setup', idempotency_key='person')
         assert isinstance(person_preview, Preview)
@@ -128,7 +128,7 @@ class NotionEditTests(SyncTestCase):
     def test_editor_is_resolved_to_person(self) -> None:
         from datetime import datetime, timezone
         from t6.ids import EntityKind, T6Id
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
         from t6.verbs import Preview, Done
         from test_server_app import notion_request
@@ -155,14 +155,14 @@ class NotionEditTests(SyncTestCase):
     def test_project_status_resume_uses_verb(self) -> None:
         from datetime import datetime, timezone
         from test_server_app import notion_request
-        from t6.project_writes import ProjectWrites
+        from t6.projects.writes import ProjectWrites
         from t6.preview import PreviewTokens
         from t6.verbs import Preview, Done
         page = self.page()
         project = self.new('SHOW', page=page)
         self.drain()
         from t6.ids import EntityKind, T6Id
-        from t6.person import People
+        from t6.persons.person import People
         people = People(self.registry, PreviewTokens('secret'))
         person_preview = people.write('add', {'page_id': 'contact', 'kind': 'staff'}, actor='setup', idempotency_key='person')
         assert isinstance(person_preview, Preview)
@@ -190,8 +190,8 @@ class NotionEditTests(SyncTestCase):
 
     def test_notion_hold_and_cancellation_record_editor_reason(self) -> None:
         from t6.ids import EntityKind, T6Id
-        from t6.job_order import JobOrderStore
-        from t6.notion_edits import NotionEdits
+        from t6.job_orders.job_order import JobOrderStore
+        from t6.integrations.notion.edits import NotionEdits
         from t6.preview import PreviewTokens
         from t6.verbs import Done, Preview
         page = self.page()
@@ -216,8 +216,8 @@ class NotionEditTests(SyncTestCase):
 
     def test_t6_notion_integration_edits_without_a_person(self) -> None:
         from t6.ids import EntityKind, T6Id
-        from t6.notion_edits import NotionEdits
-        from t6.job_order import JobOrderStore
+        from t6.integrations.notion.edits import NotionEdits
+        from t6.job_orders.job_order import JobOrderStore
         from t6.preview import PreviewTokens
         from t6.verbs import Preview, Done
         page = self.page()
@@ -237,11 +237,11 @@ class NotionEditTests(SyncTestCase):
     def test_a_flagged_edit_keeps_its_review_audit_and_last_seen_and_pings_nobody(self) -> None:
         """Job Order and Project edits that no verb matches are flagged in the database only (#548)."""
         from t6.ids import EntityKind, T6Id
-        from t6.job_order import JobOrderStore
-        from t6.notion_edits import NotionEdits
+        from t6.job_orders.job_order import JobOrderStore
+        from t6.integrations.notion.edits import NotionEdits
         from t6.preview import PreviewTokens
         from t6.verbs import Done, Preview
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         page = self.page()
         project = self.new('SHOW', page=page)
         store = JobOrderStore(self.registry, PreviewTokens('secret'))
@@ -279,7 +279,7 @@ class NotionEditTests(SyncTestCase):
         self.drain()
         self.assertEqual(codec.select(self.notion.page(page)['properties']['Health']), 'At Risk')
         self.assertTrue(any(item.kind == 'notion_project_health' for item in self.registry.review_items()))
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         self.assertIsNone(InternalJobQueue(self.registry._path, clock=self.clock).claim('main'))  # no operator ping (#548)
         with self.registry._transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM audit WHERE action='notion_state_flagged'").fetchone()[0], 1)
@@ -287,12 +287,12 @@ class NotionEditTests(SyncTestCase):
         self.assertTrue(any('Health' in entry.summary and 'Ada' in entry.summary for entry in self.registry.activity(project['id'])))
 
     def test_old_jo_projection_does_not_overwrite_newer_status(self) -> None:
-        from t6.job_order import JobOrderStore
+        from t6.job_orders.job_order import JobOrderStore
         from t6.preview import PreviewTokens
         from t6.verbs import Preview, Done
-        from t6.notion.jo_projection import JobOrderProjection
-        from t6.worker import QueueClient, Worker
-        from t6.worker.registry import RegistryClient
+        from t6.integrations.notion.jo_projection import JobOrderProjection
+        from t6.apps.worker import QueueClient, Worker
+        from t6.apps.worker.registry import RegistryClient
         from test_registry_service import WORKER_SECRET
         from test_server_app import InProcess
         page = self.page()

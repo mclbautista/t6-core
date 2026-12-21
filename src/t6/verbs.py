@@ -26,29 +26,29 @@ from types import UnionType
 
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
 from t6.domain import Project, JobOrder, Deliverable, MeetingNote, Contact, Camera, ExternalRef, Machine, Ring
-from t6.bay_scan import BayScanReport
-from t6.list_models import (
+from t6.bays.scan import BayScanReport
+from t6.deliverables.lists.models import (
     ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListHistoryOutput, ListImportInput, ListListsInput, ListListsOutput, ListMakeInput, ListOutput, ListOwnerInput,
     ListTickInput, ListTimelineInput, ListUpInput,
 )
 from t6.schedule.contract import ScheduleResult
 from t6.vocabulary import DRIVE_ROLES, OVERDUE_DAYS, DriveRole, MediaKind, MediaRole, PersonKind
-from t6.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
+from t6.integrations.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
 
 if TYPE_CHECKING:
-    from t6.notion.source import NotionSource
-    from t6.person import People
+    from t6.integrations.notion.source import NotionSource
+    from t6.persons.person import People
 
 
 _actor: ContextVar[str] = ContextVar("verb_actor", default="")
 _registry: ContextVar[Any] = ContextVar("verb_registry", default=None)
 _frameio: ContextVar[Any] = ContextVar("verb_frameio", default=None)
-"""The way to ask the Frame.io worker (`t6.frameio.project_folders.FrameioProjectWriter`), set by the API; None in a process that has none."""
+"""The way to ask the Frame.io worker (`t6.integrations.frameio.project_folders.FrameioProjectWriter`), set by the API; None in a process that has none."""
 _notion_source: ContextVar[Any] = ContextVar("verb_notion_source", default=None)
 
 
 def _verb_notion_source(open_notion: Callable[..., Any], token: str) -> NotionSource:
-    from t6.notion.source import NotionSource
+    from t6.integrations.notion.source import NotionSource
 
     injected = _notion_source.get()
     if injected is not None:
@@ -145,8 +145,8 @@ class ActivityOutput(BaseModel):
 
 
 def project_activity(inputs: ActivityInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
-    from t6.registry import RegistryError, normalize_code
+    from t6.apps.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
+    from t6.projects.registry import RegistryError, normalize_code
 
     try:
         since = None
@@ -226,8 +226,8 @@ class ProjectStartOutput(BaseModel):
 
 
 def project_start(inputs: ProjectStartInput, open_notion: Callable[..., Any]) -> Outcome:
-    """Queue the plan job, read its Preview (or the Start's state) with `job`, or request the Approval with `confirm`; the rules are in `t6.project_start`."""
-    from t6.project_start import ProjectStartStore
+    """Queue the plan job, read its Preview (or the Start's state) with `job`, or request the Approval with `confirm`; the rules are in `t6.projects.start`."""
+    from t6.projects.start import ProjectStartStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -262,10 +262,10 @@ class ProjectWriteOutput(BaseModel):
 
 
 def _project_write(inputs: ProjectHoldInput | ProjectResumeInput, verb: str) -> Outcome:
-    from t6.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
+    from t6.apps.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
     from t6.preview import PreviewTokens
-    from t6.project_writes import ProjectWrites
-    from t6.registry import RegistryError
+    from t6.projects.writes import ProjectWrites
+    from t6.projects.registry import RegistryError
 
     key = os.environ.get("T6_PREVIEW_SIGNING_KEY", "")
     if not key:
@@ -314,7 +314,7 @@ class ProjectChatOutput(BaseModel):
 
 def _project_name_reader(open_notion: Callable[..., Any]) -> Callable[[str], str | None]:
     def project_name(page: str) -> str | None:
-        from t6.notion.generated import ProjectsRow
+        from t6.integrations.notion.generated import ProjectsRow
 
         token = os.environ.get('T6_NOTION_TOKEN')
         if _notion_source.get() is None and not token:
@@ -396,8 +396,8 @@ CARD_LINKS_TIMEOUT_SECONDS = 5.0
 def _card_links(project_id: str) -> tuple[dict[str, list[str]], bool]:
     """The Project's CRM Log links for the card, and whether the read failed. Off (no CRM Sheet) is no links, not a failure."""
     from concurrent.futures import ThreadPoolExecutor
-    from t6.crm.config import crm_source
-    from t6.crm.log import card_links, read_log
+    from t6.studios.config import crm_source
+    from t6.studios.log import card_links, read_log
 
     def read() -> dict[str, list[str]]:
         source = crm_source(os.environ)
@@ -421,7 +421,7 @@ def _links_card(links: Any, project: str) -> Outcome:
 
 def _asker_can_link(people: People, inputs: ProjectLinksInput) -> bool:
     """Whether the asker (the Person with that Telegram ID, else the caller when it is a Person) may use `/link`."""
-    from t6.person import SERVICES
+    from t6.persons.person import SERVICES
 
     asker = people.by_telegram(inputs.asker_telegram_id) if inputs.asker_telegram_id is not None else None
     asker = asker or (None if _actor.get() in SERVICES else _actor.get())
@@ -474,7 +474,7 @@ class CrmUnsnoozeOutput(BaseModel):
 
 
 def _snoozer() -> tuple[Any, str] | Refused:
-    from t6.crm.snooze import Snoozes
+    from t6.studios.snooze import Snoozes
     actor = _actor.get()
     person = _people().get(actor)
     if person is None or not person['active'] or person['kind'] != 'staff':
@@ -519,8 +519,8 @@ class ProjectCrmLinksOutput(BaseModel):
 def project_crm_links(inputs: ProjectCrmLinksInput, open_notion: Callable[..., Any]) -> Outcome:
     """A Project's CRM Log links grouped by kind, in one read of the CRM Sheet."""
     from t6.chat_link import ChatLinks
-    from t6.crm.config import SHEET_VARIABLE, crm_source
-    from t6.crm.log import links_by_kind, read_log
+    from t6.studios.config import SHEET_VARIABLE, crm_source
+    from t6.studios.log import links_by_kind, read_log
 
     with _people().registry._transaction() as db:
         row = ChatLinks._resolve_project(db, inputs.project)
@@ -626,8 +626,8 @@ class LegacyPersonGetInput(BaseModel):
 
 def _people() -> People:
     import secrets
-    from t6.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
-    from t6.person import People
+    from t6.apps.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
+    from t6.persons.person import People
     from t6.preview import PreviewTokens
     registry = _registry.get() or _open_registry(Path(os.environ.get(REGISTRY_DB_VARIABLE, DEFAULT_REGISTRY_DB)))
     if registry is None:
@@ -863,10 +863,10 @@ def jo_write(inputs: JoRaiseInput | JoAssignInput | JoReassignInput | JoNoteInpu
     """Write a Job Order verb. `data_source` is the server's own Job Orders data source; the CLI, which has none, reads a file.
 
     A `JoRaiseInput.message` is raw text: the rules (Name, number, Department, deadline, keys) run here, never in the caller."""
-    from t6.cli import TOKEN_VARIABLE, _read_data_sources
-    from t6.cli_jo import check_fields, prepare_fields
-    from t6.job_order import JobOrderStore
-    from t6.notion import NotionError
+    from t6.apps.cli import TOKEN_VARIABLE, _read_data_sources
+    from t6.apps.cli_jo import check_fields, prepare_fields
+    from t6.job_orders.job_order import JobOrderStore
+    from t6.integrations.notion import NotionError
     from t6.preview import PreviewTokens
 
     key = os.environ.get("T6_PREVIEW_SIGNING_KEY", "")
@@ -895,7 +895,7 @@ def jo_write(inputs: JoRaiseInput | JoAssignInput | JoReassignInput | JoNoteInpu
                 return Refused(rule="config", reason="The job_orders data source is not configured")
             notion = _verb_notion_source(open_notion, token or "")
             if inputs.message is not None:
-                from t6.job_order import apply_message
+                from t6.job_orders.job_order import apply_message
                 built = apply_message(notion, data_source, _people(), inputs.message, inputs.fields or {}, no_project=inputs.no_project,
                                       aliases=os.environ.get("T6_DEPARTMENT_ALIASES", ""))
                 if isinstance(built, Refused):
@@ -1062,7 +1062,7 @@ class ConcernGetOutput(BaseModel):
 
 
 def concern_write(inputs: ConcernRaiseInput | ConcernNoteInput | ConcernResolveInput | ConcernReopenInput | ConcernRecordMessageInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
+    from t6.concerns.concern import ConcernStore
     from t6.preview import PreviewTokens
     key = os.environ.get('T6_PREVIEW_SIGNING_KEY', '')
     if not key:
@@ -1073,13 +1073,13 @@ def concern_write(inputs: ConcernRaiseInput | ConcernNoteInput | ConcernResolveI
 
 
 def concern_for_message(inputs: ConcernForMessageInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
+    from t6.concerns.concern import ConcernStore
     return Done(result={'concern_ids': ConcernStore(_people().registry, _people().tokens).for_message(inputs.chat, inputs.message_id)})
 
 
 def concern_changes(inputs: ConcernChangesInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
-    from t6.concern_scan import ConcernScanner
+    from t6.concerns.concern import ConcernStore
+    from t6.concerns.scan import ConcernScanner
     try:
         return Done(result={'changes': ConcernScanner(ConcernStore(_people().registry, _people().tokens)).changes(inputs.project, inputs.since)})
     except ValueError:
@@ -1087,7 +1087,7 @@ def concern_changes(inputs: ConcernChangesInput, open_notion: Callable[..., Any]
 
 
 def concern_list(inputs: ConcernListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
+    from t6.concerns.concern import ConcernStore
     if inputs.raise_at_psr == inputs.open:
         return Refused(rule='input', reason='Pass exactly one of raise_at_psr and open')
     store = ConcernStore(_people().registry, _people().tokens)
@@ -1103,12 +1103,12 @@ def concern_observe(inputs: ConcernObserveInput, open_notion: Callable[..., Any]
 
 
 def concern_counts(inputs: ConcernCountsInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
+    from t6.concerns.concern import ConcernStore
     return ConcernStore(_people().registry, _people().tokens).counts(inputs.since, inputs.until, inputs.project)
 
 
 def concern_get(inputs: ConcernGetInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
+    from t6.concerns.concern import ConcernStore
     record = ConcernStore(_people().registry, _people().tokens).get(inputs.concern)
     return Done(result={'concern': record}) if record else Refused(rule='concern', reason='Concern not found')
 
@@ -1132,7 +1132,7 @@ class DeliverableDeliverOutput(BaseModel):
 
 
 def deliverable_deliver(inputs: DeliverableDeliverInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.package import PackageStore
+    from t6.deliverables.package import PackageStore
     return PackageStore(_people().registry, _people().tokens).deliver(
         inputs.model_dump(exclude={'idempotency_key', 'confirm'}), actor=_actor.get(),
         idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
@@ -1195,10 +1195,10 @@ class PackageGetOutput(BaseModel):
 
 
 def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHandoffInput | PackageAcceptInput | PackageRejectInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.package import PackageStore
+    from t6.deliverables.package import PackageStore
     from t6.preview import PreviewTokens
-    from t6.cli import TOKEN_VARIABLE, _read_data_sources
-    from t6.notion import NotionError
+    from t6.apps.cli import TOKEN_VARIABLE, _read_data_sources
+    from t6.integrations.notion import NotionError
     key = os.environ.get('T6_PREVIEW_SIGNING_KEY', '')
     if not key:
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
@@ -1207,7 +1207,7 @@ def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHando
     store = PackageStore(_people().registry, PreviewTokens(key))
     try:
         if isinstance(inputs, PackagePrepareInput):
-            from t6.notion.package_specs import PackageSpecReader
+            from t6.integrations.notion.package_specs import PackageSpecReader
             token = os.environ.get(TOKEN_VARIABLE)
             if _notion_source.get() is None and not token:
                 return Refused(rule='credentials', reason=f'set {TOKEN_VARIABLE}')
@@ -1220,7 +1220,7 @@ def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHando
 
 
 def package_list(inputs: PackageListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.package import PackageStore
+    from t6.deliverables.package import PackageStore
     return Done(result={'packages': PackageStore(_people().registry, _people().tokens).list(inputs.missing)})
 
 
@@ -1251,13 +1251,13 @@ class QueueDismissOutput(BaseModel):
 
 
 def queue_failed(inputs: QueueFailedInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.queue_dismiss import JobDismissals
+    from t6.apps.ops.queue_dismiss import JobDismissals
     return Done(result={'jobs': JobDismissals(_people().registry, _people().tokens).failed()})
 
 
 def queue_dismiss(inputs: QueueDismissInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.preview import PreviewTokens
-    from t6.queue_dismiss import JobDismissals
+    from t6.apps.ops.queue_dismiss import JobDismissals
     key = os.environ.get('T6_PREVIEW_SIGNING_KEY', '')
     if not key:
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
@@ -1266,7 +1266,7 @@ def queue_dismiss(inputs: QueueDismissInput, open_notion: Callable[..., Any]) ->
 
 
 def package_get(inputs: PackageGetInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.package import PackageStore
+    from t6.deliverables.package import PackageStore
     record = PackageStore(_people().registry, _people().tokens).get(inputs.package)
     return Done(result={'package': record}) if record else Refused(rule='package', reason='Package not found')
 
@@ -1441,7 +1441,7 @@ class ScheduleSnapshotOutput(RootModel[ScheduleResult]):
 
 def schedule_snapshot(inputs: ScheduleSnapshotInput, open_notion: Callable[..., Any]) -> Outcome:
     """Read one tab of a Client Sheet, read only, and return its ScheduleSnapshot/v1. The Google credential stays on the API host."""
-    from t6.schedule_read import read_snapshot
+    from t6.integrations.instagantt.schedule_read import read_snapshot
     return read_snapshot(inputs.spreadsheet_id, inputs.tab_title, inputs.year, IsoDate.today())
 
 
@@ -1605,7 +1605,7 @@ class DeliverableRebindInput(BaseModel):
 
 
 def deliverable_rebind(inputs: DeliverableRebindInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.deliverable import DeliverableStore
+    from t6.deliverables.deliverable import DeliverableStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -1624,7 +1624,7 @@ class DeliverableEditOutput(BaseModel):
 
 
 def deliverable_edit(inputs: DeliverableEditInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.deliverable import DeliverableStore
+    from t6.deliverables.deliverable import DeliverableStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -1681,9 +1681,9 @@ class VersionOutput(BaseModel):
 
 
 def version_write(inputs: VersionAddInput | VersionLockInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.version import VersionStore
-    from t6.frameio.client import FrameioReader
-    from t6.worker.client import HttpTransport
+    from t6.deliverables.version import VersionStore
+    from t6.integrations.frameio.client import FrameioReader
+    from t6.apps.worker.client import HttpTransport
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     url, secret = os.environ.get('T6_FRAMEIO_READ_URL'), os.environ.get('T6_FRAMEIO_READ_SECRET')
@@ -1712,7 +1712,7 @@ class MilestoneRecordOutput(BaseModel):
 
 
 def milestone_record(inputs: MilestoneRecordInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.deliverable import DeliverableStore
+    from t6.deliverables.deliverable import DeliverableStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -1742,7 +1742,7 @@ class DeliverableScheduleOutput(BaseModel):
 
 
 def deliverable_schedule(inputs: DeliverableMissInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.deliverable import DeliverableStore
+    from t6.deliverables.deliverable import DeliverableStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -1782,12 +1782,12 @@ class DeliverableDefineOutput(BaseModel):
 
 
 def deliverable_define(inputs: DeliverableDefineInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.deliverable import DeliverableStore
+    from t6.deliverables.deliverable import DeliverableStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
-    from t6.cli import TOKEN_VARIABLE
-    from t6.notion.generated import ProjectsRow
-    from t6.notion import NotionError
+    from t6.apps.cli import TOKEN_VARIABLE
+    from t6.integrations.notion.generated import ProjectsRow
+    from t6.integrations.notion import NotionError
 
     def project_type(page: str) -> str | None:
         from uuid import UUID
@@ -1840,7 +1840,7 @@ class FloorReadOutput(BaseModel):
 
 
 def _floor(read: str, inputs: FloorReadInput) -> Outcome:
-    from t6.floor import FloorMargins, FloorReads
+    from t6.deliverables.floor import FloorMargins, FloorReads
     try:
         margins = FloorMargins.from_environ(os.environ)
         reads = FloorReads(_people().registry, margins)
@@ -2245,7 +2245,7 @@ class BayListOutput(BaseModel):
 
 
 def bay_list(inputs: BayListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.bay import BayStore
+    from t6.bays.bay import BayStore
     return Done(result={'bays': BayStore(_people().registry).list()})
 
 
@@ -2300,7 +2300,7 @@ class BayStampsRefreshOutput(BaseModel):
 
 
 def bay_scan_list(inputs: BayScanListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.bay_scan import BayScans
+    from t6.bays.scan import BayScans
     return BayScans(_people().registry).list(inputs.bay)
 
 
@@ -2333,7 +2333,7 @@ class BookingListOutput(BaseModel):
 
 
 def booking_write(inputs: BayBookInput | BookingMoveInput | BookingExtendInput | BookingCancelInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.bay import BookingStore
+    from t6.bays.bay import BookingStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -2342,7 +2342,7 @@ def booking_write(inputs: BayBookInput | BookingMoveInput | BookingExtendInput |
 
 
 def booking_read(inputs: BookingGetInput | BookingListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.bay import BookingStore
+    from t6.bays.bay import BookingStore
     people = _people()
     store = BookingStore(people.registry, people.tokens)
     if isinstance(inputs, BookingListInput):
@@ -2400,7 +2400,7 @@ class MediaListOutput(BaseModel):
 
 
 def media_write(inputs: MediaLinkInput | MediaUnlinkInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.media import MediaStore
+    from t6.deliverables.media import MediaStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -2414,7 +2414,7 @@ def media_write(inputs: MediaLinkInput | MediaUnlinkInput, open_notion: Callable
 
 
 def _frameio_project(verb: str, inputs: FrameioProjectInput) -> Outcome:
-    from t6.media import MediaStore
+    from t6.deliverables.media import MediaStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -2432,7 +2432,7 @@ def frameio_project_unlink(inputs: FrameioProjectInput, open_notion: Callable[..
 
 
 def media_list(inputs: MediaListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.media import MediaStore
+    from t6.deliverables.media import MediaStore
     people = _people()
     return Done(result={'locations': MediaStore(people.registry, people.tokens).list(inputs.owner)})
 
@@ -2506,8 +2506,8 @@ class TimelineConflictsOutput(BaseModel):
 
 
 def timeline_write(inputs: TimelineLinkInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.timeline import TimelineStore
-    from t6.vfxprep_verbs import _host_names
+    from t6.bays.timeline import TimelineStore
+    from t6.deliverables.vfxprep.verbs import _host_names
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -2517,8 +2517,8 @@ def timeline_write(inputs: TimelineLinkInput, open_notion: Callable[..., Any]) -
 
 
 def timeline_restamp(inputs: TimelineRestampInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.timeline import TimelineStore
-    from t6.vfxprep_verbs import _host_names
+    from t6.bays.timeline import TimelineStore
+    from t6.deliverables.vfxprep.verbs import _host_names
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -2528,7 +2528,7 @@ def timeline_restamp(inputs: TimelineRestampInput, open_notion: Callable[..., An
 
 
 def timeline_list(inputs: TimelineListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.timeline import TimelineStore
+    from t6.bays.timeline import TimelineStore
     people = _people()
     try:
         return Done(result={'timelines': TimelineStore(people.registry, people.tokens).list(inputs.project)})
@@ -2569,11 +2569,11 @@ class DriveMappingOutput(DrivePracticeOutput):
 
 
 def drive_mapping_propose(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.cli import TOKEN_VARIABLE, _read_data_sources
+    from t6.apps.cli import TOKEN_VARIABLE, _read_data_sources
     from t6.drives.mapping import propose_mapping
     from t6.drives.sheets import SheetSource, WorkbookSheetSource, configured_sources
-    from t6.notion.reads import ProjectReader
-    from t6.registry import ProjectRefs
+    from t6.integrations.notion.reads import ProjectReader
+    from t6.projects.registry import ProjectRefs
     assert isinstance(inputs, DriveMappingProposeInput)
     token = os.environ.get(TOKEN_VARIABLE)
     if _notion_source.get() is None and not token:
@@ -2969,7 +2969,7 @@ def drive_project_movements(inputs: BaseModel, open_notion: Callable[..., Any]) 
 
 
 def drive_projects(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.drive_reads import project_counts
+    from t6.drives.reads import project_counts
     from t6.drives.sqlite import SqliteDriveStore
     registry = _people().registry
     from t6.drives.movements import latest_movement_by_project
@@ -3189,7 +3189,7 @@ class DriveWriteOutput(DrivePracticeOutput):
 
 
 def drive_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.drive_verbs import DriveVerbs
+    from t6.drives.verbs import DriveVerbs
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -3243,7 +3243,7 @@ class SwingOverdueOutput(DrivePracticeOutput):
 
 
 def swing_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.drive_verbs import DriveVerbs
+    from t6.drives.verbs import DriveVerbs
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -3255,7 +3255,7 @@ def swing_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
 
 
 def swing_overdue(inputs: SwingOverdueInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.drive_verbs import DriveVerbs
+    from t6.drives.verbs import DriveVerbs
     people = _people()
     return Done(result=DriveVerbs(people.registry, people.tokens).overdue())
 
@@ -3327,7 +3327,7 @@ class DriveFactsOutput(DrivePracticeOutput):
 
 
 def drive_fact_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.drive_verbs import DriveVerbs
+    from t6.drives.verbs import DriveVerbs
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -3664,7 +3664,7 @@ def null_fields_of(model: type[BaseModel]) -> frozenset[str]:
 
 
 def drive_read(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6 import drive_reads
+    from t6.drives import reads as drive_reads
     from t6.drives.sqlite import SqliteDriveStore
     registry = _people().registry
     result: BaseModel | None
@@ -3762,7 +3762,7 @@ class TranscriptGetOutput(BaseModel):
 
 
 def transcript_get(inputs: TranscriptGetInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.transcript import TranscriptStore
+    from t6.deliverables.transcript import TranscriptStore
     result = TranscriptStore(_people().registry).get(inputs.transcript)
     return Done(result={'transcript': result}) if result else Refused(rule='transcript', reason='Transcript not found')
 
@@ -3785,7 +3785,7 @@ def abang_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
 
 
 def _lists_write(inputs: BaseModel, verb: str) -> Outcome:
-    from t6.lists import Lists
+    from t6.deliverables.lists.lists import Lists
     lists, values = Lists(_registry.get()), inputs.model_dump(exclude={'idempotency_key'})
     key = getattr(inputs, 'idempotency_key')
     if verb == 'make':
@@ -3866,7 +3866,7 @@ def list_resync(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> O
 
 
 def list_history(inputs: ListHistoryInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.lists import Lists
+    from t6.deliverables.lists.lists import Lists
     lists = Lists(_registry.get())
     if lists.view(inputs.list_id) is None:
         return Refused(rule='list', reason='List not found')
@@ -3875,7 +3875,7 @@ def list_history(inputs: ListHistoryInput, open_notion: Callable[..., Any]) -> O
 
 def list_lists(inputs: ListListsInput, open_notion: Callable[..., Any]) -> Outcome:
     from dataclasses import asdict
-    from t6.lists import Lists
+    from t6.deliverables.lists.lists import Lists
     found = Lists(_registry.get()).index(inputs.project, inputs.word, limit=inputs.limit)
     if isinstance(found, Refused):
         return found
@@ -4093,8 +4093,8 @@ VERBS: tuple[Verb, ...] = (
          DepartmentsInput, DepartmentsOutput, "reader", "Notion Department options are the truth; use studio display order.", departments, read_only=True),
 )
 
-# The `vfxprep` group lives in t6.vfxprep_verbs (spec #771); its models and handlers do not import this module at load time.
-from t6 import vfxprep_verbs  # noqa: E402
+# The `vfxprep` group lives in t6.deliverables.vfxprep.verbs (spec #771); its models and handlers do not import this module at load time.
+from t6.deliverables.vfxprep import verbs as vfxprep_verbs  # noqa: E402
 
 VERBS = (*VERBS, *vfxprep_verbs.entries(Verb))
 
@@ -4722,7 +4722,7 @@ def run(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
         if isinstance(outcome, Done):
             payload = outcome.result.model_dump(mode="json") if isinstance(outcome.result, BaseModel) else outcome.result
         elif isinstance(outcome, Refused):
-            from t6.cli import _fail
+            from t6.apps.cli import _fail
             return _fail(outcome.reason)
     if entry.handler is project_activity and not args.json and isinstance(outcome, Done):
         for item in outcome.result["entries"]:

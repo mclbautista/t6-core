@@ -11,10 +11,10 @@ from pathlib import Path
 from unittest import mock
 
 from cli_api_fake import client_patch
-from t6.cli import main
-from t6.notion.generated import ContactsRow, JobOrdersRow
-from t6.registry import Registered, SqliteProjectRegistry
-from t6.notion.testing import FakeNotion, rich_text, select, title
+from t6.apps.cli import main
+from t6.integrations.notion.generated import ContactsRow, JobOrdersRow
+from t6.projects.registry import Registered, SqliteProjectRegistry
+from t6.integrations.notion.testing import FakeNotion, rich_text, select, title
 
 JOB_ORDERS, CONTACTS = "ds-jo", "ds-contacts"
 FIELDS: dict[str, object] = {
@@ -82,7 +82,7 @@ class JoCommandTests(unittest.TestCase):
         self.assertEqual(self.fake.page_count(), 0)
 
     def test_file_path_adds_watermark_none_and_the_fields_path_does_not(self) -> None:
-        from t6.cli_jo import check_fields, prepare_fields
+        from t6.apps.cli_jo import check_fields, prepare_fields
         fields = {"project_id": "project-page", **FIELDS}
         with mock.patch.dict(os.environ, {"T6_STANDING_CC": "standing"}), self.fake.client() as client:
             from_file = prepare_fields(client, JOB_ORDERS, Path(self.write("jo.json", json.dumps(fields))))

@@ -6,8 +6,8 @@ import unittest
 from unittest import mock
 import urllib.request
 
-from t6.frameio.api import http_fetch
-from t6.frameio.tokens import USER_AGENT, http_post
+from t6.integrations.frameio.api import http_fetch
+from t6.integrations.frameio.tokens import USER_AGENT, http_post
 
 
 class FakeResponse:

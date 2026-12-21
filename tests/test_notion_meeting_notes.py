@@ -5,10 +5,10 @@ import unittest
 from unittest.mock import patch
 
 from t6.domain import MeetingNote
-from t6.notion.errors import NotionError
-from t6.notion.meeting_notes import MeetingNotes, note_from_page
-from t6.notion.reads import ContactReader, ProjectReader, page_edited
-from t6.notion.testing import FakeNotion, checkbox, title
+from t6.integrations.notion.errors import NotionError
+from t6.integrations.notion.meeting_notes import MeetingNotes, note_from_page
+from t6.integrations.notion.reads import ContactReader, ProjectReader, page_edited
+from t6.integrations.notion.testing import FakeNotion, checkbox, title
 
 NOTES = "ds-meeting-notes"
 PROJECTS = "ds-projects"

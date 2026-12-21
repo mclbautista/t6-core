@@ -11,8 +11,8 @@ import unittest
 from unittest import mock
 
 from cli_api_fake import client_patch
-from t6.cli import main
-from t6.notion.testing import FakeNotion, title
+from t6.apps.cli import main
+from t6.integrations.notion.testing import FakeNotion, title
 
 CAMERAS = "ds-cameras"
 
@@ -21,7 +21,7 @@ class CamerasCommandTests(unittest.TestCase):
     def setUp(self) -> None:
         from unittest.mock import patch
         from test_person import MemoryRegistry
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
         registry = MemoryRegistry()
         self.addCleanup(registry.db.close)

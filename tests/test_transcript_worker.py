@@ -4,14 +4,14 @@ from unittest.mock import patch
 from pathlib import Path
 from typing import Any
 
-from t6.transcribe.testing import FakeElevenLabs
-from t6.worker.client import WorkerJob
+from t6.integrations.transcribe.testing import FakeElevenLabs
+from t6.apps.worker.client import WorkerJob
 from test_transcribe_folder import wav
 
 
 class TranscriptWorkerTests(unittest.TestCase):
     def test_preview_measures_without_calling_elevenlabs(self) -> None:
-        from t6.transcribe.worker import TranscriptWorker
+        from t6.integrations.transcribe.worker import TranscriptWorker
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             wav(root / 'one.wav', 2)
@@ -27,7 +27,7 @@ class TranscriptWorkerTests(unittest.TestCase):
             self.assertAlmostEqual(reports[0][1]['estimated_cost'], .4 * 2 / 3600)
 
     def test_run_reports_progress_and_keeps_outputs_under_audio(self) -> None:
-        from t6.transcribe.worker import TranscriptWorker
+        from t6.integrations.transcribe.worker import TranscriptWorker
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             wav(root / 'one.wav')
@@ -45,7 +45,7 @@ class TranscriptWorkerTests(unittest.TestCase):
             self.assertEqual(reports[-1][1]['clips_done'], 1)
 
     def test_changed_audio_is_refused_before_call(self) -> None:
-        from t6.transcribe.worker import TranscriptWorker
+        from t6.integrations.transcribe.worker import TranscriptWorker
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             wav(root / 'one.wav')
@@ -62,7 +62,7 @@ class TranscriptWorkerTests(unittest.TestCase):
             self.assertEqual(client.calls, [])
 
     def test_max_hours_is_enforced_during_preview(self) -> None:
-        from t6.transcribe.worker import TranscriptWorker
+        from t6.integrations.transcribe.worker import TranscriptWorker
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             wav(root / 'one.wav')
@@ -75,7 +75,7 @@ class TranscriptWorkerTests(unittest.TestCase):
             self.assertEqual(reports[0][1]['max_hours'], 0)
 
     def test_changed_manifest_is_refused_before_call(self) -> None:
-        from t6.transcribe.worker import TranscriptWorker
+        from t6.integrations.transcribe.worker import TranscriptWorker
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             wav(root / 'one.wav')
@@ -92,7 +92,7 @@ class TranscriptWorkerTests(unittest.TestCase):
             self.assertEqual(client.calls, [])
 
     def test_output_symlink_and_bad_timecode_are_refused_before_preview(self) -> None:
-        from t6.transcribe.worker import TranscriptWorker
+        from t6.integrations.transcribe.worker import TranscriptWorker
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             wav(root / 'one.wav')
@@ -107,7 +107,7 @@ class TranscriptWorkerTests(unittest.TestCase):
                 worker.preview(job)
 
     def test_failed_clip_reports_failed_run(self) -> None:
-        from t6.transcribe.worker import TranscriptWorker
+        from t6.integrations.transcribe.worker import TranscriptWorker
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             wav(root / 'one.wav')
@@ -126,7 +126,7 @@ class ShareMappingTests(unittest.TestCase):
     KINDS = ('transcript.preview', 'transcript.run', 'transcript.speakers.preview', 'transcript.speakers.run', 'transcript.translate.preview', 'transcript.translate.run')
 
     def setUp(self) -> None:
-        from t6.transcribe.worker import TranscriptWorker
+        from t6.integrations.transcribe.worker import TranscriptWorker
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.base = Path(directory.name).resolve()
@@ -157,7 +157,7 @@ class ShareMappingTests(unittest.TestCase):
         self.assertFalse(Path('/Volumes/Alpha').exists())
 
     def test_mapped_share_run_writes_under_the_mount_point(self) -> None:
-        from t6.transcribe.worker import TranscriptWorker
+        from t6.integrations.transcribe.worker import TranscriptWorker
         wav(self.mount / 'one.wav')
         client = FakeElevenLabs([{'words': [{'type': 'word', 'text': 'Hi', 'start': 0, 'end': 1}]}])
         worker = TranscriptWorker(client, lambda job, kind, data: self.reports.append((kind, data)), shares={'Alpha': str(self.mount)})
@@ -203,7 +203,7 @@ class ShareMappingTests(unittest.TestCase):
         self.assertEqual(self.files(), before)
 
     def test_mount_point_itself_is_inside_and_a_symlink_staying_inside_is_allowed(self) -> None:
-        from t6.transcribe.worker import resolve_share_folder
+        from t6.integrations.transcribe.worker import resolve_share_folder
         (self.mount / 'inner').symlink_to(self.mount / 'sub', target_is_directory=True)
         shares = {'Alpha': str(self.mount)}
         self.assertEqual(resolve_share_folder('/Volumes/Alpha', shares), self.mount)

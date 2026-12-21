@@ -15,8 +15,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from t6.privacy import withhold
-from t6.registry.sqlite import SqliteProjectRegistry
-from t6.worker.gateway import GatewayClient
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.apps.worker.gateway import GatewayClient
 
 log = logging.getLogger(__name__)
 LIMIT = 3900  # Telegram allows 4096 characters

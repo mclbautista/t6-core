@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from t6.media_links import MediaLink
+from t6.deliverables.media_links import MediaLink
 
 
 class StaticMediaLinks:

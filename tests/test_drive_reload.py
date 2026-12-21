@@ -10,11 +10,11 @@ from unittest.mock import patch
 
 from openpyxl import Workbook
 
-from t6.person import People
-from t6.notion.source import NotionSource
-from t6.notion.testing import FakeNotion, project_properties
+from t6.persons.person import People
+from t6.integrations.notion.source import NotionSource
+from t6.integrations.notion.testing import FakeNotion, project_properties
 from t6.preview import PreviewTokens
-from t6.registry import Rotation, SqliteProjectRegistry
+from t6.projects.registry import Rotation, SqliteProjectRegistry
 from t6.verbs import VERBS, Done, Preview, Refused, invoke
 
 

@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from t6.drives.importer import ReviewItem
 
 from t6.ids import EntityKind, T6Id
-from t6.registry.core import normalize_page_id
+from t6.projects.registry.core import normalize_page_id
 
 from t6.drives import (
     Assignment,

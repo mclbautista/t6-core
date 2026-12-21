@@ -7,14 +7,14 @@ from typing import Any
 
 from test_person import MemoryRegistry
 from t6.ids import EntityKind, T6Id
-from t6.notion.package_specs import PackageSpecReader
-from t6.notion.show_profiles import ShowProfileReader
-from t6.notion.testing import FakeNotion, package_spec_properties, show_profile_properties
-from t6.package import PackageStore
+from t6.integrations.notion.package_specs import PackageSpecReader
+from t6.integrations.notion.show_profiles import ShowProfileReader
+from t6.integrations.notion.testing import FakeNotion, package_spec_properties, show_profile_properties
+from t6.deliverables.package import PackageStore
 from t6.preview import PreviewTokens
 from t6.verbs import Ambiguous, Done, Preview, Refused
-from t6.vfxprep_rules import RULES
-from t6.vfxprep_rules.profile import (
+from t6.deliverables.vfxprep.rules import RULES
+from t6.deliverables.vfxprep.rules.profile import (
     DEFAULT_CATEGORY_RULES, DEFAULT_FRAME_RATE, DEFAULT_GRAPHICS_TRACK, DEFAULT_NAMING_PATTERN,
     DEFAULT_SHOT_CODE_PATTERN, DEFAULT_TRACK_NAMES, ProfileError, resolve_profile,
 )
@@ -89,7 +89,7 @@ class ShowProfileReaderTests(unittest.TestCase):
 
 class ProfileSnapshotOnPackageTests(unittest.TestCase):
     def setUp(self) -> None:
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         self.registry = MemoryRegistry()
         self.addCleanup(self.registry.db.close)
         self.registry._new_id = lambda: str(T6Id.mint(EntityKind.PROJECT))

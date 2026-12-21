@@ -9,7 +9,7 @@ import unittest
 
 
 def run_check(files: dict[str, str]) -> tuple[int, dict[str, list[dict[str, object]]]]:
-    from t6.consumer import apply_allowlist, check
+    from t6.apps.ops.consumer import apply_allowlist, check
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -71,6 +71,10 @@ class CheckConsumerTests(unittest.TestCase):
             "import t6.notion.generated as g\n",
             "from t6.notion.generated import Project\n",
             "from t6.notion import generated\n",
+            "import t6.integrations.notion.generated\n",
+            "import t6.integrations.notion.generated as g\n",
+            "from t6.integrations.notion.generated import Project\n",
+            "from t6.integrations.notion import generated\n",
         ):
             with self.subTest(source=source):
                 self.assert_flags(source, "adapter-import")
@@ -98,7 +102,7 @@ class CheckConsumerTests(unittest.TestCase):
             ("from t6 import client, privacy", "t6.privacy"),
             ("from t6 import *", "t6"),
             ("from t6.privacy.withhold import withhold", "t6.privacy.withhold"),
-            ("from t6.frameio.client import FrameioReader", "t6.frameio.client"),
+            ("from t6.integrations.frameio.client import FrameioReader", "t6.integrations.frameio.client"),
             ("def f():\n    import t6.vocabulary\n", "t6.vocabulary"),
         ):
             with self.subTest(source=source):
@@ -128,8 +132,83 @@ class CheckConsumerTests(unittest.TestCase):
         self.assertEqual(sorted(f["rule"] for f in report["findings"]), ["allowlist", "t6-import"])
         self.assertIn("unknown exception rule", str(report["findings"]))
 
+    def test_python_dash_m_t6_module_runs_fail_in_code_and_config(self) -> None:
+        for name, text in (
+            ("run.py", "import subprocess\nsubprocess.run('python -m t6.server')\n"),
+            ("run.py", "import subprocess\nsubprocess.run(['python', '-m', 't6.worker'])\n"),
+            ("compose.yaml", "services:\n  s:\n    command: python3 -m t6.worker\n"),
+            ("cmd.json", '{"cmd": ["python", "-m", "t6.bay_scanner"]}\n'),
+            ("run.py", "x = 'python -m t6.client'\n"),
+            ("run.py", "x = 'python -m t6.verbs'\n"),
+            ("compose.yaml", "services:\n  s:\n    command: [python, -m, t6.worker]\n"),
+            ("compose.yaml", "services:\n  s:\n    command:\n      - python\n      - -m\n      - t6.worker\n"),
+            ("compose.yaml", "services:\n  s:\n    command: >\n      python -m\n      t6.worker\n"),
+            ("compose.yaml", "services:\n  s:\n    command: python -m \\\n      t6.worker\n"),
+            ("Dockerfile", 'FROM python:3.12\nCMD ["python", "-m", "t6.worker"]\n'),
+            ("Dockerfile", "FROM python:3.12\nCMD python -m t6.worker\n"),
+            ("app.Dockerfile", "FROM python:3.12\nRUN python -m \\\n  t6.server\n"),
+            ("run.py", "x = 'python -mt6.client'\n"),
+            ("run.py", "x = 'python3 -mt6.worker'\n"),
+            ("run.py", "import subprocess\nsubprocess.run(['python', '-mt6.verbs'])\n"),
+            ("compose.yaml", "services:\n  s:\n    command: python -mt6.worker\n"),
+            ("deploy.sh", "#!/bin/sh\npython -m t6.worker\n"),
+            ("deploy.sh", "#!/bin/sh\nexec python3 -mt6.client\n"),
+            ("start.bash", "python -m t6.verbs\n"),
+            ("deploy", "#!/bin/sh\npython -m t6.worker\n"),
+            ("bin/start", "#!/usr/bin/env bash\nexec python3 -m t6.verbs\n"),
+            ("bin/start", "#!/bin/zsh\npython -m t6.server\n"),
+            ("run.py", "x = 'python -Bm t6.verbs'\n"),
+            ("run.py", "x = 'python3 -uBm t6.client'\n"),
+            ("run.py", "import subprocess\nsubprocess.run(['python', '-Im', 't6.worker'])\n"),
+            ("compose.yaml", "services:\n  s:\n    command: python -Bm t6.worker\n"),
+            ("deploy.sh", "#!/bin/sh\nexec python -Bmt6.worker\n"),
+            ("Dockerfile", 'FROM python:3.12\nCMD ["python", "-BEm", "t6.server"]\n'),
+        ):
+            with self.subTest(file=name, text=text):
+                code, report = run_check({name: text})
+                self.assertEqual(code, 1)
+                self.assertEqual([f["rule"] for f in report["findings"]], ["t6-module"])
+
+    def test_a_multiline_module_run_reports_the_line_of_the_dash_m(self) -> None:
+        text = "services:\n  s:\n    command:\n      - python\n      - -m\n      - t6.worker\n"
+        code, report = run_check({"compose.yaml": text})
+        self.assertEqual((code, [f["line"] for f in report["findings"]]), (1, [5]))
+
+    def test_t6_commands_and_unrelated_modules_pass(self) -> None:
+        for name, text in (
+            ("run.py", "import subprocess\nsubprocess.run('t6 server run')\nsubprocess.run(['python', '-m', 't6'])\n"),
+            ("run.py", "z = 'python -m pytest tests.t6_helpers'\n"),
+            ("compose.yaml", "services:\n  s:\n    command: t6 worker run\n"),
+            ("compose.yaml", "services:\n  s:\n    command: [python, -m, pytest]\n"),
+            ("compose.yaml", "services:\n  s:\n    # command: python -m t6.worker\n    command: t6 worker run\n"),
+            ("Dockerfile", 'FROM python:3.12\nCMD ["t6", "worker", "run"]\n'),
+            ("deploy.sh", "#!/bin/sh\n# python -m t6.worker\npython -mpytest\nt6 worker run\n"),
+            ("deploy", "#!/bin/sh\npython -Bm pytest\nt6 worker run\n"),
+            ("notes", "python -m t6.worker\n"),
+            ("bin/run", "#!/usr/bin/python3\nprint('python -m t6.worker')\n"),
+            ("run.py", "x = 'git commit -am t6.fix'\n"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(run_check({name: text}), (0, {"findings": []}))
+
+    def test_the_cli_reports_a_python_dash_m_run(self) -> None:
+        code, report = run_check_cli({"deploy.py": "CMD = 'python -m t6.server'\n"})
+        self.assertEqual((code, [f["rule"] for f in report["findings"]]), (1, ["t6-module"]))
+
+    def test_a_python_dash_m_run_can_be_allowed_until_it_expires(self) -> None:
+        entry = {"name": "migration", "file": "deploy.py", "rule": "t6-module", "expires": "9999-12-31"}
+        files = {"deploy.py": "CMD = 'python -m t6.server'\n", ".t6-consumer-allowlist.json": json.dumps([entry])}
+        code, report = run_check(files)
+        self.assertEqual((code, report["findings"]), (0, []))
+        files[".t6-consumer-allowlist.json"] = json.dumps([{**entry, "expires": "2000-01-01"}])
+        code, report = run_check(files)
+        self.assertEqual(sorted(f["rule"] for f in report["findings"]), ["allowlist", "t6-module"])
+
     def test_adapter_imports_and_credentials_fail(self) -> None:
-        for source in ("import t6.notion", "from t6 import notion", "import t6.llm.transport", "from t6.llm import config"):
+        for source in (
+            "import t6.notion", "from t6 import notion", "import t6.llm.transport", "from t6.llm import config",
+            "import t6.integrations.notion", "import t6.integrations.llm.transport", "from t6.integrations.llm import config",
+        ):
             with self.subTest(source=source):
                 self.assert_flags(source, "adapter-import")
         for key in ("T6_NOTION_TOKEN", "OPENAI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"):
@@ -157,6 +236,21 @@ class CheckConsumerTests(unittest.TestCase):
                 code, report = run_check({".env.example": f"{key}=\n"})
                 self.assertEqual((code, [f["detail"] for f in report["findings"]]), (1, [f"references {key}"]))
 
+    def test_a_credential_name_in_a_shell_script_or_dockerfile_passes(self) -> None:
+        for name, text in (
+            ("deploy.sh", "#!/bin/sh\nexport T6_NOTION_TOKEN=\"$1\"\n"),
+            ("start.bash", "echo $NOTION_API_KEY\n"),
+            ("deploy", "#!/usr/bin/env bash\necho $T6_NOTION_TOKEN\n"),
+            ("Dockerfile", "FROM python:3.12\nENV T6_NOTION_TOKEN=x\n"),
+            ("app.Dockerfile", "FROM python:3.12\nARG T6_NOTION_TOKEN\n"),
+        ):
+            with self.subTest(file=name):
+                self.assertEqual(run_check({name: text}), (0, {"findings": []}))
+
+    def test_a_credential_name_in_a_config_file_still_fails(self) -> None:
+        code, report = run_check({"compose.yaml": "environment:\n  - T6_NOTION_TOKEN=x\n"})
+        self.assertEqual((code, [f["rule"] for f in report["findings"]]), (1, ["credential"]))
+
     def test_look_alike_notion_names_pass(self) -> None:
         for name in ("T6_NOTION_WEBHOOK_TOKEN", "T6_NOTION_PROJECTS_DATA_SOURCE", "NOTION_TOKEN_FILE"):
             with self.subTest(name=name):
@@ -168,7 +262,7 @@ class CheckConsumerTests(unittest.TestCase):
 
     def test_allowlist_is_printed_and_expiry_enforced(self) -> None:
         entry = {"name": "migration", "file": "a.py", "rule": "adapter-import", "expires": "9999-12-31"}
-        files = {"a.py": "import t6.notion", ".t6-consumer-allowlist.json": json.dumps([entry])}
+        files = {"a.py": "import t6.integrations.notion", ".t6-consumer-allowlist.json": json.dumps([entry])}
         code, report = run_check(files)
         self.assertEqual((code, report["findings"], report["exceptions"]), (0, [], [entry]))
         entry["expires"] = "2000-01-01"

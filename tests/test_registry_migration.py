@@ -20,9 +20,9 @@ from t6.domain import Deliverable, Project, ProjectStatusChanged
 from t6.drives import Assignment, Drive, Ref, Role
 from t6.drives.testing import InMemoryDriveStore
 from t6.lookup import Index, Lookup
-from t6.notion.migration import read_legacy_projects
-from t6.notion.testing import FakeNotion, external_link_properties, project_properties, relation, title
-from t6.registry import (
+from t6.integrations.notion.migration import read_legacy_projects
+from t6.integrations.notion.testing import FakeNotion, external_link_properties, project_properties, relation, title
+from t6.projects.registry import (
     PROJECT_ID_PREFIX,
     CodeHeld,
     PageAlreadyBound,
@@ -30,7 +30,7 @@ from t6.registry import (
     RegistryError,
     Rotation,
 )
-from t6.registry.migration import LegacyProject, PreviewMismatch, apply, classify, preview
+from t6.projects.registry.migration import LegacyProject, PreviewMismatch, apply, classify, preview
 
 ACTOR = "operator"
 OTHER_PAGE = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -363,7 +363,7 @@ class NotionRelationsTests(MigrationTestCase):
 
     def test_the_project_read_from_notion_gains_its_t6_id_and_keeps_its_episodes(self) -> None:
         ids = self.migrate()
-        from t6.notion.models import project_from_page
+        from t6.integrations.notion.models import project_from_page
 
         refs = ProjectRefs(self.registry)
         series = refs.identified(project_from_page(self.notion.page(THIRD_PAGE)))
@@ -391,7 +391,7 @@ class CommandTests(MigrationTestCase):
         self.db = directory / "cli-registry.sqlite3"
 
     def run_command(self, *argv: str) -> tuple[int, Any]:
-        from t6.cli import main
+        from t6.apps.cli import main
 
         out = io.StringIO()
         with (
@@ -402,6 +402,14 @@ class CommandTests(MigrationTestCase):
             status = main(list(argv), open_notion=lambda token: self.notion.client())
         text = out.getvalue()
         return status, json.loads(text) if text else None
+
+    def test_a_path_applies_the_schema_without_the_notion_extra(self) -> None:
+        path = Path(self.directory.name) / "schema-only.sqlite3"
+        blocked = {"t6.integrations.notion.migration": None}
+        with mock.patch.dict("sys.modules", blocked):
+            status, report = self.run_command("admin", "registry", "migrate", str(path))
+        self.assertEqual((status, report), (0, {"registry": str(path), "migrated": True}))
+        self.assertTrue(path.exists())
 
     def test_preview_then_apply_then_classify_then_a_rerun(self) -> None:
         base = ("--data-sources", str(self.sources), "--registry-db", str(self.db))
@@ -444,7 +452,7 @@ class CommandTests(MigrationTestCase):
         self.assertEqual(status, 2)
 
     def registry_count(self) -> int:
-        from t6.registry import SqliteProjectRegistry
+        from t6.projects.registry import SqliteProjectRegistry
 
         return len(SqliteProjectRegistry(self.db).list_projects())
 

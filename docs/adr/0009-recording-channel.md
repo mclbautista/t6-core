@@ -18,7 +18,7 @@ one text line) are input to `drive capture`, just as a command addressed to
 Sixto is input to a verb under ADR 0007. Capture keeps the post before any
 reading or matching. The photo may go to the LLM only to read Drive labels
 and serials; this does not authorize sending the surrounding conversation.
-Photo retention follows the provider retention policy modelled in `t6.llm`.
+Photo retention follows the provider retention policy modelled in `t6.integrations.llm`.
 
 The recording channel is chat ID plus topic ID (the whole chat when no topic is configured).
 Both are explicitly configured, never guessed from

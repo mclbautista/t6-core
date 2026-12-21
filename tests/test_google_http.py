@@ -8,9 +8,9 @@ from urllib.parse import parse_qs
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from t6.google.calendar import CalendarError, EventExists, EventNotFound
-from t6.google.http import GoogleCalendar, ServiceAccount, UrllibHttp
-from t6.google.testing import FakeHttp
+from t6.integrations.google.calendar import CalendarError, EventExists, EventNotFound
+from t6.integrations.google.http import GoogleCalendar, ServiceAccount, UrllibHttp
+from t6.integrations.google.testing import FakeHttp
 
 TOKEN_URI = 'https://oauth2.example.invalid/token'
 CALENDAR = 'bay-one@group.calendar.google.example.invalid'
@@ -202,7 +202,7 @@ class ReadAndWatchTests(AdapterCase):
         self.assertNotIn('syncToken', parse_qs(self.api_calls()[-1].url.split('?', 1)[1]))
 
     def test_an_invalid_sync_token_is_its_own_error(self) -> None:
-        from t6.google.calendar import SyncTokenExpired
+        from t6.integrations.google.calendar import SyncTokenExpired
         self.http.answer('GET', f'{BASE}/events', 410, {'error': {'code': 410}})
         with self.assertRaises(SyncTokenExpired):
             self.calendar.list_changes(CALENDAR, 'old')

@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import VERBS, Done, Refused, invoke
 from test_person import MemoryRegistry
 
@@ -104,7 +104,7 @@ class FloorTests(unittest.TestCase):
 
     def test_kasado_is_one_rule_for_package_get_and_the_floor_reads(self) -> None:
         """#178: every spec starts with zero blocking items, so a Package with none is kasado from the day it was prepared."""
-        from t6.package import PackageStore
+        from t6.deliverables.package import PackageStore
         advisory = [{'text': 'Note', 'blocking': False, 'checked_by': None, 'checked_at': None}]
         plain = self.deliverable('no-blocking', '2026-12-10')
         identifier = self.package(plain, advisory, prepared_on='2026-12-04')

@@ -4,9 +4,9 @@ import json
 from typing import Any
 import unittest
 
-from t6.notion.client import withheld
-from t6.notion.testing import FakeNotion
-from t6.notion.writes import create_row, update_row
+from t6.integrations.notion.client import withheld
+from t6.integrations.notion.testing import FakeNotion
+from t6.integrations.notion.writes import create_row, update_row
 from t6.privacy import WITHHELD
 from test_notion_writes import SOURCE, ShowsRow, live_shows
 

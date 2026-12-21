@@ -4,9 +4,9 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
-from t6.llm.evals import Attempt, Case, RunRecord, SyntheticProvenance, run_evals
-from t6.llm.testing import FakeProvider
-from t6.llm.transport import OpenAIChat, Provider
+from t6.integrations.llm.evals import Attempt, Case, RunRecord, SyntheticProvenance, run_evals
+from t6.integrations.llm.testing import FakeProvider
+from t6.integrations.llm.transport import OpenAIChat, Provider
 
 
 def case(number: int) -> Case:

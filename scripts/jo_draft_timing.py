@@ -2,7 +2,7 @@
 
     python scripts/jo_draft_timing.py LINES.json --config llm.json --privacy-registry privacy_registry.json
 
-See `t6.llm.jo_draft_timing` for the file shapes. Prints numbers only.
+See `t6.integrations.llm.jo_draft_timing` for the file shapes. Prints numbers only.
 """
 
 from __future__ import annotations
@@ -14,14 +14,14 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from t6.llm.config import LLMConfig, decisions_from
-from t6.llm.jo_draft_timing import HAIKU_TAG, LOOKUPS_TAG, MATCH_TAG, measure, summarize
-from t6.llm.transport import Provider
+from t6.integrations.llm.config import LLMConfig, decisions_from
+from t6.integrations.llm.jo_draft_timing import HAIKU_TAG, LOOKUPS_TAG, MATCH_TAG, measure, summarize
+from t6.integrations.llm.transport import Provider
 from t6.privacy import Registry
 
 
 def _registry(path: str | None) -> Registry:
-    from t6.server.verbs import _read_privacy_names
+    from t6.apps.server.verbs import _read_privacy_names
 
     if not path:
         raise SystemExit("give --privacy-registry or set T6_READ_PRIVACY_REGISTRY: only masked text is sent")

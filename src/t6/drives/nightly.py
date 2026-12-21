@@ -11,11 +11,11 @@ from t6.drives.practice import practice_mode
 from t6.drives.reload import reload_drives
 from t6.drives.sheets import configured_sources
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Preview, Refused
-from t6.worker import WorkerJob
-from t6.worker.internal_queue import InternalJobQueue
-from t6.worker.runner import Refused as JobRefused
+from t6.apps.worker import WorkerJob
+from t6.apps.worker.internal_queue import InternalJobQueue
+from t6.apps.worker.runner import Refused as JobRefused
 
 
 class NightlyReload:

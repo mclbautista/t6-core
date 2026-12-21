@@ -3,13 +3,13 @@ from unittest.mock import patch
 from test_registry_sync import SyncTestCase
 from test_registry_service import WORKER_SECRET
 from test_server_app import InProcess
-from t6.deliverable import DeliverableStore
-from t6.notion.deliverable_projection import DeliverableProjection
-from t6.notion.generated import DeliverablesRow
+from t6.deliverables.deliverable import DeliverableStore
+from t6.integrations.notion.deliverable_projection import DeliverableProjection
+from t6.integrations.notion.generated import DeliverablesRow
 from t6.preview import PreviewTokens
 from t6.verbs import Done, Preview
-from t6.worker import QueueClient, Worker
-from t6.worker.registry import RegistryClient
+from t6.apps.worker import QueueClient, Worker
+from t6.apps.worker.registry import RegistryClient
 
 
 class DeliverableSyncTests(SyncTestCase):
@@ -31,7 +31,7 @@ class DeliverableSyncTests(SyncTestCase):
         projection = DeliverableProjection(self.client, RegistryClient(transport, WORKER_SECRET), 'deliverables')
         worker = Worker(QueueClient(transport, WORKER_SECRET), 'main', {'deliverable.sync': projection.sync})
         property_id = self.notion._data_sources['deliverables']['properties']['T6 ID']['id']
-        with patch('t6.notion.deliverable_projection.projection_id', return_value=property_id):
+        with patch('t6.integrations.notion.deliverable_projection.projection_id', return_value=property_id):
             self.assertTrue(worker.run_once())
         record = store.get(result.result['deliverable_id'])
         assert record is not None
@@ -56,7 +56,7 @@ class DeliverableSyncTests(SyncTestCase):
         projection = DeliverableProjection(self.client, RegistryClient(transport, WORKER_SECRET), 'deliverables')
         worker = Worker(QueueClient(transport, WORKER_SECRET), 'main', {'deliverable.sync': projection.sync})
         property_id = self.notion._data_sources['deliverables']['properties']['T6 ID']['id']
-        with patch('t6.notion.deliverable_projection.projection_id', return_value=property_id):
+        with patch('t6.integrations.notion.deliverable_projection.projection_id', return_value=property_id):
             self.assertTrue(worker.run_once())
             edit = {'deliverable': result.result['deliverable_id'], 'code': 'FTR', 'episode': None}
             preview = store.edit(edit, actor='alice', idempotency_key='edit')
@@ -68,8 +68,8 @@ class DeliverableSyncTests(SyncTestCase):
         self.assertEqual(DeliverablesRow.from_page(self.notion.page(record['bindings'][0]['page_id'])).name, 'FTR')
 
     def test_missing_snapshot_id_refuses(self) -> None:
-        from t6.worker.client import WorkerJob
-        from t6.worker.runner import Refused
+        from t6.apps.worker.client import WorkerJob
+        from t6.apps.worker.runner import Refused
         job = WorkerJob(job_id=1, queue='main', token='token', kind='deliverable.sync', dedupe_key='test', payload={'intent_id': 1}, attempt=1)
         # The bundled snapshot now has the live ID; simulate one captured before the property existed.
         with patch.object(DeliverablesRow, 'notion_id', return_value=None):
@@ -77,13 +77,13 @@ class DeliverableSyncTests(SyncTestCase):
                 DeliverableProjection(self.client, RegistryClient(InProcess(self.app), WORKER_SECRET), 'deliverables').sync(job)
 
     def test_the_bundled_snapshot_has_the_deliverable_projection_id(self) -> None:
-        from t6.notion.deliverable_projection import projection_id
+        from t6.integrations.notion.deliverable_projection import projection_id
         self.assertTrue(projection_id())
 
     def test_identity_edit_is_restored_by_property_id(self) -> None:
         from unittest.mock import patch
-        from t6.notion import codec
-        from t6.worker.client import WorkerJob
+        from t6.integrations.notion import codec
+        from t6.apps.worker.client import WorkerJob
         page = self.page()
         project = self.new('SHOW', page=page)
         self.drain()
@@ -101,7 +101,7 @@ class DeliverableSyncTests(SyncTestCase):
         assert isinstance(done, Done)
         projection = DeliverableProjection(self.client, RegistryClient(InProcess(self.app), WORKER_SECRET), 'deliverables')
         worker = Worker(QueueClient(InProcess(self.app), WORKER_SECRET), 'main', {'deliverable.sync': projection.sync})
-        with patch('t6.notion.deliverable_projection.projection_id', return_value=prop_id):
+        with patch('t6.integrations.notion.deliverable_projection.projection_id', return_value=prop_id):
             self.assertTrue(worker.run_once())
             record = store.get(done.result['deliverable_id'])
             assert record is not None
@@ -116,7 +116,7 @@ class DeliverableSyncTests(SyncTestCase):
             self.assertEqual(len(self.registry.activity(project['id'])), count)
 
     def test_worker_registers_handler_and_restricts_observation(self) -> None:
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
         from test_registry_service import READER_SECRET
         transport = InProcess(self.app)
         settings = WorkerSettings('http://server.invalid', WORKER_SECRET, 'main')

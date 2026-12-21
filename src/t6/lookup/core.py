@@ -24,7 +24,7 @@ class Judge(Protocol):
     Called with the mention and the best fuzzy candidates only, after cheaper
     strategies failed. Return probabilities keyed by page ID, or `None` for no
     answer (a failed call, no LLM configured). The app owns the prompt and the
-    masking (see `t6.llm`); this seam never sees a provider.
+    masking (see `t6.integrations.llm`); this seam never sees a provider.
     """
 
     def __call__(self, mention: str, candidates: Sequence[Any]) -> Mapping[str, float] | None: ...

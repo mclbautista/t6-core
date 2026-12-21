@@ -8,7 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from t6.vfxprep_rules import (
+from t6.deliverables.vfxprep.rules import (
     Note,
     NoteError,
     SheetError,

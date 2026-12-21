@@ -197,7 +197,7 @@ class MovementTests(reload_tests.DriveReloadFixture):
     def test_only_the_custodian_or_an_operator_may_delete_a_photo_and_nothing_goes_to_an_llm(self) -> None:
         from unittest.mock import patch
         movement, base64 = self.photo_setup()
-        with patch('t6.llm.task.run', side_effect=AssertionError('a photo must never reach t6.llm')):
+        with patch('t6.integrations.llm.task.run', side_effect=AssertionError('a photo must never reach t6.integrations.llm')):
             self.photo_call('add', movement=movement, photo=base64.b64encode(self.PNG).decode(), media_type='image/png')
             self.photo_call('get', movement=movement)
         refused = self.photo_call('delete', actor='synthetic-other', movement=movement)

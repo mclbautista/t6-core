@@ -11,10 +11,10 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from t6.instagantt import testing_plans as plans
-from t6.instagantt.browser import BrowserUnavailable
-from t6.instagantt.checkpoint import CheckpointStore, PlanIdentity, WriterBusy
-from t6.instagantt.live import (
+from t6.integrations.instagantt import testing_plans as plans
+from t6.integrations.instagantt.browser import BrowserUnavailable
+from t6.integrations.instagantt.checkpoint import CheckpointStore, PlanIdentity, WriterBusy
+from t6.integrations.instagantt.live import (
     ApplyResult,
     DatePair,
     Outcome,
@@ -24,9 +24,9 @@ from t6.instagantt.live import (
     dump_apply_result,
     parse_apply_result,
 )
-from t6.instagantt.testing import FakeBrowser
-from t6.instagantt.worker import BrowserScheduleWorker
-from t6.schedule_sync.plan import (
+from t6.integrations.instagantt.testing import FakeBrowser
+from t6.integrations.instagantt.worker import BrowserScheduleWorker
+from t6.integrations.instagantt.schedule_sync.plan import (
     Addition,
     ChangePlan,
     Conflict,
@@ -590,7 +590,7 @@ class FailClosedTests(ApplyTestCase):
         self.assertEqual(fake.writes, [])
 
     def test_a_first_selection_the_page_refuses_is_blocked_not_failed(self) -> None:
-        from t6.instagantt.browser import WriteNotPossible
+        from t6.integrations.instagantt.browser import WriteNotPossible
 
         class Refuses(FakeBrowser):
             def choose_start(self, task_id: str, start: str) -> None:
@@ -605,9 +605,9 @@ class FailClosedTests(ApplyTestCase):
     def test_an_incomplete_final_read_back_is_uncertain(self) -> None:
         from unittest import mock
 
-        from t6.instagantt import apply as apply_module
-        from t6.instagantt import live_read, readback
-        from t6.instagantt.live import Coverage
+        from t6.integrations.instagantt import apply as apply_module
+        from t6.integrations.instagantt import live_read, readback
+        from t6.integrations.instagantt.live import Coverage
 
         real = live_read.read_snapshot
         reads: list[int] = []
@@ -717,7 +717,7 @@ class WriterAndCheckpointTests(ApplyTestCase):
         from unittest import mock
 
         real_write = real_os.write
-        with mock.patch("t6.instagantt.checkpoint.os.write", side_effect=lambda fd, data: real_write(fd, bytes(data)[:7])):
+        with mock.patch("t6.integrations.instagantt.checkpoint.os.write", side_effect=lambda fd, data: real_write(fd, bytes(data)[:7])):
             self.apply(make_plan([edit("tsk-d", *self.PLAN_D)]))
         self.assertEqual((len(self.store.read(SCOPE.project_id)), self.store.damaged_lines(SCOPE.project_id)), (1, []))
 
@@ -785,7 +785,7 @@ class FakeBrowserWriteTests(unittest.TestCase):
         self.assertEqual(fake.dates("tsk-b"), ("2026-03-05", "2026-03-06"))
 
     def test_confirm_needs_an_open_picker_on_that_task(self) -> None:
-        from t6.instagantt.browser import WriteNotPossible
+        from t6.integrations.instagantt.browser import WriteNotPossible
 
         fake = project()
         with self.assertRaises(WriteNotPossible):

@@ -6,8 +6,8 @@ import inspect
 import unittest
 from typing import Any
 
-import t6.timeline_conflicts as module
-from t6.timeline_conflicts import TimelineConflicts, canonical
+import t6.bays.timeline_conflicts as module
+from t6.bays.timeline_conflicts import TimelineConflicts, canonical
 from t6.verbs import VERBS, Done, Refused, catalogue
 from test_bay_stamps import STAMP_A, STAMP_B, BayStampCase, copy
 
@@ -88,10 +88,10 @@ class HonestCoverageTests(ConflictCase):
         self.assertEqual(len(report['unstamped']), 1)  # the earlier read is within three days, and it is shown as that read
 
     def run_job_without_readiness(self) -> None:
-        from t6.agent.adapter import Readiness
-        from t6.agent.agent import Agent, run_inline
-        from t6.agent.home import AgentHome
-        from t6.agent.resolve_adapter import ResolveAdapter
+        from t6.apps.agent.adapter import Readiness
+        from t6.apps.agent.agent import Agent, run_inline
+        from t6.apps.agent.home import AgentHome
+        from t6.apps.agent.resolve_adapter import ResolveAdapter
         from test_bay_stamps import Bridge, HOST, SERIAL
         with self.registry._transaction() as db:
             self.jobs().enqueue_observe(db, host=HOST, key=f'late-{self.now}')
@@ -186,6 +186,6 @@ class CatalogueTests(unittest.TestCase):
         self.assertIn(('timeline', 'conflicts'), {(e['noun'], e['verb']) for e in catalogue()})
 
     def test_the_cli_takes_timeline_conflicts_with_a_project(self) -> None:
-        from t6.cli import _build_parser
+        from t6.apps.cli import _build_parser
         args = _build_parser().parse_args(['timeline', 'conflicts', 't6p_x'])
         self.assertEqual(args.project, 't6p_x')

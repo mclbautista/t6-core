@@ -17,7 +17,7 @@ from t6.drives.sheets import SheetSource
 from t6.drives.sqlite import SqliteDriveStore
 from t6.lookup import Index, Lookup
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Outcome, Refused
 
 

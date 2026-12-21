@@ -7,10 +7,10 @@ import unittest
 from pathlib import Path
 
 from t6.domain.events import JsonValue
-from t6.operator import Action, ActionStore, OperatorService, TapResult
-from t6.person import People
+from t6.apps.ops.operator import Action, ActionStore, OperatorService, TapResult
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import SqliteProjectRegistry
+from t6.projects.registry import SqliteProjectRegistry
 
 
 class AllowedTapperTests(unittest.TestCase):

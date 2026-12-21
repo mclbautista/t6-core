@@ -3,7 +3,7 @@
 The app owns its prompt, JSON schema, cases, code grader and live-run entry
 point. The t6 API owns the provider credential. Run this procedure on Sixto
 through Hermes; do not put the API's provider key in the app or the runbook.
-The app's live entry point should use `t6.llm.evals.run_live_evals` and
+The app's live entry point should use `t6.integrations.llm.evals.run_live_evals` and
 `Client.llm_run`, with a client timeout long enough for the API's LLM timeout.
 The API must support `require_zdr` and return its ZDR attestation; upgrade it
 before running this harness. A refusal, missing attestation, or missing token

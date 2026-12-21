@@ -7,9 +7,9 @@ import unittest
 from typing import Any
 from pathlib import Path
 
-from t6.cli import main
+from t6.apps.cli import main
 from t6.drives.sqlite import SqliteDriveStore
-from t6.registry import Registered, SqliteProjectRegistry
+from t6.projects.registry import Registered, SqliteProjectRegistry
 from test_drives_importer import LOG_SHEETS, SHEETS, write_workbook
 
 PROJECTS = [{"page_id": "project-paper-moon", "name": "Paper Moon"}, {"page_id": "project-glass-harbour", "name": "Glass Harbour"}]
@@ -88,7 +88,7 @@ class DriveImportApplyTests(unittest.TestCase):
         self.assertEqual(logged_by, {"tester"})
 
     def test_the_drive_reads_show_the_result(self) -> None:
-        from t6 import drive_reads
+        from t6.drives import reads as drive_reads
         self.bind("project-paper-moon")
         self.preview()
         self.assertEqual(self.apply()[0], 0)

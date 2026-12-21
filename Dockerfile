@@ -1,6 +1,6 @@
 # One image for every T6 runtime role. The role is the container command:
-#   python -m t6.server    (VPS)
-#   python -m t6.worker    (Mac mini, main and Frame.io workers)
+#   t6 server run    (VPS)
+#   t6 worker run    (Mac mini, main and Frame.io workers)
 # The default command starts the server. Build for amd64 only.
 FROM python:3.12-slim-bookworm AS build
 WORKDIR /src
@@ -22,4 +22,4 @@ USER 10001
 WORKDIR /data
 VOLUME /data
 EXPOSE 8080 8081
-CMD ["python", "-m", "t6.server"]
+CMD ["t6", "server", "run"]

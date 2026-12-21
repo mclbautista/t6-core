@@ -9,7 +9,7 @@ class TranscriptVerbTests(unittest.TestCase):
         import io
         from contextlib import redirect_stdout
         from unittest.mock import patch
-        from t6.cli import main
+        from t6.apps.cli import main
         from t6.client import Client
         from t6.verbs import Done, TranscriptCreateInput, TranscriptGetInput, TranscriptTranslateInput
         calls: list[tuple[str, str, Any]] = []
@@ -42,12 +42,12 @@ class TranscriptVerbTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from t6.ids import EntityKind, T6Id
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
-        from t6.registry import Registered
-        from t6.server.app import Request
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.projects.registry import Registered
+        from t6.apps.server.app import Request
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         from media_seed import link_media
         from test_person import MemoryRegistry
         registry = MemoryRegistry()
@@ -73,12 +73,12 @@ class TranscriptVerbTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from t6.ids import EntityKind, T6Id
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
-        from t6.registry import Registered
-        from t6.server.app import Request
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.projects.registry import Registered
+        from t6.apps.server.app import Request
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         from media_seed import link_media
         from test_person import MemoryRegistry
         registry = MemoryRegistry()
@@ -112,15 +112,15 @@ class TranscriptVerbTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from t6.ids import EntityKind, T6Id
-        from t6.person import People
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
-        from t6.registry import Registered
-        from t6.server.app import Request
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
-        from t6.transcribe.testing import FakeElevenLabs
-        from t6.transcribe.worker import TranscribeQueue, TranscriptWorker
-        from t6.worker.runner import Worker
+        from t6.projects.registry import Registered
+        from t6.apps.server.app import Request
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
+        from t6.integrations.transcribe.testing import FakeElevenLabs
+        from t6.integrations.transcribe.worker import TranscribeQueue, TranscriptWorker
+        from t6.apps.worker.runner import Worker
         from media_seed import link_media
         from test_person import MemoryRegistry
         from test_transcribe_folder import wav

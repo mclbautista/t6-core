@@ -10,19 +10,19 @@ from typing import Any
 from unittest.mock import patch
 
 from media_seed import link_media
-from t6.bay_drift import MATCHED_BY, ServerProject, copy_state, drift, from_resolve_project
-from t6.bay import BayStore
+from t6.bays.drift import MATCHED_BY, ServerProject, copy_state, drift, from_resolve_project
+from t6.bays.bay import BayStore
 from t6.client import Client
-from t6.notion.generated import BaysRow
-from t6.notion.testing import FakeNotion, rich_text, title
-from t6.person import People
+from t6.integrations.notion.generated import BaysRow
+from t6.integrations.notion.testing import FakeNotion, rich_text, title
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
-from t6.registry.sqlite import SqliteProjectRegistry
-from t6.resolve.reader import ResolveProject
-from t6.server.http import make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.projects.registry import Registered
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.integrations.resolve.reader import ResolveProject
+from t6.apps.server.http import make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import BayDriftInput, BayScanReportInput, Done, Refused
 
 from test_bay_scan import report
@@ -93,7 +93,7 @@ class CompareTests(unittest.TestCase):
 
     def test_the_drift_code_writes_nothing(self) -> None:
         import inspect
-        import t6.bay_drift as module
+        import t6.bays.drift as module
         source = inspect.getsource(module)
         for forbidden in ("INSERT", "UPDATE", "DELETE", ".write(", "open("):
             self.assertNotIn(forbidden, source)

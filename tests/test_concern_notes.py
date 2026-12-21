@@ -3,12 +3,12 @@ import unittest
 from datetime import datetime
 from typing import Any
 
-from t6.concern_scan import ConcernScanner
-from t6.concern import ConcernStore, WEEK
+from t6.concerns.scan import ConcernScanner
+from t6.concerns.concern import ConcernStore, WEEK
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done, Preview, Refused
 from test_person import MemoryRegistry
 
@@ -130,7 +130,7 @@ class ConcernNotesTests(unittest.TestCase):
     def test_an_invalid_llm_reply_is_asked_three_times_not_forever(self) -> None:
         # The reply failed the schema (not refused): it counts as a rejected answer, so the daily scan stops after MAX_ATTEMPTS (#504).
         from types import SimpleNamespace
-        from t6.concern_task import classify
+        from t6.concerns.task import classify
         calls: list[int] = []
 
         class Invalid:
@@ -178,10 +178,10 @@ class ConcernNotesTests(unittest.TestCase):
 class ConcernAutoScanTests(ConcernNotesTests):
     def api(self) -> Any:
         import tempfile
-        from t6.person import People
-        from t6.server import ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.persons.person import People
+        from t6.apps.server import ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         queue = JobQueue(tmp.name + '/queue')
@@ -201,7 +201,7 @@ class ConcernAutoScanTests(ConcernNotesTests):
         self.assertEqual(err.getvalue(), 't6.server: concern scan archived=1 projects=0 skipped=1 raised=0 continued=0 announced=0 applied=0\n')  # counted, never silent (#596)
         answer = {'choice': 'new', 'quote': 'Waiting on client', 'waiting_on': 'client'}
         err = io.StringIO()
-        with patch.object(api, '_coordinators', return_value={'coordinator'}), patch.object(api, '_typed_read', return_value=notes), patch('t6.concern_task.classify', return_value=answer), contextlib.redirect_stderr(err):
+        with patch.object(api, '_coordinators', return_value={'coordinator'}), patch.object(api, '_typed_read', return_value=notes), patch('t6.concerns.task.classify', return_value=answer), contextlib.redirect_stderr(err):
             self.assertTrue(api.autoscan(self.now))
         self.assertEqual(len(ConcernScanner(self.store).changes(self.project, '2026-01-01')), 1)
         self.assertEqual(err.getvalue(), 't6.server: concern scan archived=1 projects=1 skipped=0 raised=1 continued=0 announced=0 applied=0\n')

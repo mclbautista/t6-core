@@ -9,16 +9,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from t6.cli import main
+from t6.apps.cli import main
 from t6.client import Client
-from t6.notion.generated import StudiosRow
-from t6.notion.testing import FakeNotion, multi_select, title
-from t6.person import People
+from t6.integrations.notion.generated import StudiosRow
+from t6.integrations.notion.testing import FakeNotion, multi_select, title
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
-from t6.server.http import make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI, read_config_from_env
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.apps.server.http import make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI, read_config_from_env
 from t6.verbs import Done, ProjectListInput
 from http_helper import start_test_server
 
@@ -65,7 +65,7 @@ class PrivacyRegistryCommandTests(unittest.TestCase):
         self.assertEqual(json.loads(out), EXPECTED)
 
     def test_a_reload_reads_people_and_projects_and_still_loads_the_old_array(self) -> None:
-        from t6.server.verbs import parse_privacy_registry
+        from t6.apps.server.verbs import parse_privacy_registry
         registry = parse_privacy_registry({'people': [{'name': 'Ana Cruz', 'aliases': ['Ana'], 'handles': ['@ana']}], 'projects': [{'name': 'Show A', 'code': 'SHA'}], 'ids': ['123456']})
         self.assertEqual(([p.name for p in registry.people], [p.code for p in registry.projects], list(registry.ids)), (['Ana Cruz'], ['SHA'], ['123456']))
         self.assertEqual([p.name for p in parse_privacy_registry(['Client Corp']).people], ['Client Corp'])

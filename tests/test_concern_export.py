@@ -11,14 +11,14 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from t6.concern import _insert
+from t6.concerns.concern import _insert
 from t6.domain import Project
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
-from t6.server import Request, ServerConfig, WebhookApp
-from t6.server.queue import JobQueue
+from t6.projects.registry import Registered
+from t6.apps.server import Request, ServerConfig, WebhookApp
+from t6.apps.server.queue import JobQueue
 from t6.verbs import Done, Refused
 from test_person import MemoryRegistry
 
@@ -80,10 +80,10 @@ class ConcernExportTests(unittest.TestCase):
         self.api = self.make_api(self.vps)
 
     def make_api(self, vps: FakeVps | None, secret: str = PUSH) -> Any:
-        from t6.concern_export import ConcernsExportPush
-        from t6.person import People
+        from t6.concerns.export import ConcernsExportPush
+        from t6.persons.person import People
         from t6.privacy import Registry
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server.verbs import VerbAPI
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         queue = JobQueue(tmp.name + '/queue')
@@ -93,7 +93,7 @@ class ConcernExportTests(unittest.TestCase):
                        privacy_registry=Registry(), concerns_export=push)
 
     def raise_concern(self, text: str, *, owner: str | None = 't6n_coordinator', waiting: str = 'client', as_of: str = '2026-11-20') -> str:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         store = ConcernStore(self.registry, PreviewTokens('secret'))
         values = {'project': self.project, 'owner': owner, 'waiting_on': waiting, 'anchor': text, 'as_of': as_of}
         preview = store.write('raise', values, actor='t6n_coordinator', idempotency_key='raise-' + text)
@@ -178,7 +178,7 @@ class ConcernExportTests(unittest.TestCase):
         self.assertEqual(self.vps.served(), [])
 
     def test_the_push_is_off_without_the_settings_and_the_run_is_unchanged(self) -> None:
-        from t6.concern_export import concerns_export_from_env
+        from t6.concerns.export import concerns_export_from_env
         self.assertIsNone(concerns_export_from_env({}))
         self.assertIsNone(concerns_export_from_env({'T6_CONCERNS_EXPORT_URL': 'http://vps:8790/concerns/export'}))
         self.assertIsNone(concerns_export_from_env({'T6_CONCERNS_EXPORT_PUSH_SECRET': 'x'}))

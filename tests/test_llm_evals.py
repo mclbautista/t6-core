@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import JsonValue, ValidationError
 
-from t6.llm.evals import Case, RunRecord, grade_kinds, grade_quotes, grade_schema
+from t6.integrations.llm.evals import Case, RunRecord, grade_kinds, grade_quotes, grade_schema
 
 
 class EvalTypesTests(unittest.TestCase):

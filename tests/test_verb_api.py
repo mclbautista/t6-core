@@ -7,15 +7,15 @@ from typing import Any
 from urllib.request import Request as HttpRequest, urlopen
 from unittest.mock import patch
 
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
-from t6.registry import Registered
-from t6.server.http import make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI, service_permissions_from_env
-from t6.server.app import Request, ServerConfig, WebhookApp
-from t6.operator import ActionStore, OperatorService
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry import Registered
+from t6.apps.server.http import make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI, service_permissions_from_env
+from t6.apps.server.app import Request, ServerConfig, WebhookApp
+from t6.apps.ops.operator import ActionStore, OperatorService
 from t6.verbs import catalogue
 from http_helper import start_test_server
 
@@ -81,7 +81,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(refusal['reason'], 'There is no External Links source to migrate from')
 
     def test_media_migration_api_uses_authenticated_actor_and_fake_notion(self) -> None:
-        from t6.notion.testing import FakeNotion, external_link_properties
+        from t6.integrations.notion.testing import FakeNotion, external_link_properties
         fake = FakeNotion()
         fake.add_data_source('links')
         project = self.registry.register(actor='setup', idempotency_key='media-migration-project', notion_page_id='project-page')
@@ -105,7 +105,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(self.registry.activity(project.project.id)[0].actor, self.actor)
         import io
         from contextlib import redirect_stdout
-        from t6.cli import main
+        from t6.apps.cli import main
         env = {'T6_API_URL': 'http://127.0.0.1:%s' % self.server.server_port, 'T6_API_SECRET': 'operator-secret', 'T6_NOTION_TOKEN': 'fake'}
         with patch.dict(os.environ, env), redirect_stdout(io.StringIO()) as out:
             self.assertEqual(main(['admin', 'media', 'migrate', '--idempotency-key', 'cli-migrate']), 0)
@@ -137,7 +137,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(self.registry.activity(project.project.id)[0].actor, self.actor)
         import io
         from contextlib import redirect_stdout
-        from t6.cli import main
+        from t6.apps.cli import main
         env = {'T6_API_URL': 'http://127.0.0.1:%s' % self.server.server_port, 'T6_API_SECRET': 'operator-secret'}
         with patch.dict(os.environ, env), redirect_stdout(io.StringIO()) as out:
             self.assertEqual(main(['media', 'link', project.project.id, 'nas-path', '/other', '--role', 'backup']), 0)
@@ -154,7 +154,7 @@ class VerbAPITests(unittest.TestCase):
     def test_timeline_verbs_over_the_api_and_cli(self) -> None:
         import io
         from contextlib import redirect_stdout
-        from t6.cli import main
+        from t6.apps.cli import main
         from t6.client import Client
         from t6.verbs import Done, MediaLinkInput, Preview, TimelineLinkInput, TimelineListInput
         project = self.registry.register(actor='setup', idempotency_key='timeline-project')
@@ -165,8 +165,8 @@ class VerbAPITests(unittest.TestCase):
         assert isinstance(preview, Preview)
         resolve.confirm = preview.token
         self.assertIsInstance(client.media_link(resolve), Done)
-        from t6.resolve.agent_heartbeats import AgentHeartbeats
-        from t6.resolve.agent_jobs import agent_identity
+        from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
+        from t6.integrations.resolve.agent_jobs import agent_identity
         from test_resolve_agent import HEARTBEAT
         AgentHeartbeats(self.registry).record(agent_identity('edit-a'), {**HEARTBEAT, 'projects': {'resolve': ['db/show'], 'premiere': []}})  # the Mac that stamps (#863)
         stamp = 't6t_' + 'c' * 32
@@ -217,7 +217,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(self.registry.activity(project.project.id)[0].actor, self.actor)
 
     def test_delivery_api_uses_configured_spec_and_authenticated_actor(self) -> None:
-        from t6.notion.testing import FakeNotion, package_spec_properties
+        from t6.integrations.notion.testing import FakeNotion, package_spec_properties
         fake = FakeNotion()
         fake.add_snapshot_data_source('specs', 'package_specs')
         fake.add_page('specs', package_spec_properties(package_kind='delivery', version='1', advisory_items=('Reference',)))
@@ -234,7 +234,7 @@ class VerbAPITests(unittest.TestCase):
             self.assertEqual(preview['outcome'], 'preview')
             done = self.request('/v1/deliverable/deliver', {**body, 'confirm': preview['token']})[1]
             self.assertEqual(done['outcome'], 'done')
-        from t6.package import PackageStore
+        from t6.deliverables.package import PackageStore
         package = PackageStore(self.registry, PreviewTokens('signing-key')).get(done['result']['package_id'])
         assert package is not None
         self.assertEqual((package['from_person'], package['recipient'], package['ref']), (self.actor, 'client', 'share-1'))
@@ -245,7 +245,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual((result['outcome'], result['rule']), ('refused', 'config'))
 
     def test_brief_reply_uses_gateway_replier_identity(self) -> None:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         from t6.verbs import Preview, Done
         project = self.registry.register(actor='setup', idempotency_key='project')
         assert isinstance(project, Registered)
@@ -291,7 +291,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(result['result']['project_id'], project_id)
 
     def test_queue_failed_and_dismiss_are_operator_only_over_the_api(self) -> None:
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         inside = InternalJobQueue(self.registry, max_attempts=1)
         job = inside.submit('main', 'sample.kind', 'k1').job_id
         claim = inside.claim('main', 60)
@@ -352,8 +352,8 @@ class VerbAPITests(unittest.TestCase):
             denied = self.request('/v1/jo/' + verb, inputs, secret='staff-secret')[1]
             self.assertEqual((denied['outcome'], denied['rule']), ('refused', 'permission'))
         with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'secret'}), \
-             patch('t6.cli._read_data_sources', return_value={'job_orders': 'jo'}), \
-             patch('t6.cli_jo.prepare_fields', return_value={'project_id': project.project.id}):
+             patch('t6.apps.cli._read_data_sources', return_value={'job_orders': 'jo'}), \
+             patch('t6.apps.cli_jo.prepare_fields', return_value={'project_id': project.project.id}):
             preview = self.request('/v1/jo/raise', data)[1]
             self.assertEqual(preview['outcome'], 'preview')
             self.assertRegex(preview['plan']['idempotency_key'], r'^[0-9a-f]+$')
@@ -398,8 +398,8 @@ class VerbAPITests(unittest.TestCase):
 
     def message_setup(self) -> tuple[Any, str, str, str]:
         """A fake Notion with Job Orders and Contacts, a Project, and a Person whose Contact ends the shift at 10 PM."""
-        from t6.notion.generated import ContactsRow
-        from t6.notion.testing import FakeNotion, select, title
+        from t6.integrations.notion.generated import ContactsRow
+        from t6.integrations.notion.testing import FakeNotion, select, title
 
         fake = FakeNotion()
         fake.add_snapshot_data_source('jo', 'job_orders')
@@ -496,8 +496,8 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(done['result']['cc_ids'], [extra, standing])
 
     def test_job_order_raise_accepts_unbound_contact_page_id_for_end_of_shift(self) -> None:
-        from t6.notion.generated import ContactsRow
-        from t6.notion.testing import select, title
+        from t6.integrations.notion.generated import ContactsRow
+        from t6.integrations.notion.testing import select, title
 
         fake, project, _, _ = self.message_setup()
         unbound = fake.add_page('contacts', {ContactsRow.notion_name('name'): title('Secret Freelancer'), ContactsRow.notion_name('end_of_shift'): select('6:00 PM')})
@@ -525,8 +525,8 @@ class VerbAPITests(unittest.TestCase):
                 self.assertEqual(self.raise_from_message(message)[0]['rule'], 'config')
 
     def test_jo_find_by_chat_and_message_and_by_duplicate_key(self) -> None:
-        from t6.notion.generated import JobOrdersRow
-        from t6.notion.testing import relation, rich_text, title
+        from t6.integrations.notion.generated import JobOrdersRow
+        from t6.integrations.notion.testing import relation, rich_text, title
 
         fake, project, _, page = self.message_setup()
         jo = JobOrdersRow
@@ -648,8 +648,8 @@ class ClientTests(VerbAPITests):
         inputs = JoRaiseInput(file=draft, data_sources=sources)
         client = Client('http://127.0.0.1:%s' % self.server.server_port, 'operator-secret')
         with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'secret'}), \
-             patch('t6.cli._read_data_sources', return_value={'job_orders': 'jo'}), \
-             patch('t6.cli_jo.prepare_fields', return_value={'project_id': project.project.id}):
+             patch('t6.apps.cli._read_data_sources', return_value={'job_orders': 'jo'}), \
+             patch('t6.apps.cli_jo.prepare_fields', return_value={'project_id': project.project.id}):
             preview = client.jo_raise(inputs)
             assert isinstance(preview, Preview)
             inputs.idempotency_key = preview.plan['idempotency_key']
@@ -728,7 +728,7 @@ class ClientTests(VerbAPITests):
     def test_cli_and_health_use_http(self) -> None:
         import io
         from contextlib import redirect_stdout
-        from t6.cli import main
+        from t6.apps.cli import main
         project = self.registry.register(code='CLI', actor='setup', idempotency_key='setup-cli')
         assert isinstance(project, Registered)
         env = {'T6_API_URL': 'http://127.0.0.1:%s' % self.server.server_port, 'T6_API_SECRET': 'operator-secret'}

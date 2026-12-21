@@ -6,7 +6,7 @@ import os
 from typing import Any, Callable
 from unittest.mock import patch
 
-from t6.server.verbs import VerbAPI
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import VERBS, Outcome, Refused, invoke
 from pydantic import TypeAdapter
 

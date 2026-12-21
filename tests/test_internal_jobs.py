@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from t6.server.testing import FakeClock
-from t6.worker import QueueClient, Worker
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.server.testing import FakeClock
+from t6.apps.worker import QueueClient, Worker
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from test_server_app import InProcess, ServerTestCase, WORKER_SECRET
 
 
@@ -163,5 +163,5 @@ class OneWriterOfInternalJobs(unittest.TestCase):
         from pathlib import Path
         root = Path(__file__).parents[1] / 'src' / 't6'
         writers = sorted(str(path.relative_to(root)) for path in root.rglob('*.py') if 'INSERT INTO internal_jobs' in path.read_text(encoding='utf-8'))
-        # registry/sqlite.py: main's migration 30 (0.5.0) queues the 3-day nudge of abang requests already open, once, as a one-off backfill.
-        self.assertEqual(writers, ['registry/sqlite.py', 'worker/internal_queue.py'])
+        # projects/registry/sqlite.py: main's migration 30 (0.5.0) queues the 3-day nudge of abang requests already open, once, as a one-off backfill.
+        self.assertEqual(writers, ['apps/worker/internal_queue.py', 'projects/registry/sqlite.py'])

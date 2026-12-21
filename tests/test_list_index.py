@@ -7,10 +7,10 @@ from typing import Any
 import test_lists
 from t6.domain.list_index import ListRow, render_line, render_lines
 from t6.domain.studio_time import MANILA
-from t6.server import Request
-from t6.worker.__main__ import ConfigError, list_index_settings
-from t6.worker.gateway import GatewayClient
-from t6.worker.list_index import ListIndexSettings, ListMenus
+from t6.apps.server import Request
+from t6.apps.worker.__main__ import ConfigError, list_index_settings
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.list_index import ListIndexSettings, ListMenus
 
 BASE = datetime(2026, 12, 1, 10, 0, tzinfo=MANILA).timestamp()  # Tuesday
 HOUR, DAY = 3600.0, 86400.0

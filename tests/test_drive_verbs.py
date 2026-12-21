@@ -13,9 +13,9 @@ from t6.drives import Assignment, CustodyEvent, CustodyKind, Drive, DriveStatus,
 from t6.drives.importer import ReviewItem
 from t6.drives.sqlite import SqliteDriveStore
 from t6.ids import EntityKind, T6Id
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import VERBS, Ambiguous, Done, Preview, Refused, catalogue, invoke
 from test_person import MemoryRegistry
 
@@ -28,7 +28,7 @@ class DriveStoreSeamTests(unittest.TestCase):
         call only what the protocol names (preview bookkeeping lives in the verb flow, not on the store)."""
         import ast
         import inspect
-        from t6 import drive_verbs
+        from t6.drives import verbs as drive_verbs
         from t6.drives import DriveStore
         protocol = {name for name in dir(DriveStore) if not name.startswith('_')}
         used = set()
@@ -108,7 +108,7 @@ class DriveVerbTests(unittest.TestCase):
         self.seed_inventory()
         real = self.registry._transaction
         with patch.object(self.registry, '_transaction', side_effect=real) as opened:
-            from t6 import drive_reads
+            from t6.drives import reads as drive_reads
             from t6.verbs import DriveListInput, drive_read
             with patch('t6.verbs._people', return_value=self.people):
                 done = drive_read(DriveListInput(), lambda *a, **k: None)
@@ -372,7 +372,7 @@ class DriveVerbTests(unittest.TestCase):
             DriveListInput(offset=-1)
 
     def test_drive_list_serial_filter_does_not_scan_all_drives(self) -> None:
-        from t6 import drive_reads
+        from t6.drives import reads as drive_reads
 
         self.seed_inventory()
         with patch.object(self.store, 'list_drives', side_effect=AssertionError('should not scan all drives')):
@@ -482,7 +482,7 @@ class DriveVerbTests(unittest.TestCase):
         import ast
         import inspect
         import re
-        from t6 import drive_reads
+        from t6.drives import reads as drive_reads
         from t6.drives import DriveStore
         protocol = {name for name in dir(DriveStore) if not name.startswith('_')}
         tree = ast.parse(inspect.getsource(drive_reads))
@@ -673,7 +673,7 @@ class DriveVerbTests(unittest.TestCase):
         self.assertEqual(self.store.list_assignments(drive)[0].remarks, 'sticker on the left')
 
     def test_the_delivery_link_is_shown_on_the_delivery_and_named_in_the_audit_entry(self) -> None:
-        from t6.package import PackageStore
+        from t6.deliverables.package import PackageStore
         project = self.projects[0]
         with self.registry._transaction() as db:
             db.execute("INSERT INTO deliverables VALUES ('t6v_1', ?, 'FTR', NULL, NULL, NULL)", (project,))
@@ -850,7 +850,7 @@ class DriveVerbTests(unittest.TestCase):
         import inspect
         import re
         import typing
-        from t6 import drive_verbs
+        from t6.drives import verbs as drive_verbs
         tree = ast.parse(inspect.getsource(drive_verbs))
         imported = [alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names]
         self.assertEqual([name for name in imported if name.startswith('_')], [])
@@ -1027,17 +1027,17 @@ class DriveVerbTests(unittest.TestCase):
 
     def test_catalogue_and_cli(self) -> None:
         from cli_api_fake import client_patch
-        from t6.cli import main
+        from t6.apps.cli import main
         names = {(e['noun'], e['verb']) for e in catalogue()}
         self.assertTrue({('drive', verb) for verb in ('receive', 'release', 'return', 'retire', 'assign', 'unassign')} <= names)
         self.assertEqual({e['role'] for e in catalogue() if e['noun'] == 'drive' and not e['read_only']}, {'drives', 'gateway'})
         out = io.StringIO()
-        with patch.dict(os.environ, {'T6_PERSON_ID': 'keeper', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
+        with patch.dict(os.environ, {'T6_PERSON_ID': 'keeper', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
             status = main(['drive', 'retire', self.drives[0], self.projects[0], '--reason', 'dead'])
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(out.getvalue())['outcome'], 'preview')
         out = io.StringIO()
-        with patch.dict(os.environ, {'T6_PERSON_ID': 'reader', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
+        with patch.dict(os.environ, {'T6_PERSON_ID': 'reader', 'T6_PREVIEW_SIGNING_KEY': 'test'}), patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
             status = main(['drive', 'get', '--drive', self.drives[0]])
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(out.getvalue())['result']['drive']['serial'], 'SYNTH-0')

@@ -42,7 +42,7 @@ def coordinators(project: Project, contacts: Mapping[str, Contact]) -> tuple[Con
     """The Project's coordinators, in relation order, each with their Telegram ID and handle.
 
     `contacts` maps Contact page IDs to Contacts. A coordinator missing from it
-    is left out. Read the Contacts, with `t6.notion.reads`, before calling.
+    is left out. Read the Contacts, with `t6.integrations.notion.reads`, before calling.
     """
     return tuple(contacts[page_id] for page_id in project.post_coordinator_ids if page_id in contacts)
 

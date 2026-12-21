@@ -9,7 +9,7 @@ from unittest.mock import patch
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done
 from test_person import MemoryRegistry
 
@@ -32,7 +32,7 @@ class ScheduleTests(unittest.TestCase):
 
     def run_loop(self, start: str, wakes: int, completed: str | None = None, succeed: bool = True, minutes: float = 10) -> list[float]:
         """Run the schedule from `start` until it has slept `wakes` times; returns the slots it ran for."""
-        from t6.server.autoscan import record_completed, run_forever
+        from t6.apps.server.autoscan import record_completed, run_forever
         if completed is not None:
             record_completed(self.registry, manila(completed))
         clock = [manila(start)]
@@ -53,7 +53,7 @@ class ScheduleTests(unittest.TestCase):
         return self.runs
 
     def test_the_schedule_is_off_unless_configured_and_the_time_is_configurable(self) -> None:
-        from t6.server.autoscan import autoscan_at
+        from t6.apps.server.autoscan import autoscan_at
         self.assertIsNone(autoscan_at({}))
         self.assertIsNone(autoscan_at({'T6_CONCERN_AUTOSCAN': '0'}))
         self.assertEqual(autoscan_at({'T6_CONCERN_AUTOSCAN': '1'}), time(21, 0))
@@ -87,7 +87,7 @@ class ScheduleTests(unittest.TestCase):
     def test_a_failed_run_is_not_retried_until_the_next_slot(self) -> None:
         runs = self.run_loop('2026-11-25T08:00', wakes=1, completed='2026-11-23T21:10', succeed=False)
         self.assertEqual(runs, [manila('2026-11-24T21:00'), manila('2026-11-25T21:00')])
-        from t6.server.autoscan import last_completed
+        from t6.apps.server.autoscan import last_completed
         self.assertEqual(last_completed(self.registry), manila('2026-11-23T21:10'))  # only a completed run is stored
 
 
@@ -108,11 +108,11 @@ class HistoryTests(unittest.TestCase):
             db.execute("UPDATE projects SET rotation = 'in' WHERE id = ?", (self.project,))
 
     def api(self) -> Any:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.privacy import Registry
-        from t6.server import ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server import ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         queue = JobQueue(tmp.name + '/queue')
@@ -126,12 +126,12 @@ class HistoryTests(unittest.TestCase):
         err = io.StringIO()
         answer = {'choice': 'new', 'quote': 'Waiting on client', 'waiting_on': 'client'}
         with patch.object(api, '_coordinators', return_value={'t6n_coordinator'}), patch.object(api, '_typed_read', return_value=Done(result={'lines': lines})), \
-                patch('t6.concern_task.classify', return_value=answer), contextlib.redirect_stderr(err):
+                patch('t6.concerns.task.classify', return_value=answer), contextlib.redirect_stderr(err):
             self.assertTrue(api.autoscan(self.now))
         return err.getvalue()
 
     def history(self, api: Any, telegram_id: int, project: str | None = None) -> dict[str, Any]:
-        from t6.server.app import Request
+        from t6.apps.server.app import Request
         headers = {'Authorization': 'Bearer gateway', 'X-Telegram-User-Id': str(telegram_id)}
         body = json.dumps({'project': project or self.project}).encode()
         with patch.object(api, '_coordinators', side_effect=lambda p: {'t6n_coordinator'} if p == self.project else set()):

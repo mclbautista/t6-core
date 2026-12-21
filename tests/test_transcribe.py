@@ -5,9 +5,9 @@ from pathlib import Path
 import httpx
 from elevenlabs.core.api_error import ApiError
 
-from t6.transcribe import render_srt
-from t6.transcribe.adapter import transcribe
-from t6.transcribe.testing import FakeElevenLabs
+from t6.integrations.transcribe import render_srt
+from t6.integrations.transcribe.adapter import transcribe
+from t6.integrations.transcribe.testing import FakeElevenLabs
 
 
 class AdapterTests(unittest.TestCase):
@@ -95,7 +95,7 @@ class TranscriptRenderTests(unittest.TestCase):
         import zipfile
         from xml.etree import ElementTree as ET
 
-        from t6.transcribe import parse_speaker_map, render_docx
+        from t6.integrations.transcribe import parse_speaker_map, render_docx
 
         mapping = parse_speaker_map(
             "source,speaker,name\n,speaker_0,Alice\nclip.wav,speaker_0,Alicia\n,speaker_1,Bob\n"
@@ -130,7 +130,7 @@ class TranscriptRenderTests(unittest.TestCase):
         self.assertIn('A' * 42, result)
 
     def test_invalid_speaker_maps_report_lines(self) -> None:
-        from t6.transcribe import parse_speaker_map
+        from t6.integrations.transcribe import parse_speaker_map
 
         for content, line in (
             ("source,speaker\n", 1),

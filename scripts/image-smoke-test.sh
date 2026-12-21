@@ -1,10 +1,13 @@
 #!/usr/bin/env sh
 # Smoke-test a built t6 image: `t6 version` runs, and the default command
-# (the server) answers on its public listener. Usage: image-smoke-test.sh IMAGE
+# (`t6 server run`) answers on its public listener. Usage: image-smoke-test.sh IMAGE
 set -eu
 image="${1:?usage: image-smoke-test.sh IMAGE}"
 
 docker run --rm "$image" t6 version | grep -q '"version"'
+
+# The default command is the named server command, not a module path.
+[ "$(docker image inspect --format '{{json .Config.Cmd}}' "$image")" = '["t6","server","run"]' ]
 
 name="t6-smoke-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT

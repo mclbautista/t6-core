@@ -122,13 +122,13 @@ class Episode:
 class Project(NotionEntity):
     """A client show. Identity: T6 Project ID. Human key: Project Code.
 
-    `t6_id` is the T6 Project ID from the Project registry (`t6.registry`).
+    `t6_id` is the T6 Project ID from the Project registry (`t6.projects.registry`).
     Two Projects with a T6 ID are the same Project when the IDs match, whatever
     their page IDs say: a replacement Notion page keeps the Project. A Project
     not yet registered has no T6 ID and is identified by its page ID. `key` is
     that identity in either form, and equality is on `key`. A Project read
     before registration is therefore a different value from the same Project
-    read after it: compare through `t6.registry.ProjectRefs.same`.
+    read after it: compare through `t6.projects.registry.ProjectRefs.same`.
     """
 
     t6_id: str | None = field(default=None, compare=False)
@@ -218,7 +218,7 @@ class Deliverable(NotionEntity):
 class CrmStage(StrEnum):
     """The CRM stages of a Lead. Each value is the stage's label in the Notion Project Status.
 
-    `t6.notion.named` keys them by Notion option ID, so a renamed option is still found.
+    `t6.integrations.notion.named` keys them by Notion option ID, so a renamed option is still found.
     """
 
     LEADS = "Leads"
@@ -231,7 +231,7 @@ class CrmStage(StrEnum):
 class JobOrderStatus(StrEnum):
     """The Job Order statuses T6 knows. Each value is the status's label in Notion.
 
-    `t6.notion.named` keys them by Notion option ID, so a status renamed in
+    `t6.integrations.notion.named` keys them by Notion option ID, so a status renamed in
     Notion is still found. A status that is not listed here reads as its plain
     name, a `str`.
     """
@@ -267,7 +267,7 @@ class JobOrder(NotionEntity):
     """A unit of work on a Project, raised for a department.
 
     Carries every Job Orders field the apps use, named in studio terms; the
-    mapping to Notion is in `t6.notion.job_orders`. `name` is the JO's name.
+    mapping to Notion is in `t6.integrations.notion.job_orders`. `name` is the JO's name.
     Relations are page IDs. `health` is computed by Notion and is read only.
     `source_text` is the page body, kept as blocks in Notion. `status` and
     `department` are a `JobOrderStatus` or `Department` when the value is a
@@ -329,7 +329,7 @@ class Contact(NotionEntity):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class MeetingNote(NotionEntity):
-    """A Meeting Notes page. `name` is the title. The body is read with `t6.notion.meeting_notes`."""
+    """A Meeting Notes page. `name` is the title. The body is read with `t6.integrations.notion.meeting_notes`."""
 
     meeting_date: dt.date | dt.datetime | None = field(default=None, compare=False)
     project_ids: tuple[str, ...] = field(default=(), compare=False)

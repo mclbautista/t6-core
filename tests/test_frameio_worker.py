@@ -19,7 +19,7 @@ from unittest import mock
 import urllib.parse
 
 from t6.domain.events import JsonValue
-from t6.frameio import (
+from t6.integrations.frameio import (
     Approvals,
     BriefingFeed,
     Comments,
@@ -34,14 +34,14 @@ from t6.frameio import (
     Versions,
     ask,
 )
-from t6.frameio.model import decode
-from t6.frameio.requests import from_job, to_payload
-from t6.frameio.testing import FakeFrameio as FakeFrameioApi
-from t6.frameio.worker import REFRESH_RETRY_SECONDS, REFRESH_SECONDS, SIGN_IN_NEEDED
-from t6.server import JobQueue, Request, ServerConfig, WebhookApp
-from t6.server.testing import FakeClock
-from t6.worker import QueueClient, Worker
-from t6.worker.__main__ import ConfigError, frameio_backend, frameio_worker, main
+from t6.integrations.frameio.model import decode
+from t6.integrations.frameio.requests import from_job, to_payload
+from t6.integrations.frameio.testing import FakeFrameio as FakeFrameioApi
+from t6.integrations.frameio.worker import REFRESH_RETRY_SECONDS, REFRESH_SECONDS, SIGN_IN_NEEDED
+from t6.apps.server import JobQueue, Request, ServerConfig, WebhookApp
+from t6.apps.server.testing import FakeClock
+from t6.apps.worker import QueueClient, Worker
+from t6.apps.worker.__main__ import ConfigError, frameio_backend, frameio_worker, main
 from test_frameio_tokens import FakeAdobe
 from test_server_app import FRAMEIO_WORKER_SECRET, WORKER_SECRET, InProcess, ServerTestCase
 
@@ -132,7 +132,7 @@ class FrameioWorkerTestCase(ServerTestCase):
 
 class RequestTests(FrameioWorkerTestCase):
     def test_a_caller_can_import_t6_frameio_before_anything_else(self) -> None:
-        done = subprocess.run([sys.executable, "-c", "import t6.frameio"], capture_output=True, text=True)
+        done = subprocess.run([sys.executable, "-c", "import t6.integrations.frameio"], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_every_request_survives_the_trip_through_a_job_payload(self) -> None:
@@ -398,7 +398,7 @@ class EntrypointTests(FrameioWorkerTestCase):
         adobe = FakeAdobe()
         token_file = Path(self.directory.name) / "frameio-token.json"
         environ = {**FRAMEIO_ENVIRON, **GATEWAY_ENVIRON, **ADOBE_ENVIRON, "T6_FRAMEIO_TOKEN_FILE": str(token_file)}
-        with mock.patch("t6.worker.__main__.HttpTransport", Gateway), mock.patch("t6.frameio.tokens.http_post", adobe):
+        with mock.patch("t6.apps.worker.__main__.HttpTransport", Gateway), mock.patch("t6.integrations.frameio.tokens.http_post", adobe):
             tokens, run = frameio_backend(environ)
             worker = frameio_worker(environ, tokens, run)
             self.assertEqual(self.run_main(environ, frameio=worker)[0], 0)
@@ -428,8 +428,8 @@ class EntrypointTests(FrameioWorkerTestCase):
                         "ref": "fp1", "role": "frameio-project", "pages": ["page-1"]}
                 return 200, {"links": [link]}
 
-        with (mock.patch("t6.frameio.tokens.http_post", adobe), mock.patch("t6.frameio.api.http_fetch", fake.fetch),
-              mock.patch("t6.worker.__main__.HttpTransport", Registry)):
+        with (mock.patch("t6.integrations.frameio.tokens.http_post", adobe), mock.patch("t6.integrations.frameio.api.http_fetch", fake.fetch),
+              mock.patch("t6.apps.worker.__main__.HttpTransport", Registry)):
             tokens, run = frameio_backend(environ)
             tokens.exchange("code-1", urllib.parse.parse_qs(urllib.parse.urlsplit(tokens.sign_in_url()).query)["state"][0])
             worker = Worker(
@@ -479,7 +479,7 @@ class EntrypointTests(FrameioWorkerTestCase):
                 return 202, {"message_ref": 1}
 
         self.token_store.refresh_error = SignInRequired("refresh token revoked")
-        with mock.patch("t6.worker.__main__.HttpTransport", Gateway):
+        with mock.patch("t6.apps.worker.__main__.HttpTransport", Gateway):
             frameio_worker(GATEWAY_ENVIRON, self.token_store, self.frameio).tick()
         self.assertEqual(len(sent), 1)
         method, url, body = sent[0]
@@ -500,7 +500,7 @@ class EntrypointTests(FrameioWorkerTestCase):
                 return 202, {"message_ref": 1}
 
         self.token_store.refresh_error = SignInRequired("refresh token revoked")
-        with mock.patch("t6.worker.__main__.HttpTransport", Gateway):
+        with mock.patch("t6.apps.worker.__main__.HttpTransport", Gateway):
             frameio_worker({**GATEWAY_ENVIRON, "T6_FRAMEIO_ALERT_TOPIC": "3337"}, self.token_store, self.frameio).tick()
         self.assertEqual((sent[0]["to"], sent[0]["topic"]), (42, 3337))
         with self.assertRaisesRegex(ConfigError, "T6_FRAMEIO_ALERT_TOPIC"):

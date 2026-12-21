@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from t6.planner import camera_specs
-from t6.planner.camera_specs import CATALOGUE, CATALOGUE_COLUMNS, PUBLIC_COLUMNS
+from t6.cameras import camera_specs
+from t6.cameras.camera_specs import CATALOGUE, CATALOGUE_COLUMNS, PUBLIC_COLUMNS
 
 HEADER = ",".join(CATALOGUE_COLUMNS)
 

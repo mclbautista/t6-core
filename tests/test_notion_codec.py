@@ -1,10 +1,10 @@
-"""Exercise t6.notion.codec on Notion property shapes."""
+"""Exercise t6.integrations.notion.codec on Notion property shapes."""
 
 from datetime import date, datetime, timedelta, timezone
 import unittest
 from zoneinfo import ZoneInfo
 
-from t6.notion import codec
+from t6.integrations.notion import codec
 
 
 class CodecTests(unittest.TestCase):

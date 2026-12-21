@@ -5,7 +5,7 @@ from typing import Any
 
 from t6 import verbflow
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Preview, Refused
 
 
@@ -107,7 +107,7 @@ class SpentTokenTests(unittest.TestCase):
 class VocabularyTests(unittest.TestCase):
     def test_the_verb_schemas_and_the_stores_read_the_same_lists(self) -> None:
         from t6.drives import Role
-        from t6.media import KINDS, ROLES
+        from t6.deliverables.media import KINDS, ROLES
         from t6.verbs import catalogue
         from t6.vocabulary import DRIVE_ROLES, MEDIA_KINDS, MEDIA_ROLES
         entries = {(e['noun'], e['verb']): e['input_schema']['properties'] for e in catalogue()}

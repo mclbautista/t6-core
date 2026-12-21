@@ -1,4 +1,4 @@
-"""`python -m t6.worker`: settings, refusal to start, and the poll loop."""
+"""`python -m t6.apps.worker`: settings, refusal to start, and the poll loop."""
 
 from collections.abc import Mapping
 import contextlib
@@ -7,10 +7,10 @@ import threading
 import unittest
 
 from t6.domain.events import JsonValue
-from t6.worker import QueueClient, WorkerJob
+from t6.apps.worker import QueueClient, WorkerJob
 
-from t6.worker.__main__ import WorkerSettings, configured_handlers, main
-from t6.worker.runner import Handler
+from t6.apps.worker.__main__ import WorkerSettings, configured_handlers, main
+from t6.apps.worker.runner import Handler
 from test_server_app import WORKER_SECRET, InProcess, ServerTestCase
 
 ENVIRON = {
@@ -157,8 +157,8 @@ class LoopTests(ServerTestCase):
     def test_the_main_worker_registers_chat_link_reminder_unavailable_without_gateway(self) -> None:
         import tempfile
         from pathlib import Path
-        from t6.registry.sqlite import SqliteProjectRegistry
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
+        from t6.apps.worker.internal_queue import InternalJobQueue
 
         with tempfile.TemporaryDirectory() as folder:
             db_path = Path(folder) / "t6.sqlite"
@@ -184,8 +184,8 @@ class LoopTests(ServerTestCase):
         import tempfile
         from pathlib import Path
         from unittest.mock import patch
-        from t6.registry.sqlite import SqliteProjectRegistry
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
+        from t6.apps.worker.internal_queue import InternalJobQueue
 
         sent: list[dict[str, object]] = []
 
@@ -208,8 +208,8 @@ class LoopTests(ServerTestCase):
                 db.execute("INSERT INTO bindings (system, page_id, project_id, bound_at, active) VALUES ('notion', ?, 't6n_1', 1.0, 1)", ("c" * 32,))
             queue = InternalJobQueue(registry, clock=lambda: 100.0)
             submitted = queue.submit("main", "chat_link_reminder", "t6a_1", {"approval": "t6a_1"}, run_at=0.0)
-            with patch("t6.worker.__main__.HttpTransport", return_value=GatewayTransport()), patch(
-                "t6.notion.reads.ContactReader.get",
+            with patch("t6.apps.worker.__main__.HttpTransport", return_value=GatewayTransport()), patch(
+                "t6.integrations.notion.reads.ContactReader.get",
                 return_value=type("Contact", (), {"name": "Jane Doe"})(),
             ):
                 code, _ = run_main(
@@ -227,7 +227,7 @@ class LoopTests(ServerTestCase):
                     transport=InProcess(self.app),
                     stop=RecordingStop(),
                 )
-            from t6.server.queue import JobResult
+            from t6.apps.server.queue import JobResult
             self.assertEqual(code, 0)
             self.assertEqual(queue.result(submitted.job_id, "main"), JobResult("ok", True))
             self.assertEqual(len(sent), 1)
@@ -300,10 +300,10 @@ class LoopTests(ServerTestCase):
         from unittest.mock import patch
 
         from t6.domain.studio_time import MANILA
-        from t6.notion.generated import StudiosRow
-        from t6.notion.testing import FakeNotion, multi_select, title
-        from t6.registry.sqlite import SqliteProjectRegistry
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.integrations.notion.generated import StudiosRow
+        from t6.integrations.notion.testing import FakeNotion, multi_select, title
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
+        from t6.apps.worker.internal_queue import InternalJobQueue
 
         fake = FakeNotion()
         fake.add_snapshot_data_source("ds-studios", "studios")
@@ -329,7 +329,7 @@ class LoopTests(ServerTestCase):
             now = (datetime.now(MANILA) + timedelta(days=2)).replace(hour=3, minute=30, second=0, microsecond=0)
             today_str = now.date().isoformat()
             tomorrow_str = (now.date() + timedelta(days=1)).isoformat()
-            with patch("t6.privacy_build._now_manila", return_value=now):
+            with patch("t6.apps.ops.privacy_build._now_manila", return_value=now):
                 for _ in range(2):
                     code, _ = run_main(env, None, transport=InProcess(self.app), stop=RecordingStop())  # type: ignore[arg-type]
                     self.assertEqual(code, 0)
@@ -347,8 +347,8 @@ class LoopTests(ServerTestCase):
             with registry._transaction() as db:
                 db.execute("UPDATE internal_jobs SET run_at = 0.0 WHERE id = ?", (jobs[0].job_id,))
             later = now + timedelta(minutes=30)
-            with patch("t6.privacy_build._now_manila", return_value=later), patch(
-                "t6.notion.NotionClient",
+            with patch("t6.apps.ops.privacy_build._now_manila", return_value=later), patch(
+                "t6.integrations.notion.NotionClient",
                 side_effect=lambda *_args, **_kwargs: fake.client(),
             ):
                 code, _ = run_main(env, None, transport=InProcess(self.app), stop=RecordingStop())  # type: ignore[arg-type]
@@ -370,6 +370,18 @@ class LoopTests(ServerTestCase):
                 datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), MANILA).replace(hour=4).timestamp(),
             )
 
+
+
+class NamedCommandTest(unittest.TestCase):
+    def test_worker_run_calls_the_same_entry_function_and_passes_its_exit_status(self) -> None:
+        from unittest.mock import patch
+
+        from t6.apps.cli import main as cli_main
+
+        for status in (0, 2):
+            with self.subTest(status=status), patch("t6.apps.worker.__main__.main", return_value=status) as entry:
+                self.assertEqual(cli_main(["worker", "run"]), status)
+                entry.assert_called_once_with()
 
 if __name__ == "__main__":
     unittest.main()

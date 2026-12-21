@@ -7,24 +7,24 @@ import threading
 from typing import Any
 import unittest
 
-from t6.frameio import (
+from t6.integrations.frameio import (
     Failed,
     FrameioReader,
     FrameioWorker,
     SignInNeeded,
     SignInRequired,
 )
-from t6.frameio.api import FrameioApi
-from t6.frameio.model import Approval, FileLocation, BriefingShow, Comment, FrameioProject, ShareLink
-from t6.frameio.readapi import ReadApi
-from t6.frameio.reads import FrameioReads
-from t6.frameio.requests import FileNotFound
-from t6.frameio.testing import FakeFrameio, StaticTokens
+from t6.integrations.frameio.api import FrameioApi
+from t6.integrations.frameio.model import Approval, FileLocation, BriefingShow, Comment, FrameioProject, ShareLink
+from t6.integrations.frameio.readapi import ReadApi
+from t6.integrations.frameio.reads import FrameioReads
+from t6.integrations.frameio.requests import FileNotFound
+from t6.integrations.frameio.testing import FakeFrameio, StaticTokens
 from t6.testing import StaticMediaLinks
-from t6.server.app import Request
-from t6.server.http import make_server
-from t6.worker.__main__ import ConfigError, read_api_server
-from t6.worker.client import HttpTransport
+from t6.apps.server.app import Request
+from t6.apps.server.http import make_server
+from t6.apps.worker.__main__ import ConfigError, read_api_server
+from t6.apps.worker.client import HttpTransport
 from http_helper import start_test_server
 
 SECRET = "read-secret"

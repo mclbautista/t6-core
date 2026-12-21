@@ -10,9 +10,9 @@ from unittest.mock import patch
 from PIL import Image as PILImage
 
 from t6.drives.capture import CaptureResolver
-from t6.llm.testing import FakeProvider
-from t6.worker import Worker
-from t6.worker.internal_queue import InternalQueueClient
+from t6.integrations.llm.testing import FakeProvider
+from t6.apps.worker import Worker
+from t6.apps.worker.internal_queue import InternalQueueClient
 
 import test_drive_guesses as guess_tests
 from test_drive_reload import HEADER
@@ -186,7 +186,7 @@ class DrivePhotoMatchTests(guess_tests.DriveGuessFixture):
 
     def test_vision_debug_shows_candidates_thumbnails_reasons_exact_checks_and_usage(self) -> None:
         from t6.drives.debug import DebugNotifier
-        from t6.worker.gateway import GatewayClient
+        from t6.apps.worker.gateway import GatewayClient
         self.workbook({'SYNTHETIC SHOW': [HEADER, ['SYN D01', 'SAMPLE-01']]})
         self.reload()
         self.sent: list[dict[str, Any]] = []
@@ -203,7 +203,7 @@ class DrivePhotoMatchTests(guess_tests.DriveGuessFixture):
 
     def test_vision_without_lookup_keeps_item_waiting_and_explains_the_empty_shortlist(self) -> None:
         from t6.drives.debug import DebugNotifier
-        from t6.worker.gateway import GatewayClient
+        from t6.apps.worker.gateway import GatewayClient
         self.workbook({'SYNTHETIC SHOW': [HEADER, ['SYN D01', 'SAMPLE-01']]})
         self.reload()
         self.sent = []
@@ -243,8 +243,8 @@ class DrivePhotoMatchTests(guess_tests.DriveGuessFixture):
         self.assertEqual(len(self.fake.calls), 1)
 
     def test_vision_worker_without_provider_configuration_still_logs_the_item(self) -> None:
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
-        from t6.worker.client import HttpTransport
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.client import HttpTransport
         self.workbook({'SYNTHETIC SHOW': [HEADER, ['SYN D01', 'SAMPLE-01']]})
         self.reload()
         capture = self.http('drive/capture', chat_id=-900001, message_id=1, sender_telegram_id=900010,
@@ -261,7 +261,7 @@ class DrivePhotoMatchTests(guess_tests.DriveGuessFixture):
 
     def test_vision_wait_does_not_block_undo_or_restore_an_undone_item(self) -> None:
         from urllib.request import Request, urlopen
-        from t6.llm.transport import Completion, Request as LLMRequest, ToolSpec
+        from t6.integrations.llm.transport import Completion, Request as LLMRequest, ToolSpec
         from collections.abc import Sequence
         self.workbook({'SYNTHETIC SHOW': [HEADER, ['SYN D01', 'SAMPLE-01']]})
         self.reload()
@@ -289,7 +289,7 @@ class DrivePhotoMatchTests(guess_tests.DriveGuessFixture):
         self.assertEqual(self.movements(), [])
 
     def test_vision_synthetic_evals_through_http_and_fake_provider(self) -> None:
-        from t6.llm.drive_photo_match_evals import CASES, OFFLINE_REPLIES, grade_match, synthetic_photo
+        from t6.integrations.llm.drive_photo_match_evals import CASES, OFFLINE_REPLIES, grade_match, synthetic_photo
         self.enterContext(patch.dict(os.environ, {'T6_DRIVE_PHOTO_DIR': str(self.folder / 'photos')}))
         self.workbook({'SYNTHETIC SHOW': [HEADER, ['SYN MASTER', 'SAMPLE-01'], ['SYN BACKUP', 'SAMPLE-02']]})
         self.reload()

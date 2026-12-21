@@ -10,16 +10,16 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from t6.agent.agent import Agent, run_inline
-from t6.agent.fake_resolve import FakeResolve
-from t6.agent.home import AgentHome
-from t6.agent.resolve_adapter import ResolveAdapter
-from t6.bay_scan import FORMAT_VERSION, BayScans, BayScanReport
-from t6.bay_stamps import BayStamps
+from t6.apps.agent.agent import Agent, run_inline
+from t6.apps.agent.fake_resolve import FakeResolve
+from t6.apps.agent.home import AgentHome
+from t6.apps.agent.resolve_adapter import ResolveAdapter
+from t6.bays.scan import FORMAT_VERSION, BayScans, BayScanReport
+from t6.bays.stamps import BayStamps
 from t6.ids import EntityKind, T6Id
-from t6.registry import Registered
-from t6.resolve.agent_heartbeats import AgentHeartbeats
-from t6.resolve.agent_jobs import OBSERVE, ClaimLost, Invalid, ResolveAgentJobs, agent_identity
+from t6.projects.registry import Registered
+from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
+from t6.integrations.resolve.agent_jobs import OBSERVE, ClaimLost, Invalid, ResolveAgentJobs, agent_identity
 from t6.verbs import VERBS, Done, Refused, catalogue
 from test_person import MemoryRegistry
 from test_resolve_agent import HEARTBEAT
@@ -206,7 +206,7 @@ class DistinctResultTests(BayStampCase):
 
     def run_job_without_readiness(self) -> None:
         """The job runs although Resolve closed since the readiness test (the race the report still has to name)."""
-        from t6.agent.adapter import Readiness
+        from t6.apps.agent.adapter import Readiness
         with self.registry._transaction() as db:
             self.jobs().enqueue_observe(db, host=HOST, key=f'late-{self.now}')
         adapter = ResolveAdapter(self.resolve.scriptapp, inspect=lambda: Readiness(True, None, '20', ['Ep1']), serial=lambda: SERIAL,
@@ -215,7 +215,7 @@ class DistinctResultTests(BayStampCase):
         self.assertEqual(agent.run_once(), 'done')
 
     def test_scripting_unavailable_and_failed_are_their_own_statuses(self) -> None:
-        from t6.agent.adapter import Readiness
+        from t6.apps.agent.adapter import Readiness
 
         def broken() -> Any:
             raise RuntimeError('DaVinciResolveScript cannot be imported')
@@ -228,7 +228,7 @@ class DistinctResultTests(BayStampCase):
             self.assertEqual(self.statuses(), (expected, expected))
 
     def test_scripting_not_ready_is_failed_and_never_no_stamp(self) -> None:
-        from t6.agent.adapter import Readiness
+        from t6.apps.agent.adapter import Readiness
         self.stamp('SH010', STAMP_A)
 
         class Woken:
@@ -359,8 +359,8 @@ class HeartbeatReasonTests(BayStampCase):
         self.assertEqual(self.status(), 'no_observation')
 
     def test_the_codes_are_the_observe_paths_reasons(self) -> None:
-        from t6.agent.observe import NOT_INSPECTED
-        from t6.resolve.agent_jobs import NOT_INSPECTED_REASONS
+        from t6.apps.agent.observe import NOT_INSPECTED
+        from t6.integrations.resolve.agent_jobs import NOT_INSPECTED_REASONS
         self.assertEqual(set(NOT_INSPECTED), set(NOT_INSPECTED_REASONS))
 
 
@@ -476,7 +476,7 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(entries[('bay', 'stamps')]['input_schema']['required'], ['project'])
 
     def test_the_cli_takes_bay_stamps_and_bay_stamps_refresh(self) -> None:
-        from t6.cli import _build_parser
+        from t6.apps.cli import _build_parser
         root = _build_parser()
         read = root.parse_args(['bay', 'stamps', 't6p_x'])
         refresh = root.parse_args(['bay', 'stamps', 'refresh', 't6p_x', '--idempotency-key', 'k'])
@@ -492,16 +492,16 @@ class ThroughTheServerTests(unittest.TestCase):
         from unittest.mock import patch
 
         from http_helper import start_test_server
-        from t6.bay import BayStore
+        from t6.bays.bay import BayStore
         from t6.client import Client
-        from t6.notion.generated import BaysRow
-        from t6.notion.testing import FakeNotion, rich_text, title
-        from t6.person import People
+        from t6.integrations.notion.generated import BaysRow
+        from t6.integrations.notion.testing import FakeNotion, rich_text, title
+        from t6.persons.person import People
         from t6.preview import PreviewTokens
-        from t6.registry.sqlite import SqliteProjectRegistry
-        from t6.server.http import make_server
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
+        from t6.apps.server.http import make_server
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.now = NOW.timestamp()
@@ -580,7 +580,7 @@ class ThroughTheServerTests(unittest.TestCase):
 
 class ScheduleLoopTests(BayStampCase):
     def test_the_loop_queues_the_read_kind_at_each_boundary_and_never_at_start(self) -> None:
-        from t6.server.observe_schedule import observe_every, run_forever
+        from t6.apps.server.observe_schedule import observe_every, run_forever
 
         class Stop(Exception):
             pass

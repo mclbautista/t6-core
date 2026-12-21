@@ -12,12 +12,12 @@ from unittest.mock import patch
 import test_vfxprep_writes as base
 from test_vfxprep_plans import state
 from cli_api_fake import client_patch
-from t6.cli import main
+from t6.apps.cli import main
 from t6.client import Client
-from t6.mcp import MCPServer
-from t6.resolve.agent_jobs import agent_identity
+from t6.apps.mcp import MCPServer
+from t6.integrations.resolve.agent_jobs import agent_identity
 from t6.verbs import VERBS, Done, Preview, Refused
-from t6.vfxprep_verbs import VfxPrepCheckInput, VfxPrepMarkInput, VfxPrepRecoveryInput, VfxPrepRenameInput
+from t6.deliverables.vfxprep.verbs import VfxPrepCheckInput, VfxPrepMarkInput, VfxPrepRecoveryInput, VfxPrepRenameInput
 
 WRITES = ('mark', 'nest', 'rename', 'check', 'undo', 'restore')
 
@@ -28,7 +28,7 @@ class VfxPrepWriteVerbTests(base.WritesTests):
 
     def call(self, actor: str, verb: str, inputs: Any) -> Any:
         env = {'T6_PREVIEW_SIGNING_KEY': 'signing', 'T6_PERSON_ID': actor}
-        with patch.dict(os.environ, env, clear=True), patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _t: None):
+        with patch.dict(os.environ, env, clear=True), patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _t: None):
             return getattr(Client(), 'vfxprep_' + verb)(inputs)
 
     def mark_inputs(self, plan: int, **extra: Any) -> VfxPrepMarkInput:
@@ -103,7 +103,7 @@ class VfxPrepWriteVerbTests(base.WritesTests):
 
     def _project(self) -> str:
         from t6.ids import EntityKind, T6Id
-        from t6.registry import Registered
+        from t6.projects.registry import Registered
         self.registry._new_id = lambda: str(T6Id.mint(EntityKind.PROJECT))
         project = self.registry.register(actor='setup', idempotency_key='setup', notion_page_id='project')
         assert isinstance(project, Registered)
@@ -114,7 +114,7 @@ class VfxPrepWriteVerbTests(base.WritesTests):
         env = {'T6_PREVIEW_SIGNING_KEY': 'signing', 'T6_PERSON_ID': 'editor'}
         args = ['vfxprep', 'mark', '--package', base.PACKAGE, '--host', base.HOST, '--resolve-project', base.REF, '--plan-job', str(plan),
                 '--turnover', '/Turnover/Ep1', '--idempotency-key', 'k']
-        with patch.dict(os.environ, env, clear=True), patch('t6.cli._open_registry', return_value=self.registry), \
+        with patch.dict(os.environ, env, clear=True), patch('t6.apps.cli._open_registry', return_value=self.registry), \
              client_patch(lambda _t: None), redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 main([*args, '--shots', 'shots.json'])

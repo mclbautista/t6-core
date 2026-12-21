@@ -10,10 +10,10 @@ import test_drive_guesses as guess_tests
 from test_drive_reload import HEADER
 from test_llm_drive_photo import photo
 from t6.drives.capture import CaptureResolver
-from t6.worker import Worker
-from t6.worker.__main__ import WorkerSettings, configured_handlers
-from t6.worker.client import HttpTransport
-from t6.worker.internal_queue import InternalQueueClient
+from t6.apps.worker import Worker
+from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+from t6.apps.worker.client import HttpTransport
+from t6.apps.worker.internal_queue import InternalQueueClient
 
 
 class FakeGateway:
@@ -43,7 +43,7 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
         self.restart_worker()
 
     def restart_worker(self) -> None:
-        with patch('t6.worker.__main__.HttpTransport', return_value=self.gateway):
+        with patch('t6.apps.worker.__main__.HttpTransport', return_value=self.gateway):
             handlers = configured_handlers(self.env, WorkerSettings.from_env(self.env), HttpTransport('https://synthetic.invalid'))['main']
         self.resolver = CaptureResolver(self.registry, self.fake, environ=self.env, source=self.notion_source)
         handlers['drive.capture.resolve'] = self.resolver.handle
@@ -166,7 +166,7 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
 
     def test_cutover_routes_to_private_chat_even_if_practice_target_remains_configured(self) -> None:
         import threading
-        from t6.worker.__main__ import main
+        from t6.apps.worker.__main__ import main
         self.env['T6_DRIVE_CUSTODIAN_PERSON_ID'] = 't6n_synthetickeeper'
         with self.registry._transaction() as db:
             db.execute("UPDATE persons SET telegram_id=900010 WHERE id='t6n_synthetickeeper'")
@@ -224,8 +224,8 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
     def test_morning_combines_unfinished_items_and_overdue_drives_once_per_manila_day(self) -> None:
         from datetime import date, datetime
         from t6.drives.reminder import MorningReminder
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue
         self.workbook({'SYNTHETIC SHOW': [HEADER, ['T6 Synthetic overdue', 'SAMPLE-OLD', None, None, None,
                         date(2026, 9, 1), date(2026, 10, 1), 'Synthetic holder']]})
         self.reload()
@@ -291,8 +291,8 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
     def test_inbox_only_morning_uses_the_shared_target_and_missing_target_sends_nothing(self) -> None:
         from datetime import datetime
         from t6.drives.reminder import MorningReminder
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue
         self.capture('OUT Synthetic waiting\nR: Synthetic recipient', photo='')
         self.gateway.calls.clear()
         now = [datetime.fromisoformat('2026-11-24T08:00:00+08:00').timestamp()]

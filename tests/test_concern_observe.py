@@ -11,20 +11,20 @@ from typing import Any
 from unittest.mock import patch
 
 from t6.client import Client
-from t6.concern import CHRONIC_DAYS, WEEK, ConcernStore
-from t6.concern_observe import observe
-from t6.concern_scan import ConcernScanner
+from t6.concerns.concern import CHRONIC_DAYS, WEEK, ConcernStore
+from t6.concerns.observe import observe
+from t6.concerns.scan import ConcernScanner
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
-from t6.notion.testing import FakeNotion, title
-from t6.person import People
+from t6.integrations.notion.testing import FakeNotion, title
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Person, Registry
-from t6.registry import Registered
-from t6.registry.sqlite import SqliteProjectRegistry
-from t6.server.http import make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.projects.registry import Registered
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.apps.server.http import make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import ConcernObserveInput, Done, Refused
 from test_person import MemoryRegistry
 from http_helper import start_test_server
@@ -357,7 +357,7 @@ class ObserveCliTests(unittest.TestCase):
     def test_the_command_reads_the_findings_file_and_calls_the_verb(self) -> None:
         from contextlib import redirect_stdout
         from pathlib import Path
-        from t6.cli import main
+        from t6.apps.cli import main
         calls: list[Any] = []
 
         def call(_client: Any, noun: str, verb: str, inputs: Any) -> Any:

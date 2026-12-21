@@ -23,23 +23,23 @@ from test_server_app import TAP_SECRET, InProcess
 from test_worker_review import FakeNotify
 
 from t6.domain.events import JsonValue
-from t6.deliverable import DeliverableStore
-from t6.job_order import JobOrderStore
-from t6.notion import codec
-from t6.notion.generated import DeliverablesRow
-from t6.operator import ActionStore, OperatorService
+from t6.deliverables.deliverable import DeliverableStore
+from t6.job_orders.job_order import JobOrderStore
+from t6.integrations.notion import codec
+from t6.integrations.notion.generated import DeliverablesRow
+from t6.apps.ops.operator import ActionStore, OperatorService
 from t6.preview import PreviewTokens
-from t6.project_writes import ProjectWrites
-from t6.registry import Registered, SqliteProjectRegistry
-from t6.server import Grant, JobQueue, Request, ServerConfig, WebhookApp
-from t6.server.testing import FakeClock
+from t6.projects.writes import ProjectWrites
+from t6.projects.registry import Registered, SqliteProjectRegistry
+from t6.apps.server import Grant, JobQueue, Request, ServerConfig, WebhookApp
+from t6.apps.server.testing import FakeClock
 from t6.verbs import Done, Preview
-from t6.worker import QueueClient, Worker
-from t6.worker.__main__ import ConfigError, WorkerSettings, configured_handlers, main
-from t6.worker.client import WorkerJob
-from t6.worker.gateway import GatewayClient
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-from t6.worker.operator import CardDelivery, OperatorClient
+from t6.apps.worker import QueueClient, Worker
+from t6.apps.worker.__main__ import ConfigError, WorkerSettings, configured_handlers, main
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker.operator import CardDelivery, OperatorClient
 
 EDGE_URL = "http://edge.invalid:8081"
 API_URL = "http://api.invalid:8081"
@@ -96,8 +96,8 @@ class Reach:
 
     def handlers(self, **extra: str) -> dict[str, Any]:
         environ = self.environ(**extra)
-        with patch("t6.worker.__main__.HttpTransport", side_effect=self.transport_for), patch(
-            "t6.notion.NotionClient", return_value=self.client
+        with patch("t6.apps.worker.__main__.HttpTransport", side_effect=self.transport_for), patch(
+            "t6.integrations.notion.NotionClient", return_value=self.client
         ):
             built = configured_handlers(environ, WorkerSettings.from_env(environ), self.edge)
         return dict(built["main"])
@@ -157,7 +157,7 @@ class EdgeReachTests(Reach, SyncTestCase):
         for number, (kind, payload) in enumerate(jobs.items(), 1):
             job = WorkerJob(number, "main", kind, f"{kind}:1", payload, "token", 3)
             with contextlib.suppress(Exception):  # the answer does not matter, only where the call went
-                with patch("t6.notion.deliverable_projection.projection_id", return_value="x"):
+                with patch("t6.integrations.notion.deliverable_projection.projection_id", return_value="x"):
                     handlers[kind](job)
         self.assert_edge_saw_only_queue_calls()
         self.assertTrue(any(p.startswith("/registry/") for p in self.api.paths))
@@ -185,7 +185,7 @@ class EdgeReachTests(Reach, SyncTestCase):
         self.assertNotIn("chat.reply", self.handlers())
         handlers = self.handlers(T6_GATEWAY_URL=GATEWAY_URL, T6_GATEWAY_SECRET="g", T6_REVIEW_CHAT="-100")
         sent: list[Any] = []
-        from t6.worker.operator import ChatReply
+        from t6.apps.worker.operator import ChatReply
         class Transport:
             def send(self, method: str, path: str, headers: Any, body: bytes) -> tuple[int, dict[str, Any]]:
                 sent.append((method, path, json.loads(body)))
@@ -199,7 +199,7 @@ class EdgeReachTests(Reach, SyncTestCase):
         registered = registry.register(actor="test", idempotency_key="register", notion_page_id="page-1", code="SHOW")
         assert isinstance(registered, Registered)
         project = registered.project
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
 
         store = MediaStore(registry, PreviewTokens("secret"))
         values = {"owner": project.id, "kind": "frameio-project", "ref": "fp1", "role": "frameio-project"}
@@ -277,7 +277,7 @@ class InsideJobsTests(Reach, SyncTestCase):
         self.start()
         self.assertIn("deliverable.sync", [kind for kind, _ in self.waiting()])
         self.assertIsNone(self.queue.claim("main", 60))
-        with patch("t6.notion.deliverable_projection.projection_id", return_value=property_id):
+        with patch("t6.integrations.notion.deliverable_projection.projection_id", return_value=property_id):
             self.drain_main()
         (row,) = self.client.query_data_source("deliverables")
         self.assertEqual(DeliverablesRow.from_page(row).name, "Ep01")
@@ -301,8 +301,8 @@ class InsideJobsTests(Reach, SyncTestCase):
         self.assertEqual(len(self.client.query_data_source("job-orders")), 1)
 
     def test_a_registry_write_through_a_verb_queues_its_sync_job_before_the_request_answers(self) -> None:
-        from t6.person import People
-        from t6.server.verbs import VerbAPI
+        from t6.persons.person import People
+        from t6.apps.server.verbs import VerbAPI
         project = self.new("ABC", "in", page=self.page())
         self.drain_main()
         person = "t6n_" + "a" * 32
@@ -322,8 +322,8 @@ class InsideJobsTests(Reach, SyncTestCase):
 
     def verb_api(self) -> Any:
         """The /v1 API on this registry and app, for an operator and coordinator Person; the server is never restarted."""
-        from t6.person import People
-        from t6.server.verbs import VerbAPI
+        from t6.persons.person import People
+        from t6.apps.server.verbs import VerbAPI
         person = "t6n_" + "a" * 32
         with self.registry._transaction() as db:
             db.execute("INSERT INTO persons VALUES (?, 'staff', '[]', '[]', 1, 0, 1)", (person,))
@@ -428,7 +428,7 @@ class HandoverTests(unittest.TestCase):
         self.log: list[str] = []
 
     def hand_over(self) -> dict[str, int]:
-        from t6.server.handover import hand_over_inside_jobs
+        from t6.apps.server.handover import hand_over_inside_jobs
 
         return hand_over_inside_jobs(self.queue, self.inside, self.log.append)
 
@@ -493,12 +493,12 @@ class ServerStartTests(unittest.TestCase):
             registry = SqliteProjectRegistry(registry_path)
             registry.register(actor="test", idempotency_key="k", notion_page_id="page-1", code="ABC")  # an undispatched intent
             env = {"T6_SERVER_MODE": "full", "T6_QUEUE_DB": str(queue_path), "T6_REGISTRY_DB": str(registry_path)}
-            from t6.server.__main__ import main as server_main
+            from t6.apps.server.__main__ import main as server_main
 
             stderr = io.StringIO()
-            with patch.dict(os.environ, env, clear=True), patch("t6.server.__main__.serve"), patch(
-                "t6.server.__main__.make_server"
-            ), patch("t6.server.__main__.threading.Thread"), contextlib.redirect_stderr(stderr):
+            with patch.dict(os.environ, env, clear=True), patch("t6.apps.server.__main__.serve"), patch(
+                "t6.apps.server.__main__.make_server"
+            ), patch("t6.apps.server.__main__.threading.Thread"), contextlib.redirect_stderr(stderr):
                 self.assertEqual(server_main(), 0)
             inside = InternalJobQueue(registry_path)
             kinds = []
@@ -539,7 +539,7 @@ class WorkerStartTests(unittest.TestCase):
         self.assertIn("registry.sync", handlers["main"])
 
     def test_main_registers_chat_link_notice_with_and_without_gateway(self) -> None:
-        from t6.worker import __main__ as worker_main
+        from t6.apps.worker import __main__ as worker_main
 
         db_path = Path(self.directory.name) / "t6.sqlite3"
         registry = SqliteProjectRegistry(db_path)
@@ -601,8 +601,8 @@ class WorkerStartTests(unittest.TestCase):
             "T6_NOTION_TOKEN": "fake-token",
         }
         with (
-            patch("t6.worker.__main__.HttpTransport", side_effect=transport_for),
-            patch("t6.notion.NotionClient", FakeNotionClient),
+            patch("t6.apps.worker.__main__.HttpTransport", side_effect=transport_for),
+            patch("t6.integrations.notion.NotionClient", FakeNotionClient),
             patch.object(worker_main, "serve", side_effect=fake_serve),
         ):
             rc2 = main(env_gw, transport=self.transport)

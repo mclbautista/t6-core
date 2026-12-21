@@ -3,10 +3,10 @@ import time
 import unittest
 from pathlib import Path
 
-from t6.server.testing import FakeClock
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-from t6.worker.runner import Worker
-from t6.worker.client import WorkerJob
+from t6.apps.server.testing import FakeClock
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker.runner import Worker
+from t6.apps.worker.client import WorkerJob
 
 
 class InternalLeaseTests(unittest.TestCase):

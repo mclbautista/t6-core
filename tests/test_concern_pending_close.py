@@ -11,7 +11,7 @@ from unittest.mock import patch
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done
 from test_person import MemoryRegistry
 
@@ -44,11 +44,11 @@ class PendingCloseTests(unittest.TestCase):
         self.keys = 0
 
     def make_api(self) -> Any:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.privacy import Registry
-        from t6.server import ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server import ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         queue = JobQueue(tmp.name + '/queue')
@@ -58,7 +58,7 @@ class PendingCloseTests(unittest.TestCase):
 
     def call(self, path: str, body: dict[str, Any], telegram_id: int = CLOSER) -> dict[str, Any]:
         """The gateway acting as a Person: its secret plus the Person's Telegram user id."""
-        from t6.server.app import Request
+        from t6.apps.server.app import Request
         headers = {'Authorization': 'Bearer gateway', 'X-Telegram-User-Id': str(telegram_id)}
         with patch.dict('os.environ', {'T6_PREVIEW_SIGNING_KEY': 'secret'}):
             return dict(self.api(Request('POST', path, headers, json.dumps(body).encode())).body)
@@ -73,7 +73,7 @@ class PendingCloseTests(unittest.TestCase):
         return self.call('/v1/concern/' + verb, {**body, 'confirm': preview['token']}, telegram_id)
 
     def raise_concern(self, text: str = 'Waiting on client for KDM', waiting: str = 'client') -> str:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         store = ConcernStore(self.registry, PreviewTokens('secret'))
         values = {'project': self.project, 'owner': 't6n_coordinator', 'waiting_on': waiting, 'anchor': text, 'as_of': '2026-11-20'}
         preview = store.write('raise', values, actor='t6n_coordinator', idempotency_key='raise-' + text)
@@ -92,12 +92,12 @@ class PendingCloseTests(unittest.TestCase):
         err = io.StringIO()
         with patch.object(self.api, '_coordinators', return_value={'t6n_coordinator'}), \
                 patch.object(self.api, '_typed_read', return_value=Done(result={'lines': lines or []})), \
-                patch('t6.concern_task.classify', return_value=answer), contextlib.redirect_stderr(err):
+                patch('t6.concerns.task.classify', return_value=answer), contextlib.redirect_stderr(err):
             self.assertTrue(self.api.autoscan(self.now))
         return err.getvalue()
 
     def listed(self, mode: str = 'open') -> dict[str, Any]:
-        from t6.server.app import Request
+        from t6.apps.server.app import Request
         body = json.dumps({mode: True, 'project': self.project}).encode()
         return dict(dict(self.api(Request('POST', '/v1/concern/list', {'Authorization': 'Bearer unmasked'}, body)).body)['result'])
 
@@ -204,7 +204,7 @@ class PendingCloseTests(unittest.TestCase):
     def autoscan_with(self, at: str, read: object, answer: dict[str, Any] | None = None) -> None:
         self.now = manila(at)
         with patch.object(self.api, '_coordinators', return_value={'t6n_coordinator'}), patch.object(self.api, '_typed_read', return_value=read), \
-                patch('t6.concern_task.classify', return_value=answer), contextlib.redirect_stderr(io.StringIO()):
+                patch('t6.concerns.task.classify', return_value=answer), contextlib.redirect_stderr(io.StringIO()):
             self.assertTrue(self.api.autoscan(self.now))
 
     def test_a_close_stays_pending_while_its_projects_notes_were_not_read_in_the_run(self) -> None:
@@ -259,7 +259,7 @@ class PendingCloseTests(unittest.TestCase):
         self.assertEqual(self.listed()['pending'], [])
 
     def test_a_data_close_stays_immediate_and_a_date_rule_concern_refuses_resolve(self) -> None:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         store = ConcernStore(self.registry, PreviewTokens('secret'))
         ids = store.reconcile_dates(self.project, 't6n_coordinator', {'playdate': '2026-12-10', 'submission_deadline': '2026-12-01', 'archival_deadline': None})
         rule = ids['submission_before_playdate']
@@ -269,7 +269,7 @@ class PendingCloseTests(unittest.TestCase):
         self.assertEqual(self.concern(rule)[0], 'closed')
 
     def test_a_data_close_of_a_pending_concern_drops_its_pending_close(self) -> None:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         store = ConcernStore(self.registry, PreviewTokens('secret'))
         values = {'project': self.project, 'owner': 't6n_coordinator', 'waiting_on': 'client', 'anchor': 'Waiting on client for the playdate', 'as_of': '2026-11-20', 'settles_date': 'playdate'}
         preview = store.write('raise', values, actor='t6n_coordinator', idempotency_key='awaited')

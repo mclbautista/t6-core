@@ -14,7 +14,7 @@ connected and the QA project open and signed in:
 
 The project ID is fixed to the QA project from #812 (`gS7oSXLixstHMZZNmHTv`); the worker is built with that one
 project on its writer allowlist. Status: PENDING. Not yet run live: the Aside Browser profile was not connected, and the
-create control, the new row's DOM and the date picker in `t6.instagantt.aside` are unverified.
+create control, the new row's DOM and the date picker in `t6.integrations.instagantt.aside` are unverified.
 """
 
 from __future__ import annotations
@@ -26,13 +26,13 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from t6.instagantt.aside import AsideBrowser
-from t6.instagantt.browser import ScheduleBrowser
-from t6.instagantt.checkpoint import CheckpointStore
-from t6.instagantt.live import ApplyResult, DatePair, TargetScope
-from t6.instagantt.testing import FakeBrowser
-from t6.instagantt.testing_plans import addition, describe_results, make_plan
-from t6.instagantt.worker import BrowserScheduleWorker
+from t6.integrations.instagantt.aside import AsideBrowser
+from t6.integrations.instagantt.browser import ScheduleBrowser
+from t6.integrations.instagantt.checkpoint import CheckpointStore
+from t6.integrations.instagantt.live import ApplyResult, DatePair, TargetScope
+from t6.integrations.instagantt.testing import FakeBrowser
+from t6.integrations.instagantt.testing_plans import addition, describe_results, make_plan
+from t6.integrations.instagantt.worker import BrowserScheduleWorker
 
 EXPECTED = json.loads((Path(__file__).parent / "fixtures" / "instagantt" / "qa_project_tasks.json").read_text())
 QA_PROJECT_ID = EXPECTED["project"]

@@ -10,17 +10,17 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from t6.llm.api import LLMRunInput, LLMRunOutput
-from t6.llm.config import ConfigError
-from t6.llm.testing import FakeProvider
-from t6.person import People
+from t6.integrations.llm.api import LLMRunInput, LLMRunOutput
+from t6.integrations.llm.config import ConfigError
+from t6.integrations.llm.testing import FakeProvider
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Person, Project, Registry
 from t6.privacy.masking import Leak, Session
-from t6.registry import SqliteProjectRegistry
-from t6.server.app import Request
-from t6.server.llm import LLMService, service_from_env
-from t6.server.verbs import VerbAPI
+from t6.projects.registry import SqliteProjectRegistry
+from t6.apps.server.app import Request
+from t6.apps.server.llm import LLMService, service_from_env
+from t6.apps.server.verbs import VerbAPI
 
 
 def _write(path: Path, content: str) -> None:

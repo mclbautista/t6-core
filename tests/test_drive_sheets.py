@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, unquote
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
 
-from t6.google.http import ServiceAccount
+from t6.integrations.google.http import ServiceAccount
 
 
 def account() -> ServiceAccount:
@@ -110,7 +110,7 @@ class SheetsTests(unittest.TestCase):
 
     def test_an_oversized_response_is_refused_by_the_real_transport(self) -> None:
         from unittest.mock import MagicMock, patch
-        from t6.google import http as google_http
+        from t6.integrations.google import http as google_http
         response = MagicMock()
         response.status = 200
         response.read.side_effect = lambda n=-1: b'x' * (n if n > 0 else 10)

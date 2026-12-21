@@ -6,9 +6,9 @@ from unittest.mock import patch
 from test_person import MemoryRegistry
 from t6.approval import Approvals
 from t6.chat_link import ChatLinks
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done, Preview, Refused, catalogue
 from http_helper import start_test_server
 
@@ -62,9 +62,9 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_linking_and_unlinking_queue_a_subscription_update_at_once(self) -> None:
         from test_abang import Gateway
-        from t6.worker.client import WorkerJob
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.linked_chats import LinkedChats
+        from t6.apps.worker.client import WorkerJob
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.linked_chats import LinkedChats
         values = {'project': self.project, 'chat': -100, 'topic': 12}
         gateway = Gateway()
         worker = LinkedChats(self.registry, GatewayClient(gateway, 'secret'))
@@ -114,10 +114,10 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_gateway_silent_refusal(self) -> None:
         import tempfile
-        from t6.server import Request
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
-        from t6.server import ServerConfig, WebhookApp
+        from t6.apps.server import Request
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
+        from t6.apps.server import ServerConfig, WebhookApp
         with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', {'T6_PREVIEW_SIGNING_KEY': 'test'}):
             queue = JobQueue(tmp + '/queue')
             api = VerbAPI(People(self.registry, self.tokens), queue, {'gateway': 'gateway'}, lambda _: None, WebhookApp(queue, ServerConfig(), registry=self.registry))
@@ -133,9 +133,9 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_refused_commands_get_one_reply_each(self) -> None:
         import tempfile
-        from t6.server import Request, ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server import Request, ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', {'T6_PREVIEW_SIGNING_KEY': 'test'}):
             queue = JobQueue(tmp + '/queue')
             api = VerbAPI(People(self.registry, self.tokens), queue, {'gateway': 'gateway'}, lambda _: None, WebhookApp(queue, ServerConfig(), registry=self.registry))
@@ -197,9 +197,9 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_topic_name_prefills_link_command(self) -> None:
         import tempfile
-        from t6.server import Request, ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server import Request, ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         with self.registry._transaction() as db:
             db.execute("UPDATE projects SET code = 'ABC123', code_form = 'abc123', rotation = 'in' WHERE id = ?", (self.project,))
             db.execute("INSERT INTO linked_chat_topics VALUES (-100, 12, 'ABC123 - Edit')")
@@ -244,10 +244,10 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_grant_link_and_unlink_send_decision_notices_and_track_topic(self) -> None:
         from test_abang import Gateway
-        from t6.worker import Worker
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.linked_chats import LinkedChats
+        from t6.apps.worker import Worker
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.linked_chats import LinkedChats
 
         with self.registry._transaction() as db:
             db.execute("UPDATE projects SET code = 'ABC123', code_form = 'abc123', rotation = 'in' WHERE id = ?", (self.project,))
@@ -312,11 +312,11 @@ class ChatLinkTests(unittest.TestCase):
 
     def test_deny_link_and_unlink_send_notice_with_person_name_and_fallbacks(self) -> None:
         from test_abang import Gateway
-        from t6.worker import Worker
-        from t6.worker.client import WorkerJob
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.linked_chats import LinkedChats
+        from t6.apps.worker import Worker
+        from t6.apps.worker.client import WorkerJob
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.linked_chats import LinkedChats
 
         with self.registry._transaction() as db:
             db.execute("UPDATE projects SET code = 'ABC123', code_form = 'abc123', rotation = 'in' WHERE id = ?", (self.project,))
@@ -395,9 +395,9 @@ class ChatLinkTests(unittest.TestCase):
     def test_decision_notice_is_idempotent_across_retries(self) -> None:
         from test_abang import Gateway
         from t6.chat_link import decided
-        from t6.worker.client import WorkerJob
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.linked_chats import LinkedChats
+        from t6.apps.worker.client import WorkerJob
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.linked_chats import LinkedChats
 
         values = {'project': self.project, 'chat': -100, 'topic': 12}
         done = self.approved('link-chat', values, 'idem')
@@ -441,10 +441,10 @@ class ChatLinkReminderTests(unittest.TestCase):
 
     def _runner(self, person_name: Any = None, operators: tuple[int, ...] = (900,)) -> tuple[Any, Any, Any]:
         from test_abang import Gateway
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.linked_chats import LinkedChats
-        from t6.worker.runner import Worker
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.linked_chats import LinkedChats
+        from t6.apps.worker.runner import Worker
 
         gateway = Gateway()
         linked = LinkedChats(self.registry, GatewayClient(gateway, 'secret'), operators, person_name=person_name)
@@ -559,10 +559,10 @@ class ChatLinkReminderTests(unittest.TestCase):
 
     def test_worker_retry_idempotency(self) -> None:
         from t6.chat_link import CHAT_LINK_REMINDER_SECONDS
-        from t6.worker.gateway import GatewayClient, GatewayRejected
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.linked_chats import LinkedChats
-        from t6.worker.runner import Worker
+        from t6.apps.worker.gateway import GatewayClient, GatewayRejected
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.linked_chats import LinkedChats
+        from t6.apps.worker.runner import Worker
 
         class FlakyGateway:
             def __init__(self) -> None:
@@ -615,13 +615,13 @@ class ProjectLinksVerbTests(unittest.TestCase):
         import os
         import tempfile
         import threading
-        from t6.notion.testing import FakeNotion, project_properties
+        from t6.integrations.notion.testing import FakeNotion, project_properties
         from t6.privacy import Registry as PrivacyRegistry
-        from t6.registry import Rotation
-        from t6.registry.sqlite import SqliteProjectRegistry
-        from t6.server.http import make_server
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.projects.registry import Rotation
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
+        from t6.apps.server.http import make_server
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
 
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -711,7 +711,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
 
     def test_out_of_rotation_and_unknown_projects(self) -> None:
         from t6.client import Client
-        from t6.registry import Rotation
+        from t6.projects.registry import Rotation
         from t6.verbs import ProjectLinksInput
 
         self.registry._new_id = lambda: 't6p_' + 'b' * 24
@@ -735,9 +735,9 @@ class ProjectLinksVerbTests(unittest.TestCase):
 
     def test_missing_links_and_broken_notion_degrade_cleanly(self) -> None:
         from t6.client import Client
-        from t6.notion import NotionError
-        from t6.notion.source import NotionSource
-        from t6.registry import Rotation
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.source import NotionSource
+        from t6.projects.registry import Rotation
         from t6.verbs import ProjectLinksInput
 
         self.registry._new_id = lambda: 't6p_' + 'c' * 24
@@ -786,7 +786,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
 
         self_id = self.project_id
         client = Client(self.base_url, 'operator-secret')
-        with patch('t6.crm.config.crm_source', lambda environ: Sheet()):
+        with patch('t6.studios.config.crm_source', lambda environ: Sheet()):
             by_code = client.project_crm_links(ProjectCrmLinksInput(project='abc 123'))
             missing = client.project_crm_links(ProjectCrmLinksInput(project='NOPE'))
         assert isinstance(by_code, Done)
@@ -794,7 +794,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
             'quote': ['https://example.invalid/q'], 'billing': ['https://example.invalid/b'], 'gmail_thread': []}})
         assert isinstance(missing, Refused)
         self.assertEqual(missing.rule, 'project')
-        with patch.dict('os.environ', {}, clear=False), patch('t6.crm.config.crm_source', lambda environ: None):
+        with patch.dict('os.environ', {}, clear=False), patch('t6.studios.config.crm_source', lambda environ: None):
             off = client.project_crm_links(ProjectCrmLinksInput(project='abc 123'))
         assert isinstance(off, Refused)
         self.assertEqual((off.rule, off.reason), ('config', 'Set T6_CRM_SHEET_ID'))
@@ -806,7 +806,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
         def broken(environ: Any) -> Any:
             raise ValueError('Google Sheets read failed (503)')
 
-        with patch('t6.crm.config.crm_source', broken):
+        with patch('t6.studios.config.crm_source', broken):
             res = Client(self.base_url, 'operator-secret').project_crm_links(ProjectCrmLinksInput(project='abc 123'))
         assert isinstance(res, Refused)
         self.assertEqual((res.rule, res.reason), ('crm_sheet', 'Google Sheets read failed (503)'))
@@ -954,7 +954,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
             (46005, me, 'call', 'no link here', None, None, None, None),
             (46006, other, 'quote', None, 'https://example.invalid/x', None, None, None),
         )
-        with patch('t6.crm.config.crm_source', source):
+        with patch('t6.studios.config.crm_source', source):
             card = self._card()
         self.assertEqual(card['links'], {
             'quote': ['https://example.invalid/q-new', 'https://example.invalid/q-old'],
@@ -966,9 +966,9 @@ class ProjectLinksVerbTests(unittest.TestCase):
         self.assertEqual(card['name'], 'Big Show')
 
     def test_card_with_no_links_has_no_links_and_no_error(self) -> None:
-        with patch('t6.crm.config.crm_source', self._sheet()):
+        with patch('t6.studios.config.crm_source', self._sheet()):
             empty = self._card()
-        with patch('t6.crm.config.crm_source', lambda environ: None):  # CRM Sheet not set up
+        with patch('t6.studios.config.crm_source', lambda environ: None):  # CRM Sheet not set up
             off = self._card()
         for card in (empty, off):
             self.assertEqual((card['links'], card['links_unavailable'], card['code']), ({}, False, 'ABC-123'))
@@ -989,9 +989,9 @@ class ProjectLinksVerbTests(unittest.TestCase):
                 release.wait(5)
                 return {}
 
-        with patch('t6.crm.config.crm_source', broken):
+        with patch('t6.studios.config.crm_source', broken):
             failed = self._card()
-        with patch('t6.crm.config.crm_source', lambda environ: Slow()), patch('t6.verbs.CARD_LINKS_TIMEOUT_SECONDS', 0.05):
+        with patch('t6.studios.config.crm_source', lambda environ: Slow()), patch('t6.verbs.CARD_LINKS_TIMEOUT_SECONDS', 0.05):
             slow = self._card()
         for card in (failed, slow):
             self.assertEqual((card['links'], card['links_unavailable']), ({}, True))
@@ -1015,7 +1015,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
     def test_cli_and_catalogue(self) -> None:
         import contextlib
         import io
-        from t6.cli import main
+        from t6.apps.cli import main
 
         entry = next(v for v in catalogue() if v['noun'] == 'project' and v['verb'] == 'links')
         self.assertEqual(entry['role'], 'operator')

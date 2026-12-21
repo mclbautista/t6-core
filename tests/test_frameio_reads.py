@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any
 import unittest
 
-from t6.frameio import (
+from t6.integrations.frameio import (
     Approvals,
     BriefingFeed,
     Comments,
@@ -14,11 +14,11 @@ from t6.frameio import (
     SignInRequired,
     Versions,
 )
-from t6.frameio.api import RATE_LIMIT_TRIES, FrameioApi, FrameioError
-from t6.frameio.model import Approval, BriefingShow, Comment, FileLocation, FrameioProject, ShareLink, Version, decode
-from t6.frameio.reads import FrameioReads
-from t6.frameio.testing import FakeFrameio, StaticTokens
-from t6.media_links import MediaLink
+from t6.integrations.frameio.api import RATE_LIMIT_TRIES, FrameioApi, FrameioError
+from t6.integrations.frameio.model import Approval, BriefingShow, Comment, FileLocation, FrameioProject, ShareLink, Version, decode
+from t6.integrations.frameio.reads import FrameioReads
+from t6.integrations.frameio.testing import FakeFrameio, StaticTokens
+from t6.deliverables.media_links import MediaLink
 from t6.testing import StaticMediaLinks
 
 NOW = datetime(2026, 11, 8, 8, 0, tzinfo=timezone.utc)

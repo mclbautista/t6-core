@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from t6.client import APIError
-from t6.resolve.agent_jobs import fingerprint
+from t6.integrations.resolve.agent_jobs import fingerprint
 
 
 class FakeAPI:

@@ -11,7 +11,7 @@ from t6.drives import Ref
 from t6.drives.movements import Movement, active_movements
 from t6.drives.overdue import overdue_drives
 from t6.drives.sqlite import SqliteDriveStore
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import DriveProjectWeeklyCount, DriveProjectWeeklyOutput, DriveRef
 
 

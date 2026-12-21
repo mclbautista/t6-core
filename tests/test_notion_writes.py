@@ -5,10 +5,10 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 import unittest
 
-from t6.notion.model import NotionModel, OptionId, notion
-from t6.notion.sync import NotionClient
-from t6.notion.testing import FakeNotion
-from t6.notion.writes import Ambiguous, Rejected, create_row, update_row
+from t6.integrations.notion.model import NotionModel, OptionId, notion
+from t6.integrations.notion.sync import NotionClient
+from t6.integrations.notion.testing import FakeNotion
+from t6.integrations.notion.writes import Ambiguous, Rejected, create_row, update_row
 
 SOURCE = "ds-shows"
 MANILA = timezone(timedelta(hours=8))

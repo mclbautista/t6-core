@@ -9,22 +9,22 @@ from unittest.mock import patch
 
 from cli_api_fake import client_patch
 from t6.approval import Approvals
-from t6.bay import BayStore
-from t6.frameio import CreateProjectFolders, Failed
-from t6.frameio.api import FrameioApi
-from t6.frameio.project_folders import ProjectFolders
-from t6.frameio.reads import FrameioReads
-from t6.frameio.testing import FakeFrameio, StaticTokens
+from t6.bays.bay import BayStore
+from t6.integrations.frameio import CreateProjectFolders, Failed
+from t6.integrations.frameio.api import FrameioApi
+from t6.integrations.frameio.project_folders import ProjectFolders
+from t6.integrations.frameio.reads import FrameioReads
+from t6.integrations.frameio.testing import FakeFrameio, StaticTokens
 from t6.ids import EntityKind, T6Id
-from t6.notion.generated import BaysRow, ProjectsRow
-from t6.notion.testing import FakeNotion, project_properties, title
-from t6.person import People
+from t6.integrations.notion.generated import BaysRow, ProjectsRow
+from t6.integrations.notion.testing import FakeNotion, project_properties, title
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.project_start import ProjectStartStore
-from t6.registry import Registered
+from t6.projects.start import ProjectStartStore
+from t6.projects.registry import Registered
 from t6.verbs import VERBS, Done, Preview, Refused, catalogue, invoke
-from t6.worker import Worker
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker import Worker
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from test_person import MemoryRegistry
 
 EPISODES = [{'code': 'Ep01', 'episode': 'Episode 1', 'due': '2026-12-01', 'air': None},
@@ -330,7 +330,7 @@ class ProjectStartTests(unittest.TestCase):
         self.assertEqual((len(self.frameio.posts), self.count('media_locations'), len(self.writer.calls)), (posts, media, 1))
 
     def test_a_crash_between_the_frameio_call_and_the_t6_record_creates_no_duplicate_when_the_job_runs_again(self) -> None:
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
         confirm = self.request()
         waiting = self.call(confirm)
         assert isinstance(waiting, Done)
@@ -367,7 +367,7 @@ class ProjectStartTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def crash_at_folders(self) -> Any:
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
         real = MediaStore.write
 
         def crash(store: Any, verb: str, values: dict[str, Any], **kwargs: Any) -> Any:
@@ -423,7 +423,7 @@ class ProjectStartTests(unittest.TestCase):
         self.assertEqual(self.totals(), (1, 2))
 
     def test_a_start_that_stopped_halfway_is_not_resumed_on_an_archived_project(self) -> None:
-        from t6.project_writes import ProjectWrites
+        from t6.projects.writes import ProjectWrites
         confirm = self.request()
         self.crashed_apply(confirm)
         writes = ProjectWrites(self.registry, self.people.tokens)
@@ -488,7 +488,7 @@ class ProjectStartTests(unittest.TestCase):
         self.assertTrue(all(path.endswith(('/projects', '/folders')) for path, _ in self.frameio.posts))
 
     def link_by_hand(self, project: str, frameio_project: str) -> None:
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
         store = MediaStore(self.registry, self.people.tokens)
         values = {'project': project, 'frameio_project': frameio_project}
         preview = store.frameio_project_write('link', values, actor='starter', idempotency_key='hand-' + frameio_project)
@@ -651,9 +651,9 @@ class ProjectStartTests(unittest.TestCase):
         self.assertEqual(entry['role'], 'operator')
         self.assertFalse(entry['read_only'])
         self.assertTrue({'project', 'deliverables', 'media', 'bookings', 'job', 'idempotency_key', 'confirm'} <= set(entry['input_schema']['properties']))
-        from t6.cli import main
+        from t6.apps.cli import main
         out = io.StringIO()
-        with patch.dict(os.environ, {'T6_PERSON_ID': 'starter'}), patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
+        with patch.dict(os.environ, {'T6_PERSON_ID': 'starter'}), patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
             status = main(['project', 'start', self.project, '--deliverable', json.dumps(EPISODES[0]), '--media', json.dumps(MEDIA[0]), '--idempotency-key', 'cli'])
         self.assertEqual(status, 0)
         self.assertIsInstance(json.loads(out.getvalue())['result']['job_id'], int)
@@ -668,7 +668,7 @@ class ProjectStartWorkerTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / 't6.sqlite3'
-        from t6.registry.sqlite import SqliteProjectRegistry
+        from t6.projects.registry.sqlite import SqliteProjectRegistry
         self.registry = SqliteProjectRegistry(self.path)
         with self.registry._transaction() as db:
             db.execute("INSERT INTO persons VALUES ('starter', 'staff', '[]', '[]', NULL, 0, 1)")
@@ -683,8 +683,8 @@ class ProjectStartWorkerTests(unittest.TestCase):
                         'T6_DATABASE': str(self.path), 'T6_NOTION_TOKEN': 'fake', 'T6_PREVIEW_SIGNING_KEY': 'test'}
 
     def handlers(self, environ: dict[str, str]) -> Any:
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
-        with patch('t6.worker.__main__.HttpTransport'):
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+        with patch('t6.apps.worker.__main__.HttpTransport'):
             return configured_handlers(environ, WorkerSettings.from_env(environ), None).get('main', {})  # type: ignore[arg-type]
 
     def test_the_worker_plans_a_start_with_the_project_type_read_from_notion(self) -> None:
@@ -694,7 +694,7 @@ class ProjectStartWorkerTests(unittest.TestCase):
                                'media': [], 'bookings': []}, actor='starter', idempotency_key='k')
         assert isinstance(started, Done)
         handlers = self.handlers(self.environ)
-        with patch('t6.notion.NotionClient', side_effect=lambda token: self.fake.client()):  # each read closes its own
+        with patch('t6.integrations.notion.NotionClient', side_effect=lambda token: self.fake.client()):  # each read closes its own
             worker = Worker(InternalQueueClient(InternalJobQueue(self.path)), 'main', handlers)
             self.assertTrue(worker.run_once())
         preview = store.job_result(started.result['job_id'], actor='starter')
@@ -713,7 +713,7 @@ class ProjectStartWorkerTests(unittest.TestCase):
         assert isinstance(grant, Preview)
         self.assertIsInstance(approvals.write('grant', {'approval': waiting.result['approval_id']}, actor='lead', idempotency_key='g', confirm=grant.token), Done)
         writer = FakeFrameioWriter(FakeFrameio())
-        with patch('t6.worker.__main__.QueueFrameioWriter', return_value=writer):
+        with patch('t6.apps.worker.__main__.QueueFrameioWriter', return_value=writer):
             apply = self.handlers(self.environ)['project_start.apply']  # built on the queue writer, which this test swaps for its own
             worker = Worker(InternalQueueClient(InternalJobQueue(self.path)), 'main', {'project_start.apply': apply})
             self.assertTrue(worker.run_once())

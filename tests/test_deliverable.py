@@ -6,14 +6,14 @@ from datetime import datetime, timedelta
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from t6.verbs import Done, Outcome, Preview, Refused
 from test_person import MemoryRegistry
 
 
 class DeliverableTests(unittest.TestCase):
     def setUp(self) -> None:
-        from t6.deliverable import DeliverableStore
+        from t6.deliverables.deliverable import DeliverableStore
         self.registry = MemoryRegistry()
         self.addCleanup(self.registry.db.close)
         self.registry._new_id = lambda: str(T6Id.mint(EntityKind.PROJECT))

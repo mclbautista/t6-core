@@ -9,17 +9,17 @@ from datetime import date, datetime, time as daytime, timedelta
 from zoneinfo import ZoneInfo
 
 from t6.domain.events import JsonValue
-from t6.drive_reads import overdue
+from t6.drives.reads import overdue
 from t6.drives.practice import practice_mode
 from t6.drives.inbox import inbox
 from t6.drives.notifications import dm_target
 from t6.drives.debug import message_link
 from t6.verbs import Done
 from t6.drives.sqlite import SqliteDriveStore
-from t6.person import People
-from t6.worker import WorkerJob
-from t6.worker.gateway import GatewayClient
-from t6.worker.internal_queue import InternalJobQueue
+from t6.persons.person import People
+from t6.apps.worker import WorkerJob
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue
 
 
 class MorningReminder:

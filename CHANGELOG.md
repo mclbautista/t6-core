@@ -4,6 +4,14 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- Breaking: spec #899 moves every module of `src/t6` under a business concept (#900 to #909, #911), and the old module paths no longer exist. Import from the new paths, or reach t6-core through `t6.client`, `t6.verbs` or a `t6 ...` command. The main moves: `t6.notion`, `t6.llm`, `t6.frameio`, `t6.google`, `t6.instagantt`, `t6.resolve` and `t6.transcribe` are now under `t6.integrations`; `t6.registry` is `t6.projects.registry`; `t6.crm` is `t6.studios`; `t6.planner` is `t6.cameras`; the bay, concern, deliverable, list, Drive, person and job order modules moved into `t6.bays`, `t6.concerns`, `t6.deliverables`, `t6.drives`, `t6.persons` and `t6.job_orders`; `t6.cli`, `t6.mcp`, `t6.server`, `t6.worker`, `t6.agent` and `t6.wheel` are now under `t6.apps`.
+- Breaking: `python -m t6.<module>` no longer works for the programs that moved. Use `t6 server run`, `t6 worker run`, `t6 bay scan script` and `t6 admin registry migrate PATH` instead.
+- `t6 admin consumer-check` flags `python -m t6.<module>` in code and configuration files (rule `t6-module`), and checks the Notion and LLM adapters at both their old and new module paths (#900).
+- `t6 admin registry migrate PATH` opens the Project registry database at PATH and applies its schema; it does not need the notion extra (#900).
+- Logger names follow module names, so they changed with the moves (for example `t6.server.app` is now `t6.apps.server.app`). Explicit log prefixes are unchanged.
+
 ## [0.6.32] - 2026-12-07
 
 ### Changed

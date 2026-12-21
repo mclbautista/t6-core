@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from t6.ids import EntityKind, T6Id
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 PACKAGE = "t6k_" + "1" * 32
 TIMELINE = "t6t_" + "2" * 32

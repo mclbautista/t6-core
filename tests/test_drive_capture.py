@@ -10,11 +10,11 @@ from urllib.request import Request, urlopen
 
 from test_drive_reload import DriveReloadFixture, HEADER
 from test_llm_drive_photo import photo
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm.testing import FakeProvider
 from test_drive_guesses import OrderedShortlistProvider
-from t6.server.http import make_server
-from t6.server.verbs import VerbAPI
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.server.http import make_server
+from t6.apps.server.verbs import VerbAPI
+from t6.apps.worker.internal_queue import InternalJobQueue
 from http_helper import start_test_server
 
 
@@ -71,8 +71,8 @@ class CaptureTests(DriveReloadFixture):
 
     def resolve(self, choice: str = "match") -> None:
         from t6.drives.capture import CaptureResolver
-        from t6.worker import Worker
-        from t6.worker.internal_queue import InternalQueueClient
+        from t6.apps.worker import Worker
+        from t6.apps.worker.internal_queue import InternalQueueClient
         with self.registry._transaction() as db:  # Jev runs only on a first resolution, never on a follow-up answer or a caption edit
             first = any(not json.loads(row[0]).get('answered') and not json.loads(row[0]).get('edited') for row in db.execute("SELECT data FROM drive_captures") if json.loads(row[0])['state'] == 'pending')
         if first:
@@ -111,9 +111,9 @@ class CaptureTests(DriveReloadFixture):
 
     def test_jev_errors_keep_posts_for_resolution(self) -> None:
         from t6.drives.capture import CaptureResolver
-        from t6.llm.transport import DecisionsRequest
-        from t6.worker import Worker
-        from t6.worker.internal_queue import InternalQueueClient
+        from t6.integrations.llm.transport import DecisionsRequest
+        from t6.apps.worker import Worker
+        from t6.apps.worker.internal_queue import InternalQueueClient
         for number, failure in enumerate(('timeout', 'api_error', 'malformed', 'policy'), 10):
             with self.subTest(failure=failure):
                 capture = self.api('capture', **{**self.post, 'message_id': number})['result']['capture']
@@ -228,9 +228,9 @@ class CaptureTests(DriveReloadFixture):
 
     def test_jev_runs_before_the_photo_read_and_a_no_never_reaches_the_image_model(self) -> None:
         from t6.drives.capture import CaptureResolver
-        from t6.llm.transport import DecisionsRequest
-        from t6.worker import Worker
-        from t6.worker.internal_queue import InternalQueueClient
+        from t6.integrations.llm.transport import DecisionsRequest
+        from t6.apps.worker import Worker
+        from t6.apps.worker.internal_queue import InternalQueueClient
         capture = self.api('capture', **{**self.post, 'text': 'Synthetic lunch photo'})['result']['capture']
         self.fake.decisions({'model': 'synthetic-jev', 'answers': {'c0': {
             'type': 'choice', 'choice': 'no', 'probabilities': {'match': 0, 'maybe': 0, 'no': 1}}}})
@@ -266,8 +266,8 @@ class CaptureTests(DriveReloadFixture):
 
     def test_caption_edit_never_calls_jev(self) -> None:
         from t6.drives.capture import CaptureResolver
-        from t6.worker import Worker
-        from t6.worker.internal_queue import InternalQueueClient
+        from t6.apps.worker import Worker
+        from t6.apps.worker.internal_queue import InternalQueueClient
         capture = self.api('capture', **{**self.post, 'text': 'Remote Master 3 Day 8'})['result']['capture']
         self.resolve()
         self.assertEqual(self.api('capture result', capture=capture)['result']['problem'], 'missing_direction')
@@ -281,8 +281,8 @@ class CaptureTests(DriveReloadFixture):
 
     def test_no_jev_provider_keeps_the_post(self) -> None:
         from t6.drives.capture import CaptureResolver
-        from t6.worker import Worker
-        from t6.worker.internal_queue import InternalQueueClient
+        from t6.apps.worker import Worker
+        from t6.apps.worker.internal_queue import InternalQueueClient
         text_only = {k: v for k, v in self.post.items() if k != 'photo'}
         capture = self.api('capture', **text_only)['result']['capture']
         resolver = CaptureResolver(self.registry, self.fake)
@@ -429,10 +429,10 @@ class CaptureTests(DriveReloadFixture):
         self.assertEqual(self.inbox(), [])
 
     def test_production_worker_configuration_reaches_capture_resolution(self) -> None:
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
-        from t6.worker.client import HttpTransport
-        from t6.worker import Worker
-        from t6.worker.internal_queue import InternalQueueClient
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.client import HttpTransport
+        from t6.apps.worker import Worker
+        from t6.apps.worker.internal_queue import InternalQueueClient
         config = self.folder / 'llm.json'
         config.write_text(json.dumps({'llm': {'default': 'synthetic', 'providers': {
             'synthetic': {'base_url': 'https://synthetic.invalid', 'model': 'synthetic',
@@ -440,7 +440,7 @@ class CaptureTests(DriveReloadFixture):
         env = dict(T6_SERVER_URL='https://synthetic.invalid', T6_WORKER_SECRET='synthetic', T6_WORKER_QUEUE='main',
                    T6_API_URL='https://synthetic.invalid', T6_DATABASE=str(self.folder / 't6.sqlite'), T6_LLM_CONFIG=str(config), T6_DRIVE_RECORDING_CHAT_ID='-900001')
         capture = self.api('capture', **self.post)['result']['capture']
-        with patch('t6.llm.config.LLMConfig.provider_for', return_value=self.fake):
+        with patch('t6.integrations.llm.config.LLMConfig.provider_for', return_value=self.fake):
             handlers = configured_handlers(env, WorkerSettings.from_env(env), HttpTransport('https://synthetic.invalid'))
             self.assertIn('drive.capture.resolve', handlers.get('main', {}))
             worker = Worker(InternalQueueClient(self.queue), 'main', handlers['main'])
@@ -449,11 +449,11 @@ class CaptureTests(DriveReloadFixture):
 
     def test_worker_uses_configured_decisions_transport_to_ignore_post(self) -> None:
         from io import BytesIO
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
-        from t6.worker.client import HttpTransport
-        from t6.worker import Worker
-        from t6.worker.internal_queue import InternalQueueClient
-        from t6.llm.decisions import DECISIONS_URL, JEV_MODEL
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.client import HttpTransport
+        from t6.apps.worker import Worker
+        from t6.apps.worker.internal_queue import InternalQueueClient
+        from t6.integrations.llm.decisions import DECISIONS_URL, JEV_MODEL
         config = self.folder / 'llm.json'
         config.write_text(json.dumps({'llm': {'default': 'synthetic', 'providers': {
             'synthetic': {'base_url': 'https://synthetic.invalid', 'model': 'synthetic',
@@ -465,7 +465,7 @@ class CaptureTests(DriveReloadFixture):
         capture = self.api('capture', **self.post)['result']['capture']
         reply = {'model': JEV_MODEL, 'answers': {'c0': {
             'type': 'choice', 'choice': 'no', 'probabilities': {'match': 0, 'maybe': 0, 'no': 1}}}}
-        with patch('t6.llm.config.LLMConfig.provider_for', return_value=self.fake):
+        with patch('t6.integrations.llm.config.LLMConfig.provider_for', return_value=self.fake):
             handlers = configured_handlers(env, WorkerSettings.from_env(env), HttpTransport('https://synthetic.invalid'))
         with patch('urllib.request.urlopen', return_value=BytesIO(json.dumps(reply).encode())) as send:
             worker = Worker(InternalQueueClient(self.queue), 'main', handlers['main'])
@@ -529,7 +529,7 @@ class CaptureTests(DriveReloadFixture):
     def test_matching_topic_is_kept_for_resolution_through_client_and_cli(self) -> None:
         from contextlib import redirect_stdout
         from io import StringIO
-        from t6.cli import main
+        from t6.apps.cli import main
         from t6.client import Client
         from t6.verbs import Done, DriveCaptureInput
         env = {'T6_API_URL': f'http://127.0.0.1:{self.server.server_port}',
@@ -600,9 +600,9 @@ class CaptureTests(DriveReloadFixture):
     def run_debug(self, enabled: bool = True, text: str = 'OUT Synthetic borrower password: hunter2') -> str:
         from t6.drives.capture import CaptureResolver
         from t6.drives.debug import DebugNotifier
-        from t6.worker import Worker
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalQueueClient
+        from t6.apps.worker import Worker
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalQueueClient
         capture = self.api('capture', **{**self.post, 'text': text})['result']['capture']
         self.fake.decisions({'model': 'synthetic-jev', 'answers': {'c0': {'type': 'choice', 'choice': 'match',
                              'probabilities': {'match': 0.9, 'maybe': 0.1, 'no': 0}}}})
@@ -652,10 +652,10 @@ class CaptureTests(DriveReloadFixture):
     def test_a_failed_jev_shows_the_error_and_keeps_the_post(self) -> None:
         from t6.drives.capture import CaptureResolver
         from t6.drives.debug import DebugNotifier
-        from t6.llm.testing import FakeProvider
-        from t6.worker import Worker
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalQueueClient
+        from t6.integrations.llm.testing import FakeProvider
+        from t6.apps.worker import Worker
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalQueueClient
         self.api('capture', **self.post)
         jev = FakeProvider()
         jev.timeout()
@@ -668,7 +668,7 @@ class CaptureTests(DriveReloadFixture):
         self.assertNotIn('topic', self.sent[0][1])
 
     def test_switch_defaults_to_practice_mode_and_needs_a_chat(self) -> None:
-        from t6.worker.__main__ import debug_notifier
+        from t6.apps.worker.__main__ import debug_notifier
         env = {'T6_GATEWAY_URL': 'https://synthetic.invalid', 'T6_GATEWAY_SECRET': 's', 'T6_DRIVE_DEBUG_CHAT_ID': '-1004352220086'}
         notifier = debug_notifier(env, self.registry)
         assert notifier is not None
@@ -873,8 +873,8 @@ class CaptureTests(DriveReloadFixture):
     def coordinated_drive(self) -> tuple[str, str, str, str]:
         """A mapped Project whose Notion page names `contact` as T6 Post Coordinator, and a Drive on it."""
         from t6.ids import EntityKind, T6Id
-        from t6.notion.generated import ProjectsRow
-        from t6.notion.testing import project_properties, relation
+        from t6.integrations.notion.generated import ProjectsRow
+        from t6.integrations.notion.testing import project_properties, relation
         contact, other = '0b000000-0000-0000-0000-00000000c001', '0b000000-0000-0000-0000-00000000c002'
         person = str(T6Id.mint(EntityKind.PERSON))
         self.registry.bind_entity('notion', contact, T6Id.parse(person, EntityKind.PERSON), actor='setup')
@@ -889,8 +889,8 @@ class CaptureTests(DriveReloadFixture):
         return str(page['id']), other, person, contact
 
     def test_the_movement_keeps_the_coordinator_it_had_at_the_move_after_the_project_coordinator_changes(self) -> None:
-        from t6.notion.generated import ProjectsRow
-        from t6.notion.testing import relation
+        from t6.integrations.notion.generated import ProjectsRow
+        from t6.integrations.notion.testing import relation
         page, other, person, _ = self.coordinated_drive()
         capture = self.kept('OUT\nSynthetic first\nSynthetic second\nR: Marco', photo='')
         drives = self.ids()

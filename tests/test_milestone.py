@@ -2,13 +2,13 @@ import sqlite3
 import unittest
 from typing import Any
 
-from t6.deliverable import MILESTONES, FILM_PIPELINE, film_stage
+from t6.deliverables.deliverable import MILESTONES, FILM_PIPELINE, film_stage
 from t6.verbs import Done, Preview, Refused, catalogue
 from test_person import MemoryRegistry
-from t6.deliverable import DeliverableStore
+from t6.deliverables.deliverable import DeliverableStore
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 
 
 class MilestoneTests(unittest.TestCase):
@@ -72,7 +72,7 @@ class MilestoneTests(unittest.TestCase):
         self.assertTrue(any(v['noun'] == 'deliverable' and v['verb'] == 'milestone record' for v in catalogue()))
 
     def test_recording_awaited_milestone_settles_concern(self) -> None:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         with self.registry._transaction() as db:
             db.execute("INSERT INTO persons VALUES ('owner', 'staff', '[]', '[]', NULL, 0, 1)")
         concerns = ConcernStore(self.registry, self.store.tokens)

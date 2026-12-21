@@ -7,7 +7,7 @@ from typing import Any
 
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
-from t6.registry import Registered
+from t6.projects.registry import Registered
 from test_person import MemoryRegistry
 
 
@@ -29,7 +29,7 @@ class JobOrderStoreTests(unittest.TestCase):
         project = self.registry.register(actor='setup', idempotency_key='setup', notion_page_id='project-page')
         assert isinstance(project, Registered)
         self.project = project.project.id
-        from t6.job_order import JobOrderStore
+        from t6.job_orders.job_order import JobOrderStore
         self.orders = JobOrderStore(self.registry, PreviewTokens('secret'))
 
     def test_migration_uses_page_and_telegram_key_and_is_repeatable(self) -> None:
@@ -113,7 +113,7 @@ class JobOrderStoreTests(unittest.TestCase):
             self.assertEqual(note.rule, 'project')
 
     def test_assign_reassign_and_note_record_project_activity(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.verbs import Done, Preview, Refused
         people = People(self.registry, PreviewTokens('secret'))
         person_ids = []
@@ -173,9 +173,9 @@ class JobOrderStoreTests(unittest.TestCase):
         import json
         import os
         from unittest.mock import patch
-        from t6.cli import main
+        from t6.apps.cli import main
         from cli_api_fake import client_patch
-        from t6.notion.testing import FakeNotion
+        from t6.integrations.notion.testing import FakeNotion
         fake = FakeNotion()
         fake.add_snapshot_data_source('jos', 'job_orders')
         root = Path(self.tmp.name)
@@ -183,7 +183,7 @@ class JobOrderStoreTests(unittest.TestCase):
         fields.write_text(json.dumps({'project_id': 'project-page', 'name': 'SHOW - AE - JO #1'}))
         sources = root / 'sources.json'
         sources.write_text(json.dumps({'job_orders': 'jos'}))
-        from t6.person import People
+        from t6.persons.person import People
         actor = str(T6Id.mint(EntityKind.PERSON))
         with self.registry._transaction() as db:
             db.execute("INSERT INTO persons VALUES (?, 'staff', '[]', '[]', NULL, 0, 1)", (actor,))
@@ -192,7 +192,7 @@ class JobOrderStoreTests(unittest.TestCase):
         env = {'T6_NOTION_TOKEN': 'fake', 'T6_PREVIEW_SIGNING_KEY': 'secret', 'T6_PERSON_ID': actor}
         def command(*args: str) -> dict:  # type: ignore[type-arg]
             out = io.StringIO()
-            with patch.dict(os.environ, env, clear=True), patch('t6.cli._open_registry', return_value=self.registry), patch('t6.verbs._people', return_value=people_for_cli), client_patch(lambda _: fake.client()), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            with patch.dict(os.environ, env, clear=True), patch('t6.apps.cli._open_registry', return_value=self.registry), patch('t6.verbs._people', return_value=people_for_cli), client_patch(lambda _: fake.client()), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main(list(args), open_notion=lambda _: fake.client()), 0)
             return json.loads(out.getvalue())  # type: ignore[no-any-return]
         args = ('--file', str(fields), '--data-sources', str(sources), '--idempotency-key', 'same')
@@ -204,7 +204,7 @@ class JobOrderStoreTests(unittest.TestCase):
         self.assertEqual(got['id'], done['result']['jo_id'])
         self.assertEqual(got['name'], 'SHOW - AE - JO #1')
         self.assertEqual(fake.page_count(), 0)
-        from t6.person import People
+        from t6.persons.person import People
         from t6.verbs import Done, Preview
         people = People(self.registry, PreviewTokens('secret'))
         person_values = {'page_id': 'contact', 'kind': 'staff'}
@@ -229,9 +229,9 @@ class JobOrderStoreTests(unittest.TestCase):
         import json
         import os
         from unittest.mock import patch
-        from t6.cli import main
-        from t6.notion.generated import JobOrdersRow
-        from t6.notion.testing import FakeNotion, rich_text, title
+        from t6.apps.cli import main
+        from t6.integrations.notion.generated import JobOrdersRow
+        from t6.integrations.notion.testing import FakeNotion, rich_text, title
         fake = FakeNotion()
         fake.add_snapshot_data_source('jos', 'job_orders')
         page = fake.add_page('jos', {JobOrdersRow.notion_name('name'): title('SHOW - AE - JO #2'), JobOrdersRow.notion_name('telegram_key'): rich_text('1:3')})['id']
@@ -240,7 +240,7 @@ class JobOrderStoreTests(unittest.TestCase):
         sources.write_text(json.dumps({'job_orders': 'jos'}))
         def run(*args: str) -> dict:  # type: ignore[type-arg]
             out = io.StringIO()
-            with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'}, clear=True), patch('t6.registry.SqliteProjectRegistry', return_value=self.registry), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'}, clear=True), patch('t6.projects.registry.SqliteProjectRegistry', return_value=self.registry), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main(['admin', 'jo', 'migrate', '--data-sources', str(sources), *args], open_notion=lambda _: fake.client()), 0)
             return json.loads(out.getvalue())  # type: ignore[no-any-return]
         preview = run()
@@ -290,7 +290,7 @@ class JobOrderStoreTests(unittest.TestCase):
         self.assertEqual([item['text'] for item in record['notes']], ['First'])
 
     def test_migration_resolves_existing_assignee_by_person_binding(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.verbs import Done, Preview, Refused
         people = People(self.registry, PreviewTokens('secret'))
         person_values = {'page_id': 'contact', 'kind': 'staff'}
@@ -311,7 +311,7 @@ class JobOrderStoreTests(unittest.TestCase):
         self.assertEqual(same.rule, 'assignee')
 
     def test_raise_resolves_one_assigned_contact_to_a_person(self) -> None:
-        from t6.person import People
+        from t6.persons.person import People
         from t6.verbs import Done, Preview, Refused
         people = People(self.registry, PreviewTokens('secret'))
         person_values = {'page_id': 'contact', 'kind': 'staff'}

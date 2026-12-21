@@ -19,14 +19,14 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import ValidationError
 
 from t6.client import Client
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.schedule.contract import CellFill
 from t6.schedule import ScheduleSnapshot, UnsupportedLayout, extract_schedule, parse_request, parse_response
-from t6.server.http import make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.apps.server.http import make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import Done, Refused, ScheduleSnapshotInput
 from http_helper import start_test_server
 
@@ -141,7 +141,7 @@ class ScheduleSnapshotTests(unittest.TestCase):
         self.addCleanup(self.environ.stop)
         sheets = self.sheets
         fake = type('FakeTransport', (), {'send': lambda self, *a: sheets.send(*a)})
-        patcher = patch('t6.google.http.UrllibHttp', fake)
+        patcher = patch('t6.integrations.google.http.UrllibHttp', fake)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.client = Client(f'http://127.0.0.1:{self.server.server_port}', 'secret')
@@ -180,9 +180,9 @@ class ScheduleSnapshotTests(unittest.TestCase):
         self.assertEqual(self.snapshot(year=None), self.expected(year=None, reference_date=date.today()))
 
     def test_a_request_the_models_reject_is_not_reported_as_a_google_failure(self) -> None:
-        from t6.google.sheet_tab import SheetTabReader
+        from t6.integrations.google.sheet_tab import SheetTabReader
         from t6.schedule.contract import Merge
-        from t6.schedule_read import read_snapshot
+        from t6.integrations.instagantt.schedule_read import read_snapshot
         with self.assertRaises(ValidationError):
             with patch.object(SheetTabReader, 'read', lambda *a, **k: Merge(start_row=1, end_row=1, start_col=0, end_col=1)):
                 read_snapshot('synthetic-book', TAB, None, date(2026, 11, 24))

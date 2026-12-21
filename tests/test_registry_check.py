@@ -16,13 +16,13 @@ from typing import Any
 import unittest
 from unittest import mock
 
-from t6.cli import main
+from t6.apps.cli import main
 from t6.domain import Deliverable, Project
 from t6.lookup import Index, Lookup
-from t6.notion.models import project_from_page
-from t6.notion.schema import check_schema, load_snapshot
-from t6.notion.testing import FakeNotion, project_properties
-from t6.registry import (
+from t6.integrations.notion.models import project_from_page
+from t6.integrations.notion.schema import check_schema, load_snapshot
+from t6.integrations.notion.testing import FakeNotion, project_properties
+from t6.projects.registry import (
     ProjectRefs,
     RegisteredProject,
     RegistryUnavailable,
@@ -30,8 +30,8 @@ from t6.registry import (
     Shown,
     SqliteProjectRegistry,
 )
-from t6.registry.check import KINDS
-from t6.server.testing import FakeClock
+from t6.projects.registry.check import KINDS
+from t6.apps.server.testing import FakeClock
 
 PROJECTS = "ds-projects"
 ACTOR = "test"

@@ -8,15 +8,15 @@ from typing import Any
 from unittest.mock import patch
 
 from t6.client import Client, Result
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Registry as PrivacyRegistry
-from t6.registry import Registered, Rotation
-from t6.registry.sqlite import SqliteProjectRegistry
-from t6.server.http import make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
-from t6.notion.testing import FakeNotion, project_properties
+from t6.projects.registry import Registered, Rotation
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.apps.server.http import make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
+from t6.integrations.notion.testing import FakeNotion, project_properties
 from t6.verbs import Done, ProjectChatInput, ProjectLinksInput, ProjectLinksOutput, Refused
 from http_helper import start_test_server
 

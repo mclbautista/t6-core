@@ -6,16 +6,16 @@ from pathlib import Path
 from typing import Any
 
 from t6.ids import EntityKind, T6Id
-from t6.person import People
+from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.registry import Registered
-from t6.server.app import Request
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
-from t6.transcribe.testing import FakeElevenLabs
-from t6.transcribe.worker import TranscribeQueue, TranscriptWorker
-from t6.worker.client import WorkerJob
-from t6.worker.runner import Worker
+from t6.projects.registry import Registered
+from t6.apps.server.app import Request
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
+from t6.integrations.transcribe.testing import FakeElevenLabs
+from t6.integrations.transcribe.worker import TranscribeQueue, TranscriptWorker
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.runner import Worker
 from media_seed import link_media
 from test_person import MemoryRegistry
 from test_transcribe_folder import wav
@@ -165,7 +165,7 @@ class DeadAndFailedJobTests(unittest.TestCase):
 
     def kill_run(self, flow: Flow, now: list[float]) -> None:
         """Let a run job's lease expire until it is dead, without the claim-time sweep."""
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         queue = InternalJobQueue(flow.registry, clock=flow.registry._clock)
         for _ in range(6):
             queue.claim('transcribe', 300)
@@ -189,8 +189,8 @@ class DeadAndFailedJobTests(unittest.TestCase):
         self.assertEqual([e['action'] for e in flow.transcript(identifier)['history']], ['created', 'failed', 're-run'])
 
     def test_a_run_whose_lease_expired_for_the_last_time_is_dead_with_no_worker_polling(self) -> None:
-        from t6.transcript import TranscriptStore
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.deliverables.transcript import TranscriptStore
+        from t6.apps.worker.internal_queue import InternalJobQueue
         flow = Flow(self, ['srt'])
         wav(flow.root / 'one.wav')
         now = [1_000_000.0]
@@ -205,7 +205,7 @@ class DeadAndFailedJobTests(unittest.TestCase):
         self.assertEqual([e['action'] for e in flow.transcript(identifier)['history']], ['created', 'failed'])
 
     def test_a_repeated_lookup_writes_the_failed_entry_once(self) -> None:
-        from t6.transcript import TranscriptStore
+        from t6.deliverables.transcript import TranscriptStore
         flow = Flow(self, ['srt'])
         wav(flow.root / 'one.wav')
         now = [1_000_000.0]
@@ -221,8 +221,8 @@ class DeadAndFailedJobTests(unittest.TestCase):
         self.assertEqual([e.action for e in flow.registry.activity(flow.project)].count('transcript_failed'), 1)
 
     def test_a_translate_job_that_ends_dead_gets_one_failed_entry_however_often_it_is_looked_for(self) -> None:
-        from t6.transcript import TranscriptStore
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.deliverables.transcript import TranscriptStore
+        from t6.apps.worker.internal_queue import InternalJobQueue
         flow = Flow(self, ['srt'])
         wav(flow.root / 'one.wav')
         flow.client.outcomes.append(WORDS)

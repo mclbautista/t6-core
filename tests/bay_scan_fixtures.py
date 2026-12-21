@@ -5,7 +5,7 @@ import hashlib
 import sqlite3
 from pathlib import Path
 
-from t6.bay_scanner import LIBRARY_USERS
+from t6.bays.scanner import LIBRARY_USERS
 
 
 def library(home: Path, user: str = "user-a") -> Path:
