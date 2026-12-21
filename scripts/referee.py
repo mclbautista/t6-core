@@ -13,6 +13,8 @@ under review. Rules:
    (skip, xfail, ``continue-on-error``, ``|| true``, ``--ignore``, ``--deselect``).
 3. assertion-loss: test files lose more assertion lines than they gain.
 4. ci-change: the diff touches a CI workflow or test or coverage configuration.
+   In pyproject.toml any change inside a [tool.pytest*] or [tool.coverage*] table
+   counts, whatever the key (packaging keys there are a known false positive).
 
 Each hit prints as ``file:line - rule: detail``. The exit code is 1 when there
 are hits. The ``referee-ok`` label keeps the hits in the output but exits 0.
@@ -23,7 +25,7 @@ The script uses only the standard library so any repository can run it.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 import json
 from pathlib import PurePosixPath
@@ -74,13 +76,11 @@ CONFIG_PATHS = {".t6-consumer-allowlist.json"}
 CONFIG_PREFIXES = (".github/",)
 # Shared files count only when a changed line is about tests or coverage.
 SHARED_CONFIG_LINES = {
-    "pyproject.toml": re.compile(
-        r"pytest|coverage|\bcov\b|testpaths|addopts|fail_under|omit|python_(files|classes|functions)"
-        r"|norecursedirs|minversion|markers|filterwarnings|xfail|unittest|\btox\b|\bexclude\b|\bignore\b"
-        r"|\bbranch\b|pythonpath|\bsource\b|\binclude\b|parallel|relative_files|asyncio_mode|import_mode"
-    ),
     "package.json": re.compile(r'"(test|jest|vitest|coverage|nyc|c8)'),
 }
+# pyproject.toml counts when any changed line sits inside one of these tables, whatever the key.
+PYPROJECT_TEST_TABLE = re.compile(r"^\s*\[\[?\s*tool\.(pytest|coverage)\b")
+TOML_TABLE = re.compile(r"^\s*\[")
 
 HEADER = re.compile(r"^diff --git (.+)$")
 C_ESCAPES = {"n": 10, "t": 9, "r": 13, "a": 7, "b": 8, "f": 12, "v": 11, "\\": 92, '"': 34}
@@ -209,7 +209,32 @@ def count_assertions(lines: list[tuple[int, str]]) -> list[int]:
     return [n for n, text in lines if not COMMENT.match(text) and ASSERTION.search(assertion_code(text))]
 
 
-def is_config(change: FileDiff) -> bool:
+# Returns the text of a file on the "old" or "new" side of the diff, or None when unknown.
+FileReader = Callable[[str, str], "str | None"]
+
+
+def in_test_table(change: FileDiff, read: FileReader | None) -> bool:
+    """True when a changed line of pyproject.toml is inside a pytest or coverage table."""
+    for side, path, lines in (("old", change.old_path, change.removed), ("new", change.new_path, change.added)):
+        if not lines:
+            continue
+        if any(PYPROJECT_TEST_TABLE.match(text) for _, text in lines):
+            return True
+        text = read(side, path) if read else None
+        if text is None:
+            continue
+        inside: dict[int, bool] = {}
+        current = False
+        for number, line in enumerate(text.splitlines(), start=1):
+            if TOML_TABLE.match(line):
+                current = bool(PYPROJECT_TEST_TABLE.match(line))
+            inside[number] = current
+        if any(inside.get(number, False) for number, _ in lines):
+            return True
+    return False
+
+
+def is_config(change: FileDiff, read: FileReader | None = None) -> bool:
     paths = {change.old_path, change.new_path}
     if any(p in CONFIG_PATHS or p.startswith(CONFIG_PREFIXES) for p in paths):
         return True
@@ -217,13 +242,15 @@ def is_config(change: FileDiff) -> bool:
     name = PurePosixPath(path).name
     if name in CONFIG_NAMES or any(p.match(name) for p in CONFIG_PATTERNS):
         return True
+    if name == "pyproject.toml":
+        return in_test_table(change, read)
     pattern = SHARED_CONFIG_LINES.get(name)
     if pattern is None:
         return False
     return any(pattern.search(text) for _, text in change.added + change.removed)
 
 
-def find_hits(diff: str) -> list[Hit]:
+def find_hits(diff: str, read: FileReader | None = None) -> list[Hit]:
     hits: list[Hit] = []
     files = parse_diff(diff)
     lost = gained = 0
@@ -244,7 +271,7 @@ def find_hits(diff: str) -> list[Hit]:
                         hits.append(Hit(change.new_path, number, "skip-marker", detail))
                         break
 
-        if is_config(change):
+        if is_config(change, read):
             path = change.old_path if change.deleted or change.old_path != change.new_path else change.new_path
             hits.append(Hit(path, 1, "ci-change", "CI workflow or test configuration changed"))
 
@@ -266,9 +293,9 @@ def find_hits(diff: str) -> list[Hit]:
     return sorted(hits, key=lambda h: (h.path, h.line, h.rule))
 
 
-def decide(diff: str, labels: Sequence[str]) -> tuple[list[Hit], int]:
+def decide(diff: str, labels: Sequence[str], read: FileReader | None = None) -> tuple[list[Hit], int]:
     """Return the hits and the exit code: 1 for hits unless the override label is set."""
-    hits = find_hits(diff)
+    hits = find_hits(diff, read)
     return hits, 1 if hits and OVERRIDE_LABEL not in labels else 0
 
 
@@ -279,6 +306,17 @@ def git_diff(base: str, head: str) -> str:
          f"{base}...{head}"],
         check=True, capture_output=True, text=True, errors="replace",
     ).stdout
+
+
+def git_reader(base: str, head: str) -> FileReader:
+    """Read file text from git objects only; the checkout is never opened."""
+    def read(side: str, path: str) -> str | None:
+        revision = head if side == "new" else subprocess.run(
+            ["git", "merge-base", base, head], capture_output=True, text=True).stdout.strip() or base
+        result = subprocess.run(["git", "show", f"{revision}:{path}"], capture_output=True, text=True,
+                                errors="replace")
+        return result.stdout if result.returncode == 0 else None
+    return read
 
 
 def parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -295,7 +333,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not isinstance(labels, list) or not all(isinstance(label, str) for label in labels):
         print("--labels must be a JSON array of strings", file=sys.stderr)
         return 2
-    hits, code = decide(git_diff(arguments.base, arguments.head), labels)
+    hits, code = decide(git_diff(arguments.base, arguments.head), labels,
+                        git_reader(arguments.base, arguments.head))
     for hit in hits:
         print(hit)
     if hits and code == 0:

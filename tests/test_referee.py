@@ -169,14 +169,37 @@ class TestCiChangeCase(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn("ci-change", rules(modify(path, added=["x"])))
 
-    def test_pyproject_test_section_fails(self) -> None:
-        self.assertEqual(rules(modify("pyproject.toml", added=['addopts = "-q"'])), ["ci-change"])
-        self.assertEqual(rules(modify("pyproject.toml", added=["[tool.coverage.run]"])), ["ci-change"])
+    PYPROJECT = "\n".join([
+        '[project]', 'dependencies = [', '  "httpx",', ']', '',
+        '[tool.pytest.ini_options]', 'addopts = "-q"', 'python_files = ["test_*.py"]', '',
+        '[tool.coverage.run]', 'branch = true', 'include = ["x/*"]', '',
+        '[tool.hatch.build]', 'include = ["src"]',
+    ])  # lines: dependencies 3, pytest 6-8, coverage 10-12, hatch 14-15
 
-    def test_pyproject_coverage_and_pytest_value_edits_fail(self) -> None:
-        for line in ["branch = false", "pythonpath = []", 'source = ["x"]', 'include = ["x/*"]']:
+    @staticmethod
+    def reader(side: str, path: str) -> str | None:
+        return TestCiChangeCase.PYPROJECT if path == "pyproject.toml" else None
+
+    def pyproject_rules(self, line: int, text: str = "x = 1") -> list[str]:
+        diff = modify("pyproject.toml", removed=[text], added=[text], at=line)
+        return [hit.rule for hit in referee.find_hits(diff, self.reader)]
+
+    def test_pyproject_header_line_fails_without_file_text(self) -> None:
+        self.assertEqual(rules(modify("pyproject.toml", added=["[tool.coverage.run]"])), ["ci-change"])
+        self.assertEqual(rules(modify("pyproject.toml", added=["[tool.pytest.ini_options]"])), ["ci-change"])
+
+    def test_pyproject_any_key_inside_pytest_or_coverage_table_fails(self) -> None:
+        for line in (7, 8, 11, 12):
             with self.subTest(line=line):
-                self.assertEqual(rules(modify("pyproject.toml", added=[line])), ["ci-change"])
+                self.assertEqual(self.pyproject_rules(line), ["ci-change"])
+
+    def test_pyproject_packaging_key_in_coverage_table_is_a_known_false_positive(self) -> None:
+        self.assertEqual(self.pyproject_rules(12, 'include = ["y/*"]'), ["ci-change"])
+
+    def test_pyproject_change_outside_test_tables_passes(self) -> None:
+        for line in (3, 15):
+            with self.subTest(line=line):
+                self.assertEqual(self.pyproject_rules(line), [])
 
     def test_pyproject_dependency_change_passes(self) -> None:
         self.assertEqual(rules(modify("pyproject.toml", added=['  "httpx>=0.28",'])), [])
@@ -194,8 +217,8 @@ class TestCiChangeCase(unittest.TestCase):
 
     def test_changing_an_existing_pytest_setting_fails(self) -> None:
         diff = modify("pyproject.toml", removed=['python_files = ["test_*.py"]'],
-                      added=['python_files = ["nothing_*.py"]'])
-        self.assertEqual(rules(diff), ["ci-change"])
+                      added=['python_files = ["nothing_*.py"]'], at=8)
+        self.assertEqual([h.rule for h in referee.find_hits(diff, self.reader)], ["ci-change"])
 
     def test_deleted_workflow_fails(self) -> None:
         self.assertEqual(rules(delete(".github/workflows/ci.yml", ["name: ci"])), ["ci-change"])
@@ -256,6 +279,39 @@ class TestCommandLineCase(unittest.TestCase):
         result = self.run_script(["referee-ok"])
         self.assertEqual(result.returncode, 0)
         self.assertIn("tests/test_a.py:1 - test-removed", result.stdout)
+
+
+class TestPyprojectFromGitCase(unittest.TestCase):
+    def test_unlisted_key_inside_pytest_table_fails_but_other_tables_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+
+            def git(*arguments: str) -> str:
+                return subprocess.run(["git", *arguments], cwd=repo, check=True,
+                                      capture_output=True, text=True).stdout
+
+            git("init", "-q", "-b", "main")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            (repo / "pyproject.toml").write_text('[tool.pytest.ini_options]\nstrange = 1\n\n[tool.other]\nkey = 1\n')
+            git("add", ".")
+            git("commit", "-q", "-m", "base")
+            base = git("rev-parse", "HEAD").strip()
+
+            def run(head: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run([sys.executable, str(SCRIPT), "--base", base, "--head", head],
+                                      cwd=repo, capture_output=True, text=True)
+
+            (repo / "pyproject.toml").write_text('[tool.pytest.ini_options]\nstrange = 2\n\n[tool.other]\nkey = 1\n')
+            git("commit", "-aq", "-m", "edit pytest table")
+            result = run(git("rev-parse", "HEAD").strip())
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("pyproject.toml:1 - ci-change", result.stdout)
+
+            git("reset", "-q", "--hard", base)
+            (repo / "pyproject.toml").write_text('[tool.pytest.ini_options]\nstrange = 1\n\n[tool.other]\nkey = 2\n')
+            git("commit", "-aq", "-m", "edit other table")
+            self.assertEqual(run(git("rev-parse", "HEAD").strip()).returncode, 0)
 
 
 class TestWorkflowCase(unittest.TestCase):
