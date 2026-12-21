@@ -62,7 +62,7 @@ class LinkedChatTests(unittest.TestCase):
                 self.assertNotIn(secret, '\n'.join(db.iterdump()))
                 db.execute("INSERT INTO deliverables (id, project_id, code) VALUES ('t6v_trailer', ?, 'TLR')", (project.project.id,))
             # A list command's body is verb input (ADR 0007): its items are kept in the list's tables. The chat text around it is not.
-            from t6.lists import Lists
+            from t6.deliverables.lists.lists import Lists
             from t6.verbs import Done
             self.assertIsInstance(Lists(registry).make({'text': 'TLR shots\n- shot one', 'chat': -100, 'topic': 7}, actor='person', idempotency_key='list-1'), Done)
             with closing(sqlite3.connect(path)) as db, db:

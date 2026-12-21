@@ -1,4 +1,4 @@
-"""`/tl`, `/tlsync` and `/tloff` of ad-hoc lists (spec #739, #751, #752): the Timeline half of `t6.lists`.
+"""`/tl`, `/tlsync` and `/tloff` of ad-hoc lists (spec #739, #751, #752): the Timeline half of `t6.deliverables.lists.lists`.
 
 A Timeline is attached to a list while some item has its stamp in `source_timeline` and has not been detached. `/tl` reads the
 markers of a stamped Timeline of the Project (a `resolve.markers` job that only reads) and imports one color of them as items.
@@ -14,7 +14,7 @@ import json
 from typing import Any
 
 from t6.domain.list_rules import MarkerOrigin, marker_item, match_markers
-from t6.list_store import ack, bump, history, insert_items, open_list, revision, run
+from t6.deliverables.lists.store import ack, bump, history, insert_items, open_list, revision, run
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.resolve.agent_hosts import pick_host
 from t6.resolve.agent_jobs import ResolveAgentJobs

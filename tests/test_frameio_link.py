@@ -23,7 +23,7 @@ from t6.frameio.testing import FakeFrameio, StaticTokens
 from t6.frameio.worker import FrameioWorker
 from t6.frameio_hold import HeldActivity
 from t6.ids import EntityKind, T6Id
-from t6.media import DatabaseMediaLinks, MediaStore, active_links
+from t6.deliverables.media import DatabaseMediaLinks, MediaStore, active_links
 from t6.operator import ActionStore, OperatorService, TapResult
 from t6.persons.person import People
 from t6.preview import PreviewTokens
@@ -821,7 +821,7 @@ class AccountScopeTests(LinkCase):
 class FrameioWorkerBoundaryTests(unittest.TestCase):
     def test_the_frameio_worker_side_never_imports_the_t6_database_or_the_hold(self) -> None:
         root = Path(__file__).parents[1] / 'src' / 't6' / 'frameio'
-        forbidden = ('sqlite3', 't6.projects.registry', 't6.frameio_hold', 't6.media', 't6.persons.person', 't6.operator')
+        forbidden = ('sqlite3', 't6.projects.registry', 't6.frameio_hold', 't6.deliverables.media', 't6.persons.person', 't6.operator')
         for name in ('worker.py', 'readapi.py', 'reads.py', 'api.py', 'tokens.py', 'client.py', 'requests.py', 'model.py'):
             tree = ast.parse((root / name).read_text())
             for node in ast.walk(tree):

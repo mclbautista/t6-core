@@ -2,10 +2,10 @@ import sqlite3
 import unittest
 from typing import Any
 
-from t6.deliverable import MILESTONES, FILM_PIPELINE, film_stage
+from t6.deliverables.deliverable import MILESTONES, FILM_PIPELINE, film_stage
 from t6.verbs import Done, Preview, Refused, catalogue
 from test_person import MemoryRegistry
-from t6.deliverable import DeliverableStore
+from t6.deliverables.deliverable import DeliverableStore
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered

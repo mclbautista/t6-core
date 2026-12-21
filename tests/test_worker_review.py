@@ -311,7 +311,7 @@ class ReviewMessageTests(ServerTestCase):
         config = ServerConfig(grants=(Grant(WORKER_SECRET, registry_read=True),))
         app = WebhookApp(self.queue, config, self.clock, registry=registry)
         registry_client = RegistryClient(InProcess(app), WORKER_SECRET)
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
         from t6.preview import PreviewTokens
         store = MediaStore(registry, PreviewTokens("secret"))
         values = {"owner": project.id, "kind": "frameio-project", "ref": "fp1", "role": "frameio-project"}
@@ -349,7 +349,7 @@ class ReviewMessageTests(ServerTestCase):
         registry = SqliteProjectRegistry(Path(self.directory.name) / "registry.sqlite3")
         registered = registry.register(actor="test", idempotency_key="register", notion_page_id="page-1", code="SHOW")
         assert isinstance(registered, Registered)
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
         from t6.preview import PreviewTokens
         store = MediaStore(registry, PreviewTokens("secret"))
         for kind, ref, role in (("frameio-project", "fp1", "frameio-project"), ("resolve-project", "db/show", "working")):
@@ -369,7 +369,7 @@ class ReviewMessageTests(ServerTestCase):
         registry = SqliteProjectRegistry(Path(self.directory.name) / "registry.sqlite3")
         registered = registry.register(actor="test", idempotency_key="register", notion_page_id="page-1", code="SHOW")
         assert isinstance(registered, Registered)
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
         from t6.preview import PreviewTokens
         store = MediaStore(registry, PreviewTokens("secret"))
         values = {"owner": registered.project.id, "kind": "frameio-project", "ref": "fp1", "role": "frameio-project"}
@@ -400,7 +400,7 @@ class ReviewMessageTests(ServerTestCase):
             RegistryClient(InProcess(edge), WORKER_SECRET).media_links("frameio-project", "review")
 
     def test_the_main_worker_reads_media_locations_from_its_database_not_over_http(self) -> None:
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
         from t6.preview import PreviewTokens
         from t6.worker.__main__ import review_media_links
         registry = SqliteProjectRegistry(Path(self.directory.name) / "registry.sqlite3")

@@ -1,7 +1,7 @@
 """The Telegram handles of the coordinators of the Project a Frame.io project is linked to, for the review message (#547)."""
 from __future__ import annotations
 
-from t6.media_links import MediaLinks
+from t6.deliverables.media_links import MediaLinks
 from t6.notion.reads import ContactReader, ProjectReader
 
 

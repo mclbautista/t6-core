@@ -123,9 +123,9 @@ class ApprovalTests(unittest.TestCase):
         self.assertNotEqual(ids[0], ids[1])
 
     def test_client_cut_targets_version_and_records_grant(self) -> None:
-        from t6.deliverable import DeliverableStore
+        from t6.deliverables.deliverable import DeliverableStore
         from t6.projects.registry import Registered
-        from t6.version import VersionStore
+        from t6.deliverables.version import VersionStore
         self.registry._new_id = lambda: 't6p_' + '1' * 24
         project = self.registry.register(actor=self.actor, idempotency_key='project', notion_page_id='p')
         assert isinstance(project, Registered)

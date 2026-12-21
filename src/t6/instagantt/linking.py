@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from t6.instagantt.model import LinkedTimeline, LinkReport, Timeline, Unmapped
-from t6.media_links import MediaLinks
+from t6.deliverables.media_links import MediaLinks
 
 MEDIA_KIND = "instagantt-project"
 

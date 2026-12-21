@@ -234,7 +234,7 @@ class VerbAPITests(unittest.TestCase):
             self.assertEqual(preview['outcome'], 'preview')
             done = self.request('/v1/deliverable/deliver', {**body, 'confirm': preview['token']})[1]
             self.assertEqual(done['outcome'], 'done')
-        from t6.package import PackageStore
+        from t6.deliverables.package import PackageStore
         package = PackageStore(self.registry, PreviewTokens('signing-key')).get(done['result']['package_id'])
         assert package is not None
         self.assertEqual((package['from_person'], package['recipient'], package['ref']), (self.actor, 'client', 'share-1'))

@@ -938,7 +938,7 @@ chat with `/list CODE name`, on one Deliverable. It is a Package of kind `list` 
 own states, `open` and `closed`. It is not a delivery Package (no Package Spec, no
 checklist of the Spec, never in the floor reads), not a Drive list or an Inventory, not
 a "review list" of Contact matching and not the Concern list of a brief. "List" alone
-means an ad-hoc list only inside `t6.lists` and the `list` verbs; elsewhere write what
+means an ad-hoc list only inside `t6.deliverables.lists.lists` and the `list` verbs; elsewhere write what
 it is a list of.
 
 - A **list item** has a number, counted from 1 in the order added, that never changes

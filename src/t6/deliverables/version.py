@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from t6.domain.studio_time import MANILA
-from t6.deliverable import write_milestone
+from t6.deliverables.deliverable import write_milestone
 from t6.ids import EntityKind, T6Id
 from t6.persons.person import FRAMEIO_ACTOR
 from t6.projects.registry.core import normalize_page_id
@@ -182,7 +182,7 @@ class VersionStore:
                 changed = saved['previous_version_id'] != row[0]
                 result = saved
                 if changed:
-                    from t6.deliverable import deliverable_status, intend_status_change
+                    from t6.deliverables.deliverable import deliverable_status, intend_status_change
                     before_status = deliverable_status(db, row[1])
                     milestone = write_milestone(db, row[1], 'piclock', datetime.fromtimestamp(now, MANILA).date().isoformat(), actor, now)
                     intend_status_change(db, row[1], before_status, now)

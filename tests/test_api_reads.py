@@ -238,7 +238,7 @@ class ReadTests(unittest.TestCase):
 
     def test_deliverable_list_declared_schema_describes_the_reply(self) -> None:
         from t6.verbs import DeliverableListInput, DeliverableListOutput
-        from t6.deliverable import DeliverableStore
+        from t6.deliverables.deliverable import DeliverableStore
         from t6.projects.registry import Registered
         from t6.verbs import Preview
         project = self.registry.register(actor='setup', idempotency_key='schema-project', notion_page_id=self.project['id'])
@@ -1000,7 +1000,7 @@ class ReadTests(unittest.TestCase):
         self.assertTrue(result.result['meeting_notes'][0]['body'][0]['spans'][0]['bold'])
 
     def test_deliverable_reads_use_t6_identity(self) -> None:
-        from t6.deliverable import DeliverableStore
+        from t6.deliverables.deliverable import DeliverableStore
         from t6.projects.registry import Registered
         from t6.verbs import DeliverableGetInput, DeliverableListInput, Preview
         project = self.registry.register(actor='setup', idempotency_key='deliverable-project', notion_page_id=self.project['id'])
@@ -1342,7 +1342,7 @@ class ReadTests(unittest.TestCase):
 
     def test_external_link_find_for_reports_instagantt_reads_media_locations(self) -> None:
         from t6.ids import EntityKind, T6Id
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
         from t6.projects.registry import Registered
         from t6.verbs import ExternalLinkFindInput, Preview
         registered = self.registry.register(actor='setup', idempotency_key='timeline-project', notion_page_id=self.project['id'])

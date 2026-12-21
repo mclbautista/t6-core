@@ -36,11 +36,11 @@ from typing import Any
 from t6 import verbflow
 from t6.approval import Approvals
 from t6.bays.bay import BookingStore
-from t6.deliverable import DeliverableStore
+from t6.deliverables.deliverable import DeliverableStore
 from t6.domain.events import JobKind
-from t6.deliverable_templates import TEMPLATES
+from t6.deliverables.deliverable_templates import TEMPLATES
 from t6.ids import EntityKind, T6Id
-from t6.media import MediaStore
+from t6.deliverables.media import MediaStore
 from t6.frameio.project_folders import FrameioProjectWriter
 from t6.frameio.requests import Failed
 from t6.frameio_hold import HeldActivity

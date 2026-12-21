@@ -17,7 +17,7 @@ from t6.ids import EntityKind, T6Id
 from t6.mcp import MCPServer
 from t6.notion.package_specs import ChecklistItem, PackageSpecReader
 from t6.notion.testing import FakeNotion, package_spec_properties, show_profile_properties
-from t6.package import PackageStore
+from t6.deliverables.package import PackageStore
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered

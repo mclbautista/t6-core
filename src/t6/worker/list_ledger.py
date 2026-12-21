@@ -13,9 +13,9 @@ from typing import Any
 
 from t6.domain.events import JsonValue
 from t6.domain.list_ledger import LedgerItem, LedgerList
-from t6.list_history import ListHistory
-from t6.list_names import PersonNames, notion_page
-from t6.lists import Lists
+from t6.deliverables.lists.history import ListHistory
+from t6.deliverables.lists.names import PersonNames, notion_page
+from t6.deliverables.lists.lists import Lists
 from t6.notion.list_ledger import LedgerFile, ListLedgerWriter
 from t6.notion.source import NotionSource, as_source
 from t6.notion.sync import NotionClient

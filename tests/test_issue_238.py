@@ -6,8 +6,8 @@ from typing import Any
 from unittest.mock import patch
 
 from test_person import MemoryRegistry
-from t6.deliverable import DeliverableStore
-from t6.deliverable_templates import PROJECT_TYPES, TEMPLATES
+from t6.deliverables.deliverable import DeliverableStore
+from t6.deliverables.deliverable_templates import PROJECT_TYPES, TEMPLATES
 from t6.ids import EntityKind, T6Id
 from t6.notion import codec
 from t6.notion.deliverable_projection import DeliverableProjection
@@ -138,8 +138,8 @@ class TemplateProjectionTests(unittest.TestCase):
         from t6.frameio.model import Version
         from t6.notion.package_specs import PackageSpecReader
         from t6.notion.testing import package_spec_properties
-        from t6.package import PackageStore
-        from t6.version import VersionStore
+        from t6.deliverables.package import PackageStore
+        from t6.deliverables.version import VersionStore
 
         class Reader:
             def versions(self, file_id: str) -> tuple[Version, ...]:

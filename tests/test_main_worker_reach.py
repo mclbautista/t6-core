@@ -23,7 +23,7 @@ from test_server_app import TAP_SECRET, InProcess
 from test_worker_review import FakeNotify
 
 from t6.domain.events import JsonValue
-from t6.deliverable import DeliverableStore
+from t6.deliverables.deliverable import DeliverableStore
 from t6.job_orders.job_order import JobOrderStore
 from t6.notion import codec
 from t6.notion.generated import DeliverablesRow
@@ -199,7 +199,7 @@ class EdgeReachTests(Reach, SyncTestCase):
         registered = registry.register(actor="test", idempotency_key="register", notion_page_id="page-1", code="SHOW")
         assert isinstance(registered, Registered)
         project = registered.project
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
 
         store = MediaStore(registry, PreviewTokens("secret"))
         values = {"owner": project.id, "kind": "frameio-project", "ref": "fp1", "role": "frameio-project"}

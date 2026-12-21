@@ -6,7 +6,7 @@ import builtins
 import secrets
 from datetime import date, datetime
 from t6.domain.studio_time import MANILA
-from t6.deliverable_templates import FILM_PIPELINE as FILM_PIPELINE, FILM_TRACKS, PROJECT_TYPES, TEMPLATES, stage, status
+from t6.deliverables.deliverable_templates import FILM_PIPELINE as FILM_PIPELINE, FILM_TRACKS, PROJECT_TYPES, TEMPLATES, stage, status
 from typing import Any, Callable
 
 from t6.ids import EntityKind, T6Id

@@ -8,9 +8,9 @@ from typing import Any
 from unittest.mock import patch
 
 from test_abang import Gateway, MemoryRegistry
-from t6.lists import Lists
+from t6.deliverables.lists.lists import Lists
 from t6.notion.testing import FakeNotion
-from t6.package import PackageStore, delivery_kasado_since
+from t6.deliverables.package import PackageStore, delivery_kasado_since
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.server import Request, ServerConfig, WebhookApp
@@ -20,7 +20,7 @@ from t6.verbs import VERBS, Ambiguous, Done, Refused, invoke
 from t6.worker.gateway import GatewayClient
 from t6.domain.list_rules import visible_length
 from t6.worker.__main__ import ConfigError, list_limit
-from t6.lists import Lists
+from t6.deliverables.lists.lists import Lists
 from t6.agent.agent import Agent, run_inline
 from t6.agent.fake_resolve import FakeResolve
 from t6.agent.home import AgentHome

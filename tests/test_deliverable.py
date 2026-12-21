@@ -13,7 +13,7 @@ from test_person import MemoryRegistry
 
 class DeliverableTests(unittest.TestCase):
     def setUp(self) -> None:
-        from t6.deliverable import DeliverableStore
+        from t6.deliverables.deliverable import DeliverableStore
         self.registry = MemoryRegistry()
         self.addCleanup(self.registry.db.close)
         self.registry._new_id = lambda: str(T6Id.mint(EntityKind.PROJECT))

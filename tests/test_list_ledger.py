@@ -7,8 +7,8 @@ from typing import Any
 
 import test_lists
 from t6.domain.studio_time import MANILA
-from t6.list_history import ListHistory
-from t6.lists import Lists
+from t6.deliverables.lists.history import ListHistory
+from t6.deliverables.lists.lists import Lists
 from t6.notion.testing import FakeNotion, title
 from t6.worker.client import WorkerJob
 from t6.worker.gateway import GatewayClient

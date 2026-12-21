@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, TypeAdapter
-from t6.list_models import (
+from t6.deliverables.lists.models import (
     ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListImportInput, ListListsInput, ListMakeInput, ListOwnerInput, ListTickInput, ListTimelineInput, ListUpInput,
 )
 from t6.vfxprep_verbs import (VfxPrepActivityInput, VfxPrepCheckInput, VfxPrepExportInput, VfxPrepListInput, VfxPrepMarkInput, VfxPrepNestInput, VfxPrepPackageInput,

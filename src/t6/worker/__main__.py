@@ -24,7 +24,7 @@ from t6.domain.events import JobKind, JsonValue
 from t6.frameio.readapi import ReadApi
 from t6.frameio.project_folders import FrameioProjectWriter, QueueFrameioWriter
 from t6.frameio.requests import FrameioRequest, ShareLinks, ask
-from t6.media_links import MediaLinks
+from t6.deliverables.media_links import MediaLinks
 from t6.frameio.worker import ArmReviewTimer, FrameioWorker, Run, Tokens
 from t6.server.http import make_server
 from t6.server.queue import DIAGNOSTIC_QUEUE, FRAMEIO_QUEUE
@@ -746,7 +746,7 @@ def review_media_links(environ: Mapping[str, str], registry: MediaLinks) -> Medi
     """
     if not environ.get("T6_DATABASE"):
         return registry
-    from t6.media import DatabaseMediaLinks
+    from t6.deliverables.media import DatabaseMediaLinks
     from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     return DatabaseMediaLinks(SqliteProjectRegistry(environ["T6_DATABASE"]))

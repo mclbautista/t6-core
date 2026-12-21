@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import html
 
-from t6.list_history import ListHistory
+from t6.deliverables.lists.history import ListHistory
 from t6.notion.source import NotionSource
 from t6.notion.sync import NotionClient
 from t6.projects.registry.sqlite import SqliteProjectRegistry

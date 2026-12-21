@@ -1,6 +1,6 @@
 """The rows every ad-hoc list verb writes the same way (spec #739): the idempotent run, history, the 👍 queue, revisions, items.
 
-`t6.lists` (the verbs and reads) and `t6.list_timelines` (`/tl`, `/tlsync`, `/tloff`) both call these functions inside a
+`t6.deliverables.lists.lists` (the verbs and reads) and `t6.deliverables.lists.timelines` (`/tl`, `/tlsync`, `/tloff`) both call these functions inside a
 transaction they already hold, so a verb's change, its history row and its 👍 are one commit. Nothing here opens a
 transaction except `run`.
 """

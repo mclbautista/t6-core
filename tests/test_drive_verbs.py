@@ -673,7 +673,7 @@ class DriveVerbTests(unittest.TestCase):
         self.assertEqual(self.store.list_assignments(drive)[0].remarks, 'sticker on the left')
 
     def test_the_delivery_link_is_shown_on_the_delivery_and_named_in_the_audit_entry(self) -> None:
-        from t6.package import PackageStore
+        from t6.deliverables.package import PackageStore
         project = self.projects[0]
         with self.registry._transaction() as db:
             db.execute("INSERT INTO deliverables VALUES ('t6v_1', ?, 'FTR', NULL, NULL, NULL)", (project,))

@@ -118,7 +118,7 @@ class NotionEdits:
                         db.execute('INSERT INTO activity (project_id, subject_id, at, actor, action, summary, audit_id) VALUES (?, ?, ?, ?, ?, ?, ?)', (row[1], row[0], now, actor, 'notion_identity_edit', f'T6 ID edited in Notion by {editor}, put back', cursor.lastrowid))
                 db.execute("INSERT INTO notion_last_seen VALUES (?, 't6_id', ?) ON CONFLICT(page_id, property) DO UPDATE SET value=excluded.value", (page, json.dumps(value)))
             if 'status' in changed:
-                from t6.deliverable import deliverable_status
+                from t6.deliverables.deliverable import deliverable_status
                 expected = deliverable_status(db, row[0])
                 value = shown.get('status')
                 seen = db.execute("SELECT value FROM notion_last_seen WHERE page_id=? AND property='deliverable_status'", (page,)).fetchone()
