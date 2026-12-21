@@ -42,7 +42,7 @@ class RegistryStageTests(unittest.TestCase):
             self.assertNotIn(third, latest_stages(db, third))
 
     def test_the_stage_changes_lookup_costs_one_transaction_however_many_projects(self) -> None:
-        from t6.crm.reminder import stage_changes
+        from t6.studios.reminder import stage_changes
         ids = [self.register(number) for number in range(1, 4)]
         opened: list[int] = []
         real = self.registry._transaction

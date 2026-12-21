@@ -9,7 +9,7 @@ Public data only. The public columns are a fixed allowlist, and a catalogue
 with any other column is refused, so a show, client or contact field cannot
 reach the output by accident.
 
-    python -m t6.planner.camera_specs <out-dir>
+    python -m t6.cameras.camera_specs <out-dir>
 
 writes `camera-specs.csv` into <out-dir>. Push it with
 `tools/csv_push.sh` in t6-netops.

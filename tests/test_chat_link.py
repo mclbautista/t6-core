@@ -786,7 +786,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
 
         self_id = self.project_id
         client = Client(self.base_url, 'operator-secret')
-        with patch('t6.crm.config.crm_source', lambda environ: Sheet()):
+        with patch('t6.studios.config.crm_source', lambda environ: Sheet()):
             by_code = client.project_crm_links(ProjectCrmLinksInput(project='abc 123'))
             missing = client.project_crm_links(ProjectCrmLinksInput(project='NOPE'))
         assert isinstance(by_code, Done)
@@ -794,7 +794,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
             'quote': ['https://example.invalid/q'], 'billing': ['https://example.invalid/b'], 'gmail_thread': []}})
         assert isinstance(missing, Refused)
         self.assertEqual(missing.rule, 'project')
-        with patch.dict('os.environ', {}, clear=False), patch('t6.crm.config.crm_source', lambda environ: None):
+        with patch.dict('os.environ', {}, clear=False), patch('t6.studios.config.crm_source', lambda environ: None):
             off = client.project_crm_links(ProjectCrmLinksInput(project='abc 123'))
         assert isinstance(off, Refused)
         self.assertEqual((off.rule, off.reason), ('config', 'Set T6_CRM_SHEET_ID'))
@@ -806,7 +806,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
         def broken(environ: Any) -> Any:
             raise ValueError('Google Sheets read failed (503)')
 
-        with patch('t6.crm.config.crm_source', broken):
+        with patch('t6.studios.config.crm_source', broken):
             res = Client(self.base_url, 'operator-secret').project_crm_links(ProjectCrmLinksInput(project='abc 123'))
         assert isinstance(res, Refused)
         self.assertEqual((res.rule, res.reason), ('crm_sheet', 'Google Sheets read failed (503)'))
@@ -954,7 +954,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
             (46005, me, 'call', 'no link here', None, None, None, None),
             (46006, other, 'quote', None, 'https://example.invalid/x', None, None, None),
         )
-        with patch('t6.crm.config.crm_source', source):
+        with patch('t6.studios.config.crm_source', source):
             card = self._card()
         self.assertEqual(card['links'], {
             'quote': ['https://example.invalid/q-new', 'https://example.invalid/q-old'],
@@ -966,9 +966,9 @@ class ProjectLinksVerbTests(unittest.TestCase):
         self.assertEqual(card['name'], 'Big Show')
 
     def test_card_with_no_links_has_no_links_and_no_error(self) -> None:
-        with patch('t6.crm.config.crm_source', self._sheet()):
+        with patch('t6.studios.config.crm_source', self._sheet()):
             empty = self._card()
-        with patch('t6.crm.config.crm_source', lambda environ: None):  # CRM Sheet not set up
+        with patch('t6.studios.config.crm_source', lambda environ: None):  # CRM Sheet not set up
             off = self._card()
         for card in (empty, off):
             self.assertEqual((card['links'], card['links_unavailable'], card['code']), ({}, False, 'ABC-123'))
@@ -989,9 +989,9 @@ class ProjectLinksVerbTests(unittest.TestCase):
                 release.wait(5)
                 return {}
 
-        with patch('t6.crm.config.crm_source', broken):
+        with patch('t6.studios.config.crm_source', broken):
             failed = self._card()
-        with patch('t6.crm.config.crm_source', lambda environ: Slow()), patch('t6.verbs.CARD_LINKS_TIMEOUT_SECONDS', 0.05):
+        with patch('t6.studios.config.crm_source', lambda environ: Slow()), patch('t6.verbs.CARD_LINKS_TIMEOUT_SECONDS', 0.05):
             slow = self._card()
         for card in (failed, slow):
             self.assertEqual((card['links'], card['links_unavailable']), ({}, True))

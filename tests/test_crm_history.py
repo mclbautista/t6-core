@@ -150,7 +150,7 @@ class SheetTests(unittest.TestCase):
                        (project, at, label, before, after, 'Ada', event))
 
     def test_the_tab_is_rewritten_newest_first_with_a_header_and_manila_dates(self) -> None:
-        from t6.crm.sheet_sync import EditHistory
+        from t6.studios.sheet_sync import EditHistory
         page, project = self.register(1)
         self.edit(project, 1_700_000_000.0, 'Studio', '', 'Acme', 'a')  # 2023-11-14 22:13 UTC, 06:13 next day in Manila
         self.edit(project, 1_700_100_000.0, 'Status', 'Leads', 'Lost', 'b')
@@ -161,7 +161,7 @@ class SheetTests(unittest.TestCase):
             ['2023-11-15 06:13', 'Big Show', 'Studio', '', 'Acme', 'Ada']])])
 
     def test_an_unreadable_page_falls_back_to_the_project_id_and_no_edits_gives_only_the_header(self) -> None:
-        from t6.crm.sheet_sync import EditHistory
+        from t6.studios.sheet_sync import EditHistory
         history = EditHistory(self.registry, lambda p: None, self.book)
         history.handle(job('crm.history_sync'))
         _, project = self.register(1)
@@ -171,7 +171,7 @@ class SheetTests(unittest.TestCase):
         self.assertEqual(self.book.writes[1][1][1][1], project)
 
     def test_the_writer_puts_rows_in_a_range_then_clears_below(self) -> None:
-        from t6.crm.sheet_writer import GoogleSheetWriter
+        from t6.studios.sheet_writer import GoogleSheetWriter
         http = FakeSheets()
         GoogleSheetWriter('synthetic-sheet', account(), http).replace_rows('History', [['Date', 'By'], ['d', "=A1"]])
         base = 'https://sheets.googleapis.com/v4/spreadsheets/synthetic-sheet/values/'
@@ -180,7 +180,7 @@ class SheetTests(unittest.TestCase):
             ('POST', base + "'History'!A3:B:clear", {})])
 
     def test_the_dropdown_uses_the_stage_table_for_open_leads(self) -> None:
-        from t6.crm.sheet_sync import ProjectDropdown
+        from t6.studios.sheet_sync import ProjectDropdown
         pages = {}
         ids = {}
         for number, name, status, stage in ((1, 'Moved Lost', 'Negotiations', 'Lost'), (2, 'Moved On', 'Leads', 'Onboarding'),
@@ -196,7 +196,7 @@ class SheetTests(unittest.TestCase):
             [f'{name} · {ids[name]}' for name in ('Moved On', 'Plain Lead', 'Ended')], key=str.casefold))])
 
     def test_a_project_past_the_crm_is_not_an_open_lead_whatever_a_stale_status_says(self) -> None:
-        from t6.crm.sheet_sync import ProjectDropdown
+        from t6.studios.sheet_sync import ProjectDropdown
         page, project = self.register(1)
         with self.registry._transaction() as db:
             db.execute("INSERT INTO project_stage_history (project_id, at, actor, field, from_value, to_value, event) VALUES (?, 1, 'x', 'crm_stage', 'Leads', 'In-Progress', 'e1')", (project,))
@@ -206,7 +206,7 @@ class SheetTests(unittest.TestCase):
 
 class TriggerTests(unittest.TestCase):
     def test_a_status_or_lead_relation_edit_queues_a_history_rewrite_and_a_title_edit_does_not(self) -> None:
-        from t6.crm.sheet_sync import SheetSyncTrigger
+        from t6.studios.sheet_sync import SheetSyncTrigger
         with tempfile.TemporaryDirectory() as folder:
             registry = SqliteProjectRegistry(str(Path(folder, 'registry.db')))
             queue = InternalJobQueue(registry, clock=lambda: 1_000_000.0)

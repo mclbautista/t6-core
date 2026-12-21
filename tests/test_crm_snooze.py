@@ -5,8 +5,8 @@ from datetime import date
 from typing import Any
 from unittest.mock import patch
 
-from t6.crm.config import CrmRoles
-from t6.crm.reminder import CrmReminder, LeadFacts
+from t6.studios.config import CrmRoles
+from t6.studios.reminder import CrmReminder, LeadFacts
 from t6.domain import CrmStage
 from t6.ids import EntityKind, T6Id
 from t6.person import People

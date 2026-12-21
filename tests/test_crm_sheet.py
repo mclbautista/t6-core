@@ -39,7 +39,7 @@ class FakeSheets:
 
 class WriterTests(unittest.TestCase):
     def writer(self, http: FakeSheets) -> Any:
-        from t6.crm.sheet_writer import GoogleSheetWriter
+        from t6.studios.sheet_writer import GoogleSheetWriter
         return GoogleSheetWriter('synthetic-sheet', account(), http)
 
     def test_writes_the_column_then_clears_below_it_with_the_spreadsheets_scope(self) -> None:
@@ -65,12 +65,12 @@ class WriterTests(unittest.TestCase):
             self.writer(http).replace_column('Projects', ['x'])
 
     def test_the_writer_is_off_without_settings(self) -> None:
-        from t6.crm.sheet_writer import configured_writer
+        from t6.studios.sheet_writer import configured_writer
         self.assertIsNone(configured_writer({}))
         self.assertIsNone(configured_writer({'T6_CRM_SHEET_ID': 'synthetic-sheet'}))
 
     def test_the_writer_signs_in_with_the_service_account_key_file_only(self) -> None:
-        from t6.crm.sheet_writer import configured_writer
+        from t6.studios.sheet_writer import configured_writer
         key = account()
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder, 'key.json')
@@ -106,7 +106,7 @@ class SyncTests(unittest.TestCase):
         return str(result.project.id)  # type: ignore[union-attr]
 
     def sync(self) -> Any:
-        from t6.crm.sheet_sync import ProjectDropdown
+        from t6.studios.sheet_sync import ProjectDropdown
         return ProjectDropdown(self.registry, lambda page: self.pages.get(page), self.workbook).handle(job())
 
     def test_lists_open_leads_and_active_projects_by_name(self) -> None:
@@ -151,7 +151,7 @@ class TriggerTests(unittest.TestCase):
         self.inner: list[WorkerJob] = []
 
     def wrap(self, result: Any, *, kind: str) -> Any:
-        from t6.crm.sheet_sync import SheetSyncTrigger
+        from t6.studios.sheet_sync import SheetSyncTrigger
 
         def handler(received: WorkerJob) -> Any:
             self.inner.append(received)
@@ -202,7 +202,7 @@ class TriggerTests(unittest.TestCase):
     def test_a_failed_handler_queues_nothing(self) -> None:
         def broken(received: WorkerJob) -> Any:
             raise RuntimeError('synthetic')
-        from t6.crm.sheet_sync import SheetSyncTrigger
+        from t6.studios.sheet_sync import SheetSyncTrigger
         with self.assertRaises(RuntimeError):
             SheetSyncTrigger(self.queue, status_property='x', clock=lambda: self.now[0]).wrap(broken, 'registry.sync')(job('registry.sync'))
         self.assertEqual(self.queued(), 0)
@@ -210,7 +210,7 @@ class TriggerTests(unittest.TestCase):
 
 class InstallTests(unittest.TestCase):
     def test_nothing_changes_without_the_sheet_setting(self) -> None:
-        from t6.crm.sheet_sync import install
+        from t6.studios.sheet_sync import install
         handlers: dict[str, Any] = {'registry.sync': lambda j: None}
         self.assertEqual(install(handlers, {}, lambda page: None), handlers)
 

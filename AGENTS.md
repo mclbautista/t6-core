@@ -5,7 +5,7 @@
 - **Boundaries**: Public repo — never commit secrets, `.env`, DBs, real YAML configs, `data`, or real client/show/person names (`scripts/public_repo_safety.py`). `pyproject.toml` import-linter rules: `t6.domain` imports no other `t6` package; `t6.llm`/`t6.lookup`/`t6.privacy` avoid `t6.notion`, `t6.frameio`, `t6.server`, `t6.worker`, `t6.registry`; `t6.vfxprep_rules`, `t6.schedule`, and `t6.schedule_sync` stay pure; `t6.instagantt.live` stays below `t6.schedule_sync`. Outside repos reach t6-core only through `t6.client`, `t6.verbs` or a `t6 ...` command (`t6 server run`, `t6 worker run`, `t6 bay scan script`, `t6 admin registry migrate PATH`), never `python -m t6.<module>` (`docs/adr/0002-consumer-contract.md`, enforced by `t6 admin consumer-check`); `tests/test_layout.py` fixes the top level of `src/t6` (its `NOT_YET_MOVED` list shrinks with each move ticket); `t6.server` and `t6.worker` own credentials (`docs/adr/0003-one-owner-per-credential.md`).
 
 ## Repo Map
-- `src/t6/` — Core library (`domain`, `client`, `verbs`, `privacy`, `llm`, `lookup`, `drives`, `registry`, `server`, `worker`, adapters)
+- `src/t6/` — Core library (`domain`, `client`, `verbs`, `privacy`, `llm`, `lookup`, `drives`, `cameras`, `studios`, `registry`, `server`, `worker`, adapters)
 - `tests/` — Pytest suites and synthetic `tests/fixtures/`
 - `scripts/` — `scripts/public_repo_safety.py`, `scripts/generate_models.py`, `scripts/image-smoke-test.sh`
 - `docs/` — `docs/agents/` protocols, `docs/adr/` ADRs, runbooks, and schemas
