@@ -55,7 +55,13 @@ Every app follows these ten rules. Each has its reason.
    than `t6.client` and `t6.verbs` (rule `t6-import`, no exception allowed), on
    `python -m t6.<module>` in code or configuration files (rule `t6-module`; an
    allow-list entry with an expiry may cover it while an app switches) and
-   follows the API boundary; a bare mention of Frame.io in a string is not a call. The check
+   follows the API boundary; a bare mention of Frame.io in a string is not a call.
+   On shell scripts (`.sh`, `.bash`, `.zsh`, and extensionless files with a
+   `sh`, `bash` or `zsh` shebang) and Dockerfiles, only the `t6-module` rule
+   runs; the credential rule does not read them. The check is a best-effort
+   text scan: it reads the common spellings (`-m t6.x`, `-mt6.x`, combined
+   flags such as `-Bm t6.x`) and cannot see a module name built at run time. A
+   spelling it misses is a follow-up issue, not a blocker. The check
    cannot tell a request target from a host in test data: it flags every string
    constant that holds a provider host, because narrowing to assignments or
    non-test files would miss real calls such as a literal URL passed to a

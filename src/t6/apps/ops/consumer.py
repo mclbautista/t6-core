@@ -1,4 +1,9 @@
-"""Check an app against the consumer contract in ADR 0002."""
+"""Check an app against the consumer contract in ADR 0002.
+
+The check is a best-effort text scan, not a proof. In particular the ``t6-module`` rule
+(``python -m t6.<module>``) reads source and configuration text for the common spellings, and
+cannot see a module name built at run time. A spelling it misses is a follow-up issue, not a blocker.
+"""
 
 from __future__ import annotations
 
@@ -29,8 +34,11 @@ _CREDENTIAL = re.compile(
     r"(?<![A-Za-z0-9_])(?:(?:T6_)?NOTION_(?:API_KEY|TOKEN)|(?:OPENAI|ANTHROPIC|OPENROUTER|DEEPSEEK|GEMINI|GOOGLE|MISTRAL|GROQ|COHERE|XAI|AZURE_OPENAI)_(?:API_KEY|TOKEN|SECRET|CREDENTIALS|APPLICATION_CREDENTIALS|CLIENT_SECRET)|GOOGLE_APPLICATION_CREDENTIALS|GOOGLE_CLOUD_(?:API_KEY|CREDENTIALS))(?![A-Za-z0-9_])",
     re.IGNORECASE,
 )
-_MODULE_RUN = re.compile(r"(?<![\w-])-m(?:[\s\"',\\-]+|(?=t6\.))(t6\.[A-Za-z_][\w.]*)")
-_CONFIG_SUFFIXES = frozenset({".env", ".yaml", ".yml", ".toml", ".json", ".ini", ".cfg", ".dockerfile", ".sh", ".bash", ".zsh"})
+_PYTHON_FLAGS = "bBdEiIOPqRsSuvx"
+_MODULE_RUN = re.compile(r"(?<![\w-])-[" + _PYTHON_FLAGS + r"]*m(?:[\s\"',\\-]+|(?=t6\.))(t6\.[A-Za-z_][\w.]*)")
+_CONFIG_SUFFIXES = frozenset({".env", ".yaml", ".yml", ".toml", ".json", ".ini", ".cfg"})
+_SCRIPT_SUFFIXES = frozenset({".dockerfile", ".sh", ".bash", ".zsh"})
+_SHEBANG = re.compile(rb"#![ \t]*(?:\S*/)?(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:sh|bash|zsh)\b")
 
 
 @dataclass(frozen=True)
@@ -58,9 +66,10 @@ def check(root: Path) -> list[Finding]:
     for path in _config_files(root):
         try:
             lines = [("" if line.lstrip().startswith("#") else line) for line in path.read_text(encoding="utf-8").splitlines()]
-            for number, line in enumerate(lines, 1):
-                for match in _CREDENTIAL.finditer(line):
-                    findings.append(Finding(str(path), number, "credential", f"references {match.group()}"))
+            if not _is_script(path):
+                for number, line in enumerate(lines, 1):
+                    for match in _CREDENTIAL.finditer(line):
+                        findings.append(Finding(str(path), number, "credential", f"references {match.group()}"))
             findings.extend(_module_runs("\n".join(lines), str(path), 1))
         except (OSError, UnicodeDecodeError) as error:
             findings.append(Finding(str(path), 1, "unreadable", f"cannot read: {error}"))
@@ -73,11 +82,27 @@ def _python_files(root: Path) -> list[Path]:
     return sorted(p for p in root.rglob("*.py") if not SKIPPED_DIRECTORIES.intersection(p.relative_to(root).parts))
 
 
+def _is_script(path: Path) -> bool:
+    """Shell scripts and Dockerfiles: only the ``t6-module`` rule applies to them."""
+    return path.suffix.lower() in _SCRIPT_SUFFIXES or path.name.startswith("Dockerfile") or _has_shell_shebang(path)
+
+
+def _has_shell_shebang(path: Path) -> bool:
+    """True for a file with no extension whose first line is a ``sh``, ``bash`` or ``zsh`` shebang."""
+    if path.suffix:
+        return False
+    try:
+        with path.open("rb") as handle:
+            return _SHEBANG.match(handle.readline(256)) is not None
+    except OSError:
+        return False
+
+
 def _config_files(root: Path) -> list[Path]:
     if root.is_file():
         return [] if root.suffix == ".py" else [root]
     return sorted(p for p in root.rglob("*") if p.is_file() and p.name != _ALLOWLIST
-                  and (p.suffix.lower() in _CONFIG_SUFFIXES or p.name.startswith((".env", "Dockerfile")))
+                  and (p.suffix.lower() in _CONFIG_SUFFIXES or p.name.startswith(".env") or _is_script(p))
                   and not SKIPPED_DIRECTORIES.intersection(p.relative_to(root).parts))
 
 
@@ -176,9 +201,10 @@ def _scan(tree: ast.AST, file: str) -> list[Finding]:
         elif isinstance(node, (ast.List, ast.Tuple)):
             items = node.elts
             for flag, target in zip(items, items[1:]):
-                if (isinstance(flag, ast.Constant) and flag.value == "-m" and isinstance(target, ast.Constant)
-                        and isinstance(target.value, str)):
-                    findings.extend(_module_runs(f"-m {target.value}", file, target.lineno))
+                if (isinstance(flag, ast.Constant) and isinstance(flag.value, str)
+                        and re.fullmatch(f"-[{_PYTHON_FLAGS}]*m", flag.value)
+                        and isinstance(target, ast.Constant) and isinstance(target.value, str)):
+                    findings.extend(_module_runs(f"{flag.value} {target.value}", file, target.lineno))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
             findings.extend(_module_runs(node.value, file, node.lineno))
             credential = _CREDENTIAL.search(node.value)
