@@ -20,6 +20,14 @@ def tables(path: Path) -> set[str]:
         db.close()
 
 
+def project_rows(path: Path) -> list[tuple[object, ...]]:
+    db = sqlite3.connect(path)
+    try:
+        return db.execute("SELECT id, revision, code, code_form, rotation, created_at FROM projects ORDER BY id").fetchall()
+    finally:
+        db.close()
+
+
 class RegistryMigratePathTest(unittest.TestCase):
     def run_main(self, *argv: str) -> tuple[int, str]:
         out = io.StringIO()
@@ -43,8 +51,20 @@ class RegistryMigratePathTest(unittest.TestCase):
             path = Path(directory) / "registry.sqlite"
             SqliteProjectRegistry(path)
             before = tables(path)
+            db = sqlite3.connect(path)
+            try:
+                with db:
+                    db.execute(
+                        "INSERT INTO projects (id, revision, code, code_form, rotation, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        ("synthetic-project", 1, "SYN1", "SYN1", "in", 1_700_000_000.0),
+                    )
+            finally:
+                db.close()
+            rows = project_rows(path)
+            self.assertEqual(len(rows), 1)
             self.assertEqual(self.run_main("admin", "registry", "migrate", str(path))[0], 0)
             self.assertEqual(tables(path), before)
+            self.assertEqual(project_rows(path), rows)
 
     def test_an_unopenable_path_fails_with_status_2(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
