@@ -17,7 +17,7 @@ from unittest.mock import patch
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 ROWS = 20_000
-BUDGET = 2.0  # seconds; about 0.02s with the index, about 6s without it
+BUDGET = 1.0  # CPU seconds; about 0.07s with the index, about 6s without it
 
 
 class RegistryOpenTests(unittest.TestCase):
@@ -46,10 +46,10 @@ class RegistryOpenTests(unittest.TestCase):
 
     def test_reopening_with_existing_activity_is_fast_and_copies_nothing(self) -> None:
         self.assertEqual(self.counts(), (ROWS, ROWS))
-        started = time.perf_counter()
+        started = time.process_time()
         SqliteProjectRegistry(self.path)
         SqliteProjectRegistry(self.path)
-        self.assertLess(time.perf_counter() - started, BUDGET)
+        self.assertLess(time.process_time() - started, BUDGET)
         self.assertEqual(self.counts(), (ROWS, ROWS))
 
     def test_new_audit_rows_are_still_backfilled_once(self) -> None:
