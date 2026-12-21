@@ -45,12 +45,13 @@ SKIP_MARKERS = [
     (re.compile(r"(?<![\w.])(skip|xfail|importorskip)\(|\.(skipTest|importorskip)\("), "skip or xfail call"),
     (re.compile(r"\bXCTSkip\w*"), "skip marker"),
     (re.compile(r"@(Disabled|Ignore)\b"), "skip marker"),
+    (re.compile(r"[(,]\s*\.disabled\b"), "skip marker"),
     (re.compile(r"\bunittest\.(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
     (re.compile(r"@(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
     (re.compile(r"\b(it|test|describe)\.(skip|todo|fails)\b|\b(xit|xdescribe|xtest)\("), "skip marker"),
     (re.compile(r"\bt\.Skip(Now|f)?\("), "skip marker"),
     (re.compile(r"\bcontinue-on-error\s*:\s*(true|\$\{\{)", re.IGNORECASE), "fail-open setting"),
-    (re.compile(r"\|\|\s*(true|:|exit\s+0)\b"), "fail-open command"),
+    (re.compile(r"\|\|\s*(true\b|:(?![\w])|exit\s+0\b)"), "fail-open command"),
     (re.compile(r"(^|\s)--ignore(=|\s|$)"), "test excluded from the run"),
     (re.compile(r"(^|\s)--deselect(=|\s|$)"), "test excluded from the run"),
 ]
@@ -76,6 +77,7 @@ SHARED_CONFIG_LINES = {
     "pyproject.toml": re.compile(
         r"pytest|coverage|\bcov\b|testpaths|addopts|fail_under|omit|python_(files|classes|functions)"
         r"|norecursedirs|minversion|markers|filterwarnings|xfail|unittest|\btox\b|\bexclude\b|\bignore\b"
+        r"|\bbranch\b|pythonpath|\bsource\b|\binclude\b|parallel|relative_files|asyncio_mode|import_mode"
     ),
     "package.json": re.compile(r'"(test|jest|vitest|coverage|nyc|c8)'),
 }

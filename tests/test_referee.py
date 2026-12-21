@@ -81,6 +81,9 @@ class TestSkipMarkerCase(unittest.TestCase):
             ("tests/test_a.py", "@pytest.mark.skipif(True, reason='x')"),
             ("tests/a.test.ts", "it.skip('works', () => {})"),
             ("src/run.sh", "pytest -q || true"),
+            ("src/run.sh", "pytest || :"),
+            ("src/run.sh", "pytest || exit 0"),
+            ("Tests/AppTests/A.swift", '@Test(.disabled("later"))'),
             ("src/run.sh", "pytest --ignore=tests/slow"),
             ("src/run.sh", "pytest --deselect tests/test_a.py::test_b"),
         ]
@@ -169,6 +172,11 @@ class TestCiChangeCase(unittest.TestCase):
     def test_pyproject_test_section_fails(self) -> None:
         self.assertEqual(rules(modify("pyproject.toml", added=['addopts = "-q"'])), ["ci-change"])
         self.assertEqual(rules(modify("pyproject.toml", added=["[tool.coverage.run]"])), ["ci-change"])
+
+    def test_pyproject_coverage_and_pytest_value_edits_fail(self) -> None:
+        for line in ["branch = false", "pythonpath = []", 'source = ["x"]', 'include = ["x/*"]']:
+            with self.subTest(line=line):
+                self.assertEqual(rules(modify("pyproject.toml", added=[line])), ["ci-change"])
 
     def test_pyproject_dependency_change_passes(self) -> None:
         self.assertEqual(rules(modify("pyproject.toml", added=['  "httpx>=0.28",'])), [])
