@@ -245,7 +245,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual((result['outcome'], result['rule']), ('refused', 'config'))
 
     def test_brief_reply_uses_gateway_replier_identity(self) -> None:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         from t6.verbs import Preview, Done
         project = self.registry.register(actor='setup', idempotency_key='project')
         assert isinstance(project, Registered)

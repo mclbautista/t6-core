@@ -24,12 +24,11 @@ AGREED = frozenset({
 
 NOT_YET_MOVED = frozenset({
     "agent", "bay", "bay_drift", "bay_scan", "bay_scanner", "bay_stamps", "cli", "cli_jo", "cli_studio",
-    "concern", "concern_eval_cases", "concern_export", "concern_observe", "concern_scan", "concern_sheet",
-    "concern_task", "consumer", "deliverable", "deliverable_templates", "drive_reads", "drive_verbs",
+    "consumer", "deliverable", "deliverable_templates", "drive_reads", "drive_verbs",
     "fleet", "floor", "frameio", "frameio_hold", "google", "init_data", "instagantt", "jo_draft", "job_order",
     "list_history", "list_models", "list_names", "list_store", "list_timelines", "list_tokens", "lists", "llm",
     "mcp", "media", "media_links", "media_migration", "notion", "notion_edits", "operator", "ops", "package",
-    "person", "pm_notes", "privacy_build", "project_start", "project_writes", "queue_dismiss",
+    "person", "privacy_build", "project_start", "project_writes", "queue_dismiss",
     "registry", "resolve", "server", "swing_import", "timeline", "timeline_conflicts", "transcribe",
     "transcript", "verb_calls", "version", "vfxprep", "vfxprep_export", "vfxprep_grant", "vfxprep_plans",
     "vfxprep_premiere", "vfxprep_read", "vfxprep_record", "vfxprep_rules", "vfxprep_stored", "vfxprep_undo",

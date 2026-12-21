@@ -72,7 +72,7 @@ class MilestoneTests(unittest.TestCase):
         self.assertTrue(any(v['noun'] == 'deliverable' and v['verb'] == 'milestone record' for v in catalogue()))
 
     def test_recording_awaited_milestone_settles_concern(self) -> None:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         with self.registry._transaction() as db:
             db.execute("INSERT INTO persons VALUES ('owner', 'staff', '[]', '[]', NULL, 0, 1)")
         concerns = ConcernStore(self.registry, self.store.tokens)

@@ -38,7 +38,7 @@ def intend_status_change(db: Any, identifier: str, before: str, now: float) -> N
 
 def write_milestone(db: Any, deliverable: str, name: str, on: str, actor: str, now: float) -> str:
     """Append a milestone and settle the Concerns waiting on it, in the caller's transaction."""
-    from t6.concern import settle_concern
+    from t6.concerns.concern import settle_concern
 
     identifier = str(T6Id.mint(EntityKind.MILESTONE))
     db.execute('INSERT INTO milestones VALUES (?, ?, ?, ?, ?, ?)', (identifier, deliverable, name, on, actor, now))

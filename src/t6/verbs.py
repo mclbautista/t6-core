@@ -1062,7 +1062,7 @@ class ConcernGetOutput(BaseModel):
 
 
 def concern_write(inputs: ConcernRaiseInput | ConcernNoteInput | ConcernResolveInput | ConcernReopenInput | ConcernRecordMessageInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
+    from t6.concerns.concern import ConcernStore
     from t6.preview import PreviewTokens
     key = os.environ.get('T6_PREVIEW_SIGNING_KEY', '')
     if not key:
@@ -1073,13 +1073,13 @@ def concern_write(inputs: ConcernRaiseInput | ConcernNoteInput | ConcernResolveI
 
 
 def concern_for_message(inputs: ConcernForMessageInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
+    from t6.concerns.concern import ConcernStore
     return Done(result={'concern_ids': ConcernStore(_people().registry, _people().tokens).for_message(inputs.chat, inputs.message_id)})
 
 
 def concern_changes(inputs: ConcernChangesInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
-    from t6.concern_scan import ConcernScanner
+    from t6.concerns.concern import ConcernStore
+    from t6.concerns.scan import ConcernScanner
     try:
         return Done(result={'changes': ConcernScanner(ConcernStore(_people().registry, _people().tokens)).changes(inputs.project, inputs.since)})
     except ValueError:
@@ -1087,7 +1087,7 @@ def concern_changes(inputs: ConcernChangesInput, open_notion: Callable[..., Any]
 
 
 def concern_list(inputs: ConcernListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
+    from t6.concerns.concern import ConcernStore
     if inputs.raise_at_psr == inputs.open:
         return Refused(rule='input', reason='Pass exactly one of raise_at_psr and open')
     store = ConcernStore(_people().registry, _people().tokens)
@@ -1103,12 +1103,12 @@ def concern_observe(inputs: ConcernObserveInput, open_notion: Callable[..., Any]
 
 
 def concern_counts(inputs: ConcernCountsInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
+    from t6.concerns.concern import ConcernStore
     return ConcernStore(_people().registry, _people().tokens).counts(inputs.since, inputs.until, inputs.project)
 
 
 def concern_get(inputs: ConcernGetInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.concern import ConcernStore
+    from t6.concerns.concern import ConcernStore
     record = ConcernStore(_people().registry, _people().tokens).get(inputs.concern)
     return Done(result={'concern': record}) if record else Refused(rule='concern', reason='Concern not found')
 

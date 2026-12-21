@@ -3,10 +3,10 @@ import json
 import unittest
 from datetime import date
 
-from t6.concern_scan import ConcernScanner
-from t6.concern import ConcernStore
-from t6.concern_eval_cases import CASES
-from t6.concern_task import classify
+from t6.concerns.scan import ConcernScanner
+from t6.concerns.concern import ConcernStore
+from t6.concerns.eval_cases import CASES
+from t6.concerns.task import classify
 from t6.llm.evals import Attempt, RunRecord, run_evals
 from t6.llm.testing import FakeProvider
 from t6.preview import PreviewTokens

@@ -560,8 +560,8 @@ def concerns_sheet_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
     After the rows it pushes a fresh export when `T6_CONCERNS_EXPORT_URL` and `T6_CONCERNS_EXPORT_PUSH_SECRET` are set. Project and Person names
     in the export come from Notion with `T6_NOTION_TOKEN`; without it they are blank.
     """
-    from t6.concern_export import concerns_export_from_env
-    from t6.concern_sheet import ConcernsSheetSubmit
+    from t6.concerns.export import concerns_export_from_env
+    from t6.concerns.sheet import ConcernsSheetSubmit
     from t6.google.names import notion_names
     from t6.preview import PreviewTokens
     from t6.registry.sqlite import SqliteProjectRegistry

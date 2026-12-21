@@ -14,8 +14,8 @@ import sys
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
-from t6.concern import ConcernStore
-from t6.concern_export import concerns_export_csv
+from t6.concerns.concern import ConcernStore
+from t6.concerns.export import concerns_export_csv
 from t6.domain.events import JsonValue
 from t6.preview import PreviewTokens
 from t6.registry.sqlite import SqliteProjectRegistry

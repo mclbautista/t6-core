@@ -229,7 +229,7 @@ class SnoozeRemovalMigrationTests(unittest.TestCase):
 
     def test_snoozed_rows_become_open_with_no_override_and_other_rows_are_untouched(self) -> None:
         from t6.registry import sqlite as migrations
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         from t6.preview import PreviewTokens
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'db'
@@ -316,7 +316,7 @@ class ConcernMigrationTests(unittest.TestCase):
                     db.execute("INSERT INTO concerns (id, project_id, owner_id, waiting_on, anchor, as_of, opened_at, evidence_at, state) VALUES ('t6c_old', ?, 'coordinator', 'lab', 'Waiting on lab', '2026-11-01', 1, 1, 'open')", (project,))
                     self.assertEqual(db.execute("SELECT owner_id, waiting_on, anchor, state, manual_override, revision FROM concerns WHERE id = 't6c_old'").fetchone(), ('coordinator', 'lab', 'Waiting on lab', 'open', 0, 1))
                     self.assertEqual(db.execute("SELECT COUNT(*) FROM concerns").fetchone(), (9,))
-            from t6.concern import ConcernStore
+            from t6.concerns.concern import ConcernStore
             from t6.preview import PreviewTokens
             record = ConcernStore(SqliteProjectRegistry(path), PreviewTokens('k')).get('t6c_old')
             assert record is not None
