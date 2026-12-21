@@ -126,7 +126,7 @@ class ReconcileTests(SharingCase):
     def test_drift_is_corrected_t6_wins_and_each_fix_is_logged_without_emails(self) -> None:
         self.calendar.acl['cal-one'].update({'ana@example.invalid': 'reader', 'ben@example.invalid': 'writer'})  # holder lost edit; a non-holder gained it
         # cal-two: nobody listed, so every staff Person is missing
-        with self.assertLogs('t6.integrations.google.sharing', 'INFO') as logs:
+        with self.assertLogs('t6.google.sharing', 'INFO') as logs:
             result = self.reconcile()
         self.assertEqual(self.roles('cal-one'), {SERVICE: 'owner', OWNER: 'owner', 'ana@example.invalid': 'writer', 'ben@example.invalid': 'reader', 'cy@example.invalid': 'reader'})
         self.assertEqual(self.roles('cal-two'), {SERVICE: 'owner', OWNER: 'owner', 'ana@example.invalid': 'writer', 'ben@example.invalid': 'reader', 'cy@example.invalid': 'reader'})
@@ -143,7 +143,7 @@ class ReconcileTests(SharingCase):
         self.reconcile()
         before = self.roles('cal-one')
         self.calendar.calls.clear()
-        with self.assertNoLogs('t6.integrations.google.sharing', 'INFO'):
+        with self.assertNoLogs('t6.google.sharing', 'INFO'):
             result = self.reconcile()
         self.assertEqual(result['fixed_count'], 0)
         self.assertEqual(self.roles('cal-one'), before)
@@ -162,7 +162,7 @@ class ReconcileTests(SharingCase):
     def test_a_writer_added_by_hand_who_is_no_person_is_lowered_to_reader_and_logged_by_hash(self) -> None:
         self.calendar.acl['cal-one']['stranger@example.invalid'] = 'writer'
         self.calendar.acl['cal-one']['viewer@example.invalid'] = 'reader'
-        with self.assertLogs('t6.integrations.google.sharing', level='INFO') as logs:
+        with self.assertLogs('t6.google.sharing', level='INFO') as logs:
             result = self.reconcile()
         self.assertEqual(self.roles('cal-one')['stranger@example.invalid'], 'reader')
         self.assertEqual(self.roles('cal-one')['viewer@example.invalid'], 'reader')
@@ -293,7 +293,7 @@ class NonUserWriterTests(SharingCase):
 
     def test_a_writer_group_domain_or_public_rule_is_lowered_like_a_hand_added_writer_and_logged_by_hash(self) -> None:
         self.calendar.acl['cal-one'].update({'group:staff@example.invalid': 'writer', 'domain:example.invalid': 'writer', 'default': 'writer'})
-        with self.assertLogs('t6.integrations.google.sharing', 'INFO') as logs:
+        with self.assertLogs('t6.google.sharing', 'INFO') as logs:
             result = self.reconcile()
         acl = self.roles('cal-one')
         self.assertEqual((acl['group:staff@example.invalid'], acl['domain:example.invalid'], acl['default']), ('reader', 'reader', 'reader'))

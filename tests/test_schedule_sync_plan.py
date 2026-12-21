@@ -20,7 +20,7 @@ from t6.integrations.instagantt.schedule_sync.plan import (
 )
 from t6.integrations.instagantt.schedule_sync.planner import Association, build_plan
 
-FIXTURES = Path(__file__).parent / "fixtures" / "schedule_sync"
+FIXTURES = Path(__file__).parent / "fixtures" / "instagantt" / "schedule_sync"
 SCOPE = TargetScope(account="acct-synthetic", workbook="wb-synthetic", project_id="proj-synthetic-1")
 BASELINE = {
     "tsk-a1": DatePair(start="2026-03-02", due="2026-03-06"),

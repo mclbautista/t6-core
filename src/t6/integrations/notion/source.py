@@ -85,7 +85,7 @@ class NotionSource:
             callback(page)
         except Exception as error:
             print(
-                f"t6.integrations.notion: write-through mirror update failed ({type(error).__name__})",
+                f"t6.notion: write-through mirror update failed ({type(error).__name__})",
                 file=sys.stderr,
                 flush=True,
             )

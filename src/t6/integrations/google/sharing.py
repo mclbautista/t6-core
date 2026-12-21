@@ -41,7 +41,7 @@ QUEUE = 'main'
 PERMISSION = 'bookings'
 EDIT, VIEW, MANAGER = 'writer', 'reader', 'owner'
 RECONCILE_EVERY = 86400
-log = logging.getLogger('t6.integrations.google.sharing')
+log = logging.getLogger('t6.google.sharing')
 
 
 def short_hash(email: str) -> str:

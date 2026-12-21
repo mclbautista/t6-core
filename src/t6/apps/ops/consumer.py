@@ -29,8 +29,8 @@ _CREDENTIAL = re.compile(
     r"(?<![A-Za-z0-9_])(?:(?:T6_)?NOTION_(?:API_KEY|TOKEN)|(?:OPENAI|ANTHROPIC|OPENROUTER|DEEPSEEK|GEMINI|GOOGLE|MISTRAL|GROQ|COHERE|XAI|AZURE_OPENAI)_(?:API_KEY|TOKEN|SECRET|CREDENTIALS|APPLICATION_CREDENTIALS|CLIENT_SECRET)|GOOGLE_APPLICATION_CREDENTIALS|GOOGLE_CLOUD_(?:API_KEY|CREDENTIALS))(?![A-Za-z0-9_])",
     re.IGNORECASE,
 )
-_MODULE_RUN = re.compile(r"(?<![\w-])-m(?:\s+|[\"']?\s*,\s*[\"'])(t6\.[A-Za-z_][\w.]*)")
-_CONFIG_SUFFIXES = frozenset({".env", ".yaml", ".yml", ".toml", ".json", ".ini", ".cfg"})
+_MODULE_RUN = re.compile(r"(?<![\w-])-m[\s\"',\\-]+(t6\.[A-Za-z_][\w.]*)")
+_CONFIG_SUFFIXES = frozenset({".env", ".yaml", ".yml", ".toml", ".json", ".ini", ".cfg", ".dockerfile"})
 
 
 @dataclass(frozen=True)
@@ -57,12 +57,11 @@ def check(root: Path) -> list[Finding]:
         findings.extend(_scan(tree, name))
     for path in _config_files(root):
         try:
-            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                if line.lstrip().startswith("#"):
-                    continue
+            lines = [("" if line.lstrip().startswith("#") else line) for line in path.read_text(encoding="utf-8").splitlines()]
+            for number, line in enumerate(lines, 1):
                 for match in _CREDENTIAL.finditer(line):
                     findings.append(Finding(str(path), number, "credential", f"references {match.group()}"))
-                findings.extend(_module_runs(line, str(path), number))
+            findings.extend(_module_runs("\n".join(lines), str(path), 1))
         except (OSError, UnicodeDecodeError) as error:
             findings.append(Finding(str(path), 1, "unreadable", f"cannot read: {error}"))
     return sorted(findings, key=lambda f: (f.file, f.line, f.rule))
@@ -78,7 +77,7 @@ def _config_files(root: Path) -> list[Path]:
     if root.is_file():
         return [] if root.suffix == ".py" else [root]
     return sorted(p for p in root.rglob("*") if p.is_file() and p.name != _ALLOWLIST
-                  and (p.suffix.lower() in _CONFIG_SUFFIXES or p.name.startswith(".env"))
+                  and (p.suffix.lower() in _CONFIG_SUFFIXES or p.name.startswith((".env", "Dockerfile")))
                   and not SKIPPED_DIRECTORIES.intersection(p.relative_to(root).parts))
 
 
@@ -135,7 +134,7 @@ def _is_adapter(module: str) -> bool:
 
 def _module_runs(text: str, file: str, line: int) -> list[Finding]:
     """`python -m t6.<module>` in ``text``: apps start t6-core programs with a `t6 ...` command instead."""
-    return [Finding(file, line, "t6-module", f"runs python -m {match.group(1)}; use a t6 command")
+    return [Finding(file, line + text.count("\n", 0, match.start()), "t6-module", f"runs python -m {match.group(1)}; use a t6 command")
             for match in _MODULE_RUN.finditer(text)]
 
 

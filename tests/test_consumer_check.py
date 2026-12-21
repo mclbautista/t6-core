@@ -140,17 +140,32 @@ class CheckConsumerTests(unittest.TestCase):
             ("cmd.json", '{"cmd": ["python", "-m", "t6.bay_scanner"]}\n'),
             ("run.py", "x = 'python -m t6.client'\n"),
             ("run.py", "x = 'python -m t6.verbs'\n"),
+            ("compose.yaml", "services:\n  s:\n    command: [python, -m, t6.worker]\n"),
+            ("compose.yaml", "services:\n  s:\n    command:\n      - python\n      - -m\n      - t6.worker\n"),
+            ("compose.yaml", "services:\n  s:\n    command: >\n      python -m\n      t6.worker\n"),
+            ("compose.yaml", "services:\n  s:\n    command: python -m \\\n      t6.worker\n"),
+            ("Dockerfile", 'FROM python:3.12\nCMD ["python", "-m", "t6.worker"]\n'),
+            ("Dockerfile", "FROM python:3.12\nCMD python -m t6.worker\n"),
+            ("app.Dockerfile", "FROM python:3.12\nRUN python -m \\\n  t6.server\n"),
         ):
             with self.subTest(file=name, text=text):
                 code, report = run_check({name: text})
                 self.assertEqual(code, 1)
                 self.assertEqual([f["rule"] for f in report["findings"]], ["t6-module"])
 
+    def test_a_multiline_module_run_reports_the_line_of_the_dash_m(self) -> None:
+        text = "services:\n  s:\n    command:\n      - python\n      - -m\n      - t6.worker\n"
+        code, report = run_check({"compose.yaml": text})
+        self.assertEqual((code, [f["line"] for f in report["findings"]]), (1, [5]))
+
     def test_t6_commands_and_unrelated_modules_pass(self) -> None:
         for name, text in (
             ("run.py", "import subprocess\nsubprocess.run('t6 server run')\nsubprocess.run(['python', '-m', 't6'])\n"),
             ("run.py", "z = 'python -m pytest tests.t6_helpers'\n"),
             ("compose.yaml", "services:\n  s:\n    command: t6 worker run\n"),
+            ("compose.yaml", "services:\n  s:\n    command: [python, -m, pytest]\n"),
+            ("compose.yaml", "services:\n  s:\n    # command: python -m t6.worker\n    command: t6 worker run\n"),
+            ("Dockerfile", 'FROM python:3.12\nCMD ["t6", "worker", "run"]\n'),
         ):
             with self.subTest(text=text):
                 self.assertEqual(run_check({name: text}), (0, {"findings": []}))
