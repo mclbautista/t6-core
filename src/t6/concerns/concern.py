@@ -263,7 +263,7 @@ class ConcernStore:
             settles = values.get('settles_id')
             deliverable, milestone = values.get('settles_deliverable'), values.get('settles_milestone')
             if deliverable is not None or milestone is not None:
-                from t6.deliverable import MILESTONES
+                from t6.deliverables.deliverable import MILESTONES
                 if verb != 'raise' or settles is not None or milestone not in MILESTONES or not db.execute('SELECT 1 FROM deliverables WHERE id = ? AND project_id = ?', (deliverable, project)).fetchone():
                     return Refused(rule='settlement', reason='A Project Deliverable and valid milestone are required')
             awaited = values.get('settles_date')

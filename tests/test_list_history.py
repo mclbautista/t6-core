@@ -9,8 +9,8 @@ from typing import Any, cast
 
 import test_lists
 from t6.domain.list_history_csv import csv_filename, history_csv
-from t6.list_history import ListHistory
-from t6.lists import Lists
+from t6.deliverables.lists.history import ListHistory
+from t6.deliverables.lists.lists import Lists
 from t6.worker.gateway import GatewayClient
 from t6.worker.lists import ListCopies
 from t6.worker.list_history import HINT, ListHistoryDMs

@@ -356,7 +356,7 @@ def _edge_queue(args: argparse.Namespace) -> int:
 
 def _migrate_deliverables(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     import pwd
-    from t6.deliverable import DeliverableStore
+    from t6.deliverables.deliverable import DeliverableStore
     from t6.notion import NotionError, codec
     from t6.notion.generated import DeliverablesRow
     from t6.notion.deliverable_projection import projection_id

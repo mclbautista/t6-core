@@ -6,7 +6,7 @@ import json
 import secrets
 from typing import Any
 
-from t6.deliverable import write_milestone
+from t6.deliverables.deliverable import write_milestone
 from t6.drives.sqlite import SqliteDriveStore
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
@@ -75,7 +75,7 @@ class PackageStore:
 
     def get(self, package: str) -> dict[str, Any] | None:
         with self.registry._transaction() as db:
-            row = db.execute("SELECT * FROM packages WHERE id = ? AND kind != 'list'", (package,)).fetchone()  # an ad-hoc list is read by `t6.lists`
+            row = db.execute("SELECT * FROM packages WHERE id = ? AND kind != 'list'", (package,)).fetchone()  # an ad-hoc list is read by `t6.deliverables.lists.lists`
             if not row:
                 return None
             record = self._record(row)
@@ -290,7 +290,7 @@ class PackageStore:
                 db.execute('INSERT INTO packages VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, 1)', (package, row[0], 'delivery', actor, 'client', 'client', json.dumps(spec), json.dumps(checklist), 'handed_off'))
             db.execute('INSERT INTO delivery_carriers VALUES (?, ?, ?)', (package, values['carrier'], values.get('ref')))
             day = datetime.fromtimestamp(now, MANILA).date().isoformat()
-            from t6.deliverable import deliverable_status, intend_status_change
+            from t6.deliverables.deliverable import deliverable_status, intend_status_change
             before_status = deliverable_status(db, row[0])
             milestone = write_milestone(db, row[0], 'delivered', day, actor, now)
             intend_status_change(db, row[0], before_status, now)

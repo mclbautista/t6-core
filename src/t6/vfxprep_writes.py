@@ -12,7 +12,7 @@ import json
 from typing import Any
 
 from t6 import verbflow
-from t6.package import PackageStore, gate_refusal
+from t6.deliverables.package import PackageStore, gate_refusal
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit

@@ -1,7 +1,7 @@
 """Confirmed milestone templates and their status projections."""
 import unittest
 
-from t6.deliverable_templates import PROJECT_TYPES, TEMPLATES, stage, status
+from t6.deliverables.deliverable_templates import PROJECT_TYPES, TEMPLATES, stage, status
 
 
 class TemplateTests(unittest.TestCase):

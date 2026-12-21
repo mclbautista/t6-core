@@ -1,7 +1,7 @@
 """Floor reads derived from Deliverables, Milestones, Packages and dates: bangko, hand-to-mouth, sabit.
 
 Nothing is stored. Dates are Asia/Manila days. A Deliverable is ready on the earliest of its
-`delivered` Milestone date and the day its delivery Package became kasado (t6.package.delivery_kasado_since, which applies the one rule t6.package.is_kasado:
+`delivered` Milestone date and the day its delivery Package became kasado (t6.deliverables.package.delivery_kasado_since, which applies the one rule t6.deliverables.package.is_kasado:
 the last blocking checklist item ticked, or the day it was prepared when it has none; Package not rejected). Margins come from config (environment), never from code paths.
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ from datetime import date, datetime
 from typing import Any
 
 from t6.domain.studio_time import MANILA
-from t6.package import delivery_kasado_since
+from t6.deliverables.package import delivery_kasado_since
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 BANGKO_VARIABLE = 'T6_BANGKO_DAYS'
@@ -53,7 +53,7 @@ class FloorReads:
     def _project(self, db: Any, ref: str | None) -> str | None:
         if ref is None:
             return None
-        from t6.deliverable import DeliverableStore
+        from t6.deliverables.deliverable import DeliverableStore
         found = DeliverableStore._project(db, ref)
         if found is None:
             raise LookupError('Project not found')

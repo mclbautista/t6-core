@@ -1,7 +1,7 @@
 import unittest
 
 from t6.ids import EntityKind, T6Id
-from t6.media import DatabaseMediaLinks, MediaStore
+from t6.deliverables.media import DatabaseMediaLinks, MediaStore
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
 from t6.verbs import Done, Preview
@@ -93,7 +93,7 @@ class MediaTests(unittest.TestCase):
         self.assertEqual({row['ref']: row['active'] for row in rows}, {'on': True, 'off': False})
 
     def test_link_input_schema_lists_kinds_and_roles(self) -> None:
-        from t6.media import KINDS, ROLES
+        from t6.deliverables.media import KINDS, ROLES
         from t6.verbs import catalogue
         entry, = [v for v in catalogue() if (v['noun'], v['verb']) == ('media', 'link')]
         properties = entry['input_schema']['properties']
@@ -210,7 +210,7 @@ class ReaderTests(unittest.TestCase):
         self.store = MediaStore(self.registry, PreviewTokens('secret'))
 
     def test_active_links_filter_by_kind_and_role_and_carry_the_notion_pages(self) -> None:
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         frame = linked(self.registry, self.store, self.first, 'frameio-project', 'fp1', 'frameio-project')
         resolve = linked(self.registry, self.store, self.second, 'resolve-project', 'db/show', 'working')
         linked(self.registry, self.store, self.second, 'resolve-project', 'db/old', 'master')
@@ -221,7 +221,7 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(active_links(self.registry, 'timeline'), ())
 
     def test_an_unlinked_location_is_not_read_and_a_relink_is_read_again(self) -> None:
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         media = linked(self.registry, self.store, self.first, 'frameio-project', 'fp1', 'frameio-project')
         unlink = self.store.write('unlink', {'media': media}, actor='person', idempotency_key='off')
         assert isinstance(unlink, Preview)
@@ -231,7 +231,7 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(len(active_links(self.registry, 'frameio-project')), 1)
 
     def test_locations_stay_attached_after_the_notion_page_is_replaced(self) -> None:
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         linked(self.registry, self.store, self.first, 'frameio-project', 'fp1', 'frameio-project')
         with self.registry._transaction() as db:
             db.execute("UPDATE bindings SET active=0 WHERE page_id='page-one'")
@@ -250,7 +250,7 @@ class ReaderTests(unittest.TestCase):
 
     def test_an_instagantt_project_id_as_exported_links_through_its_own_kind(self) -> None:
         from t6.instagantt import link_timelines, parse_export
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         export = 'Project,Project ID,Task Name,Start Date,End Date\nShow Alpha,pr_8Kd2mXq41ZtYw,Cut,2026-01-05,2026-02-13\n'
         media = linked(self.registry, self.store, self.first, 'instagantt-project', 'pr_8Kd2mXq41ZtYw', 'working')
         self.assertEqual([l.id for l in active_links(self.registry, 'instagantt-project', 'working')], [media])
@@ -277,7 +277,7 @@ class ReaderTests(unittest.TestCase):
         self.assertIsInstance(self.store.write('link', other, actor='person', idempotency_key='other'), Preview)
 
     def test_find_external_maps_both_old_instagantt_kinds_to_the_instagantt_project_kind(self) -> None:
-        from t6.media import find_external
+        from t6.deliverables.media import find_external
         media = linked(self.registry, self.store, self.second, 'instagantt-project', 'pr_x', 'working')
         for kind in ('Project', 'Timeline'):
             found = find_external(self.registry, 'Instagantt', kind, 'pr_x')
@@ -298,13 +298,13 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual({e['page_id']: e['reason'] for e in preview['review']},
                          {'ig-off': 'Deactivated in External Links', 'ig-taken': 'Instagantt project already belongs to another Project'})
         self.store.migrate(rows, actor='person', apply=True, digest=preview['digest'])
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         self.assertEqual(sorted((l.ref, l.role, l.project_id) for l in active_links(self.registry, 'instagantt-project')),
                          sorted([('pr_a', 'working', self.first), ('pr_b', 'working', self.second)]))
         self.assertEqual(active_links(self.registry, 'timeline'), ())
 
     def test_a_row_migrated_earlier_and_deactivated_later_goes_to_review_and_is_not_unlinked(self) -> None:
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         row = {'page_id': 'ig-project', 'system': 'Instagantt', 'kind': 'project', 'ref': 'pr_a', 'active': True, 'projects': ['page-one'], 'deliverables': []}
         first = self.store.migrate([row], actor='person')
         self.store.migrate([row], actor='person', apply=True, digest=first['digest'])
@@ -317,7 +317,7 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual([link.id for link in active_links(self.registry, 'instagantt-project')], [kept.id])
 
     def test_find_external_answers_the_old_external_link_lookup_from_media_locations(self) -> None:
-        from t6.media import find_external
+        from t6.deliverables.media import find_external
         media = linked(self.registry, self.store, self.second, 'resolve-project', 'db/show', 'working')
         found = find_external(self.registry, 'Resolve', 'Project', 'db/show')
         assert found is not None
@@ -364,7 +364,7 @@ class FrameioProjectLinkTests(unittest.TestCase):
             return [row[0] for row in db.execute("SELECT action FROM audit WHERE action LIKE 'frameio_project_%' ORDER BY id")]
 
     def test_link_previews_then_confirms_as_a_frameio_project_location_and_is_idempotent(self) -> None:
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         values = {'project': self.first, 'frameio_project': 'fp1'}
         preview = self.store.frameio_project_write('link', values, actor='person', idempotency_key='k')
         assert isinstance(preview, Preview)
@@ -380,7 +380,7 @@ class FrameioProjectLinkTests(unittest.TestCase):
         self.assertEqual(self.audit_actions(), ['frameio_project_link'])
 
     def test_second_show_is_refused_naming_the_holder_and_a_show_may_hold_many(self) -> None:
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         from t6.verbs import Refused
         self.write('link', self.first, 'fp1', 'one')
         self.write('link', self.first, 'fp2', 'two')
@@ -405,7 +405,7 @@ class FrameioProjectLinkTests(unittest.TestCase):
         self.assertIsInstance(other, Refused)  # a new key still sees that nothing is linked
 
     def test_the_frameio_project_ref_is_trimmed_and_must_have_the_shape_of_an_id(self) -> None:
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         from t6.verbs import Refused
         for bad in ('', '   ', 'two words', 'fp/1', 'fp1?x=1', 'a' * 129):
             refused = self.store.frameio_project_write('link', {'project': self.first, 'frameio_project': bad}, actor='person', idempotency_key='bad')
@@ -429,7 +429,7 @@ class FrameioProjectLinkTests(unittest.TestCase):
         self.assertIn(self.first, media.reason)
 
     def test_moving_is_unlink_then_link_as_two_audited_steps(self) -> None:
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         self.write('link', self.first, 'fp1', 'one')
         self.write('unlink', self.first, 'fp1', 'two')
         self.assertEqual(active_links(self.registry, 'frameio-project'), ())
@@ -449,7 +449,7 @@ class FrameioProjectLinkTests(unittest.TestCase):
             self.assertIsInstance(refused, Refused, (verb, values))
 
     def test_rotation_change_leaves_links_in_place(self) -> None:
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         self.write('link', self.first, 'fp1', 'one')
         self.registry.set_rotation(self.first, self.rotation.IN, actor='service', idempotency_key='in', expected_revision=1)
         self.registry.set_rotation(self.first, self.rotation.OUT, actor='service', idempotency_key='out', expected_revision=2)

@@ -189,7 +189,7 @@ class DeadAndFailedJobTests(unittest.TestCase):
         self.assertEqual([e['action'] for e in flow.transcript(identifier)['history']], ['created', 'failed', 're-run'])
 
     def test_a_run_whose_lease_expired_for_the_last_time_is_dead_with_no_worker_polling(self) -> None:
-        from t6.transcript import TranscriptStore
+        from t6.deliverables.transcript import TranscriptStore
         from t6.worker.internal_queue import InternalJobQueue
         flow = Flow(self, ['srt'])
         wav(flow.root / 'one.wav')
@@ -205,7 +205,7 @@ class DeadAndFailedJobTests(unittest.TestCase):
         self.assertEqual([e['action'] for e in flow.transcript(identifier)['history']], ['created', 'failed'])
 
     def test_a_repeated_lookup_writes_the_failed_entry_once(self) -> None:
-        from t6.transcript import TranscriptStore
+        from t6.deliverables.transcript import TranscriptStore
         flow = Flow(self, ['srt'])
         wav(flow.root / 'one.wav')
         now = [1_000_000.0]
@@ -221,7 +221,7 @@ class DeadAndFailedJobTests(unittest.TestCase):
         self.assertEqual([e.action for e in flow.registry.activity(flow.project)].count('transcript_failed'), 1)
 
     def test_a_translate_job_that_ends_dead_gets_one_failed_entry_however_often_it_is_looked_for(self) -> None:
-        from t6.transcript import TranscriptStore
+        from t6.deliverables.transcript import TranscriptStore
         from t6.worker.internal_queue import InternalJobQueue
         flow = Flow(self, ['srt'])
         wav(flow.root / 'one.wav')

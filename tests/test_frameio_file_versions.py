@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from t6.deliverable import DeliverableStore
+from t6.deliverables.deliverable import DeliverableStore
 from t6.frameio.file_versions import FileLocation, FrameioFileVersions
 from t6.frameio.api import FrameioApi
 from t6.frameio.client import FrameioReader
@@ -18,11 +18,11 @@ from t6.frameio.requests import Failed, FileNotFound
 from t6.frameio.testing import FakeFrameio, StaticTokens
 from t6.frameio.worker import FrameioWorker
 from t6.ids import EntityKind, T6Id
-from t6.media import MediaStore
+from t6.deliverables.media import MediaStore
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
 from t6.server.app import Request
-from t6.version import VersionStore
+from t6.deliverables.version import VersionStore
 from t6.verbs import Done, Preview
 from t6.worker.__main__ import WorkerSettings, configured_handlers
 from t6.worker.client import WorkerJob

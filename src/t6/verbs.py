@@ -27,7 +27,7 @@ from types import UnionType
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
 from t6.domain import Project, JobOrder, Deliverable, MeetingNote, Contact, Camera, ExternalRef, Machine, Ring
 from t6.bays.scan import BayScanReport
-from t6.list_models import (
+from t6.deliverables.lists.models import (
     ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListHistoryOutput, ListImportInput, ListListsInput, ListListsOutput, ListMakeInput, ListOutput, ListOwnerInput,
     ListTickInput, ListTimelineInput, ListUpInput,
 )
@@ -1132,7 +1132,7 @@ class DeliverableDeliverOutput(BaseModel):
 
 
 def deliverable_deliver(inputs: DeliverableDeliverInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.package import PackageStore
+    from t6.deliverables.package import PackageStore
     return PackageStore(_people().registry, _people().tokens).deliver(
         inputs.model_dump(exclude={'idempotency_key', 'confirm'}), actor=_actor.get(),
         idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
@@ -1195,7 +1195,7 @@ class PackageGetOutput(BaseModel):
 
 
 def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHandoffInput | PackageAcceptInput | PackageRejectInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.package import PackageStore
+    from t6.deliverables.package import PackageStore
     from t6.preview import PreviewTokens
     from t6.cli import TOKEN_VARIABLE, _read_data_sources
     from t6.notion import NotionError
@@ -1220,7 +1220,7 @@ def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHando
 
 
 def package_list(inputs: PackageListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.package import PackageStore
+    from t6.deliverables.package import PackageStore
     return Done(result={'packages': PackageStore(_people().registry, _people().tokens).list(inputs.missing)})
 
 
@@ -1266,7 +1266,7 @@ def queue_dismiss(inputs: QueueDismissInput, open_notion: Callable[..., Any]) ->
 
 
 def package_get(inputs: PackageGetInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.package import PackageStore
+    from t6.deliverables.package import PackageStore
     record = PackageStore(_people().registry, _people().tokens).get(inputs.package)
     return Done(result={'package': record}) if record else Refused(rule='package', reason='Package not found')
 
@@ -1605,7 +1605,7 @@ class DeliverableRebindInput(BaseModel):
 
 
 def deliverable_rebind(inputs: DeliverableRebindInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.deliverable import DeliverableStore
+    from t6.deliverables.deliverable import DeliverableStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -1624,7 +1624,7 @@ class DeliverableEditOutput(BaseModel):
 
 
 def deliverable_edit(inputs: DeliverableEditInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.deliverable import DeliverableStore
+    from t6.deliverables.deliverable import DeliverableStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -1681,7 +1681,7 @@ class VersionOutput(BaseModel):
 
 
 def version_write(inputs: VersionAddInput | VersionLockInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.version import VersionStore
+    from t6.deliverables.version import VersionStore
     from t6.frameio.client import FrameioReader
     from t6.worker.client import HttpTransport
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
@@ -1712,7 +1712,7 @@ class MilestoneRecordOutput(BaseModel):
 
 
 def milestone_record(inputs: MilestoneRecordInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.deliverable import DeliverableStore
+    from t6.deliverables.deliverable import DeliverableStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -1742,7 +1742,7 @@ class DeliverableScheduleOutput(BaseModel):
 
 
 def deliverable_schedule(inputs: DeliverableMissInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.deliverable import DeliverableStore
+    from t6.deliverables.deliverable import DeliverableStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -1782,7 +1782,7 @@ class DeliverableDefineOutput(BaseModel):
 
 
 def deliverable_define(inputs: DeliverableDefineInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.deliverable import DeliverableStore
+    from t6.deliverables.deliverable import DeliverableStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     from t6.cli import TOKEN_VARIABLE
@@ -1840,7 +1840,7 @@ class FloorReadOutput(BaseModel):
 
 
 def _floor(read: str, inputs: FloorReadInput) -> Outcome:
-    from t6.floor import FloorMargins, FloorReads
+    from t6.deliverables.floor import FloorMargins, FloorReads
     try:
         margins = FloorMargins.from_environ(os.environ)
         reads = FloorReads(_people().registry, margins)
@@ -2400,7 +2400,7 @@ class MediaListOutput(BaseModel):
 
 
 def media_write(inputs: MediaLinkInput | MediaUnlinkInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.media import MediaStore
+    from t6.deliverables.media import MediaStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -2414,7 +2414,7 @@ def media_write(inputs: MediaLinkInput | MediaUnlinkInput, open_notion: Callable
 
 
 def _frameio_project(verb: str, inputs: FrameioProjectInput) -> Outcome:
-    from t6.media import MediaStore
+    from t6.deliverables.media import MediaStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -2432,7 +2432,7 @@ def frameio_project_unlink(inputs: FrameioProjectInput, open_notion: Callable[..
 
 
 def media_list(inputs: MediaListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.media import MediaStore
+    from t6.deliverables.media import MediaStore
     people = _people()
     return Done(result={'locations': MediaStore(people.registry, people.tokens).list(inputs.owner)})
 
@@ -3762,7 +3762,7 @@ class TranscriptGetOutput(BaseModel):
 
 
 def transcript_get(inputs: TranscriptGetInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.transcript import TranscriptStore
+    from t6.deliverables.transcript import TranscriptStore
     result = TranscriptStore(_people().registry).get(inputs.transcript)
     return Done(result={'transcript': result}) if result else Refused(rule='transcript', reason='Transcript not found')
 
@@ -3785,7 +3785,7 @@ def abang_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
 
 
 def _lists_write(inputs: BaseModel, verb: str) -> Outcome:
-    from t6.lists import Lists
+    from t6.deliverables.lists.lists import Lists
     lists, values = Lists(_registry.get()), inputs.model_dump(exclude={'idempotency_key'})
     key = getattr(inputs, 'idempotency_key')
     if verb == 'make':
@@ -3866,7 +3866,7 @@ def list_resync(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> O
 
 
 def list_history(inputs: ListHistoryInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.lists import Lists
+    from t6.deliverables.lists.lists import Lists
     lists = Lists(_registry.get())
     if lists.view(inputs.list_id) is None:
         return Refused(rule='list', reason='List not found')
@@ -3875,7 +3875,7 @@ def list_history(inputs: ListHistoryInput, open_notion: Callable[..., Any]) -> O
 
 def list_lists(inputs: ListListsInput, open_notion: Callable[..., Any]) -> Outcome:
     from dataclasses import asdict
-    from t6.lists import Lists
+    from t6.deliverables.lists.lists import Lists
     found = Lists(_registry.get()).index(inputs.project, inputs.word, limit=inputs.limit)
     if isinstance(found, Refused):
         return found

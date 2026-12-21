@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from t6.media_links import MediaLinks
+from t6.deliverables.media_links import MediaLinks
 
 
 class ReviewTarget:

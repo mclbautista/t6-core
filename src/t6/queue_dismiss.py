@@ -47,7 +47,7 @@ class JobDismissals:
             if settled:
                 return settled
             # A dead transcribe job still has to fail its Transcript: do it now, so the dismissal never hides it from that sweep.
-            from t6.transcript import TranscriptStore
+            from t6.deliverables.transcript import TranscriptStore
             TranscriptStore(self.registry).fail_dead_runs(_db=db)
             from t6.resolve.agent_jobs import ResolveAgentJobs  # and a dead stamp job its Timeline
             ResolveAgentJobs(self.registry).fail_dead(db)

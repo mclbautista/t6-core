@@ -24,8 +24,8 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from t6.init_data import MAX_AGE_SECONDS, InitData, InitDataError, parse_public_key, verify_init_data
-from t6.list_tokens import ListTokens, Target
-from t6.lists import Lists
+from t6.deliverables.lists.tokens import ListTokens, Target
+from t6.deliverables.lists.lists import Lists
 from t6.verbs import Done
 from t6.server.app import PANEL_PATH, Request, Response
 from t6.server.verbs import VerbAPI

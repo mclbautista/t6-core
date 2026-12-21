@@ -10,7 +10,7 @@ from typing import Any
 
 from t6 import verbflow
 from t6.ids import EntityKind, T6Id
-from t6.media_links import MediaLink
+from t6.deliverables.media_links import MediaLink
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.projects.registry.core import normalize_page_id

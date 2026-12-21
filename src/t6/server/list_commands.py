@@ -14,8 +14,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
 from t6.domain.list_rules import parse_numbers
-from t6.list_history import ListHistory
-from t6.lists import Lists
+from t6.deliverables.lists.history import ListHistory
+from t6.deliverables.lists.lists import Lists
 from t6.server.app import Response
 from t6.verbs import Refused
 

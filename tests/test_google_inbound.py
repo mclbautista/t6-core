@@ -366,7 +366,7 @@ class InternalActorsAndParameters(unittest.TestCase):
 
     def test_the_frameio_actor_is_written_through_the_one_constant(self) -> None:
         import inspect
-        from t6 import version
+        from t6.deliverables import version
         from t6.frameio import share_views
         for module in (version, share_views):
             source = inspect.getsource(module)

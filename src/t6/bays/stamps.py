@@ -25,8 +25,8 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from t6.bays.scan import STALE_AFTER_SECONDS
-from t6.media import active_links
-from t6.media_links import MediaLink
+from t6.deliverables.media import active_links
+from t6.deliverables.media_links import MediaLink
 from t6.projects.registry.core import normalize_page_id
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.resolve.agent_heartbeats import AgentHeartbeats

@@ -2,8 +2,8 @@
 
 This module owns the tables `lists`, `list_items`, `list_history`, `list_copies`, `list_acks` and `list_drafts` (migration 72).
 The rules that need no database (parsing a body, numbering ranges, the text of a copy) are in `t6.domain.list_rules`; the
-rows every verb writes the same way (the idempotent run, history, the 👍, revisions, items) are in `t6.list_store`; the
-Timeline half (`/tl`, `/tlsync`, `/tloff`) is `t6.list_timelines`; the worker that posts and edits the copies is
+rows every verb writes the same way (the idempotent run, history, the 👍, revisions, items) are in `t6.deliverables.lists.store`; the
+Timeline half (`/tl`, `/tlsync`, `/tloff`) is `t6.deliverables.lists.timelines`; the worker that posts and edits the copies is
 `t6.worker.lists`; the chat commands that call these verbs are in `t6.server.list_commands`.
 
 A list is a `packages` row with `kind = 'list'` and its own states, `open` and `closed`, so `PackageStore.list` and the floor
@@ -23,8 +23,8 @@ from t6.domain.list_index import ListRow, day_start, matches
 from t6.domain.list_ledger import LedgerItem, LedgerList
 from t6.domain.list_rules import ListItemView, ListView, continues_text, parse_items, parse_make, split_code
 from t6.ids import EntityKind, T6Id
-from t6.list_store import ACK_EMOJI, KIND, ack, bump, history, insert_items, insert_package, label, open_list, placeholders, revision, run
-from t6.list_timelines import ListTimelines
+from t6.deliverables.lists.store import ACK_EMOJI, KIND, ack, bump, history, insert_items, insert_package, label, open_list, placeholders, revision, run
+from t6.deliverables.lists.timelines import ListTimelines
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Ambiguous, Outcome, Refused
 
@@ -76,7 +76,7 @@ class Lists:
         Timeline is attached it is read again like `/tlsync`. History row `sync`."""
         return run(self.registry, 'resync', values, actor, idempotency_key, lambda db, now, key: self._resync(db, now, actor, values, key))
 
-    # The Timeline verbs are `t6.list_timelines`.
+    # The Timeline verbs are `t6.deliverables.lists.timelines`.
 
     def import_markers(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None) -> Outcome:
         """`list import`: the markers of one color of the timeline a `/tl` read (`read`) came back with become items."""

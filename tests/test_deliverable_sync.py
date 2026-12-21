@@ -3,7 +3,7 @@ from unittest.mock import patch
 from test_registry_sync import SyncTestCase
 from test_registry_service import WORKER_SECRET
 from test_server_app import InProcess
-from t6.deliverable import DeliverableStore
+from t6.deliverables.deliverable import DeliverableStore
 from t6.notion.deliverable_projection import DeliverableProjection
 from t6.notion.generated import DeliverablesRow
 from t6.preview import PreviewTokens

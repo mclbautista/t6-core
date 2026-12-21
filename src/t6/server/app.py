@@ -905,7 +905,7 @@ class WebhookApp:
                 return Response(405)
             if not any(g.registry_read for g in grants):
                 return Response(403, {"error": "registry read not allowed"})
-            from t6.media import active_links
+            from t6.deliverables.media import active_links
             from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {"error": "media locations unavailable"})

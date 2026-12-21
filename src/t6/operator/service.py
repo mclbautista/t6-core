@@ -35,7 +35,7 @@ import time
 from typing import TYPE_CHECKING, Any, Protocol
 
 from t6.domain.events import JsonValue
-from t6.media import MediaStore, active_links
+from t6.deliverables.media import MediaStore, active_links
 from t6.operator.store import Action, ActionStore, Claim
 from t6.persons.person import STAFF_RULE, People
 from t6.verbs import Done, Preview, Refused

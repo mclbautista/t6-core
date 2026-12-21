@@ -297,7 +297,7 @@ class VerbAPI:
             if refusal:
                 return Response(200, refusal.model_dump(mode='json'))
             from t6.verbs import MediaMigrateInput
-            from t6.media import MediaStore
+            from t6.deliverables.media import MediaStore
             from t6.notion import NotionError
             from t6.media_migration import read_external_links_once_for_migration
             try:
@@ -406,7 +406,7 @@ class VerbAPI:
             person = self.people.get(actor)
             if not person or not person['active']:
                 return self.refused('person', 'An active Person is required')
-            from t6.transcript import Forbidden, NotFound
+            from t6.deliverables.transcript import Forbidden, NotFound
             try:
                 value = self._transcripts().result(int(inputs.transcript), actor)
             except (NotFound, Forbidden, KeyError, TypeError):
@@ -461,7 +461,7 @@ class VerbAPI:
             if refusal:
                 outcome = refusal
             else:
-                from t6.package import PackageStore
+                from t6.deliverables.package import PackageStore
                 from t6.notion.package_specs import PackageSpecReader
                 from t6.notion import NotionError
                 from t6.cli import TOKEN_VARIABLE
@@ -683,11 +683,11 @@ class VerbAPI:
         return outcome
 
     def _transcripts(self) -> Any:
-        from t6.transcript import TranscriptStore
+        from t6.deliverables.transcript import TranscriptStore
         return TranscriptStore(self.people.registry, self.people.tokens, rate=self.transcribe_rate)
 
     def _transcribe_route(self, path: str, request: Request, actor: str) -> Response:
-        from t6.transcript import ClaimLost, Forbidden, Invalid, NotFound
+        from t6.deliverables.transcript import ClaimLost, Forbidden, Invalid, NotFound
         if request.method != 'POST':
             return Response(405)
         transcripts = self._transcripts()
@@ -1127,7 +1127,7 @@ class VerbAPI:
         """Each Bay's last report against the project server's inventory. It reads and compares; nothing is written (`t6.bays.drift`)."""
         from t6.bays.drift import drift
         from t6.bays.scan import BayScans
-        from t6.media import active_links
+        from t6.deliverables.media import active_links
         from t6.projects.registry.core import normalize_page_id
         if self.server_projects is None:
             return Refused(rule='config', reason='The project server inventory is not configured')
@@ -1609,21 +1609,21 @@ class VerbAPI:
             page = standing_cc()
             return Done(result={'standing_cc': (self.people.registry.bound_entity('notion', page) or page) if page else None})
         if noun == 'version':
-            from t6.version import VersionStore
+            from t6.deliverables.version import VersionStore
             versions = VersionStore(self.people.registry, self.people.tokens)
             if verb == 'get':
                 record = versions.get(inputs.version)
                 return Done(result={'version': record}) if record else Refused(rule='version', reason='Version not found')
             return Done(result={'version': versions.for_file(inputs.frameio_file)})
         if noun == 'deliverable' and verb != 'candidates':
-            from t6.deliverable import DeliverableStore
+            from t6.deliverables.deliverable import DeliverableStore
             store = DeliverableStore(self.people.registry, self.people.tokens)
             if verb == 'get':
                 record = store.get(inputs.ref)
                 return Done(result={'deliverable': record}) if record else Refused(rule='deliverable', reason='Deliverable not found')
             return Done(result={'deliverables': store.list(inputs.project)})
         if noun == 'external-link':
-            from t6.media import external_link_result
+            from t6.deliverables.media import external_link_result
             return Done(result={'link': external_link_result(self.people.registry, inputs.system, inputs.kind, inputs.external_id)})
         if not self._has_custom_source() and not os.environ.get(TOKEN_VARIABLE):
             return Refused(rule='config', reason='Notion token is not configured')

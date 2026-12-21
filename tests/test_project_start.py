@@ -330,7 +330,7 @@ class ProjectStartTests(unittest.TestCase):
         self.assertEqual((len(self.frameio.posts), self.count('media_locations'), len(self.writer.calls)), (posts, media, 1))
 
     def test_a_crash_between_the_frameio_call_and_the_t6_record_creates_no_duplicate_when_the_job_runs_again(self) -> None:
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
         confirm = self.request()
         waiting = self.call(confirm)
         assert isinstance(waiting, Done)
@@ -367,7 +367,7 @@ class ProjectStartTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def crash_at_folders(self) -> Any:
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
         real = MediaStore.write
 
         def crash(store: Any, verb: str, values: dict[str, Any], **kwargs: Any) -> Any:
@@ -488,7 +488,7 @@ class ProjectStartTests(unittest.TestCase):
         self.assertTrue(all(path.endswith(('/projects', '/folders')) for path, _ in self.frameio.posts))
 
     def link_by_hand(self, project: str, frameio_project: str) -> None:
-        from t6.media import MediaStore
+        from t6.deliverables.media import MediaStore
         store = MediaStore(self.registry, self.people.tokens)
         values = {'project': project, 'frameio_project': frameio_project}
         preview = store.frameio_project_write('link', values, actor='starter', idempotency_key='hand-' + frameio_project)

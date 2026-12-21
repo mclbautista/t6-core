@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from t6.domain import ExternalRef
-from t6.media_links import MediaLink, MediaLinks
+from t6.deliverables.media_links import MediaLink, MediaLinks
 from t6.resolve.schema import ProjectServerSchema
 
 SYSTEM = "resolve"

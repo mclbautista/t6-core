@@ -42,7 +42,7 @@ from t6.frameio.model import (
 )
 from t6.frameio.share_comments import ShareNames
 from t6.frameio.share_page import PageFetch, guest_name
-from t6.media_links import MediaLinks
+from t6.deliverables.media_links import MediaLinks
 from t6.frameio.requests import (
     Approvals,
     BriefingFeed,

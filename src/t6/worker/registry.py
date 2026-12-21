@@ -6,7 +6,7 @@ from collections.abc import Mapping
 import json
 from typing import Any
 
-from t6.media_links import MediaLink
+from t6.deliverables.media_links import MediaLink
 from t6.worker.client import Transport
 
 
