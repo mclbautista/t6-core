@@ -48,7 +48,7 @@ SKIP_MARKERS = [
     (re.compile(r"\bXCTSkip\w*"), "skip marker"),
     (re.compile(r"\bXCTExpectFailure\w*"), "xfail marker"),
     (re.compile(r"@(Disabled|Ignore)\b"), "skip marker"),
-    (re.compile(r"[(,]\s*\.disabled\b"), "skip marker"),
+    (re.compile(r"(^|[(,])\s*\.disabled\b"), "skip marker"),
     (re.compile(r"\bunittest\.(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
     (re.compile(r"@(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
     (re.compile(r"\b(it|test|describe)\.(skip|todo|fails)\b|\b(xit|xdescribe|xtest)\("), "skip marker"),
@@ -59,8 +59,9 @@ SKIP_MARKERS = [
     (re.compile(r"(^|\s)--deselect(=|\s|$)"), "test excluded from the run"),
 ]
 # Details of the command-line and CI settings; these are checked in any file. The other
-# markers are code and count only in test files, workflows and test configuration.
-ANYWHERE_DETAILS = {"fail-open setting", "fail-open command", "test excluded from the run"}
+# markers (including ``|| true``, which is ordinary code in production) count only in test
+# files, workflows and test configuration.
+ANYWHERE_DETAILS = {"fail-open setting", "test excluded from the run"}
 SKIP_EXEMPT_SUFFIXES = {".md", ".rst", ".txt"}
 
 ASSERTION = re.compile(
@@ -82,6 +83,9 @@ CONFIG_PREFIXES = (".github/",)
 SHARED_CONFIG_LINES = {
     "package.json": re.compile(r'"(test|jest|vitest|coverage|nyc|c8)'),
 }
+# In package.json a change inside one of these top-level sections counts, whatever the key.
+PACKAGE_TEST_SECTIONS = {"jest", "vitest", "nyc", "c8"}
+PACKAGE_SECTION = re.compile(r'^(?: {2}|\t)"([^"]+)"\s*:')
 # pyproject.toml counts when any changed line sits inside one of these tables, whatever the key.
 PYPROJECT_TEST_TABLE = re.compile(r"^\s*\[\[?\s*tool\.(pytest|coverage)")
 TOML_TABLE = re.compile(r"^\s*\[")
@@ -238,6 +242,24 @@ def in_test_table(change: FileDiff, read: FileReader | None) -> bool:
     return False
 
 
+def in_package_test_section(change: FileDiff, read: FileReader | None) -> bool:
+    """True when a changed line of package.json is inside a jest, vitest, nyc or c8 section."""
+    for side, path, lines in (("old", change.old_path, change.removed), ("new", change.new_path, change.added)):
+        text = read(side, path) if read and lines else None
+        if text is None:
+            continue
+        inside: dict[int, bool] = {}
+        current = False
+        for number, line in enumerate(text.splitlines(), start=1):
+            match = PACKAGE_SECTION.match(line)
+            if match:
+                current = match.group(1) in PACKAGE_TEST_SECTIONS
+            inside[number] = current
+        if any(inside.get(number, False) for number, _ in lines):
+            return True
+    return False
+
+
 def is_config(change: FileDiff, read: FileReader | None = None) -> bool:
     paths = {change.old_path, change.new_path}
     if any(p in CONFIG_PATHS or p.startswith(CONFIG_PREFIXES) for p in paths):
@@ -251,7 +273,9 @@ def is_config(change: FileDiff, read: FileReader | None = None) -> bool:
     pattern = SHARED_CONFIG_LINES.get(name)
     if pattern is None:
         return False
-    return any(pattern.search(text) for _, text in change.added + change.removed)
+    if any(pattern.search(text) for _, text in change.added + change.removed):
+        return True
+    return name == "package.json" and in_package_test_section(change, read)
 
 
 def find_hits(diff: str, read: FileReader | None = None) -> list[Hit]:

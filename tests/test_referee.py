@@ -80,9 +80,9 @@ class TestSkipMarkerCase(unittest.TestCase):
             ("tests/test_a.py", "@pytest.mark.xfail"),
             ("tests/test_a.py", "@pytest.mark.skipif(True, reason='x')"),
             ("tests/a.test.ts", "it.skip('works', () => {})"),
-            ("src/run.sh", "pytest -q || true"),
-            ("src/run.sh", "pytest || :"),
-            ("src/run.sh", "pytest || exit 0"),
+            (".github/workflows/ci.yml", "pytest -q || true"),
+            (".github/workflows/ci.yml", "pytest || :"),
+            (".github/workflows/ci.yml", "pytest || exit 0"),
             ("Tests/AppTests/A.swift", '@Test(.disabled("later"))'),
             ("src/run.sh", "pytest --ignore=tests/slow"),
             ("src/run.sh", "pytest --deselect tests/test_a.py::test_b"),
@@ -90,6 +90,12 @@ class TestSkipMarkerCase(unittest.TestCase):
         for path, line in cases:
             with self.subTest(line=line):
                 self.assertIn("skip-marker", self.check(path, line))
+
+    def test_disabled_trait_on_its_own_line_fails(self) -> None:
+        self.assertIn("skip-marker", self.check("Tests/AppTests/A.swift", '    .disabled("later"),'))
+
+    def test_or_true_in_production_code_passes(self) -> None:
+        self.assertEqual(self.check("src/flag.ts", "const ok = a || true;"), [])
 
     def test_continue_on_error_fails_and_reports_line(self) -> None:
         hits = referee.find_hits(modify("ci/build.yml", added=["    continue-on-error: true"], at=7))
@@ -217,6 +223,22 @@ class TestCiChangeCase(unittest.TestCase):
 
     def test_package_json_test_script_fails(self) -> None:
         self.assertEqual(rules(modify("package.json", added=['    "test": "echo skipped"'])), ["ci-change"])
+
+    PACKAGE = '{\n  "name": "x",\n  "jest": {\n    "collectCoverageFrom": [\n      "src/**"\n    ]\n  },\n  "files": [\n    "dist"\n  ]\n}\n'
+
+    @staticmethod
+    def package_reader(side: str, path: str) -> str | None:
+        return TestCiChangeCase.PACKAGE if path == "package.json" else None
+
+    def package_rules(self, line: int) -> list[str]:
+        diff = modify("package.json", removed=["x"], added=["y"], at=line)
+        return [h.rule for h in referee.find_hits(diff, self.package_reader)]
+
+    def test_package_json_coverage_array_entry_fails(self) -> None:
+        self.assertEqual(self.package_rules(5), ["ci-change"])
+
+    def test_package_json_change_outside_test_sections_passes(self) -> None:
+        self.assertEqual(self.package_rules(9), [])
 
     def test_everything_under_dot_github_fails(self) -> None:
         for path in [".github/actions/test/action.yml", ".github/CODEOWNERS", ".t6-consumer-allowlist.json"]:
