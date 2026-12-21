@@ -2969,7 +2969,7 @@ def drive_project_movements(inputs: BaseModel, open_notion: Callable[..., Any]) 
 
 
 def drive_projects(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.drive_reads import project_counts
+    from t6.drives.reads import project_counts
     from t6.drives.sqlite import SqliteDriveStore
     registry = _people().registry
     from t6.drives.movements import latest_movement_by_project
@@ -3189,7 +3189,7 @@ class DriveWriteOutput(DrivePracticeOutput):
 
 
 def drive_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.drive_verbs import DriveVerbs
+    from t6.drives.verbs import DriveVerbs
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -3243,7 +3243,7 @@ class SwingOverdueOutput(DrivePracticeOutput):
 
 
 def swing_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.drive_verbs import DriveVerbs
+    from t6.drives.verbs import DriveVerbs
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -3255,7 +3255,7 @@ def swing_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
 
 
 def swing_overdue(inputs: SwingOverdueInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.drive_verbs import DriveVerbs
+    from t6.drives.verbs import DriveVerbs
     people = _people()
     return Done(result=DriveVerbs(people.registry, people.tokens).overdue())
 
@@ -3327,7 +3327,7 @@ class DriveFactsOutput(DrivePracticeOutput):
 
 
 def drive_fact_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.drive_verbs import DriveVerbs
+    from t6.drives.verbs import DriveVerbs
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -3664,7 +3664,7 @@ def null_fields_of(model: type[BaseModel]) -> frozenset[str]:
 
 
 def drive_read(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6 import drive_reads
+    from t6.drives import reads as drive_reads
     from t6.drives.sqlite import SqliteDriveStore
     registry = _people().registry
     result: BaseModel | None

@@ -375,7 +375,7 @@ class InternalActorsAndParameters(unittest.TestCase):
 
     def test_parameters_nothing_passes_are_gone(self) -> None:
         import inspect
-        from t6.drive_verbs import DriveVerbs
+        from t6.drives.verbs import DriveVerbs
         from t6.google.inbound import inbound_handlers
         from t6.google.sharing import sharing_handlers
         self.assertNotIn('http', inspect.signature(inbound_handlers).parameters)
