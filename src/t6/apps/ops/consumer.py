@@ -29,8 +29,8 @@ _CREDENTIAL = re.compile(
     r"(?<![A-Za-z0-9_])(?:(?:T6_)?NOTION_(?:API_KEY|TOKEN)|(?:OPENAI|ANTHROPIC|OPENROUTER|DEEPSEEK|GEMINI|GOOGLE|MISTRAL|GROQ|COHERE|XAI|AZURE_OPENAI)_(?:API_KEY|TOKEN|SECRET|CREDENTIALS|APPLICATION_CREDENTIALS|CLIENT_SECRET)|GOOGLE_APPLICATION_CREDENTIALS|GOOGLE_CLOUD_(?:API_KEY|CREDENTIALS))(?![A-Za-z0-9_])",
     re.IGNORECASE,
 )
-_MODULE_RUN = re.compile(r"(?<![\w-])-m[\s\"',\\-]+(t6\.[A-Za-z_][\w.]*)")
-_CONFIG_SUFFIXES = frozenset({".env", ".yaml", ".yml", ".toml", ".json", ".ini", ".cfg", ".dockerfile"})
+_MODULE_RUN = re.compile(r"(?<![\w-])-m(?:[\s\"',\\-]+|(?=t6\.))(t6\.[A-Za-z_][\w.]*)")
+_CONFIG_SUFFIXES = frozenset({".env", ".yaml", ".yml", ".toml", ".json", ".ini", ".cfg", ".dockerfile", ".sh", ".bash", ".zsh"})
 
 
 @dataclass(frozen=True)

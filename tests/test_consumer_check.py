@@ -147,6 +147,13 @@ class CheckConsumerTests(unittest.TestCase):
             ("Dockerfile", 'FROM python:3.12\nCMD ["python", "-m", "t6.worker"]\n'),
             ("Dockerfile", "FROM python:3.12\nCMD python -m t6.worker\n"),
             ("app.Dockerfile", "FROM python:3.12\nRUN python -m \\\n  t6.server\n"),
+            ("run.py", "x = 'python -mt6.client'\n"),
+            ("run.py", "x = 'python3 -mt6.worker'\n"),
+            ("run.py", "import subprocess\nsubprocess.run(['python', '-mt6.verbs'])\n"),
+            ("compose.yaml", "services:\n  s:\n    command: python -mt6.worker\n"),
+            ("deploy.sh", "#!/bin/sh\npython -m t6.worker\n"),
+            ("deploy.sh", "#!/bin/sh\nexec python3 -mt6.client\n"),
+            ("start.bash", "python -m t6.verbs\n"),
         ):
             with self.subTest(file=name, text=text):
                 code, report = run_check({name: text})
@@ -166,6 +173,7 @@ class CheckConsumerTests(unittest.TestCase):
             ("compose.yaml", "services:\n  s:\n    command: [python, -m, pytest]\n"),
             ("compose.yaml", "services:\n  s:\n    # command: python -m t6.worker\n    command: t6 worker run\n"),
             ("Dockerfile", 'FROM python:3.12\nCMD ["t6", "worker", "run"]\n'),
+            ("deploy.sh", "#!/bin/sh\n# python -m t6.worker\npython -mpytest\nt6 worker run\n"),
         ):
             with self.subTest(text=text):
                 self.assertEqual(run_check({name: text}), (0, {"findings": []}))
