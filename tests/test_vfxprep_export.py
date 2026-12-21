@@ -17,8 +17,8 @@ from t6.google.testing import FakeHttp, FakeSheets
 from t6.mcp import MCPServer
 from t6.notion.testing import FakeNotion
 from t6.verbs import VERBS, catalogue
-from t6.vfxprep_rules import FULL_HEADER, RENAME_TAB, TRACKER_HEADER, TRACKER_TAB, decode_sheet, rename_csv, rename_tab_rows, rows_to_csv, tracker_rows
-from t6.vfxprep_verbs import VfxPrepExportOutput, VfxPrepSheetOutput, _sheets
+from t6.deliverables.vfxprep.rules import FULL_HEADER, RENAME_TAB, TRACKER_HEADER, TRACKER_TAB, decode_sheet, rename_csv, rename_tab_rows, rows_to_csv, tracker_rows
+from t6.deliverables.vfxprep.verbs import VfxPrepExportOutput, VfxPrepSheetOutput, _sheets
 from test_person import MemoryRegistry
 
 NOW = 1_800_000_000.0
@@ -61,7 +61,7 @@ class PureTests(unittest.TestCase):
         self.assertEqual(decode_sheet(rename_csv(self.shots)), expected)
 
     def test_full_csv_has_every_column_and_the_stable_key(self) -> None:
-        from t6.vfxprep_rules import full_csv
+        from t6.deliverables.vfxprep.rules import full_csv
         rows = list(csv.reader(io.StringIO(full_csv(self.shots))))
         self.assertEqual(rows[0], FULL_HEADER)
         self.assertEqual({r[-1] for r in rows[1:]}, {'MAIN|PL01|10', 'MAIN|PL01|20', 'MAIN|EL01|20'})
@@ -200,7 +200,7 @@ class ExportTests(unittest.TestCase):
     def command_without_sheets(self, actor: str, *args: str) -> dict[str, Any]:
         sheets, self.sheets = self.sheets, None  # type: ignore[assignment]
         try:
-            with patch('t6.vfxprep_verbs._sheets_client', return_value=None):
+            with patch('t6.deliverables.vfxprep.verbs._sheets_client', return_value=None):
                 return self.command(actor, *args)
         finally:
             self.sheets = sheets
@@ -293,7 +293,7 @@ class ExportTests(unittest.TestCase):
 
 
 def VfxPrepExportInput_fields() -> set[str]:
-    from t6.vfxprep_verbs import VfxPrepExportInput
+    from t6.deliverables.vfxprep.verbs import VfxPrepExportInput
     return set(VfxPrepExportInput.model_fields)
 
 

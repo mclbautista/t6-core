@@ -13,9 +13,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from t6.ids import EntityKind, T6Id
-from t6.vfxprep_plans import Clip, Plate, PlanRefusal, Shot, stamp_for
-from t6.vfxprep_premiere import PremiereError, timecode_frames
-from t6.vfxprep_rules.profile import DEFAULT_CATEGORY_RULES, DEFAULT_FRAME_RATE, DEFAULT_GRAPHICS_TRACK, DEFAULT_TRACK_NAMES
+from t6.deliverables.vfxprep.plans import Clip, Plate, PlanRefusal, Shot, stamp_for
+from t6.deliverables.vfxprep.premiere import PremiereError, timecode_frames
+from t6.deliverables.vfxprep.rules.profile import DEFAULT_CATEGORY_RULES, DEFAULT_FRAME_RATE, DEFAULT_GRAPHICS_TRACK, DEFAULT_TRACK_NAMES
 
 
 KIND = 'vfx_prep'

@@ -21,8 +21,8 @@ from t6.server.http import make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
 from t6.verbs import Done, NeedsPerson, Preview, Refused
-from t6.vfxprep_verbs import VfxPrepMarkInput
-from t6.vfxprep_writes import VfxprepWrites
+from t6.deliverables.vfxprep.verbs import VfxPrepMarkInput
+from t6.deliverables.vfxprep.writes import VfxprepWrites
 from test_resolve_agent import HEARTBEAT
 import test_vfxprep_writes as writes
 from test_vfxprep_plans import state

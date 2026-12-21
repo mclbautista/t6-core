@@ -971,7 +971,7 @@ class SqliteProjectRegistry:
         if limit is not None and limit < 1:
             raise ValueError("limit must be positive")
         with self._transaction() as db:
-            from t6.vfxprep_grant import expire_due
+            from t6.deliverables.vfxprep.grant import expire_due
             expire_due(db, self._clock(), project_id)  # a grant ends by the clock; its expiry is logged when the Package is read
             rows = db.execute(
                 "SELECT project_id, subject_id, at, actor, action, summary, audit_id FROM activity "

@@ -22,7 +22,7 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
 from t6.verbs import VERBS, catalogue
-from t6.vfxprep_verbs import (VfxPrepActivityOutput, VfxPrepGetOutput, VfxPrepListOutput, VfxPrepShotsOutput, VfxPrepStatusOutput)
+from t6.deliverables.vfxprep.verbs import (VfxPrepActivityOutput, VfxPrepGetOutput, VfxPrepListOutput, VfxPrepShotsOutput, VfxPrepStatusOutput)
 from test_person import MemoryRegistry
 
 NOW = 1_800_000_000.0
@@ -197,7 +197,7 @@ class VfxPrepPrepareTests(unittest.TestCase):
 
     def test_a_read_logs_a_due_grant_expiry_and_shows_live_grants(self) -> None:
         package = self.package()
-        from t6 import vfxprep_grant
+        from t6.deliverables.vfxprep import grant as vfxprep_grant
         with self.registry._transaction() as db:
             vfxprep_grant.grant(db, 'editor', package, NOW + 100, 'owner', NOW)
             vfxprep_grant.grant(db, 'outsider', package, NOW + 5000, 'owner', NOW)

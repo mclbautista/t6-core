@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from t6.ids import EntityKind, T6Id
-from t6.vfxprep_rules import Note, NoteError, categorize, format_note, shot_name, slug
+from t6.deliverables.vfxprep.rules import Note, NoteError, categorize, format_note, shot_name, slug
 
 SPARE = 1
 """A nested timeline placed whole plays one frame shorter than its content (measured fact): the plan adds one source frame."""

@@ -33,10 +33,10 @@ from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
 from t6.resolve.agent_jobs import PROBE, ResolveAgentJobs, _done
 from t6.verbs import Outcome, Refused
-from t6.vfxprep_premiere import (PROJECT_FILE, Difference, PremiereError, Sequence, compare, frames_timecode, project_sequences, read_project_file, read_xml,
+from t6.deliverables.vfxprep.premiere import (PROJECT_FILE, Difference, PremiereError, Sequence, compare, frames_timecode, project_sequences, read_project_file, read_xml,
                                  timecode_frames)
-from t6.vfxprep_rules import categorize
-from t6.vfxprep_stored import KIND, vfx_prep_package
+from t6.deliverables.vfxprep.rules import categorize
+from t6.deliverables.vfxprep.stored import KIND, vfx_prep_package
 
 READ_STATES = ('prepared',)
 SHOT_COLUMNS = ('id', 'code', 'category', 'task', 'record_in', 'record_out', 'marker_frame', 'graphic_index', 'state')

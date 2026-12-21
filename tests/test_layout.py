@@ -30,9 +30,7 @@ NOT_YET_MOVED = frozenset({
     "mcp", "media_migration", "notion", "notion_edits", "operator", "ops",
     "privacy_build", "queue_dismiss",
     "resolve", "server", "transcribe",
-    "verb_calls", "vfxprep", "vfxprep_export", "vfxprep_grant", "vfxprep_plans",
-    "vfxprep_premiere", "vfxprep_read", "vfxprep_record", "vfxprep_rules", "vfxprep_stored", "vfxprep_undo",
-    "vfxprep_verbs", "vfxprep_writes", "wheel", "worker",
+    "verb_calls", "wheel", "worker",
 })
 
 

@@ -2507,7 +2507,7 @@ class TimelineConflictsOutput(BaseModel):
 
 def timeline_write(inputs: TimelineLinkInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.bays.timeline import TimelineStore
-    from t6.vfxprep_verbs import _host_names
+    from t6.deliverables.vfxprep.verbs import _host_names
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -2518,7 +2518,7 @@ def timeline_write(inputs: TimelineLinkInput, open_notion: Callable[..., Any]) -
 
 def timeline_restamp(inputs: TimelineRestampInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.bays.timeline import TimelineStore
-    from t6.vfxprep_verbs import _host_names
+    from t6.deliverables.vfxprep.verbs import _host_names
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -4093,8 +4093,8 @@ VERBS: tuple[Verb, ...] = (
          DepartmentsInput, DepartmentsOutput, "reader", "Notion Department options are the truth; use studio display order.", departments, read_only=True),
 )
 
-# The `vfxprep` group lives in t6.vfxprep_verbs (spec #771); its models and handlers do not import this module at load time.
-from t6 import vfxprep_verbs  # noqa: E402
+# The `vfxprep` group lives in t6.deliverables.vfxprep.verbs (spec #771); its models and handlers do not import this module at load time.
+from t6.deliverables.vfxprep import verbs as vfxprep_verbs  # noqa: E402
 
 VERBS = (*VERBS, *vfxprep_verbs.entries(Verb))
 

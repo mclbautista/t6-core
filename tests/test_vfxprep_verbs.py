@@ -17,7 +17,7 @@ from t6.client import Client
 from t6.mcp import MCPServer
 from t6.resolve.agent_jobs import agent_identity
 from t6.verbs import VERBS, Done, Preview, Refused
-from t6.vfxprep_verbs import VfxPrepCheckInput, VfxPrepMarkInput, VfxPrepRecoveryInput, VfxPrepRenameInput
+from t6.deliverables.vfxprep.verbs import VfxPrepCheckInput, VfxPrepMarkInput, VfxPrepRecoveryInput, VfxPrepRenameInput
 
 WRITES = ('mark', 'nest', 'rename', 'check', 'undo', 'restore')
 

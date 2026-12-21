@@ -85,9 +85,9 @@ source_modules = ["t6.llm", "t6.lookup", "t6.privacy"]
 forbidden_modules = ["t6.notion", "t6.frameio", "t6.server", "t6.worker", "t6.projects.registry"]
 
 [[tool.importlinter.contracts]]
-name = "t6.vfxprep_rules is pure: no adapters, server or worker"
+name = "t6.deliverables.vfxprep.rules is pure: no adapters, server or worker"
 type = "forbidden"
-source_modules = ["t6.vfxprep_rules"]
+source_modules = ["t6.deliverables.vfxprep.rules"]
 forbidden_modules = [
     "t6.google", "t6.notion", "t6.frameio", "t6.instagantt", "t6.llm", "t6.server", "t6.worker", "t6.client",
     "t6.projects.registry", "t6.operator", "t6.resolve", "t6.drives", "t6.consumer", "t6.lookup", "t6.ops", "t6.privacy",

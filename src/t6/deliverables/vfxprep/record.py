@@ -23,8 +23,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from t6.projects.registry.sqlite import _audit
-from t6.vfxprep_plans import STAMP_FRAME, stamp_for
-from t6.vfxprep_stored import package_profile, package_spec
+from t6.deliverables.vfxprep.plans import STAMP_FRAME, stamp_for
+from t6.deliverables.vfxprep.stored import package_profile, package_spec
 
 VERBS = ('vfxprep_mark', 'vfxprep_nest', 'vfxprep_rename', 'vfxprep_undo')
 

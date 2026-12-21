@@ -1,7 +1,7 @@
 """Google Sheets for the vfxprep export (#789): make a Spreadsheet, replace a tab, read a tab, share it. No Google client library.
 
 t6 makes the Spreadsheet itself, so it is the service account's file; `share` gives named people access. The adapter writes any Spreadsheet
-it is told to, so the caller (`t6.vfxprep_export`) only passes the id of a Spreadsheet t6 made: a show's own tracker is never written.
+it is told to, so the caller (`t6.deliverables.vfxprep.export`) only passes the id of a Spreadsheet t6 made: a show's own tracker is never written.
 A transport is injected so tests send nothing (`t6.google.testing.FakeSheets` is the fake of this protocol).
 """
 from __future__ import annotations

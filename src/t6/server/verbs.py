@@ -577,7 +577,7 @@ class VerbAPI:
             outcome = refusal or self._legacy_read(entry.noun, entry.verb, inputs, seen=seen)
         elif entry.noun in ('vfxprep', 'timeline') and getattr(inputs, 'host', 'given') is None:
             # A Resolve write without a host: the pick reads `project resolve` and `machine list` through this server (#862, #863).
-            from t6.vfxprep_verbs import _host_names
+            from t6.deliverables.vfxprep.verbs import _host_names
             names = _host_names.set(HostNames(self))
             try:
                 outcome = invoke(entry, inputs, actor=actor, people=self.people, open_notion=self.open_notion, frameio=self.frameio, notion_source=self.notion_source)

@@ -2367,7 +2367,7 @@ reply: `vfxprep list [--deliverable <id>] [--state <state>]`; `vfxprep get --pac
 profile snapshots, live grants); `vfxprep status --package <id>` (open blocking items per kind, the `pipeline` and `handoff` gates
 with their rule and items, shot and plate counts); `vfxprep shots --package <id>` (shots in record order, each with its plates);
 `vfxprep activity --package <id> [--limit n]` (newest first, with grants and expiries). A read logs a due grant expiry first.
-The verbs live in `t6.vfxprep_verbs`; the store is `t6.vfxprep`.
+The verbs live in `t6.deliverables.vfxprep.verbs`; the store is `t6.deliverables.vfxprep.vfxprep`.
 
 ### vfxprep: export and the Google Sheet
 

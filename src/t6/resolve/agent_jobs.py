@@ -43,7 +43,7 @@ from typing import Any
 from t6.domain.events import JsonValue
 from t6.projects.registry.sqlite import RESOLVE_WORKER_RETIRED, SqliteProjectRegistry
 from t6.server.queue import Claim
-from t6.vfxprep_record import record_applied
+from t6.deliverables.vfxprep.record import record_applied
 from t6.worker.internal_queue import InternalJobQueue, JobRecord
 
 IDENTITY_PREFIX = 'agent:'
@@ -165,7 +165,7 @@ class ResolveAgentJobs:
 
         Refused with `ProjectOpenElsewhere` (another host) or `ProjectBusy` (this host) when a write job is live on the project, and with `FingerprintMismatch`
         when `fingerprint` is not the plan's. `turnover` is the folder of the Package where the restore point is written (None: the agent's own
-        restore folder); `verb` names its backup folder. `package` names the vfxprep Package the job writes for: a validated report is then recorded (`t6.vfxprep_record`). `timeline_stamp` names the Timeline a stamp apply settles."""
+        restore folder); `verb` names its backup folder. `package` names the vfxprep Package the job writes for: a validated report is then recorded (`t6.deliverables.vfxprep.record`). `timeline_stamp` names the Timeline a stamp apply settles."""
         project = _text(resolve_project, 'resolve_project')
         plan = self.queue.get(plan_job, queue=queue_of(host), kind=PLAN, db=db)
         planned = _done(plan)

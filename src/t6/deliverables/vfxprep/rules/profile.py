@@ -3,7 +3,7 @@
 Pure: the Notion reader gives raw text and numbers in; a snapshot (plain JSON data) comes out.
 A blank field takes the studio default. Bad text raises ProfileError, so a typo in Notion stops the
 Package from being prepared and never gives a wrong value. Import this module by its own name;
-it is not re-exported by `t6.vfxprep_rules`.
+it is not re-exported by `t6.deliverables.vfxprep.rules`.
 
 Text formats (one entry per line, blank lines ignored):
     track names      V1 = PL01
@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from t6.vfxprep_rules.categories import RULES
+from t6.deliverables.vfxprep.rules.categories import RULES
 
 DEFAULT_GRAPHICS_TRACK = "V3"
 DEFAULT_TRACK_NAMES = {"V1": "PL01", "V2": "EL01"}

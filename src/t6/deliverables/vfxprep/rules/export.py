@@ -13,7 +13,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from t6.vfxprep_rules.sheet import HEADER, encode_name
+from t6.deliverables.vfxprep.rules.sheet import HEADER, encode_name
 
 FULL_HEADER = ["shot_id", "shot_code", "category", "task", "state", "record_in", "record_out", "marker_frame", "graphic_index", "track_name",
                "timeline_id", "timeline_name", "ocf", "source_in", "source_out", "resolution", "camera", "source_clips", "stable_key"]
@@ -64,7 +64,7 @@ def rename_pairs(shots: Sequence[_Shot]) -> list[tuple[str, str]]:
 
 def rename_csv(shots: Sequence[_Shot]) -> str:
     """The rename sheet CSV: `name` with "_" written as ",", and `stable_key` (the codec of `sheet.py`)."""
-    from t6.vfxprep_rules.sheet import encode_sheet
+    from t6.deliverables.vfxprep.rules.sheet import encode_sheet
     return encode_sheet(rename_pairs(shots))
 
 
