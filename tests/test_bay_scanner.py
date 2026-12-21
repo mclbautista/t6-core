@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from bay_scan_fixtures import library, project, snapshot
-from t6 import bay_scanner
+from t6.bays import scanner as bay_scanner
 
 
 class ReaderTests(unittest.TestCase):

@@ -16,7 +16,7 @@ from t6.resolve.agent_heartbeats import AgentHeartbeats
 from t6.resolve.agent_jobs import LEASE_EXPIRED, ResolveAgentJobs, agent_identity
 from t6.resolve.testing import FakeTimelineReader
 from t6.resolve.timelines import ResolveTimeline
-from t6.timeline import TimelineStore
+from t6.bays.timeline import TimelineStore
 from t6.verbs import Ambiguous, Done, NeedsPerson, Preview, Refused, catalogue
 from t6.version import VersionStore
 from test_person import MemoryRegistry

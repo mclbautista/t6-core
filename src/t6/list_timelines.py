@@ -18,7 +18,7 @@ from t6.list_store import ack, bump, history, insert_items, open_list, revision,
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.resolve.agent_hosts import pick_host
 from t6.resolve.agent_jobs import ResolveAgentJobs
-from t6.timeline import NO_HOST
+from t6.bays.timeline import NO_HOST
 from t6.verbs import Ambiguous, NeedsPerson, Outcome, Refused
 
 NOT_OPEN = 'project_not_open'

@@ -604,7 +604,7 @@ contacts and days in stage.
 
 ## Fleet
 
-A **Machine** is a computer in the fleet; the Bays row is its record. `t6.fleet`
+A **Machine** is a computer in the fleet; the Bays row is its record. `t6.bays.fleet`
 owns the Machine to Bays mapping and the fleet facts: Serial Number, Munki
 Manifest, Ring, Munki Client Version, Last Check-in and OS Version.
 

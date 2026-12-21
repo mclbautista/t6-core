@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from t6.bay import BookingStore
+from t6.bays.bay import BookingStore
 from t6.domain.events import JsonValue
 from t6.domain.studio_time import MANILA
 from t6.google.calendar import Calendar, CalendarError, EventExists, EventNotFound, SyncTokenExpired

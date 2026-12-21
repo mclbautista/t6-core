@@ -739,11 +739,11 @@ above applies. It never falls back to a Project name.
 
 ## Fleet
 
-`t6.fleet` (install `t6[notion]`) reads Bays as `Machine` and writes the fleet
+`t6.bays.fleet` (install `t6[notion]`) reads Bays as `Machine` and writes the fleet
 facts. The rules are in `CONTEXT.md` under Fleet.
 
 ```python
-from t6.fleet import Fleet, MachineFacts
+from t6.bays.fleet import Fleet, MachineFacts
 from t6.domain import Ring
 
 fleet = Fleet(notion, bays_data_source_id)
@@ -756,11 +756,11 @@ results = fleet.sync(
 
 Each `SyncResult` says `matched`, `unmatched` or `ambiguous`, the changes, the
 facts skipped (unknown or stale), and, when applied, the saved `Machine` or the
-typed `Rejected` or `Ambiguous` failure. `t6.fleet.rules` has `match_key`,
+typed `Rejected` or `Ambiguous` failure. `t6.bays.fleet.rules` has `match_key`,
 `role_group`, `manifest_chain` and `is_stale`. Run `t6 admin snapshot` once so
 the Ring options are kept by ID.
 
-`Fleet.edit()` edits the other Bays properties the owner approved (`t6.fleet.EDITABLE`), on the
+`Fleet.edit()` edits the other Bays properties the owner approved (`t6.bays.fleet.EDITABLE`), on the
 same rules: a dry run unless applied, one unique row, never a created row. A property not on the
 list, or a value of the wrong type, fails the whole call. A blank or left-out value means no
 change; nothing is cleared.

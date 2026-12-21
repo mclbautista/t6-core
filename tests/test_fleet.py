@@ -1,10 +1,10 @@
-"""t6.fleet: Machines in Bays, matching, dry run, typed writes and the fleet rules."""
+"""t6.bays.fleet: Machines in Bays, matching, dry run, typed writes and the fleet rules."""
 
 from datetime import UTC, datetime, timedelta
 import unittest
 
 from t6.domain import Machine, Ring
-from t6.fleet import (
+from t6.bays.fleet import (
     ROLE_GROUPS,
     Fleet,
     FleetSafetyError,

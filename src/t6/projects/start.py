@@ -35,7 +35,7 @@ from typing import Any
 
 from t6 import verbflow
 from t6.approval import Approvals
-from t6.bay import BookingStore
+from t6.bays.bay import BookingStore
 from t6.deliverable import DeliverableStore
 from t6.domain.events import JobKind
 from t6.deliverable_templates import TEMPLATES

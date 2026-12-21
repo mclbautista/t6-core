@@ -15,7 +15,7 @@ from inside the Resolve app bundle is running it scans nothing and prints a repo
 Exit code 0 means a report was printed, including a skipped one. Exit code 1 means a real failure, with the reason on stderr
 and nothing on stdout.
 
-The report format is `t6.bay_scan.BayScanReport` (format version 1). A test runs the script and validates its output with it.
+The report format is `t6.bays.scan.BayScanReport` (format version 1). A test runs the script and validates its output with it.
 
 ## Run it once by hand
 

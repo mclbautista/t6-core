@@ -32,7 +32,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from t6.domain import Machine, Ring
-from t6.fleet.rules import RINGS, exact_key, is_stale, match_key
+from t6.bays.fleet.rules import RINGS, exact_key, is_stale, match_key
 from t6.notion import named
 from t6.notion.errors import NotionError
 from t6.notion.generated import BaysRow
@@ -59,7 +59,7 @@ FACTS: tuple[str, ...] = (
     "last_check_in",
     "os_version",
 )
-"""The fleet facts t6.fleet writes, as `MachineFacts` and `Machine` attributes."""
+"""The fleet facts t6.bays.fleet writes, as `MachineFacts` and `Machine` attributes."""
 OBSERVED: frozenset[str] = frozenset({"munki_client_version", "last_check_in", "os_version"})
 """The facts that come from observing the machine, and so go stale."""
 
