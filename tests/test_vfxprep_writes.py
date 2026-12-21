@@ -9,8 +9,8 @@ from t6.projects.registry import Registered
 from t6.preview import PreviewTokens
 from t6.resolve.agent_jobs import ResolveAgentJobs, agent_identity
 from t6.verbs import Done, Preview, Refused
-from t6.vfxprep_plans import stamp_for
-from t6.vfxprep_writes import VfxprepWrites
+from t6.deliverables.vfxprep.plans import stamp_for
+from t6.deliverables.vfxprep.writes import VfxprepWrites
 from test_person import MemoryRegistry
 from test_vfxprep_plans import START, state
 
@@ -145,7 +145,7 @@ class StoredShotTests(WritesTests):
         self.assertIn('Premiere Ep1_Locked V3 clip #3', operations[0]['note'])  # the sequence and graphics track the read stored
 
     def test_mark_and_nest_take_no_shots_input(self) -> None:
-        from t6.vfxprep_verbs import VfxPrepMarkInput, VfxPrepNestInput
+        from t6.deliverables.vfxprep.verbs import VfxPrepMarkInput, VfxPrepNestInput
         self.assertNotIn('shots', VfxPrepMarkInput.model_fields)
         self.assertNotIn('shots', VfxPrepNestInput.model_fields)
 
@@ -243,7 +243,7 @@ class RecordedPlateTests(WritesTests):
         self.assertEqual(self.rows('SELECT state FROM vfx_shots'), [('nested',)])
 
     def test_the_recorded_plates_are_what_rename_and_the_shots_read_see(self) -> None:
-        from t6.vfxprep import VfxPrepStore
+        from t6.deliverables.vfxprep.vfxprep import VfxPrepStore
         self.run_apply('nest', clipped())
         found = VfxPrepStore(self.registry, self.tokens).shots(PACKAGE)
         assert isinstance(found, dict)

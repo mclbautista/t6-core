@@ -4,10 +4,10 @@ import json
 import unittest
 from typing import Any
 
-from t6.vfxprep_plans import PlanRefusal, nest_operations, validate_operations, validate_state
-from t6.vfxprep_undo import ASIDE, restore_operations, undo_operations
+from t6.deliverables.vfxprep.plans import PlanRefusal, nest_operations, validate_operations, validate_state
+from t6.deliverables.vfxprep.undo import ASIDE, restore_operations, undo_operations
 from test_vfxprep_plans import START, STAMP, state, shot
-from t6.vfxprep_plans import marker_operations
+from t6.deliverables.vfxprep.plans import marker_operations
 
 NAME = 'VFX_010_Cleanup_remove-wire_PL01'
 

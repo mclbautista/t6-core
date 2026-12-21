@@ -26,8 +26,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from t6.vfxprep_plans import STAMP_FRAME, Operation, PlanRefusal, find_timeline, is_t6_tag, validate_operations
-from t6.vfxprep_rules import slug
+from t6.deliverables.vfxprep.plans import STAMP_FRAME, Operation, PlanRefusal, find_timeline, is_t6_tag, validate_operations
+from t6.deliverables.vfxprep.rules import slug
 
 ASIDE = 't6aside-'
 _STATE = Mapping[str, Any]

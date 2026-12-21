@@ -17,9 +17,9 @@ from pydantic import BaseModel, Field
 if TYPE_CHECKING:
     from t6.resolve.agent_hosts import HostNames
     from t6.verbs import Outcome
-    from t6.vfxprep import VfxPrepStore
-    from t6.vfxprep_export import VfxprepExport
-    from t6.vfxprep_writes import VfxprepWrites
+    from t6.deliverables.vfxprep.vfxprep import VfxPrepStore
+    from t6.deliverables.vfxprep.export import VfxprepExport
+    from t6.deliverables.vfxprep.writes import VfxprepWrites
 
 # -- models ------------------------------------------------------------------------------------------------------------------
 
@@ -240,7 +240,7 @@ class VfxPrepCheckOutput(BaseModel):
 
 def _store() -> 'VfxPrepStore':
     from t6.verbs import _people
-    from t6.vfxprep import VfxPrepStore
+    from t6.deliverables.vfxprep.vfxprep import VfxPrepStore
     people = _people()
     return VfxPrepStore(people.registry, people.tokens)
 
@@ -257,7 +257,7 @@ def vfxprep_prepare(inputs: VfxPrepPrepareInput, open_notion: Callable[..., Any]
     from t6.notion.package_specs import PackageSpecReader
     from t6.notion.show_profiles import ShowProfileReader
     from t6.verbs import Refused, _actor, _notion_source, _verb_notion_source
-    from t6.vfxprep_rules.profile import ProfileError
+    from t6.deliverables.vfxprep.rules.profile import ProfileError
     store = _store()
     try:
         token = os.environ.get(TOKEN_VARIABLE)
@@ -359,13 +359,13 @@ _sheets: ContextVar[Any] = ContextVar('vfxprep_sheets', default=None)
 
 
 def _sheets_client() -> Any:
-    from t6.vfxprep_export import configured_sheets
+    from t6.deliverables.vfxprep.export import configured_sheets
     return _sheets.get() or configured_sheets(os.environ)
 
 
 def _export_store() -> 'VfxprepExport':
     from t6.verbs import _people
-    from t6.vfxprep_export import VfxprepExport
+    from t6.deliverables.vfxprep.export import VfxprepExport
     people = _people()
     return VfxprepExport(people.registry, people.tokens, people, _sheets_client())
 
@@ -403,7 +403,7 @@ _host_names: ContextVar['HostNames | None'] = ContextVar('vfxprep_host_names', d
 
 def _writes() -> 'VfxprepWrites':
     from t6.verbs import _people
-    from t6.vfxprep_writes import VfxprepWrites
+    from t6.deliverables.vfxprep.writes import VfxprepWrites
     people = _people()
     return VfxprepWrites(people.registry, people.tokens, people, names=_host_names.get())
 
@@ -471,7 +471,7 @@ class VfxPrepReadOutput(BaseModel):
 
 def vfxprep_read(inputs: VfxPrepReadInput, open_notion: Callable[..., Any]) -> 'Outcome':
     from t6.verbs import Refused, _actor, _people
-    from t6.vfxprep_read import VfxprepRead
+    from t6.deliverables.vfxprep.read import VfxprepRead
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()

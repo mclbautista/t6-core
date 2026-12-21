@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from t6 import vfxprep_grant
+from t6.deliverables.vfxprep import grant as vfxprep_grant
 from t6.deliverables.package import PackageStore, gate_refusal, open_blocking
 from t6.persons.person import People
 from t6.preview import PreviewTokens

@@ -19,10 +19,10 @@ from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
 from t6.resolve.agent_jobs import APPLY, PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
 from t6.resolve.agent_hosts import HostNames, pick_host
 from t6.verbs import NeedsPerson, Outcome, Refused
-from t6.vfxprep_plans import PlanRefusal, marker_operations, nest_operations, rename_operations, validate_operations
-from t6.vfxprep_stored import package_profile, package_spec, stored_shots, vfx_prep_package
-from t6.vfxprep_rules import SheetError, decode_sheet
-from t6.vfxprep_undo import restore_operations, undo_operations
+from t6.deliverables.vfxprep.plans import PlanRefusal, marker_operations, nest_operations, rename_operations, validate_operations
+from t6.deliverables.vfxprep.stored import package_profile, package_spec, stored_shots, vfx_prep_package
+from t6.deliverables.vfxprep.rules import SheetError, decode_sheet
+from t6.deliverables.vfxprep.undo import restore_operations, undo_operations
 
 VERBS = ('mark', 'nest', 'rename', 'undo', 'restore')
 RECOVERY = ('undo', 'restore')

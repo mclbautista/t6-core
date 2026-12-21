@@ -16,9 +16,9 @@ from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
 from t6.resolve.agent_jobs import ResolveAgentJobs, agent_identity
 from t6.verbs import VERBS, Done, Preview, Refused
-from t6.vfxprep_premiere import PremiereError, frames_timecode, read_project_file, read_xml, timecode_frames
-from t6.vfxprep_read import VfxprepRead
-from t6.vfxprep_rules.profile import resolve_profile
+from t6.deliverables.vfxprep.premiere import PremiereError, frames_timecode, read_project_file, read_xml, timecode_frames
+from t6.deliverables.vfxprep.read import VfxprepRead
+from t6.deliverables.vfxprep.rules.profile import resolve_profile
 from test_person import MemoryRegistry
 
 NOW = 1_800_000_000.0
@@ -136,7 +136,7 @@ class ReadTests(unittest.TestCase):
         with self.registry._transaction() as db:
             columns = [row[1] for row in db.execute('PRAGMA table_info(vfxprep_grants)')]
         self.assertIn('package_id', columns)
-        from t6 import vfxprep_grant
+        from t6.deliverables.vfxprep import grant as vfxprep_grant
         with self.registry._transaction() as db:
             vfxprep_grant.grant(db, 'editor', PACKAGE, NOW + 3600, 'owner', NOW)
         self.assertIsInstance(self.read(actor='editor', key='k2'), Done)

@@ -8,7 +8,7 @@ from t6.notion.generated import ShowProfilesRow
 from t6.notion.reads import is_live
 from t6.notion.source import Freshness, NotionSource, as_source
 from t6.notion.sync import NotionClient
-from t6.vfxprep_rules.profile import ProfileError, resolve_profile
+from t6.deliverables.vfxprep.rules.profile import ProfileError, resolve_profile
 
 
 class ShowProfileReader:
