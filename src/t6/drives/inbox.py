@@ -13,8 +13,8 @@ from t6.drives import Drive, DuplicateSerial, Ref
 from t6.drives.caption import parse_caption
 from t6.drives.movements import Movement, _movement, append, custody_event, latest_custody, _append_event
 from t6.drives.sqlite import SqliteDriveStore, audit_json
-from t6.notion.generated import ProjectsRow
-from t6.notion.source import NotionSource
+from t6.integrations.notion.generated import ProjectsRow
+from t6.integrations.notion.source import NotionSource
 from t6.projects.registry.core import normalize_page_id
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import DriveApproveInput, Done, Outcome, Refused

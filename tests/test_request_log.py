@@ -81,7 +81,7 @@ class RequestLogTests(unittest.TestCase):
 
     def test_refused_reads_log_fixed_reason_codes_without_leaking_text(self) -> None:
         from unittest.mock import patch
-        from t6.notion import NotionError
+        from t6.integrations.notion import NotionError
 
         class FailingNotion:
             def __init__(self, error: Exception) -> None:

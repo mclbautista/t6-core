@@ -175,7 +175,7 @@ class JobOrderStoreTests(unittest.TestCase):
         from unittest.mock import patch
         from t6.cli import main
         from cli_api_fake import client_patch
-        from t6.notion.testing import FakeNotion
+        from t6.integrations.notion.testing import FakeNotion
         fake = FakeNotion()
         fake.add_snapshot_data_source('jos', 'job_orders')
         root = Path(self.tmp.name)
@@ -230,8 +230,8 @@ class JobOrderStoreTests(unittest.TestCase):
         import os
         from unittest.mock import patch
         from t6.cli import main
-        from t6.notion.generated import JobOrdersRow
-        from t6.notion.testing import FakeNotion, rich_text, title
+        from t6.integrations.notion.generated import JobOrdersRow
+        from t6.integrations.notion.testing import FakeNotion, rich_text, title
         fake = FakeNotion()
         fake.add_snapshot_data_source('jos', 'job_orders')
         page = fake.add_page('jos', {JobOrdersRow.notion_name('name'): title('SHOW - AE - JO #2'), JobOrdersRow.notion_name('telegram_key'): rich_text('1:3')})['id']

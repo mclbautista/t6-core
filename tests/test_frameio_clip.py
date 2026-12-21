@@ -2,11 +2,11 @@
 
 import unittest
 
-from t6.frameio.api import FrameioApi
-from t6.frameio.model import clip_remaining_seconds, format_timecode
-from t6.frameio.reads import FrameioReads
-from t6.frameio.requests import ResolveComment
-from t6.frameio.testing import FakeFrameio, StaticTokens
+from t6.integrations.frameio.api import FrameioApi
+from t6.integrations.frameio.model import clip_remaining_seconds, format_timecode
+from t6.integrations.frameio.reads import FrameioReads
+from t6.integrations.frameio.requests import ResolveComment
+from t6.integrations.frameio.testing import FakeFrameio, StaticTokens
 
 ACCOUNT = "acc-1"
 CLIP_SECONDS = 166.792

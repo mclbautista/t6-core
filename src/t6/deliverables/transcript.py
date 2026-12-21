@@ -271,7 +271,7 @@ class TranscriptStore:
         return Done(result={'job_id': self._submit(db, kind, payload)})
 
     def _speakers(self, db: Any, inputs: Any, actor: str) -> Outcome:
-        from t6.transcribe.speakers import parse_speaker_map
+        from t6.integrations.transcribe.speakers import parse_speaker_map
         try:
             parse_speaker_map(inputs.csv)
         except ValueError as error:

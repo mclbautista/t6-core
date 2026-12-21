@@ -18,8 +18,8 @@ from t6.bays.scan import FORMAT_VERSION, BayScans, BayScanReport
 from t6.bays.stamps import BayStamps
 from t6.ids import EntityKind, T6Id
 from t6.projects.registry import Registered
-from t6.resolve.agent_heartbeats import AgentHeartbeats
-from t6.resolve.agent_jobs import OBSERVE, ClaimLost, Invalid, ResolveAgentJobs, agent_identity
+from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
+from t6.integrations.resolve.agent_jobs import OBSERVE, ClaimLost, Invalid, ResolveAgentJobs, agent_identity
 from t6.verbs import VERBS, Done, Refused, catalogue
 from test_person import MemoryRegistry
 from test_resolve_agent import HEARTBEAT
@@ -360,7 +360,7 @@ class HeartbeatReasonTests(BayStampCase):
 
     def test_the_codes_are_the_observe_paths_reasons(self) -> None:
         from t6.agent.observe import NOT_INSPECTED
-        from t6.resolve.agent_jobs import NOT_INSPECTED_REASONS
+        from t6.integrations.resolve.agent_jobs import NOT_INSPECTED_REASONS
         self.assertEqual(set(NOT_INSPECTED), set(NOT_INSPECTED_REASONS))
 
 
@@ -494,8 +494,8 @@ class ThroughTheServerTests(unittest.TestCase):
         from http_helper import start_test_server
         from t6.bays.bay import BayStore
         from t6.client import Client
-        from t6.notion.generated import BaysRow
-        from t6.notion.testing import FakeNotion, rich_text, title
+        from t6.integrations.notion.generated import BaysRow
+        from t6.integrations.notion.testing import FakeNotion, rich_text, title
         from t6.persons.person import People
         from t6.preview import PreviewTokens
         from t6.projects.registry.sqlite import SqliteProjectRegistry

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote, urlencode
 
 if TYPE_CHECKING:
-    from t6.google.http import Http, ServiceAccount
+    from t6.integrations.google.http import Http, ServiceAccount
 
 SCOPE = 'https://www.googleapis.com/auth/spreadsheets'
 SHEET_VARIABLE = 'T6_CRM_SHEET_ID'
@@ -23,7 +23,7 @@ class GoogleSheetWriter:
         self._account, self._http = account, http
 
     def _token(self) -> str:
-        from t6.google.http import GRANT
+        from t6.integrations.google.http import GRANT
         form = urlencode({'grant_type': GRANT, 'assertion': self._account.assertion(time.time(), SCOPE)}).encode()
         status, raw = self._http.send('POST', self._account.token_uri, {'Content-Type': 'application/x-www-form-urlencoded'}, form)
         token = json.loads(raw).get('access_token') if status == 200 else None
@@ -61,8 +61,8 @@ class GoogleSheetWriter:
 
 def configured_writer(environ: Mapping[str, str]) -> GoogleSheetWriter | None:
     """None (the CRM Sheet feature is off) unless the Sheet ID and the service account key file are both set."""
-    from t6.google.config import credential_path
-    from t6.google.http import ServiceAccount, UrllibHttp
+    from t6.integrations.google.config import credential_path
+    from t6.integrations.google.http import ServiceAccount, UrllibHttp
     sheet, key = (environ.get(SHEET_VARIABLE) or '').strip(), credential_path(environ)
     if not sheet or key is None:
         return None

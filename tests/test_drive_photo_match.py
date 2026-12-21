@@ -10,7 +10,7 @@ from unittest.mock import patch
 from PIL import Image as PILImage
 
 from t6.drives.capture import CaptureResolver
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm.testing import FakeProvider
 from t6.worker import Worker
 from t6.worker.internal_queue import InternalQueueClient
 
@@ -261,7 +261,7 @@ class DrivePhotoMatchTests(guess_tests.DriveGuessFixture):
 
     def test_vision_wait_does_not_block_undo_or_restore_an_undone_item(self) -> None:
         from urllib.request import Request, urlopen
-        from t6.llm.transport import Completion, Request as LLMRequest, ToolSpec
+        from t6.integrations.llm.transport import Completion, Request as LLMRequest, ToolSpec
         from collections.abc import Sequence
         self.workbook({'SYNTHETIC SHOW': [HEADER, ['SYN D01', 'SAMPLE-01']]})
         self.reload()
@@ -289,7 +289,7 @@ class DrivePhotoMatchTests(guess_tests.DriveGuessFixture):
         self.assertEqual(self.movements(), [])
 
     def test_vision_synthetic_evals_through_http_and_fake_provider(self) -> None:
-        from t6.llm.drive_photo_match_evals import CASES, OFFLINE_REPLIES, grade_match, synthetic_photo
+        from t6.integrations.llm.drive_photo_match_evals import CASES, OFFLINE_REPLIES, grade_match, synthetic_photo
         self.enterContext(patch.dict(os.environ, {'T6_DRIVE_PHOTO_DIR': str(self.folder / 'photos')}))
         self.workbook({'SYNTHETIC SHOW': [HEADER, ['SYN MASTER', 'SAMPLE-01'], ['SYN BACKUP', 'SAMPLE-02']]})
         self.reload()

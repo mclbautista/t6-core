@@ -16,9 +16,9 @@ from t6.verbs import Done, Outcome, Refused
 
 
 def read_snapshot(spreadsheet_id: str, tab_title: str, year: int | None, reference_date: date) -> Outcome:
-    from t6.google.config import CREDENTIAL_VARIABLE, credential_path
-    from t6.google.http import ServiceAccount, UrllibHttp
-    from t6.google.sheet_tab import SheetReadError, SheetTabReader
+    from t6.integrations.google.config import CREDENTIAL_VARIABLE, credential_path
+    from t6.integrations.google.http import ServiceAccount, UrllibHttp
+    from t6.integrations.google.sheet_tab import SheetReadError, SheetTabReader
     path = credential_path(os.environ)
     if path is None:
         return Refused(rule='config', reason=f'Set {CREDENTIAL_VARIABLE}')

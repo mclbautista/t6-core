@@ -17,15 +17,15 @@ from urllib.error import URLError
 
 if TYPE_CHECKING:
     from t6.cli import DataSourceConfig
-    from t6.notion.mirror import MirrorSyncer, MirrorWriter
+    from t6.integrations.notion.mirror import MirrorSyncer, MirrorWriter
     from t6.worker.list_index import ListIndexSettings
 
 from t6.domain.events import JobKind, JsonValue
-from t6.frameio.readapi import ReadApi
-from t6.frameio.project_folders import FrameioProjectWriter, QueueFrameioWriter
-from t6.frameio.requests import FrameioRequest, ShareLinks, ask
+from t6.integrations.frameio.readapi import ReadApi
+from t6.integrations.frameio.project_folders import FrameioProjectWriter, QueueFrameioWriter
+from t6.integrations.frameio.requests import FrameioRequest, ShareLinks, ask
 from t6.deliverables.media_links import MediaLinks
-from t6.frameio.worker import ArmReviewTimer, FrameioWorker, Run, Tokens
+from t6.integrations.frameio.worker import ArmReviewTimer, FrameioWorker, Run, Tokens
 from t6.server.http import make_server
 from t6.server.queue import DIAGNOSTIC_QUEUE, FRAMEIO_QUEUE
 from t6.worker.client import HttpTransport, QueueClient, Transport, WorkerJob
@@ -188,7 +188,7 @@ def configured_handlers(
     active_mirror_ds_ids: tuple[str, ...] = ()
     on_page_written: Callable[[dict[str, Any]], None] | None = None
     if token:
-        from t6.notion import MirrorWriter, mirror_db_path
+        from t6.integrations.notion import MirrorWriter, mirror_db_path
 
         mirror_path = mirror_db_path(environ)
         if mirror_path is not None:
@@ -205,18 +205,18 @@ def configured_handlers(
                 on_page_written = write_through
     notion = None
     if token and (projects or job_orders or deliverables):
-        from t6.notion import NotionClient, NotionSource
+        from t6.integrations.notion import NotionClient, NotionSource
 
         notion = NotionSource.from_client(NotionClient(token), on_page_written=on_page_written)
     if notion and projects:
-        from t6.notion.projection import ProjectProjection
+        from t6.integrations.notion.projection import ProjectProjection
         from t6.worker.registry import RegistryClient
 
         # An unbound Notion page is recorded for review but not offered to the operator chat (#548).
         projection = ProjectProjection(notion, RegistryClient(api, settings.secret), projects)
         handlers.update(projection.handlers())
     if notion and job_orders:
-        from t6.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.jo_projection import JobOrderProjection
         from t6.worker.registry import RegistryClient
         jo_projection = JobOrderProjection(notion, RegistryClient(api, settings.secret), job_orders)
         project_reconcile = handlers.get("notion.page_changed")
@@ -229,7 +229,7 @@ def configured_handlers(
                 return result
             handlers["notion.page_changed"] = reconcile
     if notion and deliverables:
-        from t6.notion.deliverable_projection import DeliverableProjection
+        from t6.integrations.notion.deliverable_projection import DeliverableProjection
         from t6.worker.registry import RegistryClient
         deliverable_projection = DeliverableProjection(notion, RegistryClient(api, settings.secret), deliverables)
         handlers['deliverable.sync'] = deliverable_projection.sync
@@ -245,7 +245,7 @@ def configured_handlers(
                 return result
             handlers['notion.page_changed'] = reconcile_deliverable
     if token and active_mirror_writer is not None:
-        from t6.notion import NotionClient, NotionSource
+        from t6.integrations.notion import NotionClient, NotionSource
 
         notion_token = token
         mirror_notion = (
@@ -306,8 +306,8 @@ def configured_handlers(
     else:
         assert token and privacy_file and data_sources_file
         from t6.cli import read_data_source_configs
-        from t6.notion import NotionClient
-        from t6.notion.source import NotionSource
+        from t6.integrations.notion import NotionClient
+        from t6.integrations.notion.source import NotionSource
         from t6.privacy_build import Rebuild
 
         try:
@@ -365,7 +365,7 @@ def configured_handlers(
         if environ.get("T6_DATABASE"):
             # Review activity on a Frame.io project no show holds waits in the t6 database (this worker opens it)
             # and one operator card per project asks for the show (#272).
-            from t6.frameio_hold import HeldActivity
+            from t6.integrations.frameio.hold import HeldActivity
             from t6.projects.registry.sqlite import SqliteProjectRegistry
             from t6.worker.review_hold import HoldUnlinked
 
@@ -425,8 +425,8 @@ def configured_handlers(
     if environ.get('T6_DATABASE') and (environ.get('T6_LLM_CONFIG') or environ.get('T6_DRIVE_RECORDING_CHAT_ID')):
         import json
         from t6.drives.capture import CaptureResolver
-        from t6.llm.config import ConfigError, LLMConfig, decisions_from
-        from t6.llm.drive_photo_match import PHOTO_MATCH
+        from t6.integrations.llm.config import ConfigError, LLMConfig, decisions_from
+        from t6.integrations.llm.drive_photo_match import PHOTO_MATCH
         from t6.projects.registry.sqlite import SqliteProjectRegistry
 
         capture_config: dict[str, Any] = {}
@@ -455,7 +455,7 @@ def configured_handlers(
 
 def list_ledger_handlers(environ: Mapping[str, str], token: str) -> dict[str, Handler]:
     """`list.ledger` (an internal job queued when a list closes, #745): writes the list to Notion. It opens the t6 database, so it is the main worker's."""
-    from t6.notion import NotionClient, NotionSource
+    from t6.integrations.notion import NotionClient, NotionSource
     from t6.projects.registry.sqlite import SqliteProjectRegistry
     from t6.worker.list_ledger import KIND, list_ledger_handler
 
@@ -487,8 +487,8 @@ def file_versions_handler(environ: Mapping[str, str]) -> Handler:
     It opens the t6 database, so it is the main worker's. The folder of the file comes from the Frame.io worker's
     read API (`T6_FRAMEIO_READ_URL`, `T6_FRAMEIO_READ_SECRET`); the caller registers it only when both are set.
     """
-    from t6.frameio.client import FrameioReader
-    from t6.frameio.file_versions import FrameioFileVersions
+    from t6.integrations.frameio.client import FrameioReader
+    from t6.integrations.frameio.file_versions import FrameioFileVersions
     from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     reader = FrameioReader(HttpTransport(environ["T6_FRAMEIO_READ_URL"].strip(), timeout=60), environ["T6_FRAMEIO_READ_SECRET"])
@@ -513,8 +513,8 @@ def project_start_handler(environ: Mapping[str, str]) -> Handler:
         token = environ.get("T6_NOTION_TOKEN")
         if not token:
             raise ValueError("missing environment variable: T6_NOTION_TOKEN (the plan reads the Project Type)")
-        from t6.notion import NotionClient, NotionError, NotionSource
-        from t6.notion.generated import ProjectsRow
+        from t6.integrations.notion import NotionClient, NotionError, NotionSource
+        from t6.integrations.notion.generated import ProjectsRow
 
         notion = NotionSource(lambda: NotionClient(token))
         try:
@@ -526,8 +526,8 @@ def project_start_handler(environ: Mapping[str, str]) -> Handler:
         token = environ.get("T6_NOTION_TOKEN")
         if not token:
             raise ValueError("missing environment variable: T6_NOTION_TOKEN (the plan reads the Project name for Frame.io)")
-        from t6.notion import NotionClient, NotionError, NotionSource
-        from t6.notion.generated import ProjectsRow
+        from t6.integrations.notion import NotionClient, NotionError, NotionSource
+        from t6.integrations.notion.generated import ProjectsRow
 
         notion = NotionSource(lambda: NotionClient(token))
         try:
@@ -562,7 +562,7 @@ def concerns_sheet_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
     """
     from t6.concerns.export import concerns_export_from_env
     from t6.concerns.sheet import ConcernsSheetSubmit
-    from t6.google.names import notion_names
+    from t6.integrations.google.names import notion_names
     from t6.preview import PreviewTokens
     from t6.projects.registry.sqlite import SqliteProjectRegistry
 
@@ -577,11 +577,11 @@ def booking_calendar_handler(environ: Mapping[str, str]) -> Handler:
     With no calendar configured the job finishes with a result that says so. The event content needs
     the Project's and the Person's names, so calendars without `T6_NOTION_TOKEN` are a `ConfigError`.
     """
-    from t6.google.sync import Names, calendar_handler
+    from t6.integrations.google.sync import Names, calendar_handler
     from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     def names(registry: SqliteProjectRegistry) -> Names:
-        from t6.google.names import notion_names
+        from t6.integrations.google.names import notion_names
 
         return notion_names(environ, registry, "the calendar events carry Project and Person names")
 
@@ -597,11 +597,11 @@ def inbound_calendar_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
     Both finish with a result that says so when the Bay calendars, the credential, `T6_GOOGLE_NOTIFY_URL` or
     `T6_GOOGLE_CHANNEL_TOKEN` is missing. The names and emails come from Notion, so `T6_NOTION_TOKEN` is required with them.
     """
-    from t6.google.inbound import inbound_handlers
+    from t6.integrations.google.inbound import inbound_handlers
     from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     def names(registry: SqliteProjectRegistry) -> object:
-        from t6.google.names import notion_names
+        from t6.integrations.google.names import notion_names
 
         return notion_names(environ, registry, "inbound calendar edits map the editor's email to a Person")
 
@@ -617,11 +617,11 @@ def sharing_calendar_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
     Both finish with a result that says so when the Bay calendars or the credential is missing. The emails come from
     Notion, so `T6_NOTION_TOKEN` is required with them.
     """
-    from t6.google.sharing import sharing_handlers
+    from t6.integrations.google.sharing import sharing_handlers
     from t6.projects.registry.sqlite import SqliteProjectRegistry
 
     def identities(registry: SqliteProjectRegistry) -> object:
-        from t6.google.names import notion_names
+        from t6.integrations.google.names import notion_names
 
         return notion_names(environ, registry, "calendar sharing maps a Person to a Google email")
 
@@ -652,7 +652,7 @@ def mirror_data_sources_from_env(environ: Mapping[str, str]) -> dict[str, DataSo
 
 def mirror_writer_from_env(environ: Mapping[str, str]) -> MirrorWriter | None:
     """Create the main worker's shared `MirrorWriter`, or None if mirror is disabled/unconfigured."""
-    from t6.notion import MirrorWriter, mirror_db_path
+    from t6.integrations.notion import MirrorWriter, mirror_db_path
 
     path = mirror_db_path(environ)
     if path is None:
@@ -668,7 +668,7 @@ def mirror_syncer_from_env(
     environ: Mapping[str, str], *, writer: MirrorWriter | None = None
 ) -> MirrorSyncer | None:
     """Create the main worker's `MirrorSyncer`, or None if mirror is disabled/unconfigured."""
-    from t6.notion import (
+    from t6.integrations.notion import (
         MIN_REQUEST_INTERVAL_SECONDS,
         MirrorSyncer,
         MirrorWriter,
@@ -700,8 +700,8 @@ def review_coordinators(environ: Mapping[str, str], links: MediaLinks) -> Callab
     projects, contacts = environ.get("T6_NOTION_PROJECTS_DATA_SOURCE"), environ.get("T6_NOTION_CONTACTS_DATA_SOURCE")
     if not (token and projects and contacts):
         return None
-    from t6.notion import MirrorReader, NotionClient, NotionSource, mirror_db_path
-    from t6.notion.reads import ContactReader, ProjectReader
+    from t6.integrations.notion import MirrorReader, NotionClient, NotionSource, mirror_db_path
+    from t6.integrations.notion.reads import ContactReader, ProjectReader
     from t6.worker.review_coordinators import ReviewCoordinators
 
     path, mirror = mirror_db_path(environ), None
@@ -720,8 +720,8 @@ def linked_chat_person_name(environ: Mapping[str, str]) -> Callable[[str], str |
     token = environ.get("T6_NOTION_TOKEN")
     if not token:
         return None
-    from t6.notion import MirrorReader, NotionClient, NotionSource, mirror_db_path
-    from t6.notion.reads import ContactReader
+    from t6.integrations.notion import MirrorReader, NotionClient, NotionSource, mirror_db_path
+    from t6.integrations.notion.reads import ContactReader
 
     path, mirror = mirror_db_path(environ), None
     if path is not None:
@@ -770,7 +770,7 @@ def frameio_backend(environ: Mapping[str, str]) -> tuple[Tokens, Run]:
         raise ConfigError(f"missing environment variable: {', '.join(missing)}")
     if not environ["T6_FRAMEIO_REDIRECT_URI"].startswith("https://"):
         raise ConfigError("T6_FRAMEIO_REDIRECT_URI must be an https:// address (Adobe accepts no other)")
-    from t6.frameio.tokens import AdobeTokens
+    from t6.integrations.frameio.tokens import AdobeTokens
 
     tokens = AdobeTokens(
         environ["T6_FRAMEIO_CLIENT_ID"],
@@ -787,12 +787,12 @@ def frameio_backend(environ: Mapping[str, str]) -> tuple[Tokens, Run]:
         raise ConfigError("the briefing feed needs both T6_API_URL and T6_REGISTRY_READ_SECRET")
     if feed:
         links = RegistryClient(HttpTransport(environ["T6_API_URL"]), environ["T6_REGISTRY_READ_SECRET"])
-    from t6.frameio.api import FrameioApi
-    from t6.frameio.reads import FrameioReads
+    from t6.integrations.frameio.api import FrameioApi
+    from t6.integrations.frameio.reads import FrameioReads
 
-    from t6.frameio.reads import SHARE_CACHE_SECONDS, SHARE_SCAN_BUDGET_SECONDS, SHARE_SCAN_LIMIT
-    from t6.frameio.share_comments import share_guest_names
-    from t6.frameio.share_page import fetch_share_page
+    from t6.integrations.frameio.reads import SHARE_CACHE_SECONDS, SHARE_SCAN_BUDGET_SECONDS, SHARE_SCAN_LIMIT
+    from t6.integrations.frameio.share_comments import share_guest_names
+    from t6.integrations.frameio.share_page import fetch_share_page
 
     reads = FrameioReads(
         FrameioApi(tokens),
@@ -960,7 +960,7 @@ def main(
             queue_handlers = table.get(settings.queue)
             api_client: WorkerQueue | None = None
             if settings.queue == 'transcribe':
-                from t6.transcribe.worker import TranscribeQueue, configured
+                from t6.integrations.transcribe.worker import TranscribeQueue, configured
                 transcribe_client = TranscribeQueue(transport, settings.secret)
                 api_client = transcribe_client
                 if handlers is None:
@@ -998,7 +998,7 @@ def main(
                 return True  # A Concern never goes quiet or expires: acknowledge a legacy job and change nothing.
             def concern_pm_close(job: WorkerJob) -> bool:
                 return True  # Pending closes wait for the Monday autoscan (#639): acknowledge a legacy timer job and change nothing.
-            from t6.frameio.share_views import DeliveryShareViews, share_viewed_handler
+            from t6.integrations.frameio.share_views import DeliveryShareViews, share_viewed_handler
 
             share_viewed = share_viewed_handler(DeliveryShareViews(SqliteProjectRegistry(environ["T6_DATABASE"])))
             queue_handlers = {**queue_handlers, "concern_silence": concern_silence, "concern_pm_close": concern_pm_close,
@@ -1079,9 +1079,9 @@ def main(
                     and environ.get('T6_NOTION_PROJECTS_DATA_SOURCE'):
                 from t6.studios.config import crm_roles, crm_source
                 from t6.studios.reminder import KIND as CRM_REMINDER, CrmReminder, read_leads
-                from t6.notion import NotionClient, NotionError, NotionSource
-                from t6.notion.generated import ProjectsRow
-                from t6.notion.reads import ProjectReader
+                from t6.integrations.notion import NotionClient, NotionError, NotionSource
+                from t6.integrations.notion.generated import ProjectsRow
+                from t6.integrations.notion.reads import ProjectReader
                 from t6.persons.person import People
                 from t6.preview import PreviewTokens
                 from t6.worker.internal_queue import InternalJobQueue
@@ -1141,7 +1141,7 @@ def main(
 
             history_notion = None
             if environ.get("T6_NOTION_TOKEN"):
-                from t6.notion import NotionClient, NotionSource
+                from t6.integrations.notion import NotionClient, NotionSource
 
                 history_token = environ["T6_NOTION_TOKEN"]
                 history_notion = NotionSource(lambda: NotionClient(history_token))
@@ -1172,8 +1172,8 @@ def main(
                 print(f"t6.worker: {warning}", file=sys.stderr)
         if settings.queue == "main" and environ.get("T6_CRM_SHEET_ID") and environ.get("T6_NOTION_TOKEN"):
             from t6.studios.sheet_sync import install as install_crm_sheet
-            from t6.notion import NotionClient, NotionError, NotionSource
-            from t6.notion.generated import ProjectsRow
+            from t6.integrations.notion import NotionClient, NotionError, NotionSource
+            from t6.integrations.notion.generated import ProjectsRow
 
             crm_notion = NotionSource(lambda: NotionClient(environ["T6_NOTION_TOKEN"]))
 

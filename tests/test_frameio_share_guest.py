@@ -5,14 +5,14 @@ import unittest
 from unittest import mock
 import urllib.request
 
-from t6.frameio.api import FrameioApi
-from t6.frameio.model import GUEST_ID, GUEST_NAME, ResolvedComment
-from t6.frameio.reads import FrameioReads
-from t6.frameio.requests import ResolveComment
-from t6.frameio.share_comments import COMMENTS_QUERY, share_guest_names
-from t6.frameio.share_page import fetch_share_page, guest_name
-from t6.frameio.testing import FakeFrameio, StaticTokens
-from t6.frameio.tokens import USER_AGENT
+from t6.integrations.frameio.api import FrameioApi
+from t6.integrations.frameio.model import GUEST_ID, GUEST_NAME, ResolvedComment
+from t6.integrations.frameio.reads import FrameioReads
+from t6.integrations.frameio.requests import ResolveComment
+from t6.integrations.frameio.share_comments import COMMENTS_QUERY, share_guest_names
+from t6.integrations.frameio.share_page import fetch_share_page, guest_name
+from t6.integrations.frameio.testing import FakeFrameio, StaticTokens
+from t6.integrations.frameio.tokens import USER_AGENT
 
 ACCOUNT = "acc-1"
 

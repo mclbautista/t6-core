@@ -8,8 +8,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from t6.instagantt.live import ApplyResult, DatePair, LiveScheduleSnapshot, TargetScope, Watched
-from t6.instagantt.testing import FakeScheduleWorker
+from t6.integrations.instagantt.live import ApplyResult, DatePair, LiveScheduleSnapshot, TargetScope, Watched
+from t6.integrations.instagantt.testing import FakeScheduleWorker
 from t6.schedule.contract import ScheduleSnapshot, parse_response
 from t6.schedule_sync.plan import (
     ChangePlan,

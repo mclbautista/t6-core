@@ -26,8 +26,8 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
-    from t6.notion.source import NotionSource
-    from t6.notion.sync import NotionClient
+    from t6.integrations.notion.source import NotionSource
+    from t6.integrations.notion.sync import NotionClient
 
 TOKEN_VARIABLE = "T6_NOTION_TOKEN"
 REGISTRY_DB_VARIABLE = "T6_REGISTRY_DB"
@@ -35,13 +35,13 @@ DEFAULT_REGISTRY_DB = "t6-registry.sqlite"
 
 
 def _open_notion(token: str) -> NotionClient:
-    from t6.notion import NotionClient, RetryPolicy
+    from t6.integrations.notion import NotionClient, RetryPolicy
 
     return NotionClient(token, retry=RetryPolicy())
 
 
 def _notion_source(open_notion: Callable[[str], NotionClient], token: str) -> NotionSource:
-    from t6.notion.source import NotionSource
+    from t6.integrations.notion.source import NotionSource
 
     return NotionSource(lambda: open_notion(token))
 
@@ -107,8 +107,8 @@ def _cameras(
     args: argparse.Namespace, open_notion: Callable[[str], NotionClient]
 ) -> int:
     try:
-        from t6.notion import NotionError
-        from t6.notion.cameras import CameraInputError, get_cameras, update_camera
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.cameras import CameraInputError, get_cameras, update_camera
     except ImportError:
         return _fail("cameras needs the notion extra: pip install 't6[notion]'")
     token = os.environ.get(TOKEN_VARIABLE)
@@ -156,7 +156,7 @@ def _schema_check(
     args: argparse.Namespace, open_notion: Callable[[str], NotionClient]
 ) -> int:
     try:
-        from t6.notion.schema import check_schema, fix_snapshot, load_snapshot
+        from t6.integrations.notion.schema import check_schema, fix_snapshot, load_snapshot
     except ImportError:
         return _fail("schema-check needs the notion extra: pip install 't6[notion]'")
     token = os.environ.get(TOKEN_VARIABLE)
@@ -169,7 +169,7 @@ def _schema_check(
         notion = _notion_source(open_notion, token)
         report = check_schema(notion, snapshot, data_sources, registry)
         if args.fix_snapshot:
-            target = args.snapshot or Path(str(resources.files("t6.notion").joinpath("schema_snapshot.json")))
+            target = args.snapshot or Path(str(resources.files("t6.integrations.notion").joinpath("schema_snapshot.json")))
             try:
                 fixed = fix_snapshot(snapshot, report)
             except ValueError as error:
@@ -189,8 +189,8 @@ def _schema_snapshot(
     args: argparse.Namespace, open_notion: Callable[[str], NotionClient]
 ) -> int:
     try:
-        from t6.notion import NotionError
-        from t6.notion.schema import load_snapshot, refresh_snapshot
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.schema import load_snapshot, refresh_snapshot
     except ImportError:
         return _fail("schema-snapshot needs the notion extra: pip install 't6[notion]'")
     token = os.environ.get(TOKEN_VARIABLE)
@@ -210,8 +210,8 @@ def _schema_snapshot(
 
 def _migrate_people(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     import pwd
-    from t6.notion.contacts import Contacts
-    from t6.notion import NotionError
+    from t6.integrations.notion.contacts import Contacts
+    from t6.integrations.notion import NotionError
     from t6.persons.person import People
     from t6.preview import PreviewTokens
     from t6.projects.registry import SqliteProjectRegistry
@@ -239,8 +239,8 @@ def _migrate_people(args: argparse.Namespace, open_notion: Callable[..., Any]) -
 def _migrate_job_orders(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     import pwd
     from t6.job_orders.job_order import JobOrderStore
-    from t6.notion import NotionError
-    from t6.notion.job_orders import JobOrders
+    from t6.integrations.notion import NotionError
+    from t6.integrations.notion.job_orders import JobOrders
     from t6.preview import PreviewTokens
     from t6.projects.registry import SqliteProjectRegistry
     token = os.environ.get(TOKEN_VARIABLE)
@@ -277,9 +277,9 @@ def _migrate_media(args: argparse.Namespace) -> int:
 def _migrate_bays(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     import pwd
     from t6.bays.bay import BayStore
-    from t6.notion import NotionError
-    from t6.notion.generated import BaysRow
-    from t6.notion.reads import is_live
+    from t6.integrations.notion import NotionError
+    from t6.integrations.notion.generated import BaysRow
+    from t6.integrations.notion.reads import is_live
     from t6.projects.registry import SqliteProjectRegistry
     token = os.environ.get(TOKEN_VARIABLE)
     if not token:
@@ -301,7 +301,7 @@ def _migrate_bays(args: argparse.Namespace, open_notion: Callable[..., Any]) -> 
 
 def _privacy_registry(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     import re
-    from t6.notion import NotionError
+    from t6.integrations.notion import NotionError
     from t6.privacy_build import build, write
     token = os.environ.get(TOKEN_VARIABLE)
     if not token:
@@ -357,12 +357,12 @@ def _edge_queue(args: argparse.Namespace) -> int:
 def _migrate_deliverables(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     import pwd
     from t6.deliverables.deliverable import DeliverableStore
-    from t6.notion import NotionError, codec
-    from t6.notion.generated import DeliverablesRow
-    from t6.notion.deliverable_projection import projection_id
+    from t6.integrations.notion import NotionError, codec
+    from t6.integrations.notion.generated import DeliverablesRow
+    from t6.integrations.notion.deliverable_projection import projection_id
     from t6.worker.runner import Refused as ProjectionRefused
     from urllib.parse import unquote
-    from t6.notion.reads import is_live
+    from t6.integrations.notion.reads import is_live
     from t6.preview import PreviewTokens
     from t6.projects.registry import SqliteProjectRegistry
     token = os.environ.get(TOKEN_VARIABLE)
@@ -409,7 +409,7 @@ def _migrate_projects(
     args: argparse.Namespace, open_notion: Callable[[str], NotionClient]
 ) -> int:
     try:
-        from t6.notion.migration import read_legacy_projects
+        from t6.integrations.notion.migration import read_legacy_projects
         from t6.projects.registry import SqliteProjectRegistry
         from t6.projects.registry.migration import PreviewMismatch, apply, preview
     except ImportError:
@@ -529,8 +529,8 @@ def _drive_counts(store: Any) -> dict[str, int]:
 
 def _import_swing(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     from t6.drives.sqlite import SqliteDriveStore
-    from t6.notion import NotionError
-    from t6.notion.swing_drives import read_swing_drives
+    from t6.integrations.notion import NotionError
+    from t6.integrations.notion.swing_drives import read_swing_drives
     from t6.projects.registry import SqliteProjectRegistry
     from t6.drives.swing_import import import_swing_drives
     token = os.environ.get(TOKEN_VARIABLE)

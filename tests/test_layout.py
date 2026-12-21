@@ -25,11 +25,10 @@ AGREED = frozenset({
 NOT_YET_MOVED = frozenset({
     "agent", "cli", "cli_jo", "cli_studio",
     "consumer",
-    "frameio", "frameio_hold", "google", "init_data", "instagantt",
-    "llm",
-    "mcp", "media_migration", "notion", "notion_edits", "operator", "ops",
+    "init_data",
+    "mcp", "operator", "ops",
     "privacy_build", "queue_dismiss",
-    "resolve", "server", "transcribe",
+    "server",
     "verb_calls", "wheel", "worker",
 })
 

@@ -1,7 +1,7 @@
 # Instagantt apply: the edits stage
 
-Spec: #696, ticket #822. Code: `t6.instagantt.apply` (logic), `t6.instagantt.worker` (`BrowserScheduleWorker.apply`),
-`t6.instagantt.checkpoint` (confirmed outcomes and the writer lock), `t6.instagantt.aside` (the real driver).
+Spec: #696, ticket #822. Code: `t6.integrations.instagantt.apply` (logic), `t6.integrations.instagantt.worker` (`BrowserScheduleWorker.apply`),
+`t6.integrations.instagantt.checkpoint` (confirmed outcomes and the writer lock), `t6.integrations.instagantt.aside` (the real driver).
 `apply(plan, approval_ref)` takes a `ChangePlan/v1` and returns `ApplyResult/v1`. Only `edits` run here; additions are below (#823). `noops`, `conflicts` and `held` are never executed and get no outcome.
 
 ## Per edit
@@ -51,7 +51,7 @@ The page has no revision and no compare-and-set. These cannot be ruled out; each
 
 ## Checkpoint file
 
-`<store>/<project_id>.jsonl`, one line per confirmed outcome (`ApplyCheckpoint/v1`, see `t6.instagantt.checkpoint`). Readers skip
+`<store>/<project_id>.jsonl`, one line per confirmed outcome (`ApplyCheckpoint/v1`, see `t6.integrations.instagantt.checkpoint`). Readers skip
 kinds they do not know. Before the first page step of each edit an `attempt` line is written (stage, operation ID, run ID, plan ID and digest,
 target, `expected_live`, `proposed`, time); #823 reuses it for creations and #824 reconciles from it. If the attempt cannot be
 written the edit is `blocked` `checkpoint_failed` and nothing is written to the page. If the confirmed outcome cannot be written after
@@ -97,11 +97,11 @@ A torn or damaged line cannot be tied to an operation (the file does not say whi
 
 Placement the driver cannot do (`ScheduleBrowser.supports_placement(after_task_id)` is False; today `after_task` in the Aside driver) is `blocked` `unsupported_placement` BEFORE the attempt line is written, so no open attempt is left behind.
 
-Unverified live (all in `t6.instagantt.aside`): the create control, the new row's DOM, how a row is placed after another task (not supported: `WriteNotPossible`), and whether a new task can be dated with the same picker steps as an edit (a task with no dates may take both endpoints from one Start selection). Smoke test `tests/test_instagantt_add_smoke.py`, skipped unless `T6_INSTAGANTT_LIVE_ADD_SMOKE=1`; it leaves one `QA Smoke Add ...` task behind because the worker cannot delete.
+Unverified live (all in `t6.integrations.instagantt.aside`): the create control, the new row's DOM, how a row is placed after another task (not supported: `WriteNotPossible`), and whether a new task can be dated with the same picker steps as an edit (a task with no dates may take both endpoints from one Start selection). Smoke test `tests/test_instagantt_add_smoke.py`, skipped unless `T6_INSTAGANTT_LIVE_ADD_SMOKE=1`; it leaves one `QA Smoke Add ...` task behind because the worker cannot delete.
 
 ## Reconcile and replay (#824)
 
-Code: `t6.instagantt.reconcile` (`reconcile(...)`, `BrowserScheduleWorker.reconcile(scope)`), `CheckpointStore.verified_outcome`, `record_resolution`.
+Code: `t6.integrations.instagantt.reconcile` (`reconcile(...)`, `BrowserScheduleWorker.reconcile(scope)`), `CheckpointStore.verified_outcome`, `record_resolution`.
 
 Reconcile decides every open attempt (an `attempt` line with no later `outcome` or `resolution` line) from a fresh read. It reloads the page, reads the whole grid, requires `In Sync`, and never writes to the page. It holds the project's writer lock (`WriterBusy` when an apply is running) and writes only its own decisions to the checkpoint file.
 

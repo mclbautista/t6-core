@@ -33,22 +33,22 @@ from t6.deliverables.lists.models import (
 )
 from t6.schedule.contract import ScheduleResult
 from t6.vocabulary import DRIVE_ROLES, OVERDUE_DAYS, DriveRole, MediaKind, MediaRole, PersonKind
-from t6.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
+from t6.integrations.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
 
 if TYPE_CHECKING:
-    from t6.notion.source import NotionSource
+    from t6.integrations.notion.source import NotionSource
     from t6.persons.person import People
 
 
 _actor: ContextVar[str] = ContextVar("verb_actor", default="")
 _registry: ContextVar[Any] = ContextVar("verb_registry", default=None)
 _frameio: ContextVar[Any] = ContextVar("verb_frameio", default=None)
-"""The way to ask the Frame.io worker (`t6.frameio.project_folders.FrameioProjectWriter`), set by the API; None in a process that has none."""
+"""The way to ask the Frame.io worker (`t6.integrations.frameio.project_folders.FrameioProjectWriter`), set by the API; None in a process that has none."""
 _notion_source: ContextVar[Any] = ContextVar("verb_notion_source", default=None)
 
 
 def _verb_notion_source(open_notion: Callable[..., Any], token: str) -> NotionSource:
-    from t6.notion.source import NotionSource
+    from t6.integrations.notion.source import NotionSource
 
     injected = _notion_source.get()
     if injected is not None:
@@ -314,7 +314,7 @@ class ProjectChatOutput(BaseModel):
 
 def _project_name_reader(open_notion: Callable[..., Any]) -> Callable[[str], str | None]:
     def project_name(page: str) -> str | None:
-        from t6.notion.generated import ProjectsRow
+        from t6.integrations.notion.generated import ProjectsRow
 
         token = os.environ.get('T6_NOTION_TOKEN')
         if _notion_source.get() is None and not token:
@@ -866,7 +866,7 @@ def jo_write(inputs: JoRaiseInput | JoAssignInput | JoReassignInput | JoNoteInpu
     from t6.cli import TOKEN_VARIABLE, _read_data_sources
     from t6.cli_jo import check_fields, prepare_fields
     from t6.job_orders.job_order import JobOrderStore
-    from t6.notion import NotionError
+    from t6.integrations.notion import NotionError
     from t6.preview import PreviewTokens
 
     key = os.environ.get("T6_PREVIEW_SIGNING_KEY", "")
@@ -1198,7 +1198,7 @@ def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHando
     from t6.deliverables.package import PackageStore
     from t6.preview import PreviewTokens
     from t6.cli import TOKEN_VARIABLE, _read_data_sources
-    from t6.notion import NotionError
+    from t6.integrations.notion import NotionError
     key = os.environ.get('T6_PREVIEW_SIGNING_KEY', '')
     if not key:
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
@@ -1207,7 +1207,7 @@ def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHando
     store = PackageStore(_people().registry, PreviewTokens(key))
     try:
         if isinstance(inputs, PackagePrepareInput):
-            from t6.notion.package_specs import PackageSpecReader
+            from t6.integrations.notion.package_specs import PackageSpecReader
             token = os.environ.get(TOKEN_VARIABLE)
             if _notion_source.get() is None and not token:
                 return Refused(rule='credentials', reason=f'set {TOKEN_VARIABLE}')
@@ -1682,7 +1682,7 @@ class VersionOutput(BaseModel):
 
 def version_write(inputs: VersionAddInput | VersionLockInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.deliverables.version import VersionStore
-    from t6.frameio.client import FrameioReader
+    from t6.integrations.frameio.client import FrameioReader
     from t6.worker.client import HttpTransport
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
@@ -1786,8 +1786,8 @@ def deliverable_define(inputs: DeliverableDefineInput, open_notion: Callable[...
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     from t6.cli import TOKEN_VARIABLE
-    from t6.notion.generated import ProjectsRow
-    from t6.notion import NotionError
+    from t6.integrations.notion.generated import ProjectsRow
+    from t6.integrations.notion import NotionError
 
     def project_type(page: str) -> str | None:
         from uuid import UUID
@@ -2572,7 +2572,7 @@ def drive_mapping_propose(inputs: BaseModel, open_notion: Callable[..., Any]) ->
     from t6.cli import TOKEN_VARIABLE, _read_data_sources
     from t6.drives.mapping import propose_mapping
     from t6.drives.sheets import SheetSource, WorkbookSheetSource, configured_sources
-    from t6.notion.reads import ProjectReader
+    from t6.integrations.notion.reads import ProjectReader
     from t6.projects.registry import ProjectRefs
     assert isinstance(inputs, DriveMappingProposeInput)
     token = os.environ.get(TOKEN_VARIABLE)

@@ -141,7 +141,7 @@ class ScheduleSnapshotTests(unittest.TestCase):
         self.addCleanup(self.environ.stop)
         sheets = self.sheets
         fake = type('FakeTransport', (), {'send': lambda self, *a: sheets.send(*a)})
-        patcher = patch('t6.google.http.UrllibHttp', fake)
+        patcher = patch('t6.integrations.google.http.UrllibHttp', fake)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.client = Client(f'http://127.0.0.1:{self.server.server_port}', 'secret')
@@ -180,7 +180,7 @@ class ScheduleSnapshotTests(unittest.TestCase):
         self.assertEqual(self.snapshot(year=None), self.expected(year=None, reference_date=date.today()))
 
     def test_a_request_the_models_reject_is_not_reported_as_a_google_failure(self) -> None:
-        from t6.google.sheet_tab import SheetTabReader
+        from t6.integrations.google.sheet_tab import SheetTabReader
         from t6.schedule.contract import Merge
         from t6.schedule_read import read_snapshot
         with self.assertRaises(ValidationError):

@@ -1,4 +1,4 @@
-"""End-to-end tests for multi-turn skill execution and privacy airlock in ``t6.llm.task``."""
+"""End-to-end tests for multi-turn skill execution and privacy airlock in ``t6.integrations.llm.task``."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from unittest import mock
 
 from pydantic import BaseModel, ConfigDict
 
-from t6.llm import (
+from t6.integrations.llm import (
     DataPolicy,
     DecisionsRequest,
     Choice,
@@ -28,8 +28,8 @@ from t6.llm import (
     ToolCall,
     run,
 )
-from t6.llm.task import assistant_tool_message, execute_tool_call, mask_for_model
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm.task import assistant_tool_message, execute_tool_call, mask_for_model
+from t6.integrations.llm.testing import FakeProvider
 from t6.privacy import Masked, Person, Project, Registry, Session, Withheld, pseudonymize, withhold
 
 
@@ -708,7 +708,7 @@ class ReusableHelperTests(unittest.TestCase):
         self.assertNotIn("Marco", masked_text)
         self.assertNotIn("secret", masked_text)
 
-        from t6.llm.transport import Completion
+        from t6.integrations.llm.transport import Completion
 
         comp = Completion(
             content=None,

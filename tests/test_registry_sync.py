@@ -13,9 +13,9 @@ from test_registry_codes import CodesTestCase
 from test_registry_service import READER_SECRET, WORKER_SECRET, WRITER_SECRET
 from test_server_app import NOTION_TOKEN, InProcess, notion_request
 
-from t6.notion import codec
-from t6.notion.projection import ROTATION, T6_ID, ProjectProjection
-from t6.notion.testing import FakeNotion, project_properties
+from t6.integrations.notion import codec
+from t6.integrations.notion.projection import ROTATION, T6_ID, ProjectProjection
+from t6.integrations.notion.testing import FakeNotion, project_properties
 from t6.server import Grant, Request, ServerConfig
 from t6.worker import QueueClient, Worker
 from t6.worker.__main__ import WorkerSettings, configured_handlers
@@ -51,7 +51,7 @@ class SyncTestCase(CodesTestCase):
         self.notion.add_data_source(OTHER_SOURCE)
         self.client = self.notion.client()
         from unittest.mock import patch
-        from t6.notion.jo_projection import projection_ids
+        from t6.integrations.notion.jo_projection import projection_ids
         def test_projection_ids() -> tuple[str, str]:
             source = self.notion._data_sources.get('job-orders')
             if source is None:
@@ -60,7 +60,7 @@ class SyncTestCase(CodesTestCase):
             if 'T6 ID' not in props or 'T6 Notes' not in props:
                 return projection_ids()
             return str(props['T6 ID']['id']), str(props['T6 Notes']['id'])
-        ids_patch = patch('t6.notion.jo_projection.projection_ids', side_effect=test_projection_ids)
+        ids_patch = patch('t6.integrations.notion.jo_projection.projection_ids', side_effect=test_projection_ids)
         ids_patch.start()
         self.addCleanup(ids_patch.stop)
         self.addCleanup(self.client.close)

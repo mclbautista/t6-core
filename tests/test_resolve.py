@@ -8,14 +8,14 @@ import unittest
 from t6.domain import ExternalRef
 from t6.deliverables.media_links import MediaLink
 from t6.testing import StaticMediaLinks
-from t6.resolve import (
+from t6.integrations.resolve import (
         ProjectServer,
     ReadOnlyViolation,
     ResolveProject,
     map_projects,
     schema_for,
 )
-from t6.resolve.testing import ServerFixture
+from t6.integrations.resolve.testing import ServerFixture
 
 FIXTURES = Path(__file__).parent / "fixtures" / "resolve"
 

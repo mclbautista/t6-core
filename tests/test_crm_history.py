@@ -12,8 +12,8 @@ from test_drive_sheets import account
 from test_registry_sync import SyncTestCase
 from test_server_app import notion_request
 
-from t6.notion.testing import title
-from t6.notion_edits import NotionEdits
+from t6.integrations.notion.testing import title
+from t6.integrations.notion.edits import NotionEdits
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.worker.internal_queue import InternalJobQueue
 

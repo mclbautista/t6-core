@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from t6.instagantt import testing_plans as plans
-from t6.instagantt.browser import BrowserUnavailable
-from t6.instagantt.checkpoint import CheckpointStore, WriterBusy
-from t6.instagantt.live import ApplyResult, Outcome, dump_apply_result, parse_apply_result
-from t6.instagantt.testing import FakeBrowser, SimulatedCrash
+from t6.integrations.instagantt import testing_plans as plans
+from t6.integrations.instagantt.browser import BrowserUnavailable
+from t6.integrations.instagantt.checkpoint import CheckpointStore, WriterBusy
+from t6.integrations.instagantt.live import ApplyResult, Outcome, dump_apply_result, parse_apply_result
+from t6.integrations.instagantt.testing import FakeBrowser, SimulatedCrash
 from test_instagantt_apply_edits import APPROVAL, SCOPE, ApplyTestCase, edit, pair, project
 
 OP1, OP2, OP3 = "add-00000000000000a1", "add-00000000000000a2", "add-00000000000000a3"

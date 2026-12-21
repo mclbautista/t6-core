@@ -6,16 +6,16 @@ import unittest
 from typing import Any
 
 from t6.deliverables.deliverable import DeliverableStore
-from t6.frameio.model import Version
+from t6.integrations.frameio.model import Version
 from t6.ids import EntityKind, T6Id
 from t6.deliverables.media import MediaStore
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
 from t6.queue_dismiss import JobDismissals
-from t6.resolve.agent_heartbeats import AgentHeartbeats
-from t6.resolve.agent_jobs import LEASE_EXPIRED, ResolveAgentJobs, agent_identity
-from t6.resolve.testing import FakeTimelineReader
-from t6.resolve.timelines import ResolveTimeline
+from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
+from t6.integrations.resolve.agent_jobs import LEASE_EXPIRED, ResolveAgentJobs, agent_identity
+from t6.integrations.resolve.testing import FakeTimelineReader
+from t6.integrations.resolve.timelines import ResolveTimeline
 from t6.bays.timeline import TimelineStore
 from t6.verbs import Ambiguous, Done, NeedsPerson, Preview, Refused, catalogue
 from t6.deliverables.version import VersionStore

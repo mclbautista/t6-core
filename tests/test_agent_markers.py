@@ -15,7 +15,7 @@ from t6.agent.agent import Agent, run_inline
 from t6.agent.fake_resolve import FakeResolve, ProjectManager, Timeline
 from t6.agent.home import DEFAULT_LIMITS, AgentHome
 from t6.agent.resolve_adapter import ResolveAdapter
-from t6.resolve.agent_jobs import MARKERS, PLAN, Invalid, ResolveAgentJobs, agent_identity
+from t6.integrations.resolve.agent_jobs import MARKERS, PLAN, Invalid, ResolveAgentJobs, agent_identity
 from test_person import MemoryRegistry
 
 STAMP = 't6t_' + 'a' * 32

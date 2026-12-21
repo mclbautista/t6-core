@@ -3,16 +3,16 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timezone
 
-from t6.instagantt.browser import PageState, RawRow
-from t6.instagantt.live import (
+from t6.integrations.instagantt.browser import PageState, RawRow
+from t6.integrations.instagantt.live import (
     TargetScope,
     WorkerRefusal,
     dump_live_snapshot,
     parse_live_snapshot,
 )
-from t6.instagantt.live_read import parse_grid_date, read_snapshot
-from t6.instagantt.testing import FakeBrowser
-from t6.instagantt.worker import BrowserScheduleWorker
+from t6.integrations.instagantt.live_read import parse_grid_date, read_snapshot
+from t6.integrations.instagantt.testing import FakeBrowser
+from t6.integrations.instagantt.worker import BrowserScheduleWorker
 
 SCOPE = TargetScope(account="qa@example.test", workbook="Sandbox", project_id="proj0000000000000001")
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)

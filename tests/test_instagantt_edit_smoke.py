@@ -26,13 +26,13 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from t6.instagantt.aside import AsideBrowser
-from t6.instagantt.browser import ScheduleBrowser
-from t6.instagantt.checkpoint import CheckpointStore
-from t6.instagantt.live import ApplyResult, DatePair, TargetScope
-from t6.instagantt.testing import FakeBrowser
-from t6.instagantt.testing_plans import describe_results, down, edit, make_plan
-from t6.instagantt.worker import BrowserScheduleWorker
+from t6.integrations.instagantt.aside import AsideBrowser
+from t6.integrations.instagantt.browser import ScheduleBrowser
+from t6.integrations.instagantt.checkpoint import CheckpointStore
+from t6.integrations.instagantt.live import ApplyResult, DatePair, TargetScope
+from t6.integrations.instagantt.testing import FakeBrowser
+from t6.integrations.instagantt.testing_plans import describe_results, down, edit, make_plan
+from t6.integrations.instagantt.worker import BrowserScheduleWorker
 from t6.schedule_sync.plan import Edit
 
 EXPECTED = json.loads((Path(__file__).parent / "fixtures" / "instagantt" / "qa_project_tasks.json").read_text())

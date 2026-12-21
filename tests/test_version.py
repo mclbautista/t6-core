@@ -2,7 +2,7 @@ import unittest
 from typing import Any
 
 from t6.deliverables.deliverable import DeliverableStore
-from t6.frameio.model import Version
+from t6.integrations.frameio.model import Version
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered

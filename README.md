@@ -800,7 +800,7 @@ out. Every other part of T6 asks the worker through the `frameio` queue and
 holds no Frame.io credentials.
 
 ```python
-from t6.frameio import Ok, ShareLinks, ask
+from t6.integrations.frameio import Ok, ShareLinks, ask
 from t6.worker import HttpTransport, QueueClient
 
 result = ask(QueueClient(HttpTransport(server_url), secret), ShareLinks(frameio_project_id="..."))
@@ -817,13 +817,13 @@ if isinstance(result, Ok):
   Frame.io error are all `Failed`. Each `ask` is a new job, so asking again
   asks Frame.io again. `value` is JSON. `decode(ShareLinks, result.value)`
   turns it into typed objects: `FrameioProject`, `ShareLink`, `Comment`,
-  `Version`, `Approval` or `BriefingShow` (see `t6.frameio.model`).
+  `Version`, `Approval` or `BriefingShow` (see `t6.integrations.frameio.model`).
 - **Worker.** `FrameioWorker(tokens, run, notify)` gives the handlers for the
   `frameio` queue. `tokens` is the token store (t6-core#15) and `run` executes
   one request against the Frame.io API (t6-core#16). `frameio_backend` in
   `t6.worker.__main__` builds the pair from the environment. `tick()`
   refreshes the token once a day.
-- **Reads.** `t6.frameio.reads.FrameioReads` runs a request against Frame.io
+- **Reads.** `t6.integrations.frameio.reads.FrameioReads` runs a request against Frame.io
   V4 (`https://api.frame.io/v4`). It finds the T6 account from the token; set
   `T6_FRAMEIO_ACCOUNT_ID` if the sign-in sees more than one account. A share
   link is live when it is enabled and not expired. `Versions(file_id)` gives
@@ -847,7 +847,7 @@ if isinstance(result, Ok):
   take minutes because of Frame.io's rate limit, so give `ask` a long
   `timeout`.
 - **Read API.** With `T6_FRAMEIO_READ_BIND` and `T6_FRAMEIO_READ_SECRET` set,
-  the Frame.io worker also serves read-only HTTP (`t6.frameio.readapi`), so an
+  the Frame.io worker also serves read-only HTTP (`t6.integrations.frameio.readapi`), so an
   app such as notion-reports gets Frame.io data with a read secret and no
   Frame.io token. Routes, all `GET` with `Authorization: Bearer <secret>`:
   `/frameio/status`, `/frameio/projects`, `/frameio/projects/<id>/share-links`,
@@ -861,9 +861,9 @@ if isinstance(result, Ok):
   a person must sign in; `signed_in()` reads the status. It never raises. Reads
   take turns with queue jobs on the worker, so a long briefing feed delays
   them; give the transport a long `timeout` for it.
-- **Tests.** `t6.frameio.testing.FakeFrameio` is an in-memory Frame.io V4 for
-  tests, like `t6.notion.testing.FakeNotion`.
-- **Token store.** `t6.frameio.tokens.AdobeTokens` signs in to Adobe (OAuth
+- **Tests.** `t6.integrations.frameio.testing.FakeFrameio` is an in-memory Frame.io V4 for
+  tests, like `t6.integrations.notion.testing.FakeNotion`.
+- **Token store.** `t6.integrations.frameio.tokens.AdobeTokens` signs in to Adobe (OAuth
   Web App, `offline_access`) and keeps the token in one file,
   `T6_FRAMEIO_TOKEN_FILE`, on the Frame.io worker's own volume. The file has
   mode 0600. Only the Frame.io worker makes an `AdobeTokens`; no other
@@ -921,7 +921,7 @@ if isinstance(result, Ok):
 
 ## Instagantt
 
-`t6.instagantt` reads an Instagantt Standalone export saved as CSV (stdlib
+`t6.integrations.instagantt` reads an Instagantt Standalone export saved as CSV (stdlib
 only; no Excel). `read_export(path)` / `parse_export(text)` return a
 `Timeline` per Instagantt project, each with its `Task`s (name, start, end; a
 blank end is a milestone). `link_timelines(timelines, links)`
@@ -935,7 +935,7 @@ The column names are assumed, not yet checked against a live export.
 
 ## Notion
 
-`t6.notion` is the one shared Notion client. Install it with
+`t6.integrations.notion` is the one shared Notion client. Install it with
 `pip install 't6[notion]'`.
 
 - `AsyncNotionClient` is a generic async httpx client: `retrieve_page`,
@@ -949,15 +949,15 @@ The column names are assumed, not yet checked against a live export.
 - Every failure raises `NotionError` with `status`, `code`, `message` and
   `retry_after`. A timeout or a network error has `status` None and `code`
   `timeout` or `network_error`.
-- `t6.notion.codec` decodes property values. `t6.notion.models` turns pages
+- `t6.integrations.notion.codec` decodes property values. `t6.integrations.notion.models` turns pages
   into `t6.domain` entities; `project_from_page` builds a Project from a
   Projects page (property names checked against the live schema).
-- `t6.notion.testing.FakeNotion` is an in-memory Notion behind an httpx mock
+- `t6.integrations.notion.testing.FakeNotion` is an in-memory Notion behind an httpx mock
   transport, with `fail_next` and `time_out_next` to inject errors.
 
 ```python
-from t6.notion import NotionClient, RetryPolicy
-from t6.notion.models import project_from_page
+from t6.integrations.notion import NotionClient, RetryPolicy
+from t6.integrations.notion.models import project_from_page
 
 with NotionClient(token, retry=RetryPolicy()) as notion:
     project = project_from_page(notion.retrieve_page(page_id))
@@ -1008,7 +1008,7 @@ This policy is written in ASD-STE100 Simplified Technical English.
 
 ### Schema snapshot and models
 
-`src/t6/notion/schema_snapshot.json` lists every T6 database and the Notion
+`src/t6/integrations/notion/schema_snapshot.json` lists every T6 database and the Notion
 ID, exact name and type of each property (captured 2026-11-09). Select,
 multi-select and status properties also list their option IDs. It holds no
 option names, because they contain show and client names. A property or option
@@ -1016,7 +1016,7 @@ keeps its ID when it is renamed in Notion, so t6-core addresses by ID and the
 name is for display and errors. After a rename, run
 `t6 admin snapshot --data-sources FILE --out FILE` (same file format as
 `admin schema-check`) and regenerate; no code changes. A property whose entry has no
-ID yet is addressed by name. The `t6.notion.generated`
+ID yet is addressed by name. The `t6.integrations.notion.generated`
 module has one model per database, such as `BaysRow` and `JobOrdersRow`. Run
 `uv run python scripts/generate_models.py` after the snapshot changes. A test
 fails when the module is out of date.
@@ -1024,7 +1024,7 @@ fails when the module is out of date.
 Job Order projection requires the `T6 ID` and `T6 Notes` rich-text properties
 and their actual Notion IDs. An administrator must create both properties in
 the Job Orders data source, run `t6 admin snapshot --data-sources FILE --out
-src/t6/notion/schema_snapshot.json`, and run `uv run python
+src/t6/integrations/notion/schema_snapshot.json`, and run `uv run python
 scripts/generate_models.py` before releasing the updated snapshot and model.
 Until both IDs are recorded, the worker refuses JO projection with a message
 identifying this step.
@@ -1039,14 +1039,14 @@ identifying this step.
   Formula, rollup, timestamp and similar properties are read-only.
 - Select, multi-select and status values are sent by name, and Notion adds an
   option that does not exist. Wrap an option ID in `OptionId("...")`
-  (`t6.notion.model`) to set it by ID, which survives a rename. The in-memory
+  (`t6.integrations.notion.model`) to set it by ID, which survives a rename. The in-memory
   fake does the same.
 - Bays carries the Munki fleet fields: `serial_number`, `munki_manifest`,
   `munki_client_version` and `os_version` (text), `ring` (select) and
   `last_check_in` (date).
 
 ```python
-from t6.notion.generated import BaysRow
+from t6.integrations.notion.generated import BaysRow
 
 body = BaysRow.to_properties(name="Bay 12", os_version="macOS 26.5", ring="pilot")
 page = notion.create_page({"parent": {"data_source_id": bays_id}, "properties": body})
@@ -1055,7 +1055,7 @@ bay = BaysRow.from_page(page)
 
 ### Typed writes
 
-`t6.notion.writes.create_row(client, Model, data_source_id, values)` and
+`t6.integrations.notion.writes.create_row(client, Model, data_source_id, values)` and
 `update_row(client, Model, page_id, values)` write by property ID, read the
 page back and compare it with what was written. `values` uses Python
 attribute names, as in `Model.to_properties`. Pass `to_domain=` to get a
@@ -1083,14 +1083,14 @@ readback with the withheld text.
 
 ### Job Orders
 
-`t6.notion.job_orders.JobOrders(client, data_source_id)` reads and creates Job
+`t6.integrations.notion.job_orders.JobOrders(client, data_source_id)` reads and creates Job
 Orders as `t6.domain.JobOrder`, with every field the apps use: number,
 department, date, deadline, title, subtitle, task, purpose, source, platform,
 link settings, watermark, mode of transfer, blocker, pending, notes, watchdog
 notes, telegram key, status, health (read only), the `project_id`,
 `assigned_ids`, `cc_ids`, `coordinator_ids` and `deliverable_ids` relations,
 and `source_text`, the page body. Notion property names stay in
-`t6.notion.generated`. `get(page_id)`, `find_by_telegram_key(key)`, `find_all_by_telegram_key(key)`
+`t6.integrations.notion.generated`. `get(page_id)`, `find_by_telegram_key(key)`, `find_all_by_telegram_key(key)`
 (every match, oldest first, for an app recovering from an uncertain create) and
 `list()` read; `create({...})` writes through the typed write and returns the saved
 `JobOrder`, `Rejected` or `Ambiguous` (a body that could not be saved leaves a
@@ -1107,7 +1107,7 @@ named value whose option is gone under `named_missing`, as drift.
 
 ### Meeting Notes
 
-`t6.notion.meeting_notes.MeetingNotes(client, data_source_id)` reads and writes
+`t6.integrations.notion.meeting_notes.MeetingNotes(client, data_source_id)` reads and writes
 Meeting Notes pages as `t6.domain.MeetingNote` (title as `name`, meeting date,
 project IDs, attendee IDs and names, ready to send, sent at, last edited).
 `with_title`, `with_title_prefix` and `ready_to_send` read. `create` saves the
@@ -1140,7 +1140,7 @@ fetched) and `include_body: false` (no block calls, `body: []`).
 
 ### Projects, Contacts and Deliverables
 
-`t6.notion.reads` has `ProjectReader`, `ContactReader` (each with `get` and
+`t6.integrations.notion.reads` has `ProjectReader`, `ContactReader` (each with `get` and
 `list`) and `DeliverableReader.for_project`, returning `t6.domain` entities
 addressed by property ID. `list` skips pages in the trash or archived, and
 `Project`, `Contact` and `JobOrder` carry `last_edited`, the page's own
@@ -1334,13 +1334,13 @@ placeholder it did not issue in both.
 
 ## LLM
 
-`t6.llm` runs typed LLM tasks. Pydantic v2 is a base dependency. A `Task` has a prompt tag, an input
+`t6.integrations.llm` runs typed LLM tasks. Pydantic v2 is a base dependency. A `Task` has a prompt tag, an input
 model and a pydantic output model. An app does not import this module: it
 calls `llm run`, `llm decide` and `llm filter` on the API, which runs it. Prompts stay with the caller: the task's
 `render` function turns the input into chat messages.
 
 ```python
-from t6.llm import DataPolicy, LLMConfig, Ok, Task, run
+from t6.integrations.llm import DataPolicy, LLMConfig, Ok, Task, run
 from t6.privacy import pseudonymize
 
 summarise = Task("summarise-v1", Notes, Summary, render, repair_quotes=True)
@@ -1449,7 +1449,7 @@ probabilities per key. `CandidateKeys` stays in the app and maps the keys
 back to Notion page IDs, so a page ID never reaches the transport.
 
 ```python
-from t6.llm import (CandidateDecisions, CandidateKeys, Choice, DecisionsRequest, Ok,
+from t6.integrations.llm import (CandidateDecisions, CandidateKeys, Choice, DecisionsRequest, Ok,
                     OpenRouterDecisions, Task, candidate_key, run)
 
 def render(job: MatchInput) -> DecisionsRequest:
@@ -1480,11 +1480,11 @@ declares `retention="unknown"` unless told otherwise, so give a Jev task a
 
 ### Testing
 
-Tests use `t6.llm.testing.FakeProvider`, never a live provider or recorded
+Tests use `t6.integrations.llm.testing.FakeProvider`, never a live provider or recorded
 replies (they can hold real names). Queue steps in order, then run tasks:
 
 ```python
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm.testing import FakeProvider
 
 fake = FakeProvider("deepseek-chat")
 fake.reply('{"headline": "[PERSON 1 ] moved the grade"}', prompt_tokens=40, completion_tokens=8)
@@ -1881,11 +1881,11 @@ uv build
 
 The tests exercise the public CLI and build a wheel, then install the base
 package and the Notion extra into separate clean environments without an
-index. `lint-imports` enforces the layer contracts in `pyproject.toml` (`t6.domain` imports no other t6 package; `t6.llm`, `t6.lookup` and `t6.privacy` stay clear of Notion, Frame.io and the worker), and `deptry` fails when imports and the declared extras disagree. CI runs these checks on push and pull request for Python 3.11–3.14.
+index. `lint-imports` enforces the layer contracts in `pyproject.toml` (`t6.domain` imports no other t6 package; `t6.integrations.llm`, `t6.lookup` and `t6.privacy` stay clear of Notion, Frame.io and the worker), and `deptry` fails when imports and the declared extras disagree. CI runs these checks on push and pull request for Python 3.11–3.14.
 
 ## Resolve
 
-`t6.resolve` reads the DaVinci Resolve PostgreSQL project server. Install it
+`t6.integrations.resolve` reads the DaVinci Resolve PostgreSQL project server. Install it
 with `pip install 't6[resolve]'`.
 
 - `ProjectServer(db, database, schema_for(version))` lists projects with
@@ -1894,7 +1894,7 @@ with `pip install 't6[resolve]'`.
   marked verified; an unverified schema is still rejected unless
   `allow_unverified_schema=True` is passed.
   Roles detected as writable are refused (`ReadOnlyViolation`). Connect with
-  `t6.resolve.postgres.PostgresDatabase(dsn)`, which also sets the session
+  `t6.integrations.resolve.postgres.PostgresDatabase(dsn)`, which also sets the session
   read-only.
 - A project's External ID is `<database>/<folder path>/<project name>`; a
   project outside any folder has no folder segment. `ResolveProject.ref` is the
@@ -1909,7 +1909,7 @@ with `pip install 't6[resolve]'`.
   major raises `KeyError`. Tests use a synthetic SQLite fixture in
   `tests/fixtures/resolve/`.
 
-The table layout in `t6.resolve.schema` was checked read-only against the live
+The table layout in `t6.integrations.resolve.schema` was checked read-only against the live
 server (PostgreSQL 13.4, server app 20) on 2026-11-16.
 
 ### Resolve agent API
@@ -1927,7 +1927,7 @@ and `agent_heartbeat`. Reaching the routes over the LAN (port 8081) is t6-netops
   renews it.
 - **Heartbeat.** Every 30 s the agent sends `heartbeat`: `{agent_version, adapters: [{name, kinds, ready, reason, app_version, mcp_up}],
   projects: {resolve: [...], premiere: [...]}, pause: {who, when} | null, current_job: <job id> | null}`. It replaces the host's row in
-  `agent_heartbeats` (no history), with `last_seen` from the server clock. `t6.resolve.agent_heartbeats.AgentHeartbeats.latest()` reads every
+  `agent_heartbeats` (no history), with `last_seen` from the server clock. `t6.integrations.resolve.agent_heartbeats.AgentHeartbeats.latest()` reads every
   host; a host with no heartbeat for 90 s reads as unobserved (`observed: false`).
 - **`agent list`** (role `reader`, also a `t6 mcp` tool) answers every host from its last heartbeat: `{agents: [{host, agent_version,
   adapters, projects, pause, current_job, last_seen, observed}]}`, `last_seen` in Manila time (#859). An agent identity cannot call it.
@@ -2036,7 +2036,7 @@ Status options that differ only by emoji or case.
 
 Install `t6[transcribe]` for the ElevenLabs adapter. Construct an ElevenLabs
 client with the caller's API key and pass it to
-`transcribe(wav_path, client)` from `t6.transcribe.adapter`. The result is the
+`transcribe(wav_path, client)` from `t6.integrations.transcribe.adapter`. The result is the
 SDK's word-level JSON as a dictionary. `language="en"` overrides the default
 Filipino language hint; English remains the secondary hint.
 
@@ -2075,7 +2075,7 @@ point (a `..` escape or a symlink that leaves it), the job is refused with rule
 `transcript.run`, `transcript.speakers.preview`, `transcript.speakers.run` and the
 translate jobs.
 
-`render_srt(transcript, offset=0, fps=24)` from `t6.transcribe` needs no SDK.
+`render_srt(transcript, offset=0, fps=24)` from `t6.integrations.transcribe` needs no SDK.
 Offsets are seconds or non-drop-frame `HH:MM:SS:FF` timecodes; set `fps` to
 the timeline's frame rate. Words with missing timestamps are skipped.
 
@@ -2098,7 +2098,7 @@ with the signed single-use `--confirm` token translates and records a `translate
 history entry and an Activity entry. A failed translate run records a `failed` history
 entry. The transcribe worker holds no provider
 credentials; the API masks registered names, Project codes and credentials.
-Synthetic eval cases and code graders are in `t6.transcribe.translate_evals`.
+Synthetic eval cases and code graders are in `t6.integrations.transcribe.translate_evals`.
 A recorded live run (#213) must pass before the task is released.
 
 ### Studio verb HTTP API
@@ -2151,7 +2151,7 @@ The API listener must bind to a reachable LAN address; edge mode does not serve
 
 Grant the `llm` permission explicitly through `T6_API_SERVICE_PERMISSIONS` (or
 Person permissions). Set `T6_LLM_CONFIG` to a JSON file on the API host. It
-contains `llm` in the format accepted by `t6.llm.LLMConfig`, including a
+contains `llm` in the format accepted by `t6.integrations.llm.LLMConfig`, including a
 `default` provider, and a `privacy_registry` object with `people` (objects with
 `name`, optional `aliases` and `handles`), `projects` (objects with `name` and
 optional `code`) and `ids`. Keep this registry current: masking can only
@@ -2379,7 +2379,7 @@ task, plates, record in/out, OCF, source in/out, timeline name; one row per plat
 (`vfxprep_sheets`); it writes only a Spreadsheet it recorded, never a show's own tracker, and no input names a Spreadsheet to write.
 A second export replaces both tabs (the preview says `replaces_edits`). `--share-with` gives people edit access to the Sheet.
 The Google credential is the service account key file (`GOOGLE_APPLICATION_CREDENTIALS`); without it, export refuses with rule `config`
-unless `--sheet false`. The adapter is `t6.google.sheets`; tests use `t6.google.testing.FakeSheets`.
+unless `--sheet false`. The adapter is `t6.integrations.google.sheets`; tests use `t6.integrations.google.testing.FakeSheets`.
 
 `t6 vfxprep sheet --package <id>` (read-only, MCP tool `vfxprep__sheet`) reads the `rename` tab back by stable key: each row with
 its current name and whether it changed, unknown and missing keys, and `csv`, the rename sheet CSV that `vfxprep rename` takes.

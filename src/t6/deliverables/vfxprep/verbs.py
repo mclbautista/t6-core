@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field
 
 if TYPE_CHECKING:
-    from t6.resolve.agent_hosts import HostNames
+    from t6.integrations.resolve.agent_hosts import HostNames
     from t6.verbs import Outcome
     from t6.deliverables.vfxprep.vfxprep import VfxPrepStore
     from t6.deliverables.vfxprep.export import VfxprepExport
@@ -253,9 +253,9 @@ def _read(call: Callable[['VfxPrepStore'], Any], wrap: Callable[[dict[str, Any]]
 
 def vfxprep_prepare(inputs: VfxPrepPrepareInput, open_notion: Callable[..., Any]) -> 'Outcome':
     from t6.cli import TOKEN_VARIABLE, _read_data_sources
-    from t6.notion import NotionError
-    from t6.notion.package_specs import PackageSpecReader
-    from t6.notion.show_profiles import ShowProfileReader
+    from t6.integrations.notion import NotionError
+    from t6.integrations.notion.package_specs import PackageSpecReader
+    from t6.integrations.notion.show_profiles import ShowProfileReader
     from t6.verbs import Refused, _actor, _notion_source, _verb_notion_source
     from t6.deliverables.vfxprep.rules.profile import ProfileError
     store = _store()

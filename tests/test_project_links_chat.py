@@ -16,7 +16,7 @@ from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.server.http import make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
-from t6.notion.testing import FakeNotion, project_properties
+from t6.integrations.notion.testing import FakeNotion, project_properties
 from t6.verbs import Done, ProjectChatInput, ProjectLinksInput, ProjectLinksOutput, Refused
 from http_helper import start_test_server
 

@@ -9,7 +9,7 @@ from datetime import time
 from typing import Any, Iterable, Mapping
 
 from t6.deliverables.vfxprep import grant as vfxprep_grant
-from t6.google.sharing import PERMISSION as BOOKINGS, enqueue as enqueue_sharing
+from t6.integrations.google.sharing import PERMISSION as BOOKINGS, enqueue as enqueue_sharing
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
 from t6.projects.registry.core import normalize_page_id

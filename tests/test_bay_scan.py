@@ -15,8 +15,8 @@ import httpx
 from t6.bays.bay import BayStore
 from t6.bays.scan import FORMAT_VERSION, BayScanReport
 from t6.client import APIError, Client
-from t6.notion.generated import BaysRow
-from t6.notion.testing import FakeNotion, rich_text, title
+from t6.integrations.notion.generated import BaysRow
+from t6.integrations.notion.testing import FakeNotion, rich_text, title
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry

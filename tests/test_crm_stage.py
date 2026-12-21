@@ -4,8 +4,8 @@ import unittest
 from typing import Any
 
 from test_registry_sync import SyncTestCase
-from t6.notion.schema import load_snapshot
-from t6.notion_edits import NotionEdits
+from t6.integrations.notion.schema import load_snapshot
+from t6.integrations.notion.edits import NotionEdits
 
 STATUS_PROPERTY = '%3DR%7DW'
 
@@ -134,7 +134,7 @@ class NamedStageTests(unittest.TestCase):
         {'id': 'o1', 'name': '🌱 Leads'}, {'id': 'o2', 'name': 'Negotiations'}, {'id': 'o3', 'name': '🚨 In-Progress'}]}}}
 
     def test_fill_records_stage_ids_whatever_the_emoji(self) -> None:
-        from t6.notion import named
+        from t6.integrations.notion import named
         database: dict[str, Any] = {}
         named.fill(database, 'projects', self.PROPERTIES)
         self.assertEqual(database['named_options']['status']['values'], {'LEADS': 'o1', 'NEGOTIATIONS': 'o2'})

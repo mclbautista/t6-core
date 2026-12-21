@@ -12,7 +12,7 @@ from email.message import Message as Headers
 
 from pydantic import BaseModel
 
-from t6.llm import (
+from t6.integrations.llm import (
     ConfigError,
     DataPolicy,
     Failed,
@@ -25,9 +25,9 @@ from t6.llm import (
     UnmaskedInput,
     run,
 )
-from t6.llm.jsontext import repair_quotes, strip_fence
-from t6.llm.testing import FakeProvider
-from t6.llm.transport import parse_retry_after
+from t6.integrations.llm.jsontext import repair_quotes, strip_fence
+from t6.integrations.llm.testing import FakeProvider
+from t6.integrations.llm.transport import parse_retry_after
 from t6.privacy import Masked, Person, Registry, Session, Withheld, pseudonymize, withhold
 
 

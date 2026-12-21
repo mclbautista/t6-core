@@ -16,11 +16,11 @@ import unittest
 from unittest import mock
 
 from t6.cli import main
-from t6.notion import NotionError
-from t6.notion.generated import MODELS, BaysRow, JobOrdersRow, ProjectsRow
-from t6.notion.model import NotionModel
-from t6.notion.schema import check_schema, load_snapshot
-from t6.notion.testing import FakeNotion, project_properties
+from t6.integrations.notion import NotionError
+from t6.integrations.notion.generated import MODELS, BaysRow, JobOrdersRow, ProjectsRow
+from t6.integrations.notion.model import NotionModel
+from t6.integrations.notion.schema import check_schema, load_snapshot
+from t6.integrations.notion.testing import FakeNotion, project_properties
 from t6.projects.registry import Rotation, SqliteProjectRegistry
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -173,7 +173,7 @@ Under spec #856 the agent runs in the editor's own Resolve session, so this is a
 
 ### Idempotency
 
-The T6 stamp rule (`src/t6/resolve/timelines.py`) was applied twice to test timelines, with these results:
+The T6 stamp rule (`src/t6/integrations/resolve/timelines.py`) was applied twice to test timelines, with these results:
 - **The same stamp** reported "already" on both runs and changed nothing.
 - **A different stamp** was refused.
 - **Duplicates** were re-stamped through `UpdateMarkerCustomData` on the first run, and the second run found none.

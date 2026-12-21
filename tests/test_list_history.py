@@ -136,7 +136,7 @@ class ListHistoryTests(test_lists.ListCase):
         self.assertIn('Reply to a list', self.replies()[1])
 
     def test_the_person_column_shows_contact_names_and_falls_back_to_the_id(self) -> None:
-        from t6.notion.testing import FakeNotion, title
+        from t6.integrations.notion.testing import FakeNotion, title
         copy = self.prepare()
         self.command(8, 'done', '1', reply_to=copy)
         notion = FakeNotion()

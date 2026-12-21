@@ -17,14 +17,14 @@ from referencing import Registry as SchemaRegistry
 from referencing.exceptions import Unresolvable
 
 from t6.domain.message_filter import FILTER_RULES, verdict
-from t6.llm.config import ConfigError, LLMConfig, decisions_from
-from t6.llm.decisions import CandidateDecisions, MalformedReply, OpenRouterDecisions, candidate_key
-from t6.llm.jsontext import repair_quotes, strip_fence
-from t6.llm.policy import RETENTIONS, DataPolicy, Retention
-from t6.llm.result import Reason, ScriptRun, Tokens
-from t6.llm.skill import FINAL_TURN_INSTRUCTION, FINAL_TURN_SUBMIT, Skill, SkillError, run_script
-from t6.llm.task import assistant_tool_message, execute_tool_call, mask_for_model
-from t6.llm.transport import Choice, Completion, DecisionsRequest, Message, OpenAIChat, Provider, ProviderError, ProviderTimeout, RateLimited, ToolSpec
+from t6.integrations.llm.config import ConfigError, LLMConfig, decisions_from
+from t6.integrations.llm.decisions import CandidateDecisions, MalformedReply, OpenRouterDecisions, candidate_key
+from t6.integrations.llm.jsontext import repair_quotes, strip_fence
+from t6.integrations.llm.policy import RETENTIONS, DataPolicy, Retention
+from t6.integrations.llm.result import Reason, ScriptRun, Tokens
+from t6.integrations.llm.skill import FINAL_TURN_INSTRUCTION, FINAL_TURN_SUBMIT, Skill, SkillError, run_script
+from t6.integrations.llm.task import assistant_tool_message, execute_tool_call, mask_for_model
+from t6.integrations.llm.transport import Choice, Completion, DecisionsRequest, Message, OpenAIChat, Provider, ProviderError, ProviderTimeout, RateLimited, ToolSpec
 from t6.privacy import FIXED_TEXT, STRICT, Leak, Person, Project, Registry, Session, Unresolved, pseudonymize, withhold
 from t6.verbs import Done, LLMDecideInput, LLMDecideOutput, LLMFilterInput, LLMFilterOutput, LLMRunInput, LLMRunOutput, Refused
 

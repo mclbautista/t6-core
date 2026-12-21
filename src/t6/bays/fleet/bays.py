@@ -3,7 +3,7 @@
 `Fleet.machines()` reads the Bays data source. `Fleet.sync()` matches each
 machine's facts to one Bays row and writes the six fleet facts (Serial Number,
 Munki Manifest, Ring, Munki Client Version, Last Check-in, OS Version) with the
-typed write (`t6.notion.writes`).
+typed write (`t6.integrations.notion.writes`).
 
 Rules:
 - A machine matches a row by its names against the row's Hostname and Name,
@@ -33,14 +33,14 @@ from typing import Any, Literal
 
 from t6.domain import Machine, Ring
 from t6.bays.fleet.rules import RINGS, exact_key, is_stale, match_key
-from t6.notion import named
-from t6.notion.errors import NotionError
-from t6.notion.generated import BaysRow
-from t6.notion.model import ID_KEY, NAME_KEY, TYPE_KEY
-from t6.notion.schema import diff_properties, load_snapshot
-from t6.notion.source import Freshness, NotionSource, as_source
-from t6.notion.sync import NotionClient
-from t6.notion.writes import Ambiguous, Rejected, update_row
+from t6.integrations.notion import named
+from t6.integrations.notion.errors import NotionError
+from t6.integrations.notion.generated import BaysRow
+from t6.integrations.notion.model import ID_KEY, NAME_KEY, TYPE_KEY
+from t6.integrations.notion.schema import diff_properties, load_snapshot
+from t6.integrations.notion.source import Freshness, NotionSource, as_source
+from t6.integrations.notion.sync import NotionClient
+from t6.integrations.notion.writes import Ambiguous, Rejected, update_row
 from t6.projects.registry import normalize_page_id
 
 JSON = dict[str, Any]

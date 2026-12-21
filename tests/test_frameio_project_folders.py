@@ -7,12 +7,12 @@ Names below are invented.
 import unittest
 from typing import Any
 
-from t6.frameio import CreateProjectFolders, Failed, FrameioWorker
-from t6.frameio.api import FrameioApi, FrameioError
-from t6.frameio.project_folders import LocalFrameioQueue, ProjectFolders, QueueFrameioWriter
-from t6.frameio.reads import FrameioReads
-from t6.frameio.requests import from_job, to_payload
-from t6.frameio.testing import ACCOUNT, FakeFrameio, StaticTokens
+from t6.integrations.frameio import CreateProjectFolders, Failed, FrameioWorker
+from t6.integrations.frameio.api import FrameioApi, FrameioError
+from t6.integrations.frameio.project_folders import LocalFrameioQueue, ProjectFolders, QueueFrameioWriter
+from t6.integrations.frameio.reads import FrameioReads
+from t6.integrations.frameio.requests import from_job, to_payload
+from t6.integrations.frameio.testing import ACCOUNT, FakeFrameio, StaticTokens
 from t6.worker import QueueClient, Worker
 from test_frameio_worker import FakeTokens, FrameioWorkerTestCase
 from test_server_app import FRAMEIO_WORKER_SECRET, InProcess
@@ -196,7 +196,7 @@ class QueueTests(FrameioWorkerTestCase):
         self.assertEqual(self.fake.projects, {})
 
     def test_the_read_api_has_no_route_for_it(self) -> None:
-        from t6.frameio.readapi import ReadApi
+        from t6.integrations.frameio.readapi import ReadApi
         from t6.server.app import Request
         api = ReadApi(self.real, 'read-secret')
         for method in ('POST', 'PUT', 'GET'):

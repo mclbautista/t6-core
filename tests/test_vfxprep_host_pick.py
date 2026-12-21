@@ -9,14 +9,14 @@ from unittest.mock import patch
 from t6.ids import EntityKind, T6Id
 from t6.persons.person import People
 from t6.projects.registry import Registered
-from t6.resolve.agent_heartbeats import UNOBSERVED_SECONDS, AgentHeartbeats
-from t6.resolve.agent_jobs import agent_identity
+from t6.integrations.resolve.agent_heartbeats import UNOBSERVED_SECONDS, AgentHeartbeats
+from t6.integrations.resolve.agent_jobs import agent_identity
 from t6.client import Client
-from t6.notion.testing import FakeNotion, rich_text, title
+from t6.integrations.notion.testing import FakeNotion, rich_text, title
 from t6.preview import PreviewTokens
 from t6.projects.registry import Rotation
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.resolve.agent_jobs import ResolveAgentJobs
+from t6.integrations.resolve.agent_jobs import ResolveAgentJobs
 from t6.server.http import make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI

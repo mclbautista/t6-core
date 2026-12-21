@@ -9,8 +9,8 @@ from __future__ import annotations
 import html
 
 from t6.deliverables.lists.history import ListHistory
-from t6.notion.source import NotionSource
-from t6.notion.sync import NotionClient
+from t6.integrations.notion.source import NotionSource
+from t6.integrations.notion.sync import NotionClient
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.worker.gateway import GatewayClient, GatewayRejected
 from t6.worker.linked_chats import LinkedChats

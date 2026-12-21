@@ -8,8 +8,8 @@ import unittest
 from typing import Any
 
 from t6.ids import EntityKind, T6Id
-from t6.notion.generated import ProjectsRow
-from t6.notion.testing import FakeNotion, project_properties
+from t6.integrations.notion.generated import ProjectsRow
+from t6.integrations.notion.testing import FakeNotion, project_properties
 from t6.operator import ActionStore, OperatorService, TapResult
 from t6.persons.person import People
 from t6.preview import PreviewTokens

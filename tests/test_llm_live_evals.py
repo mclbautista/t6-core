@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import TypeAdapter
-from t6.llm.evals import Case, CaseResult, LiveEvalConfig, RunRecord, run_live_evals
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm.evals import Case, CaseResult, LiveEvalConfig, RunRecord, run_live_evals
+from t6.integrations.llm.testing import FakeProvider
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Registry
@@ -95,8 +95,8 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(len(self.fake.calls), 3)
 
     def test_missing_usage_stops_after_first_call(self) -> None:
-        from t6.llm.transport import Completion
-        from t6.llm.result import Tokens
+        from t6.integrations.llm.transport import Completion
+        from t6.integrations.llm.result import Tokens
         self.fake._script.append(Completion('{"ok": true}', 'fake-model', Tokens(None, 1)))
         with self.assertRaisesRegex(ValueError, 'token counts'):
             self.run_live([case(0), case(1)])

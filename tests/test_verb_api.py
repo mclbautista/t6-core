@@ -81,7 +81,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(refusal['reason'], 'There is no External Links source to migrate from')
 
     def test_media_migration_api_uses_authenticated_actor_and_fake_notion(self) -> None:
-        from t6.notion.testing import FakeNotion, external_link_properties
+        from t6.integrations.notion.testing import FakeNotion, external_link_properties
         fake = FakeNotion()
         fake.add_data_source('links')
         project = self.registry.register(actor='setup', idempotency_key='media-migration-project', notion_page_id='project-page')
@@ -165,8 +165,8 @@ class VerbAPITests(unittest.TestCase):
         assert isinstance(preview, Preview)
         resolve.confirm = preview.token
         self.assertIsInstance(client.media_link(resolve), Done)
-        from t6.resolve.agent_heartbeats import AgentHeartbeats
-        from t6.resolve.agent_jobs import agent_identity
+        from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
+        from t6.integrations.resolve.agent_jobs import agent_identity
         from test_resolve_agent import HEARTBEAT
         AgentHeartbeats(self.registry).record(agent_identity('edit-a'), {**HEARTBEAT, 'projects': {'resolve': ['db/show'], 'premiere': []}})  # the Mac that stamps (#863)
         stamp = 't6t_' + 'c' * 32
@@ -217,7 +217,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(self.registry.activity(project.project.id)[0].actor, self.actor)
 
     def test_delivery_api_uses_configured_spec_and_authenticated_actor(self) -> None:
-        from t6.notion.testing import FakeNotion, package_spec_properties
+        from t6.integrations.notion.testing import FakeNotion, package_spec_properties
         fake = FakeNotion()
         fake.add_snapshot_data_source('specs', 'package_specs')
         fake.add_page('specs', package_spec_properties(package_kind='delivery', version='1', advisory_items=('Reference',)))
@@ -398,8 +398,8 @@ class VerbAPITests(unittest.TestCase):
 
     def message_setup(self) -> tuple[Any, str, str, str]:
         """A fake Notion with Job Orders and Contacts, a Project, and a Person whose Contact ends the shift at 10 PM."""
-        from t6.notion.generated import ContactsRow
-        from t6.notion.testing import FakeNotion, select, title
+        from t6.integrations.notion.generated import ContactsRow
+        from t6.integrations.notion.testing import FakeNotion, select, title
 
         fake = FakeNotion()
         fake.add_snapshot_data_source('jo', 'job_orders')
@@ -496,8 +496,8 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(done['result']['cc_ids'], [extra, standing])
 
     def test_job_order_raise_accepts_unbound_contact_page_id_for_end_of_shift(self) -> None:
-        from t6.notion.generated import ContactsRow
-        from t6.notion.testing import select, title
+        from t6.integrations.notion.generated import ContactsRow
+        from t6.integrations.notion.testing import select, title
 
         fake, project, _, _ = self.message_setup()
         unbound = fake.add_page('contacts', {ContactsRow.notion_name('name'): title('Secret Freelancer'), ContactsRow.notion_name('end_of_shift'): select('6:00 PM')})
@@ -525,8 +525,8 @@ class VerbAPITests(unittest.TestCase):
                 self.assertEqual(self.raise_from_message(message)[0]['rule'], 'config')
 
     def test_jo_find_by_chat_and_message_and_by_duplicate_key(self) -> None:
-        from t6.notion.generated import JobOrdersRow
-        from t6.notion.testing import relation, rich_text, title
+        from t6.integrations.notion.generated import JobOrdersRow
+        from t6.integrations.notion.testing import relation, rich_text, title
 
         fake, project, _, page = self.message_setup()
         jo = JobOrdersRow

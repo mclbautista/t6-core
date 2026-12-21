@@ -7,8 +7,8 @@ from typing import Any
 from unittest.mock import patch
 
 from t6.client import APIError, Client
-from t6.notion.testing import FakeNotion, title, relation, rich_text, date, select
-from t6.notion.generated import JobOrdersRow, DeliverablesRow, MeetingNotesRow
+from t6.integrations.notion.testing import FakeNotion, title, relation, rich_text, date, select
+from t6.integrations.notion.generated import JobOrdersRow, DeliverablesRow, MeetingNotesRow
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry
@@ -147,8 +147,8 @@ class ReadTests(unittest.TestCase):
 
     def test_project_list_returns_project_health_beside_health(self) -> None:
         from t6.verbs import ProjectListInput
-        from t6.notion.generated import ProjectsRow
-        from t6.notion.testing import select
+        from t6.integrations.notion.generated import ProjectsRow
+        from t6.integrations.notion.testing import select
         self.notion.add_page('projects', {ProjectsRow.notion_name('name'): title('Health show'),
                                           ProjectsRow.notion_name('health'): select('Fine'),
                                           ProjectsRow.notion_name('project_health'): select('At risk')})
@@ -161,7 +161,7 @@ class ReadTests(unittest.TestCase):
 
     def test_project_reads_return_date_ends_and_supervisors(self) -> None:
         from t6.verbs import ProjectGetInput, ProjectListInput
-        from t6.notion.generated import ProjectsRow
+        from t6.integrations.notion.generated import ProjectsRow
         supe = self.notion.add_page('contacts', {'Name': title('Ben Lim')})
         bound = self.bound_person(supe)
         unbound = self.notion.add_page('contacts', {'Name': title('Cy Tan')})
@@ -188,8 +188,8 @@ class ReadTests(unittest.TestCase):
     def test_project_code_is_the_registrys_and_notion_project_code_is_notions(self) -> None:
         from t6.projects.registry import Registered, Rotation
         from t6.verbs import ProjectGetInput, ProjectListInput
-        from t6.notion.generated import ProjectsRow
-        from t6.notion.testing import select
+        from t6.integrations.notion.generated import ProjectsRow
+        from t6.integrations.notion.testing import select
         page = self.notion.add_page('projects', {ProjectsRow.notion_name('name'): title('Coded show'),
                                                  ProjectsRow.notion_name('project_code'): select('CODE')})
         registered = self.registry.register(actor='setup', idempotency_key='coded', notion_page_id=page['id'], code=None, rotation=Rotation.IN)
@@ -291,7 +291,7 @@ class ReadTests(unittest.TestCase):
 
     def test_project_notes_returns_dated_lines(self) -> None:
         from t6.verbs import ProjectListInput, ProjectNotesInput
-        from t6.notion.generated import ProjectsRow
+        from t6.integrations.notion.generated import ProjectsRow
         self.notion.add_page('projects', {ProjectsRow.notion_name('name'): title('Notes show'), ProjectsRow.notion_name('pm_notes'): rich_text('As of Nov 1, 2026\n- Waiting kay client\nAs of 2026-11-09: Received na')})
         projects = self.client.project_list(ProjectListInput())
         assert isinstance(projects, Done)
@@ -301,11 +301,11 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(result.result['lines'], [{'as_of': '2026-11-01', 'text': 'Waiting kay client'}, {'as_of': '2026-11-09', 'text': 'Received na'}])
 
     def test_concern_notes_scan_uses_masked_llm_and_records_change(self) -> None:
-        from t6.llm.testing import FakeProvider
+        from t6.integrations.llm.testing import FakeProvider
         from t6.server.llm import LLMService
         from t6.projects.registry import Registered
         from t6.verbs import ConcernScanInput, ConcernChangesInput
-        from t6.notion.generated import ProjectsRow
+        from t6.integrations.notion.generated import ProjectsRow
         provider = FakeProvider().reply('{"choice":"new","quote":"Waiting on [person 1]","waiting_on":"[person 1]"}')
         self.api.llm_service = LLMService({'fake': provider}, 'fake', Registry(people=[Person(name='Client Corp')]))
         page = self.notion.add_page('projects', {'Name': title('Scan'), ProjectsRow.notion_name('pm_notes'): rich_text('As of 2026-11-01\nWaiting on Client Corp')})
@@ -445,7 +445,7 @@ class ReadTests(unittest.TestCase):
     def test_the_three_main_reads_are_masked_for_the_mcp_service(self) -> None:
         import json
         from t6.projects.registry import Registered
-        from t6.notion.generated import ProjectsRow
+        from t6.integrations.notion.generated import ProjectsRow
         from t6.server.app import Request
         page = self.notion.add_page('projects', {'Name': title('Masked'), ProjectsRow.notion_name('pm_notes'): rich_text('As of 2026-11-01\nWaiting on Client Corp')})
         project = self.registry.register(actor='setup', idempotency_key='masked-project', notion_page_id=page['id'])
@@ -508,7 +508,7 @@ class ReadTests(unittest.TestCase):
         self.assertTrue(all('id' not in flag and 'age' not in flag for flag in result.result['flags']))
 
     def project_with(self, name: str, status: str | None = None, **properties: Any) -> dict[str, Any]:
-        from t6.notion.generated import ProjectsRow
+        from t6.integrations.notion.generated import ProjectsRow
         values = {ProjectsRow.notion_name('name'): title(name), **{ProjectsRow.notion_name(key): value for key, value in properties.items()}}
         if status is not None:
             values[ProjectsRow.notion_name('status')] = select(status)
@@ -768,7 +768,7 @@ class ReadTests(unittest.TestCase):
 
     def test_jo_get_includes_t6_state_for_t6_reference(self) -> None:
         from t6.job_orders.job_order import JobOrderStore
-        from t6.notion.job_orders import JobOrders
+        from t6.integrations.notion.job_orders import JobOrders
         from t6.verbs import JoGetInput
         store = JobOrderStore(self.registry, PreviewTokens('key'))
         with self.notion.client() as notion:
@@ -1019,7 +1019,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(found.result['deliverable']['id'], identifier)
 
     def add_contacts(self, *rows: tuple[str, str | None]) -> dict[str, str]:
-        from t6.notion.generated import ContactsRow
+        from t6.integrations.notion.generated import ContactsRow
         return {name + str(n): self.notion.add_page('contacts', {ContactsRow.notion_name('name'): title(name),
                 ContactsRow.notion_name('telegram_user_id'): rich_text(telegram)})['id'] for n, (name, telegram) in enumerate(rows)}
 
@@ -1299,8 +1299,8 @@ class ReadTests(unittest.TestCase):
 
     def test_job_order_and_person_ids_are_present_in_reads(self) -> None:
         from t6.job_orders.job_order import JobOrderStore
-        from t6.notion.job_orders import JobOrders
-        from t6.notion.reads import ContactReader
+        from t6.integrations.notion.job_orders import JobOrders
+        from t6.integrations.notion.reads import ContactReader
         from t6.verbs import JoListInput, PersonGetInput
         people = self.api.people
         with self.notion.client() as client:
@@ -1443,7 +1443,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(result.result['job_order']['page_id'], self.jo['id'])
 
     def test_watchdog_verbs_read_only_through_notion_source_and_jo_get_passes_live(self) -> None:
-        from t6.notion import Freshness, NotionSource
+        from t6.integrations.notion import Freshness, NotionSource
         from t6.verbs import (
             DeliverableCandidatesInput,
             JoFindInput,
@@ -1529,7 +1529,7 @@ class ReadTests(unittest.TestCase):
         )
 
     def test_verb_api_uses_single_lazy_notion_source_and_supports_injection(self) -> None:
-        from t6.notion import NotionSource
+        from t6.integrations.notion import NotionSource
         from t6.verbs import DeliverableCandidatesInput, JoFindInput, JoGetInput, PersonFindInput, ProjectResolveInput
 
         # Default server-owned NotionSource reads T6_NOTION_TOKEN lazily and is reused across calls.
@@ -1578,8 +1578,8 @@ class ReadTests(unittest.TestCase):
             server.server_close()
 
     def test_remaining_verb_api_routes_use_notion_source_with_expected_freshness(self) -> None:
-        from t6.notion import Freshness, NotionSource
-        from t6.notion.testing import external_link_properties, package_spec_properties, project_properties
+        from t6.integrations.notion import Freshness, NotionSource
+        from t6.integrations.notion.testing import external_link_properties, package_spec_properties, project_properties
         from t6.projects.registry import Registered
         from t6.verbs import (
             CameraGetInput,

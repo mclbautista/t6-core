@@ -2,7 +2,7 @@
 
 import unittest
 
-from t6.frameio.model import GUEST_ID, GUEST_NAME, ResolvedComment
+from t6.integrations.frameio.model import GUEST_ID, GUEST_NAME, ResolvedComment
 
 PROJECT = "fp1"
 

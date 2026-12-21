@@ -3,10 +3,10 @@
 import unittest
 
 from t6.domain import Contact
-from t6.notion.contacts import Contacts
-from t6.notion.generated import ContactsRow
-from t6.notion.testing import FakeNotion, title
-from t6.notion.writes import Ambiguous, Rejected
+from t6.integrations.notion.contacts import Contacts
+from t6.integrations.notion.generated import ContactsRow
+from t6.integrations.notion.testing import FakeNotion, title
+from t6.integrations.notion.writes import Ambiguous, Rejected
 
 SOURCE = "ds-contacts"
 

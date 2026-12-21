@@ -209,7 +209,7 @@ class LoopTests(ServerTestCase):
             queue = InternalJobQueue(registry, clock=lambda: 100.0)
             submitted = queue.submit("main", "chat_link_reminder", "t6a_1", {"approval": "t6a_1"}, run_at=0.0)
             with patch("t6.worker.__main__.HttpTransport", return_value=GatewayTransport()), patch(
-                "t6.notion.reads.ContactReader.get",
+                "t6.integrations.notion.reads.ContactReader.get",
                 return_value=type("Contact", (), {"name": "Jane Doe"})(),
             ):
                 code, _ = run_main(
@@ -300,8 +300,8 @@ class LoopTests(ServerTestCase):
         from unittest.mock import patch
 
         from t6.domain.studio_time import MANILA
-        from t6.notion.generated import StudiosRow
-        from t6.notion.testing import FakeNotion, multi_select, title
+        from t6.integrations.notion.generated import StudiosRow
+        from t6.integrations.notion.testing import FakeNotion, multi_select, title
         from t6.projects.registry.sqlite import SqliteProjectRegistry
         from t6.worker.internal_queue import InternalJobQueue
 
@@ -348,7 +348,7 @@ class LoopTests(ServerTestCase):
                 db.execute("UPDATE internal_jobs SET run_at = 0.0 WHERE id = ?", (jobs[0].job_id,))
             later = now + timedelta(minutes=30)
             with patch("t6.privacy_build._now_manila", return_value=later), patch(
-                "t6.notion.NotionClient",
+                "t6.integrations.notion.NotionClient",
                 side_effect=lambda *_args, **_kwargs: fake.client(),
             ):
                 code, _ = run_main(env, None, transport=InProcess(self.app), stop=RecordingStop())  # type: ignore[arg-type]

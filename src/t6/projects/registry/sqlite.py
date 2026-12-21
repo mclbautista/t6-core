@@ -598,7 +598,7 @@ def concern_key(text: str) -> str:
 
 def _retire_resolve_worker(db: sqlite3.Connection) -> None:
     """Dismiss every job still queued or claimed on the legacy `resolve` queue, then fail every pending Timeline with the reason. A stamp
-    still queued on an agent (#863) fails too; that job's own outcome settles it later (`_settle_timeline` in `t6.resolve.agent_jobs`)."""
+    still queued on an agent (#863) fails too; that job's own outcome settles it later (`_settle_timeline` in `t6.integrations.resolve.agent_jobs`)."""
     outcome = json.dumps({"status": "failed", "value": {"outcome": "refused", "rule": "resolve_worker_retired", "reason": RESOLVE_WORKER_RETIRED}})
     db.execute("UPDATE internal_jobs SET state = 'dismissed', result = ?, lease_token = NULL, lease_until = NULL "
                "WHERE queue = 'resolve' AND state IN ('queued', 'claimed')", (outcome,))

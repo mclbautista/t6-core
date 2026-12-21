@@ -180,7 +180,7 @@ class ConcernTests(unittest.TestCase):
         self.assertIsInstance(self.store.write('resolve', {'concern': first}, actor='person'), Refused)
 
     def test_filled_awaited_date_closes_concern_and_manual_reopen_sticks(self) -> None:
-        from t6.notion_edits import NotionEdits
+        from t6.integrations.notion.edits import NotionEdits
         raised = {'project': self.project, 'owner': 'coordinator', 'waiting_on': 'client', 'anchor': 'Client, waiting for the playdate', 'as_of': '2026-11-01', 'settles_date': 'playdate'}
         concern = self.write('raise', raised, 'awaited-date')['concern_id']
         edits = NotionEdits(self.registry)
@@ -201,7 +201,7 @@ class ConcernTests(unittest.TestCase):
         self.assertIsInstance(self.store.write('raise', both, actor='person'), Refused)
 
     def test_notion_project_date_observation_reconciles_rules(self) -> None:
-        from t6.notion_edits import NotionEdits
+        from t6.integrations.notion.edits import NotionEdits
         with self.registry._transaction() as db:
             db.execute("INSERT INTO bindings (system, page_id, project_id, bound_at, active) VALUES ('notion', 'coordinator-page', 'coordinator', ?, 1)", (self.now,))
         edits = NotionEdits(self.registry)

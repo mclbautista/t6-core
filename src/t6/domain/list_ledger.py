@@ -1,6 +1,6 @@
 """What the Notion ledger of a closed ad-hoc list says (spec #739, #745): plain values and the text of each line.
 
-Pure rules, no database and no Notion. `t6.notion.list_ledger` turns these lines into blocks and `t6.worker.list_ledger`
+Pure rules, no database and no Notion. `t6.integrations.notion.list_ledger` turns these lines into blocks and `t6.worker.list_ledger`
 fills the values in. People are held as the Person ids the tables keep until the worker swaps in names.
 """
 from __future__ import annotations

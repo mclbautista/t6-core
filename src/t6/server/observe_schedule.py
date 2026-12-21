@@ -8,7 +8,7 @@ import time as clocks
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from t6.resolve.agent_jobs import ResolveAgentJobs
+from t6.integrations.resolve.agent_jobs import ResolveAgentJobs
 
 DEFAULT_SECONDS = 6 * 3600
 

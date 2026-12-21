@@ -7,9 +7,9 @@ import urllib.error
 from typing import Any
 from unittest import mock
 
-from t6.llm.config import ConfigError
-from t6.llm.decisions import DECISIONS_URL, JEV_MODEL, OpenRouterDecisions
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm.config import ConfigError
+from t6.integrations.llm.decisions import DECISIONS_URL, JEV_MODEL, OpenRouterDecisions
+from t6.integrations.llm.testing import FakeProvider
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Person, Registry

@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 from t6.cli import DataSourceConfig, _read_data_sources, read_data_source_configs
 from t6.domain import Project
-from t6.notion import (
+from t6.integrations.notion import (
     MirrorReader,
     MirrorSyncer,
     MirrorWriter,
@@ -28,9 +28,9 @@ from t6.notion import (
     last_read_from_mirror,
     mirror_db_path,
 )
-from t6.notion.generated import ContactsRow, DeliverablesRow, JobOrdersRow, ProjectsRow
-from t6.notion.reads import ContactReader, DeliverableReader, ProjectReader
-from t6.notion.testing import FakeNotion, checkbox, date, multi_select, number, rich_text, select, title, relation
+from t6.integrations.notion.generated import ContactsRow, DeliverablesRow, JobOrdersRow, ProjectsRow
+from t6.integrations.notion.reads import ContactReader, DeliverableReader, ProjectReader
+from t6.integrations.notion.testing import FakeNotion, checkbox, date, multi_select, number, rich_text, select, title, relation
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import ProjectRefs, Registered, Rotation, SqliteProjectRegistry
@@ -1389,7 +1389,7 @@ class WebhookPageChangedMirrorTests(unittest.TestCase):
         self.assertIsNone(self.writer.state(self.other_ds))
 
     def test_worker_configured_handlers_updates_mirror_and_isolates_failures(self) -> None:
-        from t6.notion.projection import ROTATION, T6_ID
+        from t6.integrations.notion.projection import ROTATION, T6_ID
         from t6.server import Grant, ServerConfig, WebhookApp
         from t6.worker.__main__ import WorkerSettings, configured_handlers
         from t6.worker.client import WorkerJob
@@ -1443,7 +1443,7 @@ class WebhookPageChangedMirrorTests(unittest.TestCase):
 
         # Off-switch / unset mirror DB creates no mirror file and wraps nothing
         off_db = Path(self.tmp.name) / "off-mirror.sqlite"
-        with patch("t6.notion.NotionClient", side_effect=open_fake_client):
+        with patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client):
             off_handlers = configured_handlers(
                 {
                     "T6_NOTION_TOKEN": "fake",
@@ -1464,7 +1464,7 @@ class WebhookPageChangedMirrorTests(unittest.TestCase):
             "T6_NOTION_CONTACTS_DATA_SOURCE": CONTACTS_DS,
             "T6_NOTION_MIRROR_DB": str(self.db_path),
         }
-        with patch("t6.notion.NotionClient", side_effect=open_fake_client):
+        with patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client):
             handlers = configured_handlers(env, settings, transport)
         handlers["main"]["registry.sync"](
             WorkerJob(
@@ -1554,7 +1554,7 @@ class WebhookPageChangedMirrorTests(unittest.TestCase):
         # and when JobOrderProjection / DeliverableProjection are chained in configured_handlers.
         ds_file = Path(self.tmp.name) / "data-sources.json"
         ds_file.write_text(json.dumps({"contacts": CONTACTS_DS}), encoding="utf-8")
-        with patch("t6.notion.NotionClient", side_effect=open_fake_client):
+        with patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client):
             ds_only_handlers = configured_handlers(
                 {
                     "T6_NOTION_TOKEN": "fake",
@@ -1589,7 +1589,7 @@ class WebhookPageChangedMirrorTests(unittest.TestCase):
         deliverables_ds = "ds-deliverables-0004"
         self.fake.add_snapshot_data_source(deliverables_ds, "deliverables")
         deliv_page = self.fake.add_page(deliverables_ds, {})
-        with patch("t6.notion.NotionClient", side_effect=open_fake_client):
+        with patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client):
             chained_handlers = configured_handlers(
                 {
                     "T6_NOTION_TOKEN": "fake",
@@ -1603,7 +1603,7 @@ class WebhookPageChangedMirrorTests(unittest.TestCase):
             )
         with (
             patch.object(MirrorWriter, "handle_page_changed", side_effect=OSError("disk error")),
-            patch("t6.notion.deliverable_projection.projection_id", return_value="T6 ID"),
+            patch("t6.integrations.notion.deliverable_projection.projection_id", return_value="T6 ID"),
             redirect_stderr(io.StringIO()),
         ):
             chained_result = chained_handlers["main"]["notion.page_changed"](
@@ -1864,7 +1864,7 @@ class JobOrdersAndDeliverablesMirrorTests(unittest.TestCase):
         self.assertEqual([r["id"] for r in edited_desc], [p_a["id"], p_b["id"], p_c["id"]])
 
     def test_jo_find_and_deliverable_candidates_parity_fallbacks_and_live_jo_get(self) -> None:
-        from t6.notion.job_orders import JobOrders
+        from t6.integrations.notion.job_orders import JobOrders
 
         live_api = self._api(mirror=None)
         reader = MirrorReader(self.mirror_path, max_age_seconds=300.0, clock=self.clock)
@@ -2111,7 +2111,7 @@ class WorkerWriteThroughMirrorTests(unittest.TestCase):
             "T6_NOTION_DELIVERABLES_DATA_SOURCE": DELIVERABLES_DS,
             "T6_NOTION_MIRROR_DB": str(self.db_path),
         }
-        with patch("t6.notion.NotionClient", side_effect=open_fake_client):
+        with patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client):
             handlers = configured_handlers(env, settings, transport)
         self.assertIn("notion.mirror_refresh", handlers["main"])
 
@@ -2329,7 +2329,7 @@ class ApiVerbRefreshMirrorTests(unittest.TestCase):
             self.addCleanup(close_once)
             return c
 
-        with patch("t6.notion.NotionClient", side_effect=open_fake_client):
+        with patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client):
             handlers = configured_handlers(
                 {
                     "T6_NOTION_TOKEN": "fake",
@@ -2414,7 +2414,7 @@ class ApiVerbRefreshMirrorTests(unittest.TestCase):
         # Process the bays refresh job before Site 5 edits the same bay row so mirror reflects SN-1
         ds_cfg_file = Path(self.tmp.name) / "refresh-sources.json"
         ds_cfg_file.write_text(json.dumps(self.sources), encoding="utf-8")
-        with patch("t6.notion.NotionClient", side_effect=open_fake_client):
+        with patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client):
             all_handlers = configured_handlers(
                 {
                     "T6_NOTION_TOKEN": "fake",
@@ -2499,7 +2499,7 @@ class ApiVerbRefreshMirrorTests(unittest.TestCase):
 
     def test_meeting_notes_over_25_projects_write_through_refresh_sync_and_filter(self) -> None:
         from t6.domain.events import JobKind
-        from t6.notion.meeting_notes import MeetingNotes, note_from_page
+        from t6.integrations.notion.meeting_notes import MeetingNotes, note_from_page
         from t6.verbs import MeetingNotesListInput
         from t6.worker.__main__ import WorkerSettings, configured_handlers
         from t6.worker.client import WorkerJob
@@ -2595,7 +2595,7 @@ class ApiVerbRefreshMirrorTests(unittest.TestCase):
             return c
 
         settings = WorkerSettings("http://server.invalid:8081", "worker-secret", "main")
-        with patch("t6.notion.NotionClient", side_effect=open_fake_client):
+        with patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client):
             handlers = configured_handlers(
                 {
                     "T6_NOTION_TOKEN": "fake",
@@ -2859,13 +2859,13 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
 
     def test_all_10_sources_plus_extra_sync_read_from_mirror_and_bodies_stay_live(self) -> None:
         from t6.bays.fleet.bays import Fleet
-        from t6.notion.cameras import get_cameras
-        from t6.notion.departments import get_departments
-        from t6.notion.job_orders import JobOrders
-        from t6.notion.meeting_notes import MeetingNotes
-        from t6.notion.package_specs import PackageSpecReader
-        from t6.notion.reads import StudioReader
-        from t6.notion.swing_drives import read_swing_drives
+        from t6.integrations.notion.cameras import get_cameras
+        from t6.integrations.notion.departments import get_departments
+        from t6.integrations.notion.job_orders import JobOrders
+        from t6.integrations.notion.meeting_notes import MeetingNotes
+        from t6.integrations.notion.package_specs import PackageSpecReader
+        from t6.integrations.notion.reads import StudioReader
+        from t6.integrations.notion.swing_drives import read_swing_drives
         from t6.server.__main__ import mirror_reader_from_env
         from t6.server.verbs import read_data_source_configs_from_env
         from t6.verbs import DepartmentsInput, MeetingNotesListInput, StudioNoticesInput
@@ -2898,7 +2898,7 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
             self.addCleanup(close_once)
             return client
 
-        with patch("t6.notion.NotionClient", side_effect=open_fake_client):
+        with patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client):
             syncer = mirror_syncer_from_env(env)
         assert syncer is not None
         self.addCleanup(syncer._writer.close)
@@ -3174,7 +3174,7 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
         self.assertEqual([r["id"] for r in live_rows], [self.extra_page["id"]])
 
     def test_staggered_1800s_rescan_pacing_with_multipage_pagination_across_10_sources(self) -> None:
-        from t6.notion import RequestPacer
+        from t6.integrations.notion import RequestPacer
 
         # Seed >100 rows (250 rows -> 3 paginated POST requests) in projects to exercise iter_data_source pacing
         for i in range(250):
@@ -3289,7 +3289,7 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
             "T6_NOTION_MIRROR_DB": str(self.mirror_path),
         }
         with (
-            patch("t6.notion.NotionClient", side_effect=open_fake_client),
+            patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client),
             patch.object(worker_main, "serve", side_effect=fake_serve),
         ):
             rc = worker_main.main(environ=env_no_gateway, transport=_InProcessTransport(None))
@@ -3313,7 +3313,7 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
             "T6_REVIEW_CHAT": "12345",
         }
         with (
-            patch("t6.notion.NotionClient", side_effect=open_fake_client),
+            patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client),
             patch.object(worker_main, "serve", side_effect=fake_serve),
             patch("t6.worker.linked_chats.LinkedChats.tick") as mock_linked_tick,
         ):
@@ -3375,7 +3375,7 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
             "T6_NOTION_MIRROR_DB": str(self.mirror_path),
         }
         with (
-            patch("t6.notion.NotionClient", side_effect=open_fake_client),
+            patch("t6.integrations.notion.NotionClient", side_effect=open_fake_client),
             patch.object(MirrorWriter, "__init__", spy_init),
             patch.object(MirrorWriter, "close", spy_close),
             patch.object(worker_main, "serve", side_effect=fake_serve),

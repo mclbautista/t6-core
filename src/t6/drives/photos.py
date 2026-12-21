@@ -1,7 +1,7 @@
 """One photo per movement, kept as a file with a pointer in the database (t6-core #669).
 
 The files sit in their own folder (`T6_DRIVE_PHOTO_DIR`, a separate volume), never in the database.
-Nothing here reads a photo into `t6.llm`: a photo uploaded to a movement is only stored and shown.
+Nothing here reads a photo into `t6.integrations.llm`: a photo uploaded to a movement is only stored and shown.
 """
 from __future__ import annotations
 

@@ -67,10 +67,10 @@ class CheckConsumerTests(unittest.TestCase):
 
     def test_each_generated_import_form_fails(self) -> None:
         for source in (
-            "import t6.notion.generated\n",
-            "import t6.notion.generated as g\n",
-            "from t6.notion.generated import Project\n",
-            "from t6.notion import generated\n",
+            "import t6.integrations.notion.generated\n",
+            "import t6.integrations.notion.generated as g\n",
+            "from t6.integrations.notion.generated import Project\n",
+            "from t6.integrations.notion import generated\n",
         ):
             with self.subTest(source=source):
                 self.assert_flags(source, "adapter-import")
@@ -98,7 +98,7 @@ class CheckConsumerTests(unittest.TestCase):
             ("from t6 import client, privacy", "t6.privacy"),
             ("from t6 import *", "t6"),
             ("from t6.privacy.withhold import withhold", "t6.privacy.withhold"),
-            ("from t6.frameio.client import FrameioReader", "t6.frameio.client"),
+            ("from t6.integrations.frameio.client import FrameioReader", "t6.integrations.frameio.client"),
             ("def f():\n    import t6.vocabulary\n", "t6.vocabulary"),
         ):
             with self.subTest(source=source):
@@ -163,7 +163,7 @@ class CheckConsumerTests(unittest.TestCase):
         self.assertEqual(sorted(f["rule"] for f in report["findings"]), ["allowlist", "t6-module"])
 
     def test_adapter_imports_and_credentials_fail(self) -> None:
-        for source in ("import t6.notion", "from t6 import notion", "import t6.llm.transport", "from t6.llm import config"):
+        for source in ("import t6.integrations.notion", "from t6 import notion", "import t6.integrations.llm.transport", "from t6.integrations.llm import config"):
             with self.subTest(source=source):
                 self.assert_flags(source, "adapter-import")
         for key in ("T6_NOTION_TOKEN", "OPENAI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"):
@@ -202,7 +202,7 @@ class CheckConsumerTests(unittest.TestCase):
 
     def test_allowlist_is_printed_and_expiry_enforced(self) -> None:
         entry = {"name": "migration", "file": "a.py", "rule": "adapter-import", "expires": "9999-12-31"}
-        files = {"a.py": "import t6.notion", ".t6-consumer-allowlist.json": json.dumps([entry])}
+        files = {"a.py": "import t6.integrations.notion", ".t6-consumer-allowlist.json": json.dumps([entry])}
         code, report = run_check(files)
         self.assertEqual((code, report["findings"], report["exceptions"]), (0, [], [entry]))
         entry["expires"] = "2000-01-01"

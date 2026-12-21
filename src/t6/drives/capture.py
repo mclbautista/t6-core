@@ -21,13 +21,13 @@ from t6.drives.sqlite import SqliteDriveStore
 from t6.drives.shortlist import guesses, mark_exact
 from t6.drives.learning import reference_photo
 from t6.drives.photos import PhotoError
-from t6.llm.drive_transmittal import judge_transmittal
-from t6.llm.transport import Provider
-from t6.llm.drive_photo_match import PHOTO_MATCH, MatchInput, shrink_photo
-from t6.llm.task import run
-from t6.llm.result import Ok
+from t6.integrations.llm.drive_transmittal import judge_transmittal
+from t6.integrations.llm.transport import Provider
+from t6.integrations.llm.drive_photo_match import PHOTO_MATCH, MatchInput, shrink_photo
+from t6.integrations.llm.task import run
+from t6.integrations.llm.result import Ok
 from t6.privacy import withhold
-from t6.notion.source import NotionSource
+from t6.integrations.notion.source import NotionSource
 from t6.worker import WorkerJob
 
 from t6.drives.recording import recording_input
@@ -47,7 +47,7 @@ def recording_topic(environ: Mapping[str, str] | None = None) -> int | None:
 
 
 def _notion_source(environ: Mapping[str, str]) -> NotionSource | None:
-    from t6.notion import MirrorReader, NotionClient, mirror_db_path
+    from t6.integrations.notion import MirrorReader, NotionClient, mirror_db_path
     token = environ.get('T6_NOTION_TOKEN')
     if not token:
         return None

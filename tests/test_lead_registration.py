@@ -3,9 +3,9 @@ import unittest
 from typing import Any
 
 from test_registry_sync import PROJECTS, SyncTestCase
-from t6.notion import codec
-from t6.notion.testing import project_properties
-from t6.notion_edits import NotionEdits
+from t6.integrations.notion import codec
+from t6.integrations.notion.testing import project_properties
+from t6.integrations.notion.edits import NotionEdits
 from t6.projects.registry import Registered
 
 

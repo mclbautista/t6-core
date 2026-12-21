@@ -225,7 +225,7 @@ if __name__ == '__main__':
 
 class LLMServiceLiveRegistryTests(unittest.TestCase):
     def test_a_name_added_to_the_file_is_masked_in_the_next_llm_run_without_a_restart(self) -> None:
-        from t6.llm.testing import FakeProvider
+        from t6.integrations.llm.testing import FakeProvider
         from t6.server.llm import LLMService
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp) / 'privacy_registry.json'

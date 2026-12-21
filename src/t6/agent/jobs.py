@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from t6.client import APIError
-from t6.resolve.markers import timeline_markers
+from t6.integrations.resolve.markers import timeline_markers
 
 from . import backtrack, operations
 from .session import Refused, ResolveBlocked, Session

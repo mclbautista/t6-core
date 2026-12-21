@@ -6,7 +6,7 @@ from test_registry_service import WORKER_SECRET
 from test_server_app import InProcess
 
 from t6.job_orders.job_order import JobOrderStore
-from t6.notion import codec
+from t6.integrations.notion import codec
 from t6.preview import PreviewTokens
 from t6.verbs import Done, Preview
 from t6.worker import QueueClient, Worker
@@ -15,26 +15,26 @@ from t6.worker.registry import RegistryClient
 
 class JoSyncTests(SyncTestCase):
     def test_projection_refuses_when_snapshot_lacks_property_ids(self) -> None:
-        from t6.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.jo_projection import JobOrderProjection
         from t6.worker.runner import Refused
         from t6.worker.client import WorkerJob
         projection = JobOrderProjection(self.client, RegistryClient(InProcess(self.app), WORKER_SECRET), 'job-orders')
         job = WorkerJob(job_id=1, queue='main', token='token', kind='jo.sync', dedupe_key='test', payload={'intent_id': 1}, attempt=1)
         # The bundled snapshot now has the live IDs; simulate one captured before the properties existed.
         from unittest.mock import patch
-        from t6.notion.generated import JobOrdersRow
+        from t6.integrations.notion.generated import JobOrdersRow
         with patch.object(JobOrdersRow, 'notion_id', return_value=None):
             with self.assertRaisesRegex(Refused, 'admin snapshot'):
                 projection.sync(job)
 
     def test_the_bundled_snapshot_has_the_job_order_projection_ids(self) -> None:
-        from t6.notion.jo_projection import projection_ids
+        from t6.integrations.notion.jo_projection import projection_ids
         t6_id, notes = projection_ids()
         self.assertTrue(t6_id and notes and t6_id != notes)
 
     def test_conflicting_notion_status_keeps_intent_pending(self) -> None:
         from unittest.mock import MagicMock, patch
-        from t6.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.jo_projection import JobOrderProjection
         from t6.worker.client import WorkerJob
         notion = MagicMock()
         registry = MagicMock()
@@ -42,14 +42,14 @@ class JoSyncTests(SyncTestCase):
         registry.projection.return_value = {'allowed': {'jo_status': False}}
         notion.retrieve_page.return_value = {'id': 'page', 'properties': {}}
         job = WorkerJob(job_id=1, queue='main', token='token', kind='jo.sync', dedupe_key='test', payload={'intent_id': 1}, attempt=1)
-        with patch('t6.notion.jo_projection.projection_ids', return_value=('id', 'notes')):
+        with patch('t6.integrations.notion.jo_projection.projection_ids', return_value=('id', 'notes')):
             with self.assertRaisesRegex(ValueError, 'reconcile'):
                 JobOrderProjection(notion, registry, 'source').sync(job)
         registry.report_jo_sync.assert_not_called()
 
     def test_projection_survives_property_renames(self) -> None:
         from unittest.mock import patch
-        from t6.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.jo_projection import JobOrderProjection
         project_page = self.page()
         self.new('SHOW', page=project_page)
         self.drain()
@@ -68,7 +68,7 @@ class JoSyncTests(SyncTestCase):
         result = store.write('raise', values, actor='alice', idempotency_key='rename', confirm=preview.token)
         assert isinstance(result, Done)
         transport = InProcess(self.app)
-        with patch('t6.notion.jo_projection.projection_ids', return_value=ids):
+        with patch('t6.integrations.notion.jo_projection.projection_ids', return_value=ids):
             worker = Worker(QueueClient(transport, WORKER_SECRET), 'main', JobOrderProjection(self.client, RegistryClient(transport, WORKER_SECRET), 'job-orders').handlers())
             self.assertTrue(worker.run_once())
         record = store.get(result.result['jo_id'])
@@ -77,8 +77,8 @@ class JoSyncTests(SyncTestCase):
         self.assertEqual(codec.rich_text(page['properties']['Identity renamed']), record['id'])
 
     def test_state_changes_project_status_once_per_intent(self) -> None:
-        from t6.notion.jo_projection import JobOrderProjection
-        from t6.notion.generated import JobOrdersRow
+        from t6.integrations.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.generated import JobOrdersRow
         project_page = self.page()
         self.new('SHOW', page=project_page)
         self.drain()
@@ -111,7 +111,7 @@ class JoSyncTests(SyncTestCase):
         self.assertEqual(len(status_writes), 4)
 
     def test_raise_outbox_creates_one_page_and_worker_retry_does_not_duplicate(self) -> None:
-        from t6.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.jo_projection import JobOrderProjection
         project_page = self.page()
         project = self.new('SHOW', page=project_page)
         self.drain()
@@ -140,7 +140,7 @@ class JoSyncTests(SyncTestCase):
         assert isinstance(recovered, Done)
         self.assertEqual(recovered.result['page_id'], page)
         self.assertEqual(codec.rich_text(self.notion.page(page)['properties']['T6 ID']), identifier)
-        from t6.notion.job_orders import JobOrders
+        from t6.integrations.notion.job_orders import JobOrders
         saved = JobOrders(self.client, source).get(page)
         self.assertEqual((saved.department, saved.number, saved.deliverable_ids, saved.watermark), ('TOC', '1', ('episode-page',), 'none'))
         assert saved.deadline is not None
@@ -154,7 +154,7 @@ class JoSyncTests(SyncTestCase):
         self.assertEqual(project['id'], found['project_id'])
 
     def test_a_fresh_create_makes_at_most_six_notion_calls(self) -> None:
-        from t6.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.jo_projection import JobOrderProjection
         project_page = self.page()
         self.new('SHOW', page=project_page)
         self.drain()
@@ -176,7 +176,7 @@ class JoSyncTests(SyncTestCase):
         self.assertLessEqual(len(made), 6, made)
         record = store.get(result.result['jo_id'])
         assert record is not None
-        from t6.notion.job_orders import JobOrders
+        from t6.integrations.notion.job_orders import JobOrders
         page = record['bindings'][0]['page_id']
         self.assertEqual(JobOrders(self.client, source).get(page, freshness='live').source_text, 'please export')
         self.assertEqual(codec.rich_text(self.notion.page(page)['properties']['T6 ID']), record['id'])
@@ -185,8 +185,8 @@ class JoSyncTests(SyncTestCase):
         import os
         from contextlib import nullcontext
         from unittest.mock import patch
-        from t6.notion.generated import JobOrdersRow
-        from t6.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.generated import JobOrdersRow
+        from t6.integrations.notion.jo_projection import JobOrderProjection
         from t6.persons.person import People
         from t6.server.verbs import VerbAPI
         from t6.verbs import JoGetInput
@@ -226,9 +226,9 @@ class JoSyncTests(SyncTestCase):
         self.assertEqual(codec.rich_text(self.notion.page(str(page))['properties']['T6 ID']), jo_id)
 
     def test_assignment_and_notes_are_projected_to_the_existing_page(self) -> None:
-        from t6.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.jo_projection import JobOrderProjection
         from t6.persons.person import People
-        from t6.notion.generated import JobOrdersRow
+        from t6.integrations.notion.generated import JobOrdersRow
         project_page = self.page()
         project = self.new('SHOW', page=project_page)
         self.drain()
@@ -266,10 +266,10 @@ class JoSyncTests(SyncTestCase):
         self.assertEqual([e.action for e in self.registry.activity(project['id'])[:3]], ['jo_note', 'jo_assign', 'jo_raise'])
 
     def test_migration_projects_identity_and_preserves_existing_notes(self) -> None:
-        from t6.notion.jo_projection import JobOrderProjection
-        from t6.notion.job_orders import JobOrders
-        from t6.notion.generated import JobOrdersRow
-        from t6.notion.testing import rich_text, title
+        from t6.integrations.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.job_orders import JobOrders
+        from t6.integrations.notion.generated import JobOrdersRow
+        from t6.integrations.notion.testing import rich_text, title
         project_page = self.page()
         self.new('SHOW', page=project_page)
         self.drain()
@@ -302,7 +302,7 @@ class JoSyncTests(SyncTestCase):
     def test_create_response_lost_recovers_by_t6_id_without_another_create(self) -> None:
         from unittest.mock import patch
         import httpx
-        from t6.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.jo_projection import JobOrderProjection
         project_page = self.page()
         self.new('SHOW', page=project_page)
         self.drain()

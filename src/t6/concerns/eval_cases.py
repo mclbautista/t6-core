@@ -1,5 +1,5 @@
 """Synthetic cases for the PM Notes closed-choice task; real cases stay off-repo."""
-from t6.llm.evals import Case, SyntheticProvenance
+from t6.integrations.llm.evals import Case, SyntheticProvenance
 
 
 def _case(name: str, line: str, choice: str, quote: str, *, concern_id: str | None = None,

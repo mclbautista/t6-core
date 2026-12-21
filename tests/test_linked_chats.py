@@ -51,7 +51,7 @@ class LinkedChatTests(unittest.TestCase):
                 {'seq': 4, 'kind': 'event', 'chat': -100, 'event': 'member_left', 'user': {'id': 99}},
             ]
             worker = LinkedChats(registry, GatewayClient(fake, 'secret'))
-            with patch('t6.server.llm.LLMService.run') as llm, patch('t6.llm.task.run') as task_run:
+            with patch('t6.server.llm.LLMService.run') as llm, patch('t6.integrations.llm.task.run') as task_run:
                 worker.tick()
                 llm.assert_not_called()
                 task_run.assert_not_called()

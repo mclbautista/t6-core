@@ -1,7 +1,7 @@
 import unittest
 
-from t6.notion.package_specs import ChecklistItem, PackageSpecReader
-from t6.notion.testing import FakeNotion, package_spec_properties
+from t6.integrations.notion.package_specs import ChecklistItem, PackageSpecReader
+from t6.integrations.notion.testing import FakeNotion, package_spec_properties
 
 
 class PackageSpecReaderTests(unittest.TestCase):

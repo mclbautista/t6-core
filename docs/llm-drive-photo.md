@@ -4,7 +4,7 @@ Capture resolution now uses [Drive photo match](llm-drive-photo-match.md)
 (#727). The label-read task remains available for its existing callers.
 
 Ticket #621, parent #615. The internal task is
-`t6.llm.drive_photo.PHOTO_READ` (`drive-photo-read-v1`).
+`t6.integrations.llm.drive_photo.PHOTO_READ` (`drive-photo-read-v1`).
 `read_drive_photo(Image(photo_bytes, ImageType.jpeg), provider=provider)`
 returns Drive readings, a reason, and the existing task trace. Each reading
 has nullable label and serial text, copied without normalization, and a
@@ -35,7 +35,7 @@ this task.
 - **Graders:** `grade_photo` checks schema, exact text and count, independent
   of ordering. A person checks visual grounding and confidence calibration.
   No model judge decides pass or fail.
-- **Synthetic cases:** `t6.llm.drive_photo_evals.CASES` holds described
+- **Synthetic cases:** `t6.integrations.llm.drive_photo_evals.CASES` holds described
   fixtures for one Drive, several Drives (one sticker hidden), and an
   unreadable photo. Labels and serials are invented. Tests build a blank PNG
   in a temporary folder and use `FakeProvider`; they verify the task and

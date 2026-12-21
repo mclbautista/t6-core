@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from t6 import verbflow
-from t6.google.sheets import Sheets, SheetsError, configured_sheets as _configured
+from t6.integrations.google.sheets import Sheets, SheetsError, configured_sheets as _configured
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
@@ -25,7 +25,7 @@ from t6.deliverables.vfxprep.rules import (RENAME_TAB, TRACKER_TAB, SheetError, 
 
 
 def configured_sheets(environ: Mapping[str, str]) -> Sheets | None:
-    """The Google Sheets client from the service account key file, or None when it is not set. The gateway and apps never import `t6.google`; this module does."""
+    """The Google Sheets client from the service account key file, or None when it is not set. The gateway and apps never import `t6.integrations.google`; this module does."""
     return _configured(environ)
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from t6.domain.events import JsonValue
-from t6.frameio_hold import HeldActivity
+from t6.integrations.frameio.hold import HeldActivity
 from t6.worker.client import WorkerJob
 
 

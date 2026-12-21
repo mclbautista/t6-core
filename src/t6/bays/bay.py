@@ -6,7 +6,7 @@ import json
 from typing import Any, Iterable
 
 from t6 import verbflow
-from t6.google.sync import enqueue
+from t6.integrations.google.sync import enqueue
 from t6.preview import PreviewTokens
 from t6.verbs import Outcome
 from t6.ids import EntityKind, T6Id
@@ -79,7 +79,7 @@ class BookingStore:
         calendar settings were fixed).
         """
         from datetime import datetime
-        from t6.google.sync import BOOKING_SYNC_KIND
+        from t6.integrations.google.sync import BOOKING_SYNC_KIND
         from t6.worker.internal_queue import InternalJobQueue
         now = self.registry._clock() if now is None else now
         queued = 0

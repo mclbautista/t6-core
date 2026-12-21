@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from t6.instagantt.live import (
+from t6.integrations.instagantt.live import (
     ApplyResult,
     LiveScheduleSnapshot,
     ScheduleWorker,
@@ -23,7 +23,7 @@ from t6.instagantt.live import (
     parse_apply_result,
     parse_live_snapshot,
 )
-from t6.instagantt.testing import FakeScheduleWorker
+from t6.integrations.instagantt.testing import FakeScheduleWorker
 
 FIXTURES = Path(__file__).parent / "fixtures" / "instagantt"
 ALL_STATUSES = {"verified", "skipped_already_correct", "blocked", "failed", "not_attempted", "uncertain"}

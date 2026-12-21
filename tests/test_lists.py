@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from test_abang import Gateway, MemoryRegistry
 from t6.deliverables.lists.lists import Lists
-from t6.notion.testing import FakeNotion
+from t6.integrations.notion.testing import FakeNotion
 from t6.deliverables.package import PackageStore, delivery_kasado_since
 from t6.persons.person import People
 from t6.preview import PreviewTokens
@@ -25,9 +25,9 @@ from t6.agent.agent import Agent, run_inline
 from t6.agent.fake_resolve import FakeResolve
 from t6.agent.home import AgentHome
 from t6.agent.resolve_adapter import ResolveAdapter
-from t6.resolve.agent_heartbeats import AgentHeartbeats
-from t6.resolve.agent_jobs import agent_identity
-from t6.resolve.markers import ResolveMarker
+from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
+from t6.integrations.resolve.agent_jobs import agent_identity
+from t6.integrations.resolve.markers import ResolveMarker
 from t6.worker.lists import ListCopies
 from test_resolve_agent import HEARTBEAT, InProcessClient
 

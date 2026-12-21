@@ -14,8 +14,8 @@ from test_llm_drive_photo import photo
 from t6.drives.capture import CaptureResolver
 from t6.ids import EntityKind, T6Id
 from test_drive_guesses import OrderedShortlistProvider
-from t6.notion.generated import ProjectsRow
-from t6.notion.testing import project_properties, relation
+from t6.integrations.notion.generated import ProjectsRow
+from t6.integrations.notion.testing import project_properties, relation
 from t6.server.http import make_server
 from t6.server.verbs import VerbAPI
 from t6.worker import Worker

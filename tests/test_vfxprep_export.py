@@ -12,10 +12,10 @@ from unittest.mock import patch
 
 from cli_api_fake import client_patch
 from t6.cli import main
-from t6.google.sheets import GoogleSheets, SheetsError
-from t6.google.testing import FakeHttp, FakeSheets
+from t6.integrations.google.sheets import GoogleSheets, SheetsError
+from t6.integrations.google.testing import FakeHttp, FakeSheets
 from t6.mcp import MCPServer
-from t6.notion.testing import FakeNotion
+from t6.integrations.notion.testing import FakeNotion
 from t6.verbs import VERBS, catalogue
 from t6.deliverables.vfxprep.rules import FULL_HEADER, RENAME_TAB, TRACKER_HEADER, TRACKER_TAB, decode_sheet, rename_csv, rename_tab_rows, rows_to_csv, tracker_rows
 from t6.deliverables.vfxprep.verbs import VfxPrepExportOutput, VfxPrepSheetOutput, _sheets

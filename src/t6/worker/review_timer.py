@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from t6.frameio.model import ResolvedComment
+from t6.integrations.frameio.model import ResolvedComment
 from t6.worker.client import QueueRejected, Transport
 
 

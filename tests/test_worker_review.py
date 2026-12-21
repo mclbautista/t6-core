@@ -9,10 +9,10 @@ from pathlib import Path
 import json
 from typing import Any
 
-from t6.frameio import FrameioRequest, FrameioResult, FrameioWorker, ask
-from t6.frameio.api import FrameioApi
-from t6.frameio.reads import FrameioReads
-from t6.frameio.testing import FakeFrameio, StaticTokens
+from t6.integrations.frameio import FrameioRequest, FrameioResult, FrameioWorker, ask
+from t6.integrations.frameio.api import FrameioApi
+from t6.integrations.frameio.reads import FrameioReads
+from t6.integrations.frameio.testing import FakeFrameio, StaticTokens
 from t6.worker import QueueClient, Worker
 from t6.worker.__main__ import ConfigError, WorkerSettings, configured_handlers
 from t6.worker.gateway import GatewayClient

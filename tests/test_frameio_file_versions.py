@@ -9,14 +9,14 @@ from pathlib import Path
 from typing import Any
 
 from t6.deliverables.deliverable import DeliverableStore
-from t6.frameio.file_versions import FileLocation, FrameioFileVersions
-from t6.frameio.api import FrameioApi
-from t6.frameio.client import FrameioReader
-from t6.frameio.readapi import ReadApi
-from t6.frameio.reads import FrameioReads
-from t6.frameio.requests import Failed, FileNotFound
-from t6.frameio.testing import FakeFrameio, StaticTokens
-from t6.frameio.worker import FrameioWorker
+from t6.integrations.frameio.file_versions import FileLocation, FrameioFileVersions
+from t6.integrations.frameio.api import FrameioApi
+from t6.integrations.frameio.client import FrameioReader
+from t6.integrations.frameio.readapi import ReadApi
+from t6.integrations.frameio.reads import FrameioReads
+from t6.integrations.frameio.requests import Failed, FileNotFound
+from t6.integrations.frameio.testing import FakeFrameio, StaticTokens
+from t6.integrations.frameio.worker import FrameioWorker
 from t6.ids import EntityKind, T6Id
 from t6.deliverables.media import MediaStore
 from t6.preview import PreviewTokens

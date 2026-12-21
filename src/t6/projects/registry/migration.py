@@ -12,7 +12,7 @@ Three steps, each safe to repeat:
    Rotation is never inferred from production Status. Until a Project is
    classified it blocks its code for everyone else.
 
-The reading of Notion is in `t6.notion.migration`; this module takes plain
+The reading of Notion is in `t6.integrations.notion.migration`; this module takes plain
 records so it can be tested and run without Notion.
 """
 

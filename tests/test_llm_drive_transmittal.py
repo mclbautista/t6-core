@@ -1,13 +1,13 @@
 """Synthetic Jev evals through the Decisions task and queued provider seam."""
 import unittest
 
-from t6.llm.drive_transmittal import classify_transmittal
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm.drive_transmittal import classify_transmittal
+from t6.integrations.llm.testing import FakeProvider
 
 
 class TransmittalEvalTests(unittest.TestCase):
     def test_synthetic_cases_pass_and_wrong_verdicts_fail(self) -> None:
-        from t6.llm.drive_transmittal_evals import CASES, OFFLINE_REPLIES, grade_transmittal
+        from t6.integrations.llm.drive_transmittal_evals import CASES, OFFLINE_REPLIES, grade_transmittal
         self.assertEqual({case.id for case in CASES}, {
             'out-photo', 'in-shelf-photo', 'question', 'unrelated-caption', 'photo-no-caption', 'text-only-out',
         })

@@ -8,12 +8,12 @@ from typing import Any
 from unittest.mock import patch
 
 from t6.client import Client
-from t6.llm.decisions import OpenRouterDecisions
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm.decisions import OpenRouterDecisions
+from t6.integrations.llm.testing import FakeProvider
 from t6.server.llm import LLMService
 from test_server_llm_decide import Send
-from t6.notion.generated import ContactsRow, JobOrdersRow, ProjectsRow
-from t6.notion.testing import FakeNotion, relation, rich_text, select, title
+from t6.integrations.notion.generated import ContactsRow, JobOrdersRow, ProjectsRow
+from t6.integrations.notion.testing import FakeNotion, relation, rich_text, select, title
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Person, Registry

@@ -1,18 +1,18 @@
-"""Exercise t6.notion through its public interface, against the in-memory fake."""
+"""Exercise t6.integrations.notion through its public interface, against the in-memory fake."""
 
 import asyncio
 import unittest
 
 from t6.domain import Project
-from t6.notion import (
+from t6.integrations.notion import (
     NOTION_VERSION,
     AsyncNotionClient,
     NotionClient,
     NotionError,
     RetryPolicy,
 )
-from t6.notion.models import project_from_page
-from t6.notion.testing import FakeNotion, project_properties
+from t6.integrations.notion.models import project_from_page
+from t6.integrations.notion.testing import FakeNotion, project_properties
 
 PROJECTS = "ds-projects"
 

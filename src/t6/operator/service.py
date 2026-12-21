@@ -56,9 +56,9 @@ from t6.projects.registry import (
     normalize_code,
 )
 
-if TYPE_CHECKING:  # t6.frameio imports t6.server, which imports this package, so the names are only for the checker
-    from t6.frameio.model import FrameioProject
-    from t6.frameio.requests import Failed
+if TYPE_CHECKING:  # t6.integrations.frameio imports t6.server, which imports this package, so the names are only for the checker
+    from t6.integrations.frameio.model import FrameioProject
+    from t6.integrations.frameio.requests import Failed
     from t6.projects.start import ProjectStartStore
 
 __all__ = ["Button", "Card", "OperatorService", "TapResult", "PREFIX"]
@@ -81,7 +81,7 @@ DEFAULT_TTL_SECONDS = 7 * 24 * 3600.0
 
 
 class FrameioProjectList(Protocol):
-    """The Frame.io worker's read API (`t6.frameio.FrameioReader`): the projects of the configured T6 account."""
+    """The Frame.io worker's read API (`t6.integrations.frameio.FrameioReader`): the projects of the configured T6 account."""
 
     def projects(self) -> "tuple[FrameioProject, ...] | Failed": ...
 
@@ -613,7 +613,7 @@ class OperatorService:
     def _list_frameio(self, action: Action, query: str, page: int) -> TapResult:
         """Show the Frame.io projects no show holds, newest first, narrowed by `query`, five to a page."""
         assert self._frameio is not None and self._people is not None
-        from t6.frameio.client import SignInNeeded
+        from t6.integrations.frameio.client import SignInNeeded
 
         found = self._frameio.projects()
         params: dict[str, JsonValue] = {"revision": action.params["revision"], "query": query, "page": 0, "more": False, "candidates": []}

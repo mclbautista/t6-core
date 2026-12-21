@@ -2,7 +2,7 @@
 
 `Lists.close` queues the job in the closing transaction. This handler reads the closed list from the t6 database, finds the
 Deliverable's and the Project's Notion pages in the bindings, names the people from their Contacts pages and hands the
-rest to `t6.notion.list_ledger`. A write that fails raises, so the job retries; the list stays closed and nothing else
+rest to `t6.integrations.notion.list_ledger`. A write that fails raises, so the job retries; the list stays closed and nothing else
 changes. The write finishes where an earlier try stopped (see `ListLedgerWriter`), so a retry or a second run never makes a
 second original. Notion is only written, never read back into t6: an edit in Notion changes nothing here.
 """
@@ -16,9 +16,9 @@ from t6.domain.list_ledger import LedgerItem, LedgerList
 from t6.deliverables.lists.history import ListHistory
 from t6.deliverables.lists.names import PersonNames, notion_page
 from t6.deliverables.lists.lists import Lists
-from t6.notion.list_ledger import LedgerFile, ListLedgerWriter
-from t6.notion.source import NotionSource, as_source
-from t6.notion.sync import NotionClient
+from t6.integrations.notion.list_ledger import LedgerFile, ListLedgerWriter
+from t6.integrations.notion.source import NotionSource, as_source
+from t6.integrations.notion.sync import NotionClient
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.worker.client import WorkerJob
 from t6.worker.runner import Refused

@@ -12,8 +12,8 @@ from t6.mcp import MCPServer
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Registry
-from t6.resolve.agent_heartbeats import AgentHeartbeats
-from t6.resolve.agent_jobs import agent_identity
+from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
+from t6.integrations.resolve.agent_jobs import agent_identity
 from t6.server.app import Request
 from t6.server.verbs import VerbAPI
 from t6.verb_calls import KEEP_DAYS, VerbCalls

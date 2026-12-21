@@ -1,6 +1,6 @@
 # Drive photo match
 
-Ticket #727, parent #693. `t6.llm.drive_photo_match.PHOTO_MATCH`
+Ticket #727, parent #693. `t6.integrations.llm.drive_photo_match.PHOTO_MATCH`
 (`drive-photo-match-v1`) replaces the label-read task in Capture resolution.
 Jev runs first, unchanged. Only the configured recording chat and topic may
 reach this task, under [ADR 0009](adr/0009-recording-channel.md).
@@ -43,7 +43,7 @@ usage and provider-reported USD cost. Unreported cost is shown as unknown.
 - **Graders:** `grade_match` checks schema, shortlist membership, rank one and
   visible label text against labelled ground truth. People review visual
   grounding, reasons and confidence. No model judge decides pass or fail.
-- **Synthetic cases:** `t6.llm.drive_photo_match_evals.CASES` and
+- **Synthetic cases:** `t6.integrations.llm.drive_photo_match_evals.CASES` and
   `synthetic_photo` describe and generate invented prop boxes and tape labels
   at runtime. HTTP verb tests use generated Reference photos and scripted
   fake-provider replies, and also check that the grader rejects wrong
