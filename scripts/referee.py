@@ -40,7 +40,7 @@ TEST_NAME = re.compile(
 
 SKIP_MARKERS = [
     (re.compile(r"pytest\.mark\.(skip|skipif|xfail)\b|pytest\.(skip|xfail)\("), "skip or xfail marker"),
-    (re.compile(r"\bfrom\s+pytest\s+import\b.*\b(skip|xfail|importorskip|mark)\b"), "skip or xfail marker"),
+    (re.compile(r"\bfrom\s+pytest\s+import\b.*\b(skip|xfail|importorskip)\b"), "skip or xfail marker"),
     (re.compile(r"\bmark\.(skip|skipif|xfail)\b"), "skip or xfail marker"),
     (re.compile(r"(?<![\w.])(skip|xfail|importorskip)\(|\.(skipTest|importorskip)\("), "skip or xfail call"),
     (re.compile(r"\bXCTSkip\w*"), "skip marker"),
@@ -108,7 +108,11 @@ class FileDiff:
 
 def is_test_path(path: str) -> bool:
     pure = PurePosixPath(path)
-    return bool(TEST_DIRECTORIES & set(pure.parts[:-1])) or bool(TEST_NAME.search(pure.name))
+    return in_test_directory(path) or bool(TEST_NAME.search(pure.name))
+
+
+def in_test_directory(path: str) -> bool:
+    return bool(TEST_DIRECTORIES & {part.lower() for part in PurePosixPath(path).parts[:-1]})
 
 
 def unquote(text: str) -> str:
@@ -226,6 +230,7 @@ def find_hits(diff: str) -> list[Hit]:
     for change in files:
         if is_test_path(change.old_path) and (
             change.deleted or not is_test_path(change.new_path)
+            or (in_test_directory(change.old_path) and not in_test_directory(change.new_path))
         ):
             action = "deleted" if change.deleted else f"moved to {change.new_path}"
             hits.append(Hit(change.old_path, 1, "test-removed", f"test file {action}"))

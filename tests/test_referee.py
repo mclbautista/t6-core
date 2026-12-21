@@ -60,6 +60,9 @@ class TestRemovedTestCase(unittest.TestCase):
     def test_test_file_moved_out_of_tests_fails(self) -> None:
         self.assertEqual(rules(rename("tests/test_a.py", "docs/old_a.py")), ["test-removed"])
 
+    def test_swift_test_moved_out_of_tests_directory_fails(self) -> None:
+        self.assertEqual(rules(rename("Tests/ExampleTests.swift", "Sources/ExampleTests.swift")), ["test-removed"])
+
     def test_test_file_moved_between_test_paths_passes(self) -> None:
         self.assertEqual(rules(rename("tests/test_a.py", "tests/unit/test_a.py")), [])
 
@@ -101,6 +104,10 @@ class TestSkipMarkerCase(unittest.TestCase):
                      "    pytest.importorskip('numpy')", "    throw XCTSkip(\"later\")", "@mark.skip"]:
             with self.subTest(line=line):
                 self.assertIn("skip-marker", self.check("tests/test_a.py", line))
+
+    def test_parametrize_import_passes(self) -> None:
+        self.assertEqual(self.check("tests/test_a.py", "from pytest import mark"), [])
+        self.assertEqual(self.check("tests/test_a.py", "@mark.parametrize('a', [1])"), [])
 
     def test_ordinary_line_passes(self) -> None:
         self.assertEqual(self.check("src/a.py", "x = 1"), [])
