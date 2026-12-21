@@ -154,6 +154,15 @@ class CheckConsumerTests(unittest.TestCase):
             ("deploy.sh", "#!/bin/sh\npython -m t6.worker\n"),
             ("deploy.sh", "#!/bin/sh\nexec python3 -mt6.client\n"),
             ("start.bash", "python -m t6.verbs\n"),
+            ("deploy", "#!/bin/sh\npython -m t6.worker\n"),
+            ("bin/start", "#!/usr/bin/env bash\nexec python3 -m t6.verbs\n"),
+            ("bin/start", "#!/bin/zsh\npython -m t6.server\n"),
+            ("run.py", "x = 'python -Bm t6.verbs'\n"),
+            ("run.py", "x = 'python3 -uBm t6.client'\n"),
+            ("run.py", "import subprocess\nsubprocess.run(['python', '-Im', 't6.worker'])\n"),
+            ("compose.yaml", "services:\n  s:\n    command: python -Bm t6.worker\n"),
+            ("deploy.sh", "#!/bin/sh\nexec python -Bmt6.worker\n"),
+            ("Dockerfile", 'FROM python:3.12\nCMD ["python", "-BEm", "t6.server"]\n'),
         ):
             with self.subTest(file=name, text=text):
                 code, report = run_check({name: text})
@@ -174,6 +183,10 @@ class CheckConsumerTests(unittest.TestCase):
             ("compose.yaml", "services:\n  s:\n    # command: python -m t6.worker\n    command: t6 worker run\n"),
             ("Dockerfile", 'FROM python:3.12\nCMD ["t6", "worker", "run"]\n'),
             ("deploy.sh", "#!/bin/sh\n# python -m t6.worker\npython -mpytest\nt6 worker run\n"),
+            ("deploy", "#!/bin/sh\npython -Bm pytest\nt6 worker run\n"),
+            ("notes", "python -m t6.worker\n"),
+            ("bin/run", "#!/usr/bin/python3\nprint('python -m t6.worker')\n"),
+            ("run.py", "x = 'git commit -am t6.fix'\n"),
         ):
             with self.subTest(text=text):
                 self.assertEqual(run_check({name: text}), (0, {"findings": []}))
@@ -222,6 +235,21 @@ class CheckConsumerTests(unittest.TestCase):
                 self.assert_flags(f"token = os.environ.get({key!r})", "credential")
                 code, report = run_check({".env.example": f"{key}=\n"})
                 self.assertEqual((code, [f["detail"] for f in report["findings"]]), (1, [f"references {key}"]))
+
+    def test_a_credential_name_in_a_shell_script_or_dockerfile_passes(self) -> None:
+        for name, text in (
+            ("deploy.sh", "#!/bin/sh\nexport T6_NOTION_TOKEN=\"$1\"\n"),
+            ("start.bash", "echo $NOTION_API_KEY\n"),
+            ("deploy", "#!/usr/bin/env bash\necho $T6_NOTION_TOKEN\n"),
+            ("Dockerfile", "FROM python:3.12\nENV T6_NOTION_TOKEN=x\n"),
+            ("app.Dockerfile", "FROM python:3.12\nARG T6_NOTION_TOKEN\n"),
+        ):
+            with self.subTest(file=name):
+                self.assertEqual(run_check({name: text}), (0, {"findings": []}))
+
+    def test_a_credential_name_in_a_config_file_still_fails(self) -> None:
+        code, report = run_check({"compose.yaml": "environment:\n  - T6_NOTION_TOKEN=x\n"})
+        self.assertEqual((code, [f["rule"] for f in report["findings"]]), (1, ["credential"]))
 
     def test_look_alike_notion_names_pass(self) -> None:
         for name in ("T6_NOTION_WEBHOOK_TOKEN", "T6_NOTION_PROJECTS_DATA_SOURCE", "NOTION_TOKEN_FILE"):
