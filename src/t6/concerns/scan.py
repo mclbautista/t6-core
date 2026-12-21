@@ -6,7 +6,7 @@ from datetime import date, datetime
 import re
 from typing import Any
 
-from t6.concern import ConcernStore, _close, _insert, _open_duplicate
+from t6.concerns.concern import ConcernStore, _close, _insert, _open_duplicate
 from t6.ids import EntityKind, T6Id
 from t6.person import AUTO_ACTOR
 from t6.domain.studio_time import MANILA

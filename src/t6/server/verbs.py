@@ -484,9 +484,9 @@ class VerbAPI:
                 outcome = Refused(rule='config', reason='LLM service is not configured')
             else:
                 from t6.verbs import ProjectNotesInput
-                from t6.concern import ConcernStore
-                from t6.concern_scan import ConcernScanner
-                from t6.concern_task import ClassifyRefused, classify
+                from t6.concerns.concern import ConcernStore
+                from t6.concerns.scan import ConcernScanner
+                from t6.concerns.task import ClassifyRefused, classify
                 notes = self._typed_read('project', 'notes', ProjectNotesInput(project=inputs.project)) if inputs.owner in self._coordinators(inputs.project) else Refused(rule='owner', reason='Owner must be a Project coordinator')
                 if isinstance(notes, Done):
                     try:
@@ -667,8 +667,8 @@ class VerbAPI:
 
     def _concern_observe(self, inputs: Any, actor: str) -> Any:
         """Hand the findings of one run to the Concern list; the reply names Concern text, so a caller without real-name access gets it masked."""
-        from t6.concern import ConcernStore
-        from t6.concern_observe import observe
+        from t6.concerns.concern import ConcernStore
+        from t6.concerns.observe import observe
         needs_mask = not self._reads_unmasked(actor)
         if needs_mask and self.privacy_registry is None:
             return Refused(rule='masking', reason='Read privacy registry is not configured')
@@ -1327,10 +1327,10 @@ class VerbAPI:
         """One autoscan run for the daily `slot` (#638): archive every Project's PM Notes, then scan them for Concerns.
 
         Returns True when the run completed; a refused LLM run stops it. Logs counts only, never text."""
-        from t6.concern import ConcernStore
-        from t6.concern_scan import ConcernScanner
-        from t6.concern_task import ClassifyRefused, classify
-        from t6.pm_notes import archive
+        from t6.concerns.concern import ConcernStore
+        from t6.concerns.scan import ConcernScanner
+        from t6.concerns.task import ClassifyRefused, classify
+        from t6.concerns.pm_notes import archive
         from t6.registry import Rotation
         from t6.verbs import ProjectNotesInput
         if self.llm_service is None:
@@ -1381,7 +1381,7 @@ class VerbAPI:
         """Build the Concerns sheet export and push it to the VPS (#734). A failure is logged by its type only; it never fails the run."""
         if self.concerns_export is None:
             return
-        from t6.concern_export import concerns_export_csv
+        from t6.concerns.export import concerns_export_csv
         from t6.verbs import PersonListInput, ProjectListInput
         try:
             projects, people = self._typed_read('project', 'list', ProjectListInput()), self._typed_read('person', 'list', PersonListInput())
@@ -1582,7 +1582,7 @@ class VerbAPI:
         from t6.registry.core import normalize_page_id
         from t6.cli import TOKEN_VARIABLE
         if (noun, verb) == ('concern', 'list'):
-            from t6.concern import ConcernStore
+            from t6.concerns.concern import ConcernStore
             if inputs.raise_at_psr == inputs.open:
                 return Refused(rule='input', reason='Pass exactly one of raise_at_psr and open')
             concerns = ConcernStore(self.people.registry, self.people.tokens)
@@ -1595,13 +1595,13 @@ class VerbAPI:
                     item['close_by_name'] = names.get(item['close_by']) or (item['close_by'].removeprefix('sheet:') if item['close_by'].startswith('sheet:') else None)  # a sheet close shows the email (#735)
             return Done(result={'concerns': concerns.open_concerns(inputs.project) if inputs.open else concerns.raise_at_psr(inputs.project), 'pending': pending})
         if (noun, verb) == ('project', 'notes-history'):
-            from t6.pm_notes import history
+            from t6.concerns.pm_notes import history
             if self.people.registry.get(inputs.project) is None:
                 return refuse('project', 'Project not found', 'not_found')
             with self.people.registry._transaction() as db:
                 return Done(result={'lines': history(db, inputs.project)})
         if (noun, verb) == ('concern', 'get'):
-            from t6.concern import ConcernStore
+            from t6.concerns.concern import ConcernStore
             record = ConcernStore(self.people.registry, self.people.tokens).get(inputs.concern)
             return Done(result={'concern': record}) if record else Refused(rule='concern', reason='Concern not found')
         if noun == 'standing-cc':
@@ -1860,7 +1860,7 @@ class VerbAPI:
                         projects = batch_project_results(project_reader.list(freshness='live'))
                         project = find_single(projects)
                     if verb == 'notes' and project:
-                        from t6.pm_notes import dated_lines
+                        from t6.concerns.pm_notes import dated_lines
                         from t6.domain.studio_time import MANILA
                         return Done(result={'lines': dated_lines(project.pm_notes, datetime.fromtimestamp(self.people.registry._clock(), MANILA).date())})
                     if verb == 'flags' and project:

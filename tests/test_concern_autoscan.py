@@ -126,7 +126,7 @@ class HistoryTests(unittest.TestCase):
         err = io.StringIO()
         answer = {'choice': 'new', 'quote': 'Waiting on client', 'waiting_on': 'client'}
         with patch.object(api, '_coordinators', return_value={'t6n_coordinator'}), patch.object(api, '_typed_read', return_value=Done(result={'lines': lines})), \
-                patch('t6.concern_task.classify', return_value=answer), contextlib.redirect_stderr(err):
+                patch('t6.concerns.task.classify', return_value=answer), contextlib.redirect_stderr(err):
             self.assertTrue(api.autoscan(self.now))
         return err.getvalue()
 

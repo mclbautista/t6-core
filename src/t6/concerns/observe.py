@@ -8,7 +8,7 @@ import json
 import math
 from typing import Any
 
-from t6.concern import CHRONIC_DAYS, SOURCES, ConcernStore, _close, _insert
+from t6.concerns.concern import CHRONIC_DAYS, SOURCES, ConcernStore, _close, _insert
 from t6.domain.studio_time import MANILA
 from t6.person import AUTO_ACTOR
 from t6.registry.sqlite import _audit, concern_key

@@ -2,8 +2,8 @@ import sqlite3
 import unittest
 from typing import Any
 
-from t6.concern_scan import ConcernScanner
-from t6.concern import ConcernStore, WEEK
+from t6.concerns.scan import ConcernScanner
+from t6.concerns.concern import ConcernStore, WEEK
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
 from t6.registry import Registered
@@ -103,7 +103,7 @@ class ConcernTests(unittest.TestCase):
         self.assertEqual((record['state'], record['age_seconds']), ('closed', 100))
         self.assertTrue(any(a.actor == 'Sixto (auto)' and a.subject_id == concern for a in self.registry.activity(self.project)))
         self.write('reopen', {'concern': concern}, 'reopen-linked')
-        from t6.concern import settle_linked
+        from t6.concerns.concern import settle_linked
         with self.registry._transaction() as db:
             settle_linked(db, jo, self.now)
         record = self.store.get(concern)

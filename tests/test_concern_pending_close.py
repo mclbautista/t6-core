@@ -73,7 +73,7 @@ class PendingCloseTests(unittest.TestCase):
         return self.call('/v1/concern/' + verb, {**body, 'confirm': preview['token']}, telegram_id)
 
     def raise_concern(self, text: str = 'Waiting on client for KDM', waiting: str = 'client') -> str:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         store = ConcernStore(self.registry, PreviewTokens('secret'))
         values = {'project': self.project, 'owner': 't6n_coordinator', 'waiting_on': waiting, 'anchor': text, 'as_of': '2026-11-20'}
         preview = store.write('raise', values, actor='t6n_coordinator', idempotency_key='raise-' + text)
@@ -92,7 +92,7 @@ class PendingCloseTests(unittest.TestCase):
         err = io.StringIO()
         with patch.object(self.api, '_coordinators', return_value={'t6n_coordinator'}), \
                 patch.object(self.api, '_typed_read', return_value=Done(result={'lines': lines or []})), \
-                patch('t6.concern_task.classify', return_value=answer), contextlib.redirect_stderr(err):
+                patch('t6.concerns.task.classify', return_value=answer), contextlib.redirect_stderr(err):
             self.assertTrue(self.api.autoscan(self.now))
         return err.getvalue()
 
@@ -204,7 +204,7 @@ class PendingCloseTests(unittest.TestCase):
     def autoscan_with(self, at: str, read: object, answer: dict[str, Any] | None = None) -> None:
         self.now = manila(at)
         with patch.object(self.api, '_coordinators', return_value={'t6n_coordinator'}), patch.object(self.api, '_typed_read', return_value=read), \
-                patch('t6.concern_task.classify', return_value=answer), contextlib.redirect_stderr(io.StringIO()):
+                patch('t6.concerns.task.classify', return_value=answer), contextlib.redirect_stderr(io.StringIO()):
             self.assertTrue(self.api.autoscan(self.now))
 
     def test_a_close_stays_pending_while_its_projects_notes_were_not_read_in_the_run(self) -> None:
@@ -259,7 +259,7 @@ class PendingCloseTests(unittest.TestCase):
         self.assertEqual(self.listed()['pending'], [])
 
     def test_a_data_close_stays_immediate_and_a_date_rule_concern_refuses_resolve(self) -> None:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         store = ConcernStore(self.registry, PreviewTokens('secret'))
         ids = store.reconcile_dates(self.project, 't6n_coordinator', {'playdate': '2026-12-10', 'submission_deadline': '2026-12-01', 'archival_deadline': None})
         rule = ids['submission_before_playdate']
@@ -269,7 +269,7 @@ class PendingCloseTests(unittest.TestCase):
         self.assertEqual(self.concern(rule)[0], 'closed')
 
     def test_a_data_close_of_a_pending_concern_drops_its_pending_close(self) -> None:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         store = ConcernStore(self.registry, PreviewTokens('secret'))
         values = {'project': self.project, 'owner': 't6n_coordinator', 'waiting_on': 'client', 'anchor': 'Waiting on client for the playdate', 'as_of': '2026-11-20', 'settles_date': 'playdate'}
         preview = store.write('raise', values, actor='t6n_coordinator', idempotency_key='awaited')

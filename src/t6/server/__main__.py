@@ -31,7 +31,7 @@ from t6.server.verbs import (
     service_permissions_from_env,
 )
 from t6.cli import DataSourceConfig, _open_notion
-from t6.concern_export import concerns_export_from_env
+from t6.concerns.export import concerns_export_from_env
 from t6.server.http import PUBLIC_BODY_LIMITS, TAILNET_BODY_LIMITS, make_server
 import threading
 

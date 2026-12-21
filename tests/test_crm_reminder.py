@@ -8,7 +8,7 @@ from io import StringIO
 from typing import Any
 from unittest.mock import patch
 
-from t6.concern import _insert
+from t6.concerns.concern import _insert
 from t6.studios.config import CrmRoles, crm_roles
 from t6.studios.reminder import CrmReminder, LeadFacts, read_leads
 from t6.domain import CrmStage, Project

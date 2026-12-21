@@ -24,7 +24,7 @@ class NotionEdits:
         self.orders = JobOrderStore(registry, PreviewTokens('internal-notion-reconciliation'))
 
     def project_dates(self, page: str, dates: dict[str, str | None], coordinators: list[str]) -> dict[str, Any]:
-        from t6.concern import ConcernStore
+        from t6.concerns.concern import ConcernStore
         project = self.registry.get_by_page(normalize_page_id(page))
         if project is None:
             return {'outcome': 'unbound'}

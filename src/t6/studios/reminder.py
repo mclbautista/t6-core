@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time as daytime, timedelta
 from typing import Any
 
-from t6.concern import ConcernStore
+from t6.concerns.concern import ConcernStore
 from t6.studios.config import CrmRoles
 from t6.studios.log import CrmLog, StageChange, due_reminders, read_log
 from t6.studios.snooze import Snoozes

@@ -9,8 +9,8 @@ from typing import Any
 from unittest.mock import patch
 
 from t6.client import Client
-from t6.concern import ConcernStore
-from t6.concern_observe import observe
+from t6.concerns.concern import ConcernStore
+from t6.concerns.observe import observe
 from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
 from t6.notion.testing import FakeNotion, title
