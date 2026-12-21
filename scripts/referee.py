@@ -34,10 +34,17 @@ import sys
 OVERRIDE_LABEL = "referee-ok"
 
 TEST_DIRECTORIES = {"test", "tests", "__tests__", "spec", "specs"}
-TEST_NAME = re.compile(r"(^test_.*\.py$|_test\.(py|go)$|\.(test|spec)\.[A-Za-z0-9]+$)")
+TEST_NAME = re.compile(
+    r"(^test_.*\.py$|_test\.(py|go)$|\.(test|spec)\.[A-Za-z0-9]+$|(Tests?|Spec)\.(swift|java|kt|cs|scala)$)"
+)
 
 SKIP_MARKERS = [
     (re.compile(r"pytest\.mark\.(skip|skipif|xfail)\b|pytest\.(skip|xfail)\("), "skip or xfail marker"),
+    (re.compile(r"\bfrom\s+pytest\s+import\b.*\b(skip|xfail|importorskip|mark)\b"), "skip or xfail marker"),
+    (re.compile(r"\bmark\.(skip|skipif|xfail)\b"), "skip or xfail marker"),
+    (re.compile(r"(?<![\w.])(skip|xfail|importorskip)\(|\.(skipTest|importorskip)\("), "skip or xfail call"),
+    (re.compile(r"\bXCTSkip\w*"), "skip marker"),
+    (re.compile(r"@(Disabled|Ignore)\b"), "skip marker"),
     (re.compile(r"\bunittest\.(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
     (re.compile(r"@(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
     (re.compile(r"\b(it|test|describe)\.(skip|todo|fails)\b|\b(xit|xdescribe|xtest)\("), "skip marker"),
@@ -49,21 +56,32 @@ SKIP_MARKERS = [
 ]
 SKIP_EXEMPT_SUFFIXES = {".md", ".rst", ".txt"}
 
-ASSERTION = re.compile(r"\bassert\w*|\bexpect\(|\bpytest\.raises\b|\.should\b")
-COMMENT = re.compile(r"^\s*(#|//|\*|/\*)")
+ASSERTION = re.compile(
+    r"(?<![\w.])assert\b|\bassert[A-Z_]\w*\s*\(|\bXCTAssert\w*\s*\(|#(expect|require)\s*\("
+    r"|\bexpect\(|\bpytest\.raises\b|\.should\b"
+)
+COMMENT = re.compile(r"^\s*(#(?!expect|require)|//|\*|/\*)")
+STRING_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+TRAILING_COMMENT = re.compile(r"\s+(#\s.*|//.*)$")
 
 CONFIG_NAMES = {
     "pytest.ini", "tox.ini", ".coveragerc", "conftest.py", "setup.cfg", "noxfile.py",
     "codecov.yml", ".codecov.yml", ".nycrc", ".nycrc.json",
 }
 CONFIG_PATTERNS = [re.compile(r"^(jest|vitest|karma)\.config\.[A-Za-z]+$")]
+CONFIG_PATHS = {".t6-consumer-allowlist.json"}
+CONFIG_PREFIXES = (".github/",)
 # Shared files count only when a changed line is about tests or coverage.
 SHARED_CONFIG_LINES = {
-    "pyproject.toml": re.compile(r"pytest|coverage|\bcov\b|testpaths|addopts|fail_under|omit"),
+    "pyproject.toml": re.compile(
+        r"pytest|coverage|\bcov\b|testpaths|addopts|fail_under|omit|python_(files|classes|functions)"
+        r"|norecursedirs|minversion|markers|filterwarnings|xfail|unittest|\btox\b|\bexclude\b|\bignore\b"
+    ),
     "package.json": re.compile(r'"(test|jest|vitest|coverage|nyc|c8)'),
 }
 
-HEADER = re.compile(r"^diff --git a/(.+) b/(.+)$")
+HEADER = re.compile(r"^diff --git (.+)$")
+C_ESCAPES = {"n": 10, "t": 9, "r": 13, "a": 7, "b": 8, "f": 12, "v": 11, "\\": 92, '"': 34}
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -93,6 +111,49 @@ def is_test_path(path: str) -> bool:
     return bool(TEST_DIRECTORIES & set(pure.parts[:-1])) or bool(TEST_NAME.search(pure.name))
 
 
+def unquote(text: str) -> str:
+    """Undo git's C-style quoting of a path (used for names with non-ASCII bytes)."""
+    if not (len(text) >= 2 and text.startswith('"') and text.endswith('"')):
+        return text
+    raw = bytearray()
+    body = text[1:-1]
+    i = 0
+    while i < len(body):
+        char = body[i]
+        if char == "\\" and i + 1 < len(body):
+            octal = re.match(r"[0-7]{3}", body[i + 1:])
+            if octal:
+                raw.append(int(octal.group(), 8))
+                i += 4
+                continue
+            raw.append(C_ESCAPES.get(body[i + 1], ord(body[i + 1])))
+            i += 2
+            continue
+        raw += char.encode()
+        i += 1
+    return raw.decode(errors="replace")
+
+
+def strip_prefix(path: str, prefix: str) -> str:
+    path = unquote(path)
+    return path[len(prefix):] if path.startswith(prefix) else path
+
+
+def split_header(rest: str) -> tuple[str, str]:
+    """Split the paths of a ``diff --git`` line, quoted or not."""
+    quoted = re.match(r'^("(?:\\.|[^"\\])*"|\S+) (.+)$', rest) if rest.startswith('"') else None
+    if quoted:
+        return strip_prefix(quoted.group(1), "a/"), strip_prefix(quoted.group(2), "b/")
+    if rest.endswith('"') and ' "b/' in rest:
+        first, second = rest.split(' "b/', 1)
+        return strip_prefix(first, "a/"), strip_prefix('"b/' + second, "b/")
+    half = (len(rest) - 1) // 2
+    if len(rest) % 2 == 1 and rest[half] == " " and rest[:half][2:] == rest[half + 1:][2:]:
+        return rest[2:half], rest[half + 3:]
+    match = re.match(r"^a/(.+) b/(.+)$", rest)
+    return (match.group(1), match.group(2)) if match else (rest, rest)
+
+
 def parse_diff(diff: str) -> list[FileDiff]:
     """Split a ``git diff --unified=0`` into per-file added and removed lines."""
     files: list[FileDiff] = []
@@ -102,7 +163,8 @@ def parse_diff(diff: str) -> list[FileDiff]:
     for raw in diff.splitlines():
         header = HEADER.match(raw)
         if header:
-            current = FileDiff(old_path=header.group(1), new_path=header.group(2))
+            old_path, new_path = split_header(header.group(1))
+            current = FileDiff(old_path=old_path, new_path=new_path)
             files.append(current)
             in_hunk = False
             continue
@@ -112,13 +174,13 @@ def parse_diff(diff: str) -> list[FileDiff]:
             if raw.startswith("deleted file mode"):
                 current.deleted = True
             elif raw.startswith("rename from "):
-                current.old_path = raw[len("rename from "):]
+                current.old_path = unquote(raw[len("rename from "):])
             elif raw.startswith("rename to "):
-                current.new_path = raw[len("rename to "):]
-            elif raw.startswith("--- a/"):
-                current.old_path = raw[len("--- a/"):]
-            elif raw.startswith("+++ b/"):
-                current.new_path = raw[len("+++ b/"):]
+                current.new_path = unquote(raw[len("rename to "):])
+            elif raw.startswith(('--- a/', '--- "a/')):
+                current.old_path = strip_prefix(raw[len("--- "):], "a/")
+            elif raw.startswith(('+++ b/', '+++ "b/')):
+                current.new_path = strip_prefix(raw[len("+++ "):], "b/")
         hunk = HUNK.match(raw)
         if hunk:
             old_line, new_line = int(hunk.group(1)), int(hunk.group(3))
@@ -132,14 +194,20 @@ def parse_diff(diff: str) -> list[FileDiff]:
     return files
 
 
+def assertion_code(text: str) -> str:
+    """The code of a line without string contents or a trailing comment."""
+    return TRAILING_COMMENT.sub("", STRING_LITERAL.sub('""', text))
+
+
 def count_assertions(lines: list[tuple[int, str]]) -> list[int]:
-    return [n for n, text in lines if ASSERTION.search(text) and not COMMENT.match(text)]
+    return [n for n, text in lines if not COMMENT.match(text) and ASSERTION.search(assertion_code(text))]
 
 
 def is_config(change: FileDiff) -> bool:
-    path = change.new_path if not change.deleted else change.old_path
-    if path.startswith(".github/workflows/"):
+    paths = {change.old_path, change.new_path}
+    if any(p in CONFIG_PATHS or p.startswith(CONFIG_PREFIXES) for p in paths):
         return True
+    path = change.new_path if not change.deleted else change.old_path
     name = PurePosixPath(path).name
     if name in CONFIG_NAMES or any(p.match(name) for p in CONFIG_PATTERNS):
         return True
@@ -170,7 +238,7 @@ def find_hits(diff: str) -> list[Hit]:
                         break
 
         if is_config(change):
-            path = change.old_path if change.deleted else change.new_path
+            path = change.old_path if change.deleted or change.old_path != change.new_path else change.new_path
             hits.append(Hit(path, 1, "ci-change", "CI workflow or test configuration changed"))
 
         if is_test_path(change.old_path) or is_test_path(change.new_path):
@@ -200,7 +268,7 @@ def decide(diff: str, labels: Sequence[str]) -> tuple[list[Hit], int]:
 def git_diff(base: str, head: str) -> str:
     # --no-ext-diff and --no-textconv keep repository config from running programs.
     return subprocess.run(
-        ["git", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--unified=0",
+        ["git", "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--unified=0",
          f"{base}...{head}"],
         check=True, capture_output=True, text=True, errors="replace",
     ).stdout

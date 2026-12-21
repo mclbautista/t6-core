@@ -36,7 +36,23 @@ def rules(diff: str) -> list[str]:
     return [hit.rule for hit in referee.find_hits(diff)]
 
 
+def quoted_delete(path: str, body: list[str]) -> str:
+    """A deletion whose paths git quoted, as it does for non-ASCII names."""
+    encoded = "".join(chr(b) if 32 <= b < 127 and chr(b) not in '"\\' else f"\\{b:03o}"
+                      for b in path.encode())
+    lines = [f'diff --git "a/{encoded}" "b/{encoded}"', "deleted file mode 100644", "index 111..000",
+             f'--- "a/{encoded}"', "+++ /dev/null", f"@@ -1,{len(body)} +0,0 @@"]
+    return "\n".join(lines + [f"-{text}" for text in body]) + "\n"
+
+
 class TestRemovedTestCase(unittest.TestCase):
+    def test_deleted_test_file_with_quoted_path_fails(self) -> None:
+        hits = referee.find_hits(quoted_delete("tests/test_caf\u00e9.py", ["def test_a(): pass"]))
+        self.assertEqual([(h.path, h.rule) for h in hits], [("tests/test_caf\u00e9.py", "test-removed")])
+
+    def test_deleted_swift_test_file_fails(self) -> None:
+        self.assertEqual(rules(delete("Tests/ExampleTests.swift", ["func testA() {}"])), ["test-removed"])
+
     def test_deleted_test_file_fails(self) -> None:
         hits = referee.find_hits(delete("tests/test_a.py", ["def test_a(): pass"]))
         self.assertEqual([(h.path, h.rule) for h in hits], [("tests/test_a.py", "test-removed")])
@@ -80,6 +96,12 @@ class TestSkipMarkerCase(unittest.TestCase):
     def test_docs_may_mention_markers(self) -> None:
         self.assertEqual(self.check("docs/notes.md", "Use `|| true` with care."), [])
 
+    def test_imported_skip_calls_fail(self) -> None:
+        for line in ["from pytest import skip", "    skip('disabled')", "    self.skipTest('x')",
+                     "    pytest.importorskip('numpy')", "    throw XCTSkip(\"later\")", "@mark.skip"]:
+            with self.subTest(line=line):
+                self.assertIn("skip-marker", self.check("tests/test_a.py", line))
+
     def test_ordinary_line_passes(self) -> None:
         self.assertEqual(self.check("src/a.py", "x = 1"), [])
 
@@ -107,6 +129,23 @@ class TestAssertionLossCase(unittest.TestCase):
     def test_assertions_outside_tests_are_ignored(self) -> None:
         self.assertEqual(rules(modify("src/a.py", removed=["    assert a", "    assert b"])), [])
 
+    def test_assert_inside_a_string_does_not_count_as_a_gain(self) -> None:
+        diff = modify("tests/test_a.py", removed=["    assert x == 1"], added=['    print("assert was here")'])
+        self.assertEqual(rules(diff), ["assertion-loss"])
+
+    def test_assert_in_trailing_comment_does_not_count(self) -> None:
+        diff = modify("tests/test_a.py", removed=["    assert x == 1"], added=["    x = 1  # assert x == 1"])
+        self.assertEqual(rules(diff), ["assertion-loss"])
+
+    def test_swift_assertions_count(self) -> None:
+        diff = modify("Tests/ExampleTests.swift", removed=["        XCTAssertEqual(a, 1)"])
+        self.assertEqual(rules(diff), ["assertion-loss"])
+        diff = modify("Tests/ExampleTests.swift", removed=["        #expect(a == 1)"])
+        self.assertEqual(rules(diff), ["assertion-loss"])
+        diff = modify("Tests/ExampleTests.swift", removed=["        XCTAssertEqual(a, 1)"],
+                      added=["        XCTAssertEqual(a, 2)"])
+        self.assertEqual(rules(diff), [])
+
     def test_commented_assertions_are_ignored(self) -> None:
         self.assertEqual(rules(modify("tests/test_a.py", removed=["    # assert a"])), [])
 
@@ -129,6 +168,19 @@ class TestCiChangeCase(unittest.TestCase):
 
     def test_package_json_test_script_fails(self) -> None:
         self.assertEqual(rules(modify("package.json", added=['    "test": "echo skipped"'])), ["ci-change"])
+
+    def test_everything_under_dot_github_fails(self) -> None:
+        for path in [".github/actions/test/action.yml", ".github/CODEOWNERS", ".t6-consumer-allowlist.json"]:
+            with self.subTest(path=path):
+                self.assertEqual(rules(modify(path, added=["x"])), ["ci-change"])
+
+    def test_workflow_moved_out_of_workflows_fails(self) -> None:
+        self.assertIn("ci-change", rules(rename(".github/workflows/ci.yml", "ci/ci.yml")))
+
+    def test_changing_an_existing_pytest_setting_fails(self) -> None:
+        diff = modify("pyproject.toml", removed=['python_files = ["test_*.py"]'],
+                      added=['python_files = ["nothing_*.py"]'])
+        self.assertEqual(rules(diff), ["ci-change"])
 
     def test_deleted_workflow_fails(self) -> None:
         self.assertEqual(rules(delete(".github/workflows/ci.yml", ["name: ci"])), ["ci-change"])
@@ -203,8 +255,15 @@ class TestWorkflowCase(unittest.TestCase):
         self.assertIn("t6-core-ref:", self.WORKFLOW)
         self.assertIn("${{ inputs.t6-core-ref }}", self.WORKFLOW)
 
+    def test_caller_is_documented_with_pull_request_target(self) -> None:
+        self.assertIn("#     pull_request_target:", self.WORKFLOW)
+        self.assertNotIn("#     pull_request:", self.WORKFLOW)
+
+    def test_fetches_pull_request_head_without_checking_it_out(self) -> None:
+        self.assertIn("refs/pull/", self.WORKFLOW)
+        self.assertNotRegex(self.WORKFLOW, r"\n\s+ref:")
+
     def test_never_runs_pull_request_code(self) -> None:
-        self.assertNotIn("pull_request_target", self.WORKFLOW)
         self.assertNotIn("setup-python", self.WORKFLOW)
         self.assertNotIn("pip install", self.WORKFLOW)
 

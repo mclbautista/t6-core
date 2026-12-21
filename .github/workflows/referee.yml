@@ -6,7 +6,7 @@
 #
 #   name: Referee
 #   on:
-#     pull_request:
+#     pull_request_target:
 #       types: [opened, synchronize, reopened, labeled, unlabeled]
 #   permissions:
 #     contents: read
@@ -15,6 +15,10 @@
 #       uses: mclbautista/t6-core/.github/workflows/referee.yml@<commit-sha>
 #       with:
 #         t6-core-ref: <commit-sha>
+#
+# The caller uses `pull_request_target` so the workflow that runs is the one on the base
+# branch: a pull request cannot edit its own referee. This job fetches the pull request
+# head as git objects only. It never checks the head out and never runs it.
 #
 # Pin both `@<commit-sha>` and `t6-core-ref` to the same full commit SHA.
 # The `referee-ok` label makes the job pass; it still lists the hits.
@@ -40,6 +44,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Fetch the pull request head (objects only, no checkout)
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags origin "+refs/pull/${PR}/head:refs/referee/head"
 
       - name: Load the check script
         env:
