@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 import httpx
 
-from t6.bay import BayStore
-from t6.bay_scan import FORMAT_VERSION, BayScanReport
+from t6.bays.bay import BayStore
+from t6.bays.scan import FORMAT_VERSION, BayScanReport
 from t6.client import APIError, Client
 from t6.notion.generated import BaysRow
 from t6.notion.testing import FakeNotion, rich_text, title

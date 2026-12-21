@@ -1,7 +1,7 @@
 """Bay stamp observations: the Timeline stamps a Resolve running on a bay held when its agent last read them (#381, ADR 0008 decision 7).
 
 The agent's read-only `resolve.observe` job reads the one project open in Resolve (`t6.agent.observe`); its report is tied to a Bay (`t6b_`)
-through the machine serial, as a bay scan report is (`t6.bay_scan`), and kept here: the latest result per Bay (its coverage) and the latest
+through the machine serial, as a bay scan report is (`t6.bays.scan`), and kept here: the latest result per Bay (its coverage) and the latest
 read of each project copy. `bay stamps <project>` reads them back. Nothing here writes Resolve, stamps a timeline or fixes anything.
 
 Results are never merged into one clean answer. A project copy is `observed` or `stale` (read more than 3 days ago), and each of its timelines
@@ -24,7 +24,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from t6.bay_scan import STALE_AFTER_SECONDS
+from t6.bays.scan import STALE_AFTER_SECONDS
 from t6.media import active_links
 from t6.media_links import MediaLink
 from t6.projects.registry.core import normalize_page_id
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from t6.verbs import Outcome
 
 BayOf = Callable[[str], tuple[str | None, str]]
-"""The Bay a machine serial belongs to, or why none does (`t6.bay_scan.bay_for_serial` over the Bays rows)."""
+"""The Bay a machine serial belongs to, or why none does (`t6.bays.scan.bay_for_serial` over the Bays rows)."""
 
 def _iso(timestamp: float) -> str:
     return datetime.fromtimestamp(timestamp, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")

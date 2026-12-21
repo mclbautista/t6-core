@@ -1,6 +1,6 @@
 """The timeline conflict report: duplicate and missing stamps over what Resolve running on the bays was read to hold (#274, ADR 0008 decision 7).
 
-It only reads. It takes the observations `bay stamps` keeps (`t6.bay_stamps`, the T6 agent's read-only `resolve.observe` job) and the bay scan
+It only reads. It takes the observations `bay stamps` keeps (`t6.bays.stamps`, the T6 agent's read-only `resolve.observe` job) and the bay scan
 reports, and writes nothing: no stamp, no fix, no Resolve call. Stamping and re-stamping stay with `timeline link` and `timeline restamp`.
 
 What counts as a finding:
@@ -21,8 +21,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from t6.bay_scan import BayScans
-from t6.bay_stamps import BayStamps
+from t6.bays.scan import BayScans
+from t6.bays.stamps import BayStamps
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 if TYPE_CHECKING:

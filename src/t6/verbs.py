@@ -26,7 +26,7 @@ from types import UnionType
 
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
 from t6.domain import Project, JobOrder, Deliverable, MeetingNote, Contact, Camera, ExternalRef, Machine, Ring
-from t6.bay_scan import BayScanReport
+from t6.bays.scan import BayScanReport
 from t6.list_models import (
     ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListHistoryOutput, ListImportInput, ListListsInput, ListListsOutput, ListMakeInput, ListOutput, ListOwnerInput,
     ListTickInput, ListTimelineInput, ListUpInput,
@@ -2245,7 +2245,7 @@ class BayListOutput(BaseModel):
 
 
 def bay_list(inputs: BayListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.bay import BayStore
+    from t6.bays.bay import BayStore
     return Done(result={'bays': BayStore(_people().registry).list()})
 
 
@@ -2300,7 +2300,7 @@ class BayStampsRefreshOutput(BaseModel):
 
 
 def bay_scan_list(inputs: BayScanListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.bay_scan import BayScans
+    from t6.bays.scan import BayScans
     return BayScans(_people().registry).list(inputs.bay)
 
 
@@ -2333,7 +2333,7 @@ class BookingListOutput(BaseModel):
 
 
 def booking_write(inputs: BayBookInput | BookingMoveInput | BookingExtendInput | BookingCancelInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.bay import BookingStore
+    from t6.bays.bay import BookingStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     people = _people()
@@ -2342,7 +2342,7 @@ def booking_write(inputs: BayBookInput | BookingMoveInput | BookingExtendInput |
 
 
 def booking_read(inputs: BookingGetInput | BookingListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.bay import BookingStore
+    from t6.bays.bay import BookingStore
     people = _people()
     store = BookingStore(people.registry, people.tokens)
     if isinstance(inputs, BookingListInput):
@@ -2506,7 +2506,7 @@ class TimelineConflictsOutput(BaseModel):
 
 
 def timeline_write(inputs: TimelineLinkInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.timeline import TimelineStore
+    from t6.bays.timeline import TimelineStore
     from t6.vfxprep_verbs import _host_names
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
@@ -2517,7 +2517,7 @@ def timeline_write(inputs: TimelineLinkInput, open_notion: Callable[..., Any]) -
 
 
 def timeline_restamp(inputs: TimelineRestampInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.timeline import TimelineStore
+    from t6.bays.timeline import TimelineStore
     from t6.vfxprep_verbs import _host_names
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
@@ -2528,7 +2528,7 @@ def timeline_restamp(inputs: TimelineRestampInput, open_notion: Callable[..., An
 
 
 def timeline_list(inputs: TimelineListInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.timeline import TimelineStore
+    from t6.bays.timeline import TimelineStore
     people = _people()
     try:
         return Done(result={'timelines': TimelineStore(people.registry, people.tokens).list(inputs.project)})

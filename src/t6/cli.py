@@ -276,7 +276,7 @@ def _migrate_media(args: argparse.Namespace) -> int:
 
 def _migrate_bays(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     import pwd
-    from t6.bay import BayStore
+    from t6.bays.bay import BayStore
     from t6.notion import NotionError
     from t6.notion.generated import BaysRow
     from t6.notion.reads import is_live
@@ -325,7 +325,7 @@ def _privacy_registry(args: argparse.Namespace, open_notion: Callable[..., Any])
 
 
 def _calendar_resync(args: argparse.Namespace) -> int:
-    from t6.bay import BookingStore
+    from t6.bays.bay import BookingStore
     from t6.preview import PreviewTokens
     from t6.projects.registry import SqliteProjectRegistry
     try:
@@ -621,7 +621,7 @@ def _run_worker(_: argparse.Namespace) -> int:
 
 
 def _print_scanner_path(_: argparse.Namespace) -> int:
-    from t6 import bay_scanner
+    from t6.bays import scanner as bay_scanner
 
     print(Path(bay_scanner.__file__).resolve())
     return 0

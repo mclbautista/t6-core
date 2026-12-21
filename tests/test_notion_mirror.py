@@ -2858,7 +2858,7 @@ class AllSourcesGenericMirrorTests(unittest.TestCase):
                 read_data_source_configs(cfg_path)
 
     def test_all_10_sources_plus_extra_sync_read_from_mirror_and_bodies_stay_live(self) -> None:
-        from t6.fleet.bays import Fleet
+        from t6.bays.fleet.bays import Fleet
         from t6.notion.cameras import get_cameras
         from t6.notion.departments import get_departments
         from t6.notion.job_orders import JobOrders

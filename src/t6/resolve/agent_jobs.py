@@ -13,7 +13,7 @@ A verb queues five kinds of job with the `enqueue_*` methods inside its own tran
 - `resolve.markers` (#870): read-only, the read behind `/tl` and `/tlsync`: the markers of the timeline carrying a stamp, in the Resolve project
   already open on the Mac. The report is the timeline and its markers (`markers_shape`); `t6.worker.lists` reads it.
 - `resolve.observe` (#381): read-only; the agent reads the stamps of the one project open in Resolve. The report names the Mac's serial, which
-  is tied to a Bay (`bay_of`, as a bay scan report is), and is kept as that Bay's latest observation (`t6.bay_stamps`). It is queued on
+  is tied to a Bay (`bay_of`, as a bay scan report is), and is kept as that Bay's latest observation (`t6.bays.stamps`). It is queued on
   a schedule for each host whose heartbeat shows an open Resolve project (`enqueue_observations`) and on demand by `bay stamps refresh`.
 
 A Timeline stamp (#863, spec #856 D12) is a chain: `enqueue_stamp` queues a plan that carries `timeline_stamp`; its report queues the apply
@@ -126,7 +126,7 @@ def _text(value: object, what: str) -> str:
 
 
 BayOf = Callable[[str], tuple[str | None, str]]
-"""The Bay a machine serial belongs to, or why none does (`t6.bay_scan.bay_for_serial` over the Bays rows)."""
+"""The Bay a machine serial belongs to, or why none does (`t6.bays.scan.bay_for_serial` over the Bays rows)."""
 
 
 class ResolveAgentJobs:
@@ -344,7 +344,7 @@ class ResolveAgentJobs:
     def _observed(self, db: sqlite3.Connection, job: JobRecord, host: str, data: dict[str, Any], bay: tuple[str | None, str] | None) -> None:
         """A `resolve.observe` report: validate it, tie it to its Bay by the serial and keep it. A serial that maps to no Bay ends the job
         refused (rule `no_bay`) and stores nothing."""
-        from t6.bay_stamps import BayStamps
+        from t6.bays.stamps import BayStamps
         result: dict[str, JsonValue] = {'job_id': job.job_id, 'host': host, **_observation(data)}
         bay_id, why = bay if bay is not None else (None, 'No Bay')
         if bay_id is None:

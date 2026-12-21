@@ -66,9 +66,9 @@ otherwise.
    `ProjectMetadataCache/Metadata.db` cache, which #374 found incomplete and
    stale.
 
-4. **Identity: the serial, mapped by t6.fleet.** The report carries the
+4. **Identity: the serial, mapped by t6.bays.fleet.** The report carries the
    machine's hardware serial number (`IOPlatformSerialNumber`). The API ties it
-   to a Bay through the Machine to Bays mapping in `t6.fleet`: serial, then the
+   to a Bay through the Machine to Bays mapping in `t6.bays.fleet`: serial, then the
    Bays row's Serial Number, then the row's page ID, then the registered Bay
    (`t6b_`). The API never guesses from a name. A serial that maps to no Bay
    row, or to a row with no registered Bay, is refused with rule `no_bay` and

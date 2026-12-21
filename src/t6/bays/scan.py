@@ -1,7 +1,7 @@
 """Bay scan reports: what a bay's local Resolve disk library held when it was last scanned (ADR 0008, #376).
 
-The scan script (`t6.bay_scanner`) prints one report per bay. The Mac mini posts it, and t6 ties it to a Bay (`t6b_`) through
-the machine serial and the Machine to Bays mapping in `t6.fleet`, never by name. t6 keeps the latest report per Bay and only reads
+The scan script (`t6.bays.scanner`) prints one report per bay. The Mac mini posts it, and t6 ties it to a Bay (`t6b_`) through
+the machine serial and the Machine to Bays mapping in `t6.bays.fleet`, never by name. t6 keeps the latest report per Bay and only reads
 it back; nothing here changes a bay, Resolve or Notion.
 """
 from __future__ import annotations

@@ -33,7 +33,7 @@ LIBRARY_USERS = Path("Library/Application Support/Blackmagic Design/DaVinci Reso
 PROJECT_DB = "Project.db"
 
 FORMAT_VERSION = 1
-"""The report format. `t6.bay_scan.FORMAT_VERSION` is the same number; a contract test keeps them equal."""
+"""The report format. `t6.bays.scan.FORMAT_VERSION` is the same number; a contract test keeps them equal."""
 
 SCANNER_VERSION = "1"
 

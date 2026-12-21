@@ -13,8 +13,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from bay_scan_fixtures import library, project, snapshot
-from t6 import bay_scanner
-from t6.bay_scan import FORMAT_VERSION, BayScanReport
+from t6.bays import scanner as bay_scanner
+from t6.bays.scan import FORMAT_VERSION, BayScanReport
 
 SCRIPT = Path(bay_scanner.__file__)
 RESOLVE_PROCESS = "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/MacOS/Resolve"

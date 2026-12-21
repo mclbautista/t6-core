@@ -61,7 +61,7 @@ class HostNames:
 
     def machine_name(self, host: str) -> str | None:
         """The Bays row's name for the host, matched on its hostname or name as `machine sync` matches them."""
-        from t6.fleet.rules import exact_key, match_key
+        from t6.bays.fleet.rules import exact_key, match_key
         if self.machines is None:
             listed = self.api._machine('list', None, '')
             self.machines = listed.result['machines'] if isinstance(listed, Done) else []
@@ -517,21 +517,21 @@ class VerbAPI:
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._bay_scan_report(inputs, actor)
         elif (entry.noun, entry.verb) == ('bay', 'stamps'):
-            from t6.bay_stamps import BayStamps
+            from t6.bays.stamps import BayStamps
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or BayStamps(self.people.registry).read(inputs.project, self._bay_lookup())
             # The reply holds project and timeline names, so it is masked like `bay scan list`.
             if isinstance(outcome, Done) and not self._reads_unmasked(actor):
                 outcome = self._masked_outcome(outcome)
         elif (entry.noun, entry.verb) == ('timeline', 'conflicts'):
-            from t6.timeline_conflicts import TimelineConflicts
+            from t6.bays.timeline_conflicts import TimelineConflicts
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or TimelineConflicts(self.people.registry).read(inputs.project, self._server_project_id)
             # The reply holds project and timeline names, so it is masked like `bay stamps`.
             if isinstance(outcome, Done) and not self._reads_unmasked(actor):
                 outcome = self._masked_outcome(outcome)
         elif (entry.noun, entry.verb) == ('bay', 'stamps refresh'):
-            from t6.bay_stamps import BayStamps
+            from t6.bays.stamps import BayStamps
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or BayStamps(self.people.registry).refresh(inputs.project, HostNames(self), inputs.idempotency_key)
         elif (entry.noun, entry.verb) == ('bay', 'drift'):
@@ -1062,9 +1062,9 @@ class VerbAPI:
         return invoke(replace(entry, role=role), inputs, actor=actor, people=self.people, open_notion=self.open_notion, notion_source=self.notion_source)
 
     def _bay_scan_report(self, inputs: Any, actor: str) -> Any:
-        """Tie a report to its Bay through the serial and the Bays rows, then keep it as that Bay's latest (`t6.bay_scan`)."""
-        from t6.bay_scan import FORMAT_VERSION, BayScans, bay_for_serial
-        from t6.fleet import FleetSafetyError
+        """Tie a report to its Bay through the serial and the Bays rows, then keep it as that Bay's latest (`t6.bays.scan`)."""
+        from t6.bays.scan import FORMAT_VERSION, BayScans, bay_for_serial
+        from t6.bays.fleet import FleetSafetyError
         from t6.notion import NotionError
         report = inputs.report
         if report.format_version != FORMAT_VERSION:
@@ -1079,7 +1079,7 @@ class VerbAPI:
 
     def _bays_rows(self) -> list[Any]:
         """The Bays rows read as Machines (serial and page ID); raises when they cannot be read."""
-        from t6.fleet import Fleet
+        from t6.bays.fleet import Fleet
         source = self.data_sources['bays']
         if not self._has_custom_source() and 'T6_NOTION_TOKEN' not in os.environ:
             raise KeyError('T6_NOTION_TOKEN')
@@ -1087,8 +1087,8 @@ class VerbAPI:
 
     def _bay_lookup(self) -> Callable[[str], tuple[str | None, str]]:
         """`_bay_of_serial` for many serials: the Bays rows are read once, on the first lookup, so a reply with no lookup reads none."""
-        from t6.bay_scan import BayScans, bay_for_serial
-        from t6.fleet import FleetSafetyError
+        from t6.bays.scan import BayScans, bay_for_serial
+        from t6.bays.fleet import FleetSafetyError
         from t6.notion import NotionError
         read: list[Callable[[str], tuple[str | None, str]]] = []
 
@@ -1105,8 +1105,8 @@ class VerbAPI:
 
     def _bay_of_serial(self, serial: str) -> tuple[str | None, str]:
         """The Bay a machine serial belongs to, or why none does: how an agent's `resolve.observe` report is tied to a Bay (ADR 0008 decision 4)."""
-        from t6.bay_scan import BayScans, bay_for_serial
-        from t6.fleet import FleetSafetyError
+        from t6.bays.scan import BayScans, bay_for_serial
+        from t6.bays.fleet import FleetSafetyError
         from t6.notion import NotionError
         try:
             machines = self._bays_rows()
@@ -1124,9 +1124,9 @@ class VerbAPI:
             return None
 
     def _bay_drift(self, inputs: Any) -> Any:
-        """Each Bay's last report against the project server's inventory. It reads and compares; nothing is written (`t6.bay_drift`)."""
-        from t6.bay_drift import drift
-        from t6.bay_scan import BayScans
+        """Each Bay's last report against the project server's inventory. It reads and compares; nothing is written (`t6.bays.drift`)."""
+        from t6.bays.drift import drift
+        from t6.bays.scan import BayScans
         from t6.media import active_links
         from t6.projects.registry.core import normalize_page_id
         if self.server_projects is None:
@@ -1158,9 +1158,9 @@ class VerbAPI:
         return Done(result={'agents': agents})
 
     def _machine(self, verb: str, inputs: Any, actor: str) -> Any:
-        """`machine list` reads the Bays rows; `machine sync` previews, then on confirm writes the fleet facts (`t6.fleet`)."""
+        """`machine list` reads the Bays rows; `machine sync` previews, then on confirm writes the fleet facts (`t6.bays.fleet`)."""
         from dataclasses import asdict
-        from t6.fleet import Fleet, FleetSafetyError, MachineFacts
+        from t6.bays.fleet import Fleet, FleetSafetyError, MachineFacts
         from t6.notion import NotionError
         from t6.notion.writes import Ambiguous as WriteAmbiguous, Rejected
         from t6.verbs import MachineFactChange, MachineFactSkipped, MachineSyncResult
@@ -1201,8 +1201,8 @@ class VerbAPI:
             return Refused(rule='input', reason=str(error))
 
     def _machine_edit(self, inputs: Any, actor: str) -> Any:
-        """`machine edit` previews each row's old and new values, then on confirm writes them and audits each applied row (`t6.fleet`)."""
-        from t6.fleet import Fleet, FleetSafetyError, MachineEdit
+        """`machine edit` previews each row's old and new values, then on confirm writes them and audits each applied row (`t6.bays.fleet`)."""
+        from t6.bays.fleet import Fleet, FleetSafetyError, MachineEdit
         from t6.notion import NotionError
         from t6.notion.writes import Ambiguous as WriteAmbiguous, Rejected
         from t6.verbs import MachineEditResult, MachineFactChange

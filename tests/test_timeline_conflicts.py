@@ -6,8 +6,8 @@ import inspect
 import unittest
 from typing import Any
 
-import t6.timeline_conflicts as module
-from t6.timeline_conflicts import TimelineConflicts, canonical
+import t6.bays.timeline_conflicts as module
+from t6.bays.timeline_conflicts import TimelineConflicts, canonical
 from t6.verbs import VERBS, Done, Refused, catalogue
 from test_bay_stamps import STAMP_A, STAMP_B, BayStampCase, copy
 

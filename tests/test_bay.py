@@ -3,7 +3,7 @@ import unittest
 from typing import Any
 from unittest.mock import patch
 
-from t6.bay import BayStore
+from t6.bays.bay import BayStore
 from t6.notion.generated import BaysRow
 from t6.notion.testing import FakeNotion, multi_select, title
 from test_person import MemoryRegistry
@@ -122,7 +122,7 @@ class BookingTests(unittest.TestCase):
         self.assertEqual([job.payload['booking_id'] for job in self.sync_jobs()], [booking])
 
     def test_resync_queues_one_sync_per_booking_that_is_live_and_not_over(self) -> None:
-        from t6.bay import BookingStore
+        from t6.bays.bay import BookingStore
         from t6.preview import PreviewTokens
         from datetime import datetime
         coming = self.book('coming', '2026-11-20T10:00:00+08:00', '2026-11-20T11:00:00+08:00')
@@ -138,7 +138,7 @@ class BookingTests(unittest.TestCase):
         self.assertNotIn(over, [job.payload['booking_id'] for job in self.sync_jobs()])
 
     def test_resync_twice_does_not_double_what_is_still_queued_but_queues_again_once_it_finished(self) -> None:
-        from t6.bay import BookingStore
+        from t6.bays.bay import BookingStore
         from t6.preview import PreviewTokens
         from datetime import datetime
         self.book('coming', '2026-11-20T10:00:00+08:00', '2026-11-20T11:00:00+08:00')

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from cli_api_fake import client_patch
 from t6.approval import Approvals
-from t6.bay import BayStore
+from t6.bays.bay import BayStore
 from t6.frameio import CreateProjectFolders, Failed
 from t6.frameio.api import FrameioApi
 from t6.frameio.project_folders import ProjectFolders

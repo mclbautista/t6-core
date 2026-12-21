@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from t6.bay import BayStore
+from t6.bays.bay import BayStore
 from t6.google.sync import BOOKING_SYNC_KIND, CalendarSync
 from t6.google.testing import FakeCalendar, FakeNames
 from t6.notion.generated import BaysRow
@@ -257,7 +257,7 @@ class GoogleCredentialTests(unittest.TestCase):
         root = Path(__file__).parents[1] / 'src' / 't6'
         for path in root.rglob('*.py'):
             relative = path.relative_to(root).as_posix()
-            if relative.startswith(('google/', 'worker/')) or relative in ('bay.py', 'persons/person.py', 'projects/registry/sqlite.py', 'drives/sheets.py', 'schedule_read.py', 'studios/sheet_writer.py', 'studios/config.py', 'vfxprep_export.py'):
+            if relative.startswith(('google/', 'worker/')) or relative in ('bays/bay.py', 'persons/person.py', 'projects/registry/sqlite.py', 'drives/sheets.py', 'schedule_read.py', 'studios/sheet_writer.py', 'studios/config.py', 'vfxprep_export.py'):
                 continue
             self.assertNotIn('t6.google', path.read_text(), relative)
 

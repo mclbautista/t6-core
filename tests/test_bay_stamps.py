@@ -14,8 +14,8 @@ from t6.agent.agent import Agent, run_inline
 from t6.agent.fake_resolve import FakeResolve
 from t6.agent.home import AgentHome
 from t6.agent.resolve_adapter import ResolveAdapter
-from t6.bay_scan import FORMAT_VERSION, BayScans, BayScanReport
-from t6.bay_stamps import BayStamps
+from t6.bays.scan import FORMAT_VERSION, BayScans, BayScanReport
+from t6.bays.stamps import BayStamps
 from t6.ids import EntityKind, T6Id
 from t6.projects.registry import Registered
 from t6.resolve.agent_heartbeats import AgentHeartbeats
@@ -492,7 +492,7 @@ class ThroughTheServerTests(unittest.TestCase):
         from unittest.mock import patch
 
         from http_helper import start_test_server
-        from t6.bay import BayStore
+        from t6.bays.bay import BayStore
         from t6.client import Client
         from t6.notion.generated import BaysRow
         from t6.notion.testing import FakeNotion, rich_text, title

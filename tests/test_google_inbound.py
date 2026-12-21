@@ -5,7 +5,7 @@ import unittest
 from typing import Any
 from unittest.mock import patch
 
-from t6.bay import BayStore
+from t6.bays.bay import BayStore
 from t6.domain.events import JsonValue
 from t6.google.calendar import CalendarError
 from t6.google.inbound import CHANGED_KIND, RENEW_KIND, ChannelRenewal, InboundEdits
@@ -102,7 +102,7 @@ class InboundCase(unittest.TestCase):
         return str(done.result['booking_id'])
 
     def booking(self, booking: str) -> dict[str, Any]:
-        from t6.bay import BookingStore
+        from t6.bays.bay import BookingStore
         from t6.preview import PreviewTokens
         found = BookingStore(self.registry, PreviewTokens('test')).get(booking)
         assert found is not None

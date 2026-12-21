@@ -360,7 +360,7 @@ class NotionSourceTests(unittest.TestCase):
     def test_all_other_notion_readers_and_helpers_route_through_notion_source(self) -> None:
         import tempfile
         from unittest.mock import MagicMock
-        from t6.fleet import Fleet, MachineFacts
+        from t6.bays.fleet import Fleet, MachineFacts
         from t6.google.names import NotionNames
         from t6.media_migration import read_external_links_once_for_migration
         from t6.notion.cameras import get_cameras
