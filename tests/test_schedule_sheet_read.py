@@ -182,7 +182,7 @@ class ScheduleSnapshotTests(unittest.TestCase):
     def test_a_request_the_models_reject_is_not_reported_as_a_google_failure(self) -> None:
         from t6.integrations.google.sheet_tab import SheetTabReader
         from t6.schedule.contract import Merge
-        from t6.schedule_read import read_snapshot
+        from t6.integrations.instagantt.schedule_read import read_snapshot
         with self.assertRaises(ValidationError):
             with patch.object(SheetTabReader, 'read', lambda *a, **k: Merge(start_row=1, end_row=1, start_col=0, end_col=1)):
                 read_snapshot('synthetic-book', TAB, None, date(2026, 11, 24))

@@ -18,7 +18,7 @@ AGREED = frozenset({
     "integrations", "apps",
     "client", "verbs", "domain",
     "ids", "preview", "verbflow", "vocabulary", "approval", "chat_link", "abang", "lookup", "privacy", "testing",
-    "schedule", "schedule_sync", "schedule_read",  # the schedule family stays put (spec #899, out of scope)
+    "schedule",  # the extractor package stays put (spec #899, out of scope)
     "__init__", "__main__", "py.typed",
 })
 

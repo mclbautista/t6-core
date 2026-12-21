@@ -11,14 +11,14 @@ from pydantic import ValidationError
 from t6.integrations.instagantt.live import ApplyResult, DatePair, LiveScheduleSnapshot, TargetScope, Watched
 from t6.integrations.instagantt.testing import FakeScheduleWorker
 from t6.schedule.contract import ScheduleSnapshot, parse_response
-from t6.schedule_sync.plan import (
+from t6.integrations.instagantt.schedule_sync.plan import (
     ChangePlan,
     Placement,
     change_plan_json_schema,
     dump_change_plan,
     parse_change_plan,
 )
-from t6.schedule_sync.planner import Association, build_plan
+from t6.integrations.instagantt.schedule_sync.planner import Association, build_plan
 
 FIXTURES = Path(__file__).parent / "fixtures" / "schedule_sync"
 SCOPE = TargetScope(account="acct-synthetic", workbook="wb-synthetic", project_id="proj-synthetic-1")

@@ -796,7 +796,7 @@ Modelled in `t6.integrations.instagantt` (spec #696, contract `t6.integrations.i
 
 ## Change plan
 
-Modelled in `t6.schedule_sync` (spec #695, ticket #814). Pure: no browser, network or model.
+Modelled in `t6.integrations.instagantt.schedule_sync` (spec #695, ticket #814). Pure: no browser, network or model.
 
 - **ChangePlan**: `ChangePlan/v1`, the planner's output from a ScheduleSnapshot, a
   live Instagantt read and a last-verified baseline: ordered `edits` and
