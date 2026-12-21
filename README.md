@@ -1875,6 +1875,21 @@ and skips locally when no denylist is configured, but fails in CI when required
 and missing. JSON strings are checked after decoding as well as in raw text.
 Real cases also require masking and human review before entering a repository.
 
+### Referee
+
+`scripts/referee.py` reads a pull request's diff and fails when the PR deletes
+or moves a test file, adds skip, xfail or fail-open markers (`continue-on-error`,
+`|| true`, `--ignore`, `--deselect`), loses more test assertion lines than it
+gains, or touches CI workflows or test or coverage configuration. It never runs
+the PR's code. Each hit prints as `file:line - rule: detail`. The `referee-ok`
+label makes it pass while it still lists the hits. Other repositories call the
+reusable workflow `.github/workflows/referee.yml` pinned to a commit SHA; see its
+header. Locally:
+
+```sh
+python3 scripts/referee.py --base origin/main --head HEAD --labels '[]'
+```
+
 ## Development
 
 This is a single-package uv workspace. Install uv, then run:

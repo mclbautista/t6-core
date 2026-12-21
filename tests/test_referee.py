@@ -1,0 +1,213 @@
+"""Exercise the referee diff checker with synthetic diffs."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+SCRIPT = SCRIPTS / "referee.py"
+sys.path.insert(0, str(SCRIPTS))
+
+import referee  # noqa: E402
+
+
+def modify(path: str, removed: list[str] = (), added: list[str] = (), at: int = 10) -> str:  # type: ignore[assignment]
+    lines = [f"diff --git a/{path} b/{path}", "index 111..222 100644", f"--- a/{path}", f"+++ b/{path}"]
+    lines.append(f"@@ -{at},{len(removed)} +{at},{len(added)} @@")
+    lines += [f"-{text}" for text in removed] + [f"+{text}" for text in added]
+    return "\n".join(lines) + "\n"
+
+
+def delete(path: str, body: list[str]) -> str:
+    lines = [f"diff --git a/{path} b/{path}", "deleted file mode 100644", "index 111..000",
+             f"--- a/{path}", "+++ /dev/null", f"@@ -1,{len(body)} +0,0 @@"]
+    return "\n".join(lines + [f"-{text}" for text in body]) + "\n"
+
+
+def rename(old: str, new: str) -> str:
+    return "\n".join([f"diff --git a/{old} b/{new}", "similarity index 100%",
+                      f"rename from {old}", f"rename to {new}"]) + "\n"
+
+
+def rules(diff: str) -> list[str]:
+    return [hit.rule for hit in referee.find_hits(diff)]
+
+
+class TestRemovedTestCase(unittest.TestCase):
+    def test_deleted_test_file_fails(self) -> None:
+        hits = referee.find_hits(delete("tests/test_a.py", ["def test_a(): pass"]))
+        self.assertEqual([(h.path, h.rule) for h in hits], [("tests/test_a.py", "test-removed")])
+
+    def test_test_file_moved_out_of_tests_fails(self) -> None:
+        self.assertEqual(rules(rename("tests/test_a.py", "docs/old_a.py")), ["test-removed"])
+
+    def test_test_file_moved_between_test_paths_passes(self) -> None:
+        self.assertEqual(rules(rename("tests/test_a.py", "tests/unit/test_a.py")), [])
+
+    def test_deleted_source_file_passes(self) -> None:
+        self.assertEqual(rules(delete("src/pkg/a.py", ["x = 1"])), [])
+
+
+class TestSkipMarkerCase(unittest.TestCase):
+    def check(self, path: str, line: str) -> list[str]:
+        return rules(modify(path, added=[line]))
+
+    def test_added_markers_fail(self) -> None:
+        cases = [
+            ("tests/test_a.py", "@pytest.mark.skip(reason='later')"),
+            ("tests/test_a.py", "@pytest.mark.xfail"),
+            ("tests/test_a.py", "@pytest.mark.skipif(True, reason='x')"),
+            ("tests/a.test.ts", "it.skip('works', () => {})"),
+            ("src/run.sh", "pytest -q || true"),
+            ("src/run.sh", "pytest --ignore=tests/slow"),
+            ("src/run.sh", "pytest --deselect tests/test_a.py::test_b"),
+        ]
+        for path, line in cases:
+            with self.subTest(line=line):
+                self.assertIn("skip-marker", self.check(path, line))
+
+    def test_continue_on_error_fails_and_reports_line(self) -> None:
+        hits = referee.find_hits(modify("ci/build.yml", added=["    continue-on-error: true"], at=7))
+        self.assertEqual([(h.path, h.line, h.rule) for h in hits if h.rule == "skip-marker"],
+                         [("ci/build.yml", 7, "skip-marker")])
+
+    def test_removed_markers_pass(self) -> None:
+        self.assertEqual(rules(modify("tests/test_a.py", removed=["@pytest.mark.skip"])), [])
+
+    def test_docs_may_mention_markers(self) -> None:
+        self.assertEqual(self.check("docs/notes.md", "Use `|| true` with care."), [])
+
+    def test_ordinary_line_passes(self) -> None:
+        self.assertEqual(self.check("src/a.py", "x = 1"), [])
+
+
+class TestAssertionLossCase(unittest.TestCase):
+    def test_net_loss_fails(self) -> None:
+        diff = modify("tests/test_a.py", removed=["    assert a == 1", "    assert b == 2"],
+                      added=["    assert a == 1"])
+        hits = referee.find_hits(diff)
+        self.assertEqual([(h.path, h.line, h.rule) for h in hits], [("tests/test_a.py", 10, "assertion-loss")])
+
+    def test_unittest_and_expect_styles_count(self) -> None:
+        diff = modify("tests/a.test.ts", removed=["expect(a).toBe(1)", "self.assertEqual(a, 1)"])
+        self.assertEqual(rules(diff), ["assertion-loss"])
+
+    def test_equal_or_gain_passes(self) -> None:
+        self.assertEqual(rules(modify("tests/test_a.py", removed=["    assert a"], added=["    assert b"])), [])
+        self.assertEqual(rules(modify("tests/test_a.py", added=["    assert a", "    assert b"])), [])
+
+    def test_gain_in_one_file_offsets_loss_in_another(self) -> None:
+        diff = modify("tests/test_a.py", removed=["    assert a"]) + modify(
+            "tests/test_b.py", added=["    assert b", "    assert c"])
+        self.assertEqual(rules(diff), [])
+
+    def test_assertions_outside_tests_are_ignored(self) -> None:
+        self.assertEqual(rules(modify("src/a.py", removed=["    assert a", "    assert b"])), [])
+
+    def test_commented_assertions_are_ignored(self) -> None:
+        self.assertEqual(rules(modify("tests/test_a.py", removed=["    # assert a"])), [])
+
+
+class TestCiChangeCase(unittest.TestCase):
+    def test_workflow_change_fails(self) -> None:
+        self.assertEqual(rules(modify(".github/workflows/ci.yml", added=["      - run: echo hi"])), ["ci-change"])
+
+    def test_config_files_fail(self) -> None:
+        for path in ["pytest.ini", "tox.ini", ".coveragerc", "tests/conftest.py", "jest.config.js", "codecov.yml"]:
+            with self.subTest(path=path):
+                self.assertIn("ci-change", rules(modify(path, added=["x"])))
+
+    def test_pyproject_test_section_fails(self) -> None:
+        self.assertEqual(rules(modify("pyproject.toml", added=['addopts = "-q"'])), ["ci-change"])
+        self.assertEqual(rules(modify("pyproject.toml", added=["[tool.coverage.run]"])), ["ci-change"])
+
+    def test_pyproject_dependency_change_passes(self) -> None:
+        self.assertEqual(rules(modify("pyproject.toml", added=['  "httpx>=0.28",'])), [])
+
+    def test_package_json_test_script_fails(self) -> None:
+        self.assertEqual(rules(modify("package.json", added=['    "test": "echo skipped"'])), ["ci-change"])
+
+    def test_deleted_workflow_fails(self) -> None:
+        self.assertEqual(rules(delete(".github/workflows/ci.yml", ["name: ci"])), ["ci-change"])
+
+
+class TestLabelCase(unittest.TestCase):
+    DIFF = delete("tests/test_a.py", ["    assert a"])
+
+    def test_without_label_exits_one(self) -> None:
+        hits, code = referee.decide(self.DIFF, ["bug"])
+        self.assertTrue(hits)
+        self.assertEqual(code, 1)
+
+    def test_label_passes_but_keeps_hits(self) -> None:
+        hits, code = referee.decide(self.DIFF, ["bug", "referee-ok"])
+        self.assertTrue(hits)
+        self.assertEqual(code, 0)
+
+    def test_clean_diff_exits_zero(self) -> None:
+        hits, code = referee.decide(modify("src/a.py", added=["x = 1"]), [])
+        self.assertEqual((hits, code), ([], 0))
+
+
+class TestCommandLineCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self._directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self._directory.cleanup)
+        self.repo = Path(self._directory.name)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "test@example.com")
+        self.git("config", "user.name", "Test")
+        (self.repo / "tests").mkdir()
+        (self.repo / "tests" / "test_a.py").write_text("def test_a():\n    assert 1\n")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "base")
+        self.base = self.git("rev-parse", "HEAD").strip()
+        (self.repo / "tests" / "test_a.py").unlink()
+        self.git("commit", "-aq", "-m", "delete the test")
+        self.head = self.git("rev-parse", "HEAD").strip()
+
+    def git(self, *arguments: str) -> str:
+        return subprocess.run(["git", *arguments], cwd=self.repo, check=True,
+                              capture_output=True, text=True).stdout
+
+    def run_script(self, labels: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), "--base", self.base, "--head", self.head,
+             "--labels", json.dumps(labels)],
+            cwd=self.repo, capture_output=True, text=True,
+        )
+
+    def test_fails_and_lists_hits(self) -> None:
+        result = self.run_script([])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("tests/test_a.py:1 - test-removed", result.stdout)
+
+    def test_label_exits_zero_and_still_lists_hits(self) -> None:
+        result = self.run_script(["referee-ok"])
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("tests/test_a.py:1 - test-removed", result.stdout)
+
+
+class TestWorkflowCase(unittest.TestCase):
+    WORKFLOW = (SCRIPTS.parent / ".github" / "workflows" / "referee.yml").read_text()
+
+    def test_is_reusable_and_read_only(self) -> None:
+        self.assertIn("workflow_call:", self.WORKFLOW)
+        self.assertIn("permissions:\n  contents: read\n", self.WORKFLOW)
+        self.assertNotIn("write", self.WORKFLOW)
+
+    def test_can_be_pinned_to_a_commit(self) -> None:
+        self.assertIn("t6-core-ref:", self.WORKFLOW)
+        self.assertIn("${{ inputs.t6-core-ref }}", self.WORKFLOW)
+
+    def test_never_runs_pull_request_code(self) -> None:
+        self.assertNotIn("pull_request_target", self.WORKFLOW)
+        self.assertNotIn("setup-python", self.WORKFLOW)
+        self.assertNotIn("pip install", self.WORKFLOW)
+
+
+if __name__ == "__main__":
+    unittest.main()

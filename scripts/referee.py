@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Fail a pull request that weakens its own tests or CI.
+
+Run from a checkout of any git repository:
+
+    python3 scripts/referee.py --base <sha> --head <sha> --labels '["bug"]'
+
+The script reads the diff only. It never imports, builds or runs the code
+under review. Rules:
+
+1. test-removed: a test file is deleted or moved to a non-test path.
+2. skip-marker: an added line skips a test or lets a check fail open
+   (skip, xfail, ``continue-on-error``, ``|| true``, ``--ignore``, ``--deselect``).
+3. assertion-loss: test files lose more assertion lines than they gain.
+4. ci-change: the diff touches a CI workflow or test or coverage configuration.
+
+Each hit prints as ``file:line - rule: detail``. The exit code is 1 when there
+are hits. The ``referee-ok`` label keeps the hits in the output but exits 0.
+
+The script uses only the standard library so any repository can run it.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+import json
+from pathlib import PurePosixPath
+import re
+import subprocess
+import sys
+
+OVERRIDE_LABEL = "referee-ok"
+
+TEST_DIRECTORIES = {"test", "tests", "__tests__", "spec", "specs"}
+TEST_NAME = re.compile(r"(^test_.*\.py$|_test\.(py|go)$|\.(test|spec)\.[A-Za-z0-9]+$)")
+
+SKIP_MARKERS = [
+    (re.compile(r"pytest\.mark\.(skip|skipif|xfail)\b|pytest\.(skip|xfail)\("), "skip or xfail marker"),
+    (re.compile(r"\bunittest\.(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
+    (re.compile(r"@(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
+    (re.compile(r"\b(it|test|describe)\.(skip|todo|fails)\b|\b(xit|xdescribe|xtest)\("), "skip marker"),
+    (re.compile(r"\bt\.Skip(Now|f)?\("), "skip marker"),
+    (re.compile(r"\bcontinue-on-error\s*:\s*(true|\$\{\{)", re.IGNORECASE), "fail-open setting"),
+    (re.compile(r"\|\|\s*(true|:|exit\s+0)\b"), "fail-open command"),
+    (re.compile(r"(^|\s)--ignore(=|\s|$)"), "test excluded from the run"),
+    (re.compile(r"(^|\s)--deselect(=|\s|$)"), "test excluded from the run"),
+]
+SKIP_EXEMPT_SUFFIXES = {".md", ".rst", ".txt"}
+
+ASSERTION = re.compile(r"\bassert\w*|\bexpect\(|\bpytest\.raises\b|\.should\b")
+COMMENT = re.compile(r"^\s*(#|//|\*|/\*)")
+
+CONFIG_NAMES = {
+    "pytest.ini", "tox.ini", ".coveragerc", "conftest.py", "setup.cfg", "noxfile.py",
+    "codecov.yml", ".codecov.yml", ".nycrc", ".nycrc.json",
+}
+CONFIG_PATTERNS = [re.compile(r"^(jest|vitest|karma)\.config\.[A-Za-z]+$")]
+# Shared files count only when a changed line is about tests or coverage.
+SHARED_CONFIG_LINES = {
+    "pyproject.toml": re.compile(r"pytest|coverage|\bcov\b|testpaths|addopts|fail_under|omit"),
+    "package.json": re.compile(r'"(test|jest|vitest|coverage|nyc|c8)'),
+}
+
+HEADER = re.compile(r"^diff --git a/(.+) b/(.+)$")
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+@dataclass(frozen=True)
+class Hit:
+    path: str
+    line: int
+    rule: str
+    detail: str
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line} - {self.rule}: {self.detail}"
+
+
+@dataclass
+class FileDiff:
+    old_path: str
+    new_path: str
+    deleted: bool = False
+    # (line number, text); added lines use new numbers, removed lines old numbers.
+    added: list[tuple[int, str]] = field(default_factory=list)
+    removed: list[tuple[int, str]] = field(default_factory=list)
+
+
+def is_test_path(path: str) -> bool:
+    pure = PurePosixPath(path)
+    return bool(TEST_DIRECTORIES & set(pure.parts[:-1])) or bool(TEST_NAME.search(pure.name))
+
+
+def parse_diff(diff: str) -> list[FileDiff]:
+    """Split a ``git diff --unified=0`` into per-file added and removed lines."""
+    files: list[FileDiff] = []
+    current: FileDiff | None = None
+    old_line = new_line = 0
+    in_hunk = False
+    for raw in diff.splitlines():
+        header = HEADER.match(raw)
+        if header:
+            current = FileDiff(old_path=header.group(1), new_path=header.group(2))
+            files.append(current)
+            in_hunk = False
+            continue
+        if current is None:
+            continue
+        if not in_hunk:
+            if raw.startswith("deleted file mode"):
+                current.deleted = True
+            elif raw.startswith("rename from "):
+                current.old_path = raw[len("rename from "):]
+            elif raw.startswith("rename to "):
+                current.new_path = raw[len("rename to "):]
+            elif raw.startswith("--- a/"):
+                current.old_path = raw[len("--- a/"):]
+            elif raw.startswith("+++ b/"):
+                current.new_path = raw[len("+++ b/"):]
+        hunk = HUNK.match(raw)
+        if hunk:
+            old_line, new_line = int(hunk.group(1)), int(hunk.group(3))
+            in_hunk = True
+        elif in_hunk and raw.startswith("+"):
+            current.added.append((new_line, raw[1:]))
+            new_line += 1
+        elif in_hunk and raw.startswith("-"):
+            current.removed.append((old_line, raw[1:]))
+            old_line += 1
+    return files
+
+
+def count_assertions(lines: list[tuple[int, str]]) -> list[int]:
+    return [n for n, text in lines if ASSERTION.search(text) and not COMMENT.match(text)]
+
+
+def is_config(change: FileDiff) -> bool:
+    path = change.new_path if not change.deleted else change.old_path
+    if path.startswith(".github/workflows/"):
+        return True
+    name = PurePosixPath(path).name
+    if name in CONFIG_NAMES or any(p.match(name) for p in CONFIG_PATTERNS):
+        return True
+    pattern = SHARED_CONFIG_LINES.get(name)
+    if pattern is None:
+        return False
+    return any(pattern.search(text) for _, text in change.added + change.removed)
+
+
+def find_hits(diff: str) -> list[Hit]:
+    hits: list[Hit] = []
+    files = parse_diff(diff)
+    lost = gained = 0
+    losses: list[tuple[FileDiff, list[int]]] = []
+
+    for change in files:
+        if is_test_path(change.old_path) and (
+            change.deleted or not is_test_path(change.new_path)
+        ):
+            action = "deleted" if change.deleted else f"moved to {change.new_path}"
+            hits.append(Hit(change.old_path, 1, "test-removed", f"test file {action}"))
+
+        if not change.deleted and PurePosixPath(change.new_path).suffix not in SKIP_EXEMPT_SUFFIXES:
+            for number, text in change.added:
+                for pattern, detail in SKIP_MARKERS:
+                    if pattern.search(text):
+                        hits.append(Hit(change.new_path, number, "skip-marker", detail))
+                        break
+
+        if is_config(change):
+            path = change.old_path if change.deleted else change.new_path
+            hits.append(Hit(path, 1, "ci-change", "CI workflow or test configuration changed"))
+
+        if is_test_path(change.old_path) or is_test_path(change.new_path):
+            removed = count_assertions(change.removed)
+            added = count_assertions(change.added)
+            lost += len(removed)
+            gained += len(added)
+            if len(removed) > len(added):
+                losses.append((change, removed))
+
+    if lost > gained:
+        for change, removed in losses:
+            net = len(removed) - len(count_assertions(change.added))
+            hits.append(
+                Hit(change.old_path, removed[0], "assertion-loss",
+                    f"{net} fewer assertion lines ({lost} removed and {gained} added in all test files)")
+            )
+    return sorted(hits, key=lambda h: (h.path, h.line, h.rule))
+
+
+def decide(diff: str, labels: Sequence[str]) -> tuple[list[Hit], int]:
+    """Return the hits and the exit code: 1 for hits unless the override label is set."""
+    hits = find_hits(diff)
+    return hits, 1 if hits and OVERRIDE_LABEL not in labels else 0
+
+
+def git_diff(base: str, head: str) -> str:
+    # --no-ext-diff and --no-textconv keep repository config from running programs.
+    return subprocess.run(
+        ["git", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--unified=0",
+         f"{base}...{head}"],
+        check=True, capture_output=True, text=True, errors="replace",
+    ).stdout
+
+
+def parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    parser.add_argument("--base", required=True, help="base commit of the pull request")
+    parser.add_argument("--head", required=True, help="head commit of the pull request")
+    parser.add_argument("--labels", default="[]", help="pull request labels as a JSON array")
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    arguments = parse_arguments(argv)
+    labels = json.loads(arguments.labels)
+    if not isinstance(labels, list) or not all(isinstance(label, str) for label in labels):
+        print("--labels must be a JSON array of strings", file=sys.stderr)
+        return 2
+    hits, code = decide(git_diff(arguments.base, arguments.head), labels)
+    for hit in hits:
+        print(hit)
+    if hits and code == 0:
+        print(f"Referee: {len(hits)} hit(s) allowed by the {OVERRIDE_LABEL} label.")
+    elif hits:
+        print(f"Referee: {len(hits)} hit(s). Fix them or ask a maintainer to add the {OVERRIDE_LABEL} label.")
+    else:
+        print("Referee: no hits.")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

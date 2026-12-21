@@ -1,0 +1,56 @@
+# Reusable referee: fail a pull request that weakens its own tests or CI.
+#
+# It reads the diff only. It never installs, builds or runs the pull request's code.
+#
+# Turn it on in another repo with .github/workflows/referee.yml:
+#
+#   name: Referee
+#   on:
+#     pull_request:
+#       types: [opened, synchronize, reopened, labeled, unlabeled]
+#   permissions:
+#     contents: read
+#   jobs:
+#     referee:
+#       uses: mclbautista/t6-core/.github/workflows/referee.yml@<commit-sha>
+#       with:
+#         t6-core-ref: <commit-sha>
+#
+# Pin both `@<commit-sha>` and `t6-core-ref` to the same full commit SHA.
+# The `referee-ok` label makes the job pass; it still lists the hits.
+name: Referee
+
+on:
+  workflow_call:
+    inputs:
+      t6-core-ref:
+        description: t6-core commit SHA, tag or branch to load the check script from (match the ref in `uses:`).
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  referee:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Load the check script
+        env:
+          REF: ${{ inputs.t6-core-ref }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/referee.py" \
+            "https://raw.githubusercontent.com/mclbautista/t6-core/${REF}/scripts/referee.py"
+
+      - name: Check the diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: python3 "$RUNNER_TEMP/referee.py" --base "$BASE" --head "$HEAD" --labels "$LABELS"
