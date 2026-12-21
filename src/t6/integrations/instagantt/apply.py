@@ -93,7 +93,7 @@ from t6.integrations.instagantt.live import (
 )
 from t6.integrations.instagantt.live_read import read_snapshot
 from t6.integrations.instagantt.readback import REFUSAL_REASON, SYNC_ATTEMPTS, NotInSync, fresh_read, wait_in_sync
-from t6.schedule_sync.plan import Addition, ChangePlan, Edit, parse_change_plan
+from t6.integrations.instagantt.schedule_sync.plan import Addition, ChangePlan, Edit, parse_change_plan
 
 
 class ApprovalCheck(Protocol):

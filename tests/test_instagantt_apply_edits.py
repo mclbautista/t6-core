@@ -26,7 +26,7 @@ from t6.integrations.instagantt.live import (
 )
 from t6.integrations.instagantt.testing import FakeBrowser
 from t6.integrations.instagantt.worker import BrowserScheduleWorker
-from t6.schedule_sync.plan import (
+from t6.integrations.instagantt.schedule_sync.plan import (
     Addition,
     ChangePlan,
     Conflict,

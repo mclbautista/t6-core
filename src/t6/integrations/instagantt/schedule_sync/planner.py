@@ -34,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from t6.integrations.instagantt.live import DatePair, LiveScheduleSnapshot, Task, Watched
 from t6.schedule.contract import Candidate, ScheduleSnapshot
-from t6.schedule_sync.plan import (
+from t6.integrations.instagantt.schedule_sync.plan import (
     Addition,
     BaselineRef,
     ChangePlan,

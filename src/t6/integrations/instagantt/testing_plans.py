@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from t6.integrations.instagantt.live import ApplyResult, DatePair, TargetScope, WatchedKind
-from t6.schedule_sync.plan import (
+from t6.integrations.instagantt.schedule_sync.plan import (
     Addition,
     BaselineRef,
     ChangePlan,

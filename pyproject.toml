@@ -103,16 +103,16 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "t6.schedule_sync is pure: no adapters, server or worker"
+name = "t6.integrations.instagantt.schedule_sync is pure: no adapters, server or worker"
 type = "forbidden"
-source_modules = ["t6.schedule_sync"]
+source_modules = ["t6.integrations.instagantt.schedule_sync"]
 forbidden_modules = [
     "t6.integrations.google", "t6.integrations.notion", "t6.integrations.frameio", "t6.integrations.llm", "t6.server", "t6.worker", "t6.client",
     "t6.projects.registry", "t6.operator", "t6.integrations.resolve",
 ]
 
 [[tool.importlinter.contracts]]
-name = "t6.integrations.instagantt.live stays below t6.schedule_sync (ChangePlan imports live, so live keeps PlanPayload)"
+name = "t6.integrations.instagantt.live stays below t6.integrations.instagantt.schedule_sync (ChangePlan imports live, so live keeps PlanPayload)"
 type = "forbidden"
 source_modules = ["t6.integrations.instagantt.live"]
-forbidden_modules = ["t6.schedule_sync"]
+forbidden_modules = ["t6.integrations.instagantt.schedule_sync"]
