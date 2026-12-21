@@ -1,7 +1,8 @@
 # 2. The consumer contract: every app uses t6-core
 
-Date: 2026-11-13. Status: accepted; amended 2026-11-14, 2026-11-16 and 2026-11-22. Source: specs #115, #178 and #577.
+Date: 2026-11-13. Status: accepted; amended 2026-11-14, 2026-11-16, 2026-11-22 and 2026-12-21. Source: specs #115, #178 and #577.
 Amendment of rule 10 (many agents, hand writes through Resolve's MCP; #777, #857, spec #856): accepted 2026-12-03 by the owner in a comment on #857.
+Amendment of rule 1 and rule 6 (outside repos reach t6-core only through `t6.client`, `t6.verbs` or a `t6 ...` command; #900, spec #899): accepted 2026-12-21 by the owner in a grilling session.
 Amendment of rule 10 (hand-work tools write through the scripting API; #890, spec #889): accepted 2026-12-06 by the owner in the spec #889 request.
 
 ## Context
@@ -21,7 +22,12 @@ Every app follows these ten rules. Each has its reason.
 1. **Scope.** Apps call the t6 API for Notion, LLM and Google work;
    they do not hold those credentials or import those adapters. Frame.io,
    Resolve, privacy and fleet work also goes through t6-core. Apps import
-   only `t6.client` and `t6.verbs`; rules run in the API. Owner, 2026-11-16:
+   only `t6.client` and `t6.verbs`; rules run in the API. Outside repos
+   reach t6-core only through `t6.client`, `t6.verbs` or a `t6 ...` command
+   (`t6 server run`, `t6 worker run`, `t6 bay scan script`,
+   `t6 admin registry migrate PATH`). They never start a t6-core program with
+   `python -m t6.<module>`, so a move of code inside t6-core cannot break a
+   deploy. Owner, 2026-11-16:
    "No imports via the t6 package. All of these should go through the API.
    Apps should only change in logic, not in rules." Hermes skills use the
    `t6` CLI. Read-only exploration
@@ -46,7 +52,9 @@ Every app follows these ten rules. Each has its reason.
    *Why:* app retry and retention choices stay local, while t6 tracks its jobs.
 6. **Enforced in CI.** `t6 admin consumer-check` runs in every app and fails on
    direct calls to Notion, LLM providers or Frame.io, on any `t6` import other
-   than `t6.client` and `t6.verbs` (rule `t6-import`, no exception allowed) and
+   than `t6.client` and `t6.verbs` (rule `t6-import`, no exception allowed), on
+   `python -m t6.<module>` in code or configuration files (rule `t6-module`; an
+   allow-list entry with an expiry may cover it while an app switches) and
    follows the API boundary; a bare mention of Frame.io in a string is not a call. The check
    cannot tell a request target from a host in test data: it flags every string
    constant that holds a provider host, because narrowing to assignments or

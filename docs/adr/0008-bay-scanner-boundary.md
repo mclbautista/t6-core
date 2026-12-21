@@ -41,7 +41,10 @@ otherwise.
    approval. The poster holds a new credential, `bay-scanner`: a service
    token whose only permission, `bay_scan`, allows that one verb. It lives on
    the Mac mini only (1Password, like the other fleet secrets); no bay holds
-   a secret. ADR 0003 gains a row for it.
+   a secret. ADR 0003 gains a row for it. The playbook finds the scanner
+   file with `t6 bay scan script`, which prints the absolute path of the file
+   in the installed t6 release (spec #899, #900). Bays still have no t6; only
+   the Mac mini needs it.
    *Why:* this keeps the API tailnet-only, needs no new listener, and puts no
    token on a bay or in the Munki repo, which is served over plain HTTP.
    *Accepted risk:* the Mac mini is a single point: if it is off, no bay

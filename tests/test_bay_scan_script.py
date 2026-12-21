@@ -127,5 +127,26 @@ class ScriptTests(unittest.TestCase):
         self.assertNotIn("t6", imported)
 
 
+
+class ScriptCommandTests(unittest.TestCase):
+    def test_script_command_prints_the_path_of_a_standard_library_only_file(self) -> None:
+        from t6.cli import main as cli_main
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli_main(["bay", "scan", "script"]), 0)
+        path = Path(out.getvalue().strip())
+        self.assertTrue(path.is_absolute())
+        self.assertEqual(path, SCRIPT.resolve())
+        modules: set[str] = set()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                modules.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                self.assertEqual(node.level, 0)
+                modules.add((node.module or "").split(".")[0])
+        self.assertNotIn("t6", modules)
+        self.assertLessEqual(modules, set(sys.stdlib_module_names) | {"__future__"})
+
 if __name__ == "__main__":
     unittest.main()

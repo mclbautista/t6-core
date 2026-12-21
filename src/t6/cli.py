@@ -393,6 +393,18 @@ def _migrate_deliverables(args: argparse.Namespace, open_notion: Callable[..., A
     return 0
 
 
+def _registry_schema(path: Path) -> int:
+    """Open the registry at `path`, which creates or upgrades its schema."""
+    from t6.registry import RegistryUnavailable, SqliteProjectRegistry
+
+    try:
+        SqliteProjectRegistry(path)
+    except (RegistryUnavailable, sqlite3.Error) as error:
+        return _fail(f"cannot open the registry at {path}: {error}")
+    print(json.dumps({"registry": str(path), "migrated": True}))
+    return 0
+
+
 def _migrate_projects(
     args: argparse.Namespace, open_notion: Callable[[str], NotionClient]
 ) -> int:
@@ -402,6 +414,10 @@ def _migrate_projects(
         from t6.registry.migration import PreviewMismatch, apply, preview
     except ImportError:
         return _fail("migrate-projects needs the notion extra: pip install 't6[notion]'")
+    if args.path is not None:
+        return _registry_schema(args.path)
+    if args.data_sources is None:
+        return _fail("give --data-sources FILE, or a registry PATH to apply its schema only")
     token = os.environ.get(TOKEN_VARIABLE)
     if not token:
         return _fail(f"set {TOKEN_VARIABLE} to a Notion integration token")
@@ -592,6 +608,40 @@ def _ops(args: argparse.Namespace) -> int:
     return 0 if args.command != "health" or result["ok"] else 1
 
 
+def _run_server(_: argparse.Namespace) -> int:
+    from t6.server.__main__ import main as server_main
+
+    return server_main()
+
+
+def _run_worker(_: argparse.Namespace) -> int:
+    from t6.worker.__main__ import main as worker_main
+
+    return worker_main()
+
+
+def _print_scanner_path(_: argparse.Namespace) -> int:
+    from t6 import bay_scanner
+
+    print(Path(bay_scanner.__file__).resolve())
+    return 0
+
+
+def _add_run_commands(commands: Any) -> None:
+    """`server run`, `worker run` and `bay scan script`: the named forms of what outside repos start by module path."""
+    for noun, run, text in (("server", _run_server, "Run the API server (same as python -m t6.server)"),
+                            ("worker", _run_worker, "Run a queue worker (same as python -m t6.worker)")):
+        group = commands.add_parser(noun, help=text).add_subparsers(dest=f"{noun}_command", required=True)
+        group.add_parser("run", help=text).set_defaults(agent_local=run)
+    bay = commands.choices.get("bay") or commands.add_parser("bay", help="Bay commands")
+    bay_verbs = next(a for a in bay._actions if isinstance(a, argparse._SubParsersAction))
+    scan = bay_verbs.choices.get("scan") or bay_verbs.add_parser("scan", help="Bay scan reports")
+    scan_verbs = next(a for a in scan._actions if isinstance(a, argparse._SubParsersAction))
+    scan_verbs.add_parser(
+        "script", help="Print the absolute path of the standalone bay scanner file in this release"
+    ).set_defaults(agent_local=_print_scanner_path)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Build the top-level T6 CLI argument parser."""
     parser = argparse.ArgumentParser(prog="t6")
@@ -692,7 +742,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "unclassified, and prints a report; it refuses if the pages changed since the preview."
         ),
     )
-    migrate.add_argument("--data-sources", type=Path, required=True, metavar="FILE", help="JSON object of 'projects' (and optionally 'job_orders', 'deliverables', 'external_links') to data source ID")
+    migrate.add_argument("path", type=Path, nargs="?", metavar="PATH", help="create or upgrade the registry database at PATH and stop (safe to run twice)")
+    migrate.add_argument("--data-sources", type=Path, metavar="FILE", help="JSON object of 'projects' (and optionally 'job_orders', 'deliverables', 'external_links') to data source ID")
     migrate.add_argument("--registry-db", type=Path, default=Path(registry_db), metavar="FILE")
     migrate.add_argument("--apply", action="store_true", help="register the Projects in --preview")
     migrate.add_argument("--preview", type=Path, metavar="FILE", help="the preview this run applies")
@@ -769,6 +820,7 @@ def _build_parser() -> argparse.ArgumentParser:
     verbs.add_parsers(commands)
     agent_cli.add_parsers(commands)
     wheel_cli.add_parsers(commands)
+    _add_run_commands(commands)
     # Share parsers so both names accept exactly the same arguments.
     admin = commands.add_parser("admin", help="Administration commands")
     admin_commands = admin.add_subparsers(dest="admin_command", required=True)

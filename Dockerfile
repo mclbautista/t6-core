@@ -22,4 +22,4 @@ USER 10001
 WORKDIR /data
 VOLUME /data
 EXPOSE 8080 8081
-CMD ["python", "-m", "t6.server"]
+CMD ["t6", "server", "run"]

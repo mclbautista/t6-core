@@ -31,6 +31,16 @@ class NotionHandshakeTest(unittest.TestCase):
                     self.assertIn("Notion verification token: secret_abc", stderr.getvalue())
 
 
+class NamedCommandTest(unittest.TestCase):
+    def test_server_run_calls_the_same_entry_function_and_passes_its_exit_status(self) -> None:
+        from t6.cli import main as cli_main
+
+        for status in (0, 3):
+            with self.subTest(status=status), patch("t6.server.__main__.main", return_value=status) as entry:
+                self.assertEqual(cli_main(["server", "run"]), status)
+                entry.assert_called_once_with()
+
+
 class TranslateSwitchTest(unittest.TestCase):
     def test_transcript_translate_is_off_unless_the_env_switch_is_true(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

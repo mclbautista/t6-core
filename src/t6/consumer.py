@@ -29,6 +29,7 @@ _CREDENTIAL = re.compile(
     r"(?<![A-Za-z0-9_])(?:(?:T6_)?NOTION_(?:API_KEY|TOKEN)|(?:OPENAI|ANTHROPIC|OPENROUTER|DEEPSEEK|GEMINI|GOOGLE|MISTRAL|GROQ|COHERE|XAI|AZURE_OPENAI)_(?:API_KEY|TOKEN|SECRET|CREDENTIALS|APPLICATION_CREDENTIALS|CLIENT_SECRET)|GOOGLE_APPLICATION_CREDENTIALS|GOOGLE_CLOUD_(?:API_KEY|CREDENTIALS))(?![A-Za-z0-9_])",
     re.IGNORECASE,
 )
+_MODULE_RUN = re.compile(r"(?<![\w-])-m(?:\s+|[\"']?\s*,\s*[\"'])(t6\.[A-Za-z_][\w.]*)")
 _CONFIG_SUFFIXES = frozenset({".env", ".yaml", ".yml", ".toml", ".json", ".ini", ".cfg"})
 
 
@@ -61,6 +62,7 @@ def check(root: Path) -> list[Finding]:
                     continue
                 for match in _CREDENTIAL.finditer(line):
                     findings.append(Finding(str(path), number, "credential", f"references {match.group()}"))
+                findings.extend(_module_runs(line, str(path), number))
         except (OSError, UnicodeDecodeError) as error:
             findings.append(Finding(str(path), 1, "unreadable", f"cannot read: {error}"))
     return sorted(findings, key=lambda f: (f.file, f.line, f.rule))
@@ -95,7 +97,7 @@ def apply_allowlist(root: Path, findings: list[Finding]) -> tuple[list[Finding],
                 raise ValueError("each exception needs name, file, rule and expires")
             if not all(isinstance(value, str) and value.strip() for value in entry.values()):
                 raise ValueError("exception fields must be non-empty strings")
-            if entry["rule"] not in {"adapter-import", "credential", "direct-http"}:
+            if entry["rule"] not in {"adapter-import", "credential", "direct-http", "t6-module"}:
                 raise ValueError("unknown exception rule")
             if Path(entry["file"]).is_absolute() or ".." in Path(entry["file"]).parts:
                 raise ValueError("exception file must be relative to the app")
@@ -121,6 +123,12 @@ def _t6_refused(module: str) -> bool:
     if module != "t6" and not module.startswith("t6."):
         return False
     return not any(module == allowed or module.startswith(allowed + ".") for allowed in _ALLOWED_T6)
+
+
+def _module_runs(text: str, file: str, line: int) -> list[Finding]:
+    """`python -m t6.<module>` in ``text``: apps start t6-core programs with a `t6 ...` command instead."""
+    return [Finding(file, line, "t6-module", f"runs python -m {match.group(1)}; use a t6 command")
+            for match in _MODULE_RUN.finditer(text) if _t6_refused(match.group(1))]
 
 
 def _docstring_nodes(tree: ast.AST) -> set[int]:
@@ -158,7 +166,14 @@ def _scan(tree: ast.AST, file: str) -> list[Finding]:
                     findings.append(Finding(file, node.lineno, "adapter-import", f"imports from {module}"))
                 elif _t6_refused(module):
                     findings.append(Finding(file, node.lineno, "t6-import", f"imports {module}"))
+        elif isinstance(node, (ast.List, ast.Tuple)):
+            items = node.elts
+            for flag, target in zip(items, items[1:]):
+                if (isinstance(flag, ast.Constant) and flag.value == "-m" and isinstance(target, ast.Constant)
+                        and isinstance(target.value, str)):
+                    findings.extend(_module_runs(f"-m {target.value}", file, target.lineno))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+            findings.extend(_module_runs(node.value, file, node.lineno))
             credential = _CREDENTIAL.search(node.value)
             if credential:
                 findings.append(Finding(file, node.lineno, "credential", f"references {credential.group()}"))

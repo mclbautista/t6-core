@@ -10,12 +10,14 @@ as you go.
 
 ## Shape
 
+The named forms `t6 server run` and `t6 worker run` call the same entry functions as `python -m t6.server` and `python -m t6.worker`, with the same environment variables and exit codes; the `python -m` forms keep working until the `apps` move (spec #899). The image's default command is `t6 server run`. `t6 admin registry migrate PATH` creates or upgrades a registry database and is safe to run twice; `t6 bay scan script` prints the path of the standalone bay scanner.
+
 | Process | Where | Listens | Holds |
 | --- | --- | --- | --- |
-| `python -m t6.server` | VPS | public `T6_PUBLIC_BIND` (`/webhook*` and `/frameio/callback` only), tailnet `T6_TAILNET_BIND` (`/tap`, `/queue/*`, `/registry/*`, `/operator/*`) | the only registry, queue and operator databases, on persistent storage (`/data`) |
-| `python -m t6.worker` (queue `main`) | supervised separately, same image | nothing | the Notion token and the gateway secret; reaches the server over the tailnet |
-| `python -m t6.worker` (queue `frameio`) | Mac mini, same image, its own container and volume | nothing | the Adobe credential and the Frame.io token file (`T6_FRAMEIO_TOKEN_FILE`); nothing else mounts that volume. For the briefing feed it also needs `T6_API_URL`, the t6 API on Sixto (where the Media locations are), and `T6_REGISTRY_READ_SECRET`, that API's read-only registry grant; both or neither, and not the VPS edge, which has no registry. `T6_SERVER_URL` and `T6_WORKER_SECRET` stay the VPS queue server and the `frameio` grant, with no registry read. Variables: README, [Frame.io](../README.md#frameio) |
-| `python -m t6.worker` (queue `transcribe`) | Mac mini or a host that mounts the NAS shares, same image | nothing | `ELEVENLABS_API_KEY` (no other process holds it) and `T6_TRANSCRIBE_SHARES`, the path of a JSON file mapping each NAS share name to its mount point on that host. It exits 2 when that file is unset, unreadable, not an object of strings, or empty, and refuses (`outside_shares`) any folder outside the mapped mount points. It reaches the server through the API only and never opens the database. `T6_TRANSCRIBE_RATE` (USD per audio hour, default `0.4`) is read by `python -m t6.server`, not by the worker. Variables: README, [Transcription](../README.md#transcription) |
+| `t6 server run` | VPS | public `T6_PUBLIC_BIND` (`/webhook*` and `/frameio/callback` only), tailnet `T6_TAILNET_BIND` (`/tap`, `/queue/*`, `/registry/*`, `/operator/*`) | the only registry, queue and operator databases, on persistent storage (`/data`) |
+| `t6 worker run` (queue `main`) | supervised separately, same image | nothing | the Notion token and the gateway secret; reaches the server over the tailnet |
+| `t6 worker run` (queue `frameio`) | Mac mini, same image, its own container and volume | nothing | the Adobe credential and the Frame.io token file (`T6_FRAMEIO_TOKEN_FILE`); nothing else mounts that volume. For the briefing feed it also needs `T6_API_URL`, the t6 API on Sixto (where the Media locations are), and `T6_REGISTRY_READ_SECRET`, that API's read-only registry grant; both or neither, and not the VPS edge, which has no registry. `T6_SERVER_URL` and `T6_WORKER_SECRET` stay the VPS queue server and the `frameio` grant, with no registry read. Variables: README, [Frame.io](../README.md#frameio) |
+| `t6 worker run` (queue `transcribe`) | Mac mini or a host that mounts the NAS shares, same image | nothing | `ELEVENLABS_API_KEY` (no other process holds it) and `T6_TRANSCRIBE_SHARES`, the path of a JSON file mapping each NAS share name to its mount point on that host. It exits 2 when that file is unset, unreadable, not an object of strings, or empty, and refuses (`outside_shares`) any folder outside the mapped mount points. It reaches the server through the API only and never opens the database. `T6_TRANSCRIBE_RATE` (USD per audio hour, default `0.4`) is read by `t6 server run`, not by the worker. Variables: README, [Transcription](../README.md#transcription) |
 
 One server owns the files; there is no second writer. The public listener answers
 404 to everything but `/webhook` paths and `/frameio/callback`, so the registry, queue and operator routes
@@ -194,7 +196,7 @@ live as long as the container's log.
 t6 admin backup --into /backups/2026-11-10          # safe while the server runs
 # disaster: stop the server and worker, start from empty /data
 t6 admin restore --from /backups/2026-11-10         # verifies checksums and counts, never overwrites
-python -m t6.server                           # start; unconfirmed syncs and unsent cards are queued again
+t6 server run                                 # start; unconfirmed syncs and unsent cards are queued again
 ```
 
 The backup holds the registry (Projects, bindings, reservations, audit, sync
@@ -235,7 +237,7 @@ repeat it on the VPS and record it.
 
 Set `T6_SERVER_MODE=edge` and `T6_ROUTES_FILE` to a YAML file like
 [edge-routes.example.yaml](edge-routes.example.yaml), and set every named
-secret environment variable before starting `python -m t6.server` (install the
+secret environment variable before starting `t6 server run` (install the
 `server` extra). The server validates the file before opening its databases or
 listeners. Configure each provider subscription to send only the events meant
 for its route; the route selects the job kind and queue, not the payload's type.
