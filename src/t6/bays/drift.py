@@ -37,7 +37,7 @@ ServerInventory = Callable[[], Sequence[ServerProject]]
 
 
 def from_resolve_project(project: Any) -> ServerProject:
-    """A `t6.resolve.ResolveProject` as a server project. It carries identity only, so copies read `cannot_compare`."""
+    """A `t6.integrations.resolve.ResolveProject` as a server project. It carries identity only, so copies read `cannot_compare`."""
     return ServerProject(external_id=project.external_id, folder_path="/".join(project.folder_path), name=project.name, uuid=project.internal_id)
 
 

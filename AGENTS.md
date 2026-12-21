@@ -2,10 +2,10 @@
 
 ## Purpose & Boundaries
 - **Purpose**: Shared T6 Python library (`t6`, Python >= 3.11), `t6` CLI, API server, workers, and MCP server.
-- **Boundaries**: Public repo — never commit secrets, `.env`, DBs, real YAML configs, `data`, or real client/show/person names (`scripts/public_repo_safety.py`). `pyproject.toml` import-linter rules: `t6.domain` imports no other `t6` package; `t6.llm`/`t6.lookup`/`t6.privacy` avoid `t6.notion`, `t6.frameio`, `t6.server`, `t6.worker`, `t6.projects.registry`; `t6.deliverables.vfxprep.rules`, `t6.schedule`, and `t6.schedule_sync` stay pure; `t6.instagantt.live` stays below `t6.schedule_sync`. Outside repos reach t6-core only through `t6.client`, `t6.verbs` or a `t6 ...` command (`t6 server run`, `t6 worker run`, `t6 bay scan script`, `t6 admin registry migrate PATH`), never `python -m t6.<module>` (`docs/adr/0002-consumer-contract.md`, enforced by `t6 admin consumer-check`); `tests/test_layout.py` fixes the top level of `src/t6` (its `NOT_YET_MOVED` list shrinks with each move ticket); `t6.server` and `t6.worker` own credentials (`docs/adr/0003-one-owner-per-credential.md`).
+- **Boundaries**: Public repo — never commit secrets, `.env`, DBs, real YAML configs, `data`, or real client/show/person names (`scripts/public_repo_safety.py`). `pyproject.toml` import-linter rules: `t6.domain` imports no other `t6` package; `t6.integrations.llm`/`t6.lookup`/`t6.privacy` avoid `t6.integrations.notion`, `t6.integrations.frameio`, `t6.server`, `t6.worker`, `t6.projects.registry`; `t6.deliverables.vfxprep.rules`, `t6.schedule`, and `t6.schedule_sync` stay pure; `t6.integrations.instagantt.live` stays below `t6.schedule_sync`. Outside repos reach t6-core only through `t6.client`, `t6.verbs` or a `t6 ...` command (`t6 server run`, `t6 worker run`, `t6 bay scan script`, `t6 admin registry migrate PATH`), never `python -m t6.<module>` (`docs/adr/0002-consumer-contract.md`, enforced by `t6 admin consumer-check`); `tests/test_layout.py` fixes the top level of `src/t6` (its `NOT_YET_MOVED` list shrinks with each move ticket); `t6.server` and `t6.worker` own credentials (`docs/adr/0003-one-owner-per-credential.md`).
 
 ## Repo Map
-- `src/t6/` — Core library (`domain`, `client`, `verbs`, `privacy`, `llm`, `lookup`, `drives`, `cameras`, `studios`, `concerns`, `persons`, `job_orders`, `projects`, `bays`, `deliverables` (Deliverable, Package, Version, Media, Transcript, ad-hoc `lists`, `vfxprep` with its pure `rules`), `server`, `worker`, adapters)
+- `src/t6/` — Core library (`domain`, `client`, `verbs`, `privacy`, `lookup`, `drives`, `cameras`, `studios`, `concerns`, `persons`, `job_orders`, `projects`, `bays`, `deliverables` (Deliverable, Package, Version, Media, Transcript, ad-hoc `lists`, `vfxprep` with its pure `rules`), `integrations` (`notion`, `frameio`, `google`, `instagantt`, `resolve`, `transcribe`, `llm`), `server`, `worker`)
 - `tests/` — Pytest suites and synthetic `tests/fixtures/`
 - `scripts/` — `scripts/public_repo_safety.py`, `scripts/generate_models.py`, `scripts/image-smoke-test.sh`
 - `docs/` — `docs/agents/` protocols, `docs/adr/` ADRs, runbooks, and schemas
@@ -23,7 +23,7 @@
 ## Guardrails & Gotchas
 - **Ruleset 27257691**: Keep the `Privacy contract` job name and triggers in `.github/workflows/ci.yml`; non-fork PRs check `T6_NAMES_DENYLIST` (`--require-names`).
 - **Runners & `.venv`**: Invoke tools via `uv run --locked`, not `.venv/bin` directly. Linux CI uses `TMPDIR=/dev/shm/ci-tmp` and `--basetemp=/dev/shm/ci-tmp`; macOS omits `/dev/shm`.
-- **Schema codegen**: Run `uv run --locked python scripts/generate_models.py` after editing `src/t6/notion/schema_snapshot.json` (`tests/test_notion_schema.py` verifies `--check`).
+- **Schema codegen**: Run `uv run --locked python scripts/generate_models.py` after editing `src/t6/integrations/notion/schema_snapshot.json` (`tests/test_notion_schema.py` verifies `--check`).
 - **Domain invariants**: Never alias `Drive` to Google Drive; never store linked chat text (`docs/adr/0007-no-chat-text.md`).
 - **Sandboxed tests**: Localhost HTTP (`127.0.0.1`) tests and `tests/test_install.py` require loopback sockets/package index access.
 

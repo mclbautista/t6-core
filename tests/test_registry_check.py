@@ -19,9 +19,9 @@ from unittest import mock
 from t6.cli import main
 from t6.domain import Deliverable, Project
 from t6.lookup import Index, Lookup
-from t6.notion.models import project_from_page
-from t6.notion.schema import check_schema, load_snapshot
-from t6.notion.testing import FakeNotion, project_properties
+from t6.integrations.notion.models import project_from_page
+from t6.integrations.notion.schema import check_schema, load_snapshot
+from t6.integrations.notion.testing import FakeNotion, project_properties
 from t6.projects.registry import (
     ProjectRefs,
     RegisteredProject,

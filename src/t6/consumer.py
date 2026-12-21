@@ -147,7 +147,7 @@ def _scan(tree: ast.AST, file: str) -> list[Finding]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "t6.notion" or alias.name.startswith("t6.notion.") or alias.name == "t6.llm" or alias.name.startswith("t6.llm."):
+                if alias.name == "t6.integrations.notion" or alias.name.startswith("t6.integrations.notion.") or alias.name == "t6.integrations.llm" or alias.name.startswith("t6.integrations.llm."):
                     findings.append(Finding(file, node.lineno, "adapter-import", f"imports {alias.name}"))
                 elif _t6_refused(alias.name):
                     findings.append(Finding(file, node.lineno, "t6-import", f"imports {alias.name}"))
@@ -162,7 +162,7 @@ def _scan(tree: ast.AST, file: str) -> list[Finding]:
                         for alias in node.names
                         if alias.name not in {"notion", "llm"} and (alias.name == "*" or _t6_refused(f"t6.{alias.name}"))
                     )
-                elif module == "t6.notion" or module.startswith("t6.notion.") or module == "t6.llm" or module.startswith("t6.llm."):
+                elif module == "t6.integrations.notion" or module.startswith("t6.integrations.notion.") or module == "t6.integrations.llm" or module.startswith("t6.integrations.llm."):
                     findings.append(Finding(file, node.lineno, "adapter-import", f"imports from {module}"))
                 elif _t6_refused(module):
                     findings.append(Finding(file, node.lineno, "t6-import", f"imports {module}"))

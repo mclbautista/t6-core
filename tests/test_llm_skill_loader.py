@@ -1,4 +1,4 @@
-"""Unit tests for t6.llm.skill: SKILL.md loader, stdlib YAML fallback, path confinement, and run_script."""
+"""Unit tests for t6.integrations.llm.skill: SKILL.md loader, stdlib YAML fallback, path confinement, and run_script."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from t6.llm import (
+from t6.integrations.llm import (
     OnError,
     ScriptHook,
     ScriptOutcome,
@@ -21,7 +21,7 @@ from t6.llm import (
     ToolSpec,
     run_script,
 )
-from t6.llm.skill import _parse_simple_yaml
+from t6.integrations.llm.skill import _parse_simple_yaml
 
 
 def _write(path: Path, text: str) -> Path:
@@ -181,11 +181,11 @@ class SkillLoaderTests(unittest.TestCase):
         )
 
     def test_exports_and_minimal_skill_without_t6_section(self) -> None:
-        import t6.llm
+        import t6.integrations.llm
         from typing import get_args
 
         expected = {"OnError", "ScriptHook", "ScriptOutcome", "Skill", "SkillError", "ToolScript", "run_script"}
-        self.assertTrue(expected.issubset(set(t6.llm.__all__)))
+        self.assertTrue(expected.issubset(set(t6.integrations.llm.__all__)))
         self.assertEqual(set(get_args(OnError)), {"fail", "return_to_model"})
 
         with tempfile.TemporaryDirectory() as tmp:

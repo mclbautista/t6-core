@@ -6,12 +6,12 @@ import warnings
 from typing import Any
 from unittest.mock import patch
 
-from t6.notion import Freshness, NotionSource, as_source
-from t6.notion.generated import ContactsRow, DeliverablesRow, JobOrdersRow, ProjectsRow, StudiosRow
-from t6.notion.job_orders import JobOrders
-from t6.notion.reads import ContactReader, DeliverableReader, ProjectReader, StudioReader, parse_end_of_shift
-from t6.notion.sync import NotionClient
-from t6.notion.testing import FakeNotion, date, multi_select, number, relation, rich_text, select, title
+from t6.integrations.notion import Freshness, NotionSource, as_source
+from t6.integrations.notion.generated import ContactsRow, DeliverablesRow, JobOrdersRow, ProjectsRow, StudiosRow
+from t6.integrations.notion.job_orders import JobOrders
+from t6.integrations.notion.reads import ContactReader, DeliverableReader, ProjectReader, StudioReader, parse_end_of_shift
+from t6.integrations.notion.sync import NotionClient
+from t6.integrations.notion.testing import FakeNotion, date, multi_select, number, relation, rich_text, select, title
 
 PROJECTS, CONTACTS, DELIVERABLES, STUDIOS, JOB_ORDERS = (
     "ds-projects",
@@ -361,21 +361,21 @@ class NotionSourceTests(unittest.TestCase):
         import tempfile
         from unittest.mock import MagicMock
         from t6.bays.fleet import Fleet, MachineFacts
-        from t6.google.names import NotionNames
-        from t6.media_migration import read_external_links_once_for_migration
-        from t6.notion.cameras import get_cameras
-        from t6.notion.contacts import Contacts
-        from t6.notion.deliverable_projection import DeliverableProjection
-        from t6.notion.departments import get_departments
-        from t6.notion.editor import editor as notion_editor
-        from t6.notion.jo_projection import JobOrderProjection
-        from t6.notion.meeting_notes import MeetingNotes
-        from t6.notion.migration import read_legacy_projects
-        from t6.notion.package_specs import PackageSpecReader
-        from t6.notion.projection import ProjectProjection
-        from t6.notion.schema import check_schema, load_snapshot, refresh_snapshot
-        from t6.notion.swing_drives import read_swing_drives
-        from t6.notion.testing import external_link_properties, package_spec_properties
+        from t6.integrations.google.names import NotionNames
+        from t6.integrations.notion.media_migration import read_external_links_once_for_migration
+        from t6.integrations.notion.cameras import get_cameras
+        from t6.integrations.notion.contacts import Contacts
+        from t6.integrations.notion.deliverable_projection import DeliverableProjection
+        from t6.integrations.notion.departments import get_departments
+        from t6.integrations.notion.editor import editor as notion_editor
+        from t6.integrations.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.meeting_notes import MeetingNotes
+        from t6.integrations.notion.migration import read_legacy_projects
+        from t6.integrations.notion.package_specs import PackageSpecReader
+        from t6.integrations.notion.projection import ProjectProjection
+        from t6.integrations.notion.schema import check_schema, load_snapshot, refresh_snapshot
+        from t6.integrations.notion.swing_drives import read_swing_drives
+        from t6.integrations.notion.testing import external_link_properties, package_spec_properties
         from t6.projects.registry import Registered, SqliteProjectRegistry
         from t6.worker.client import WorkerJob
 

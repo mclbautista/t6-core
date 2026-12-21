@@ -1,6 +1,6 @@
 """Entity lookup: turn a loose mention into the right T6 entity.
 
-`t6.lookup` is named so that `t6.resolve` stays free for DaVinci Resolve.
+`t6.lookup` is named so that `t6.integrations.resolve` stays free for DaVinci Resolve.
 
 A mention is a Telegram handle, a name in Job Order text, a Telegram Key, a
 Project Code, a hostname or a serial number. Each entity type has one pipeline.

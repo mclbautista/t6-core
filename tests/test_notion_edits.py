@@ -1,6 +1,6 @@
 """Notion webhook edits reconcile through the real worker and fake Notion."""
 from test_registry_sync import SyncTestCase
-from t6.notion import codec
+from t6.integrations.notion import codec
 
 
 class NotionEditTests(SyncTestCase):
@@ -29,7 +29,7 @@ class NotionEditTests(SyncTestCase):
         from t6.job_orders.job_order import JobOrderStore
         from t6.preview import PreviewTokens
         from t6.verbs import Preview, Done
-        from t6.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.jo_projection import JobOrderProjection
         from t6.worker import QueueClient, Worker
         from t6.worker.registry import RegistryClient
         from test_registry_service import WORKER_SECRET
@@ -191,7 +191,7 @@ class NotionEditTests(SyncTestCase):
     def test_notion_hold_and_cancellation_record_editor_reason(self) -> None:
         from t6.ids import EntityKind, T6Id
         from t6.job_orders.job_order import JobOrderStore
-        from t6.notion_edits import NotionEdits
+        from t6.integrations.notion.edits import NotionEdits
         from t6.preview import PreviewTokens
         from t6.verbs import Done, Preview
         page = self.page()
@@ -216,7 +216,7 @@ class NotionEditTests(SyncTestCase):
 
     def test_t6_notion_integration_edits_without_a_person(self) -> None:
         from t6.ids import EntityKind, T6Id
-        from t6.notion_edits import NotionEdits
+        from t6.integrations.notion.edits import NotionEdits
         from t6.job_orders.job_order import JobOrderStore
         from t6.preview import PreviewTokens
         from t6.verbs import Preview, Done
@@ -238,7 +238,7 @@ class NotionEditTests(SyncTestCase):
         """Job Order and Project edits that no verb matches are flagged in the database only (#548)."""
         from t6.ids import EntityKind, T6Id
         from t6.job_orders.job_order import JobOrderStore
-        from t6.notion_edits import NotionEdits
+        from t6.integrations.notion.edits import NotionEdits
         from t6.preview import PreviewTokens
         from t6.verbs import Done, Preview
         from t6.worker.internal_queue import InternalJobQueue
@@ -290,7 +290,7 @@ class NotionEditTests(SyncTestCase):
         from t6.job_orders.job_order import JobOrderStore
         from t6.preview import PreviewTokens
         from t6.verbs import Preview, Done
-        from t6.notion.jo_projection import JobOrderProjection
+        from t6.integrations.notion.jo_projection import JobOrderProjection
         from t6.worker import QueueClient, Worker
         from t6.worker.registry import RegistryClient
         from test_registry_service import WORKER_SECRET

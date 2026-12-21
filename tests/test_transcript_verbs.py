@@ -118,8 +118,8 @@ class TranscriptVerbTests(unittest.TestCase):
         from t6.server.app import Request
         from t6.server.queue import JobQueue
         from t6.server.verbs import VerbAPI
-        from t6.transcribe.testing import FakeElevenLabs
-        from t6.transcribe.worker import TranscribeQueue, TranscriptWorker
+        from t6.integrations.transcribe.testing import FakeElevenLabs
+        from t6.integrations.transcribe.worker import TranscribeQueue, TranscriptWorker
         from t6.worker.runner import Worker
         from media_seed import link_media
         from test_person import MemoryRegistry

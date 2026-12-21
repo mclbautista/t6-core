@@ -20,8 +20,8 @@ from t6.client import APIError
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
-from t6.resolve.agent_heartbeats import AgentHeartbeats
-from t6.resolve.agent_jobs import APPLY, PLAN, ClaimLost, FingerprintMismatch, ResolveAgentJobs, agent_identity
+from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
+from t6.integrations.resolve.agent_jobs import APPLY, PLAN, ClaimLost, FingerprintMismatch, ResolveAgentJobs, agent_identity
 from t6.bays.timeline import TimelineStore
 from t6.verbs import Done, NeedsPerson, Preview
 from test_person import MemoryRegistry

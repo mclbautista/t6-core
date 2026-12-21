@@ -41,9 +41,9 @@ from t6.domain.events import JobKind
 from t6.deliverables.deliverable_templates import TEMPLATES
 from t6.ids import EntityKind, T6Id
 from t6.deliverables.media import MediaStore
-from t6.frameio.project_folders import FrameioProjectWriter
-from t6.frameio.requests import Failed
-from t6.frameio_hold import HeldActivity
+from t6.integrations.frameio.project_folders import FrameioProjectWriter
+from t6.integrations.frameio.requests import Failed
+from t6.integrations.frameio.hold import HeldActivity
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry

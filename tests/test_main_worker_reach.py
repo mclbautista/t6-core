@@ -25,8 +25,8 @@ from test_worker_review import FakeNotify
 from t6.domain.events import JsonValue
 from t6.deliverables.deliverable import DeliverableStore
 from t6.job_orders.job_order import JobOrderStore
-from t6.notion import codec
-from t6.notion.generated import DeliverablesRow
+from t6.integrations.notion import codec
+from t6.integrations.notion.generated import DeliverablesRow
 from t6.operator import ActionStore, OperatorService
 from t6.preview import PreviewTokens
 from t6.projects.writes import ProjectWrites
@@ -97,7 +97,7 @@ class Reach:
     def handlers(self, **extra: str) -> dict[str, Any]:
         environ = self.environ(**extra)
         with patch("t6.worker.__main__.HttpTransport", side_effect=self.transport_for), patch(
-            "t6.notion.NotionClient", return_value=self.client
+            "t6.integrations.notion.NotionClient", return_value=self.client
         ):
             built = configured_handlers(environ, WorkerSettings.from_env(environ), self.edge)
         return dict(built["main"])
@@ -157,7 +157,7 @@ class EdgeReachTests(Reach, SyncTestCase):
         for number, (kind, payload) in enumerate(jobs.items(), 1):
             job = WorkerJob(number, "main", kind, f"{kind}:1", payload, "token", 3)
             with contextlib.suppress(Exception):  # the answer does not matter, only where the call went
-                with patch("t6.notion.deliverable_projection.projection_id", return_value="x"):
+                with patch("t6.integrations.notion.deliverable_projection.projection_id", return_value="x"):
                     handlers[kind](job)
         self.assert_edge_saw_only_queue_calls()
         self.assertTrue(any(p.startswith("/registry/") for p in self.api.paths))
@@ -277,7 +277,7 @@ class InsideJobsTests(Reach, SyncTestCase):
         self.start()
         self.assertIn("deliverable.sync", [kind for kind, _ in self.waiting()])
         self.assertIsNone(self.queue.claim("main", 60))
-        with patch("t6.notion.deliverable_projection.projection_id", return_value=property_id):
+        with patch("t6.integrations.notion.deliverable_projection.projection_id", return_value=property_id):
             self.drain_main()
         (row,) = self.client.query_data_source("deliverables")
         self.assertEqual(DeliverablesRow.from_page(row).name, "Ep01")
@@ -602,7 +602,7 @@ class WorkerStartTests(unittest.TestCase):
         }
         with (
             patch("t6.worker.__main__.HttpTransport", side_effect=transport_for),
-            patch("t6.notion.NotionClient", FakeNotionClient),
+            patch("t6.integrations.notion.NotionClient", FakeNotionClient),
             patch.object(worker_main, "serve", side_effect=fake_serve),
         ):
             rc2 = main(env_gw, transport=self.transport)

@@ -63,7 +63,7 @@ class RegistryStageTests(unittest.TestCase):
 
 class SharedLookupTests(unittest.TestCase):
     def test_the_lead_relations_are_listed_once(self) -> None:
-        from t6.notion.projection import CRM_RELATIONS
+        from t6.integrations.notion.projection import CRM_RELATIONS
         self.assertEqual([label for _, label in CRM_RELATIONS], ['Lead Owner', 'Delegate Producer', 'Line Producer', 'Prod Coor/Supe', 'Studio'])
 
     def test_a_telegram_id_finds_the_active_person(self) -> None:

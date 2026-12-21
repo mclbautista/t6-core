@@ -1,7 +1,7 @@
 from t6.domain.events import JsonValue
-from t6.frameio.share_views import DeliveryShareViews, share_viewed_handler
-from t6.frameio.worker import FrameioWorker
-from t6.notion.testing import package_spec_properties
+from t6.integrations.frameio.share_views import DeliveryShareViews, share_viewed_handler
+from t6.integrations.frameio.worker import FrameioWorker
+from t6.integrations.notion.testing import package_spec_properties
 from t6.worker.client import WorkerJob
 from t6.worker.runner import Refused
 from test_delivery import DeliveryTests

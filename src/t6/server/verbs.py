@@ -16,17 +16,17 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence, cast
 
 if TYPE_CHECKING:
     from t6.cli import DataSourceConfig
-    from t6.notion.mirror import MirrorReader
-    from t6.notion.source import NotionSource
+    from t6.integrations.notion.mirror import MirrorReader
+    from t6.integrations.notion.source import NotionSource
 
 from t6.domain.events import JobKind, JsonValue
 from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
-from t6.frameio.project_folders import LocalFrameioQueue, QueueFrameioWriter
+from t6.integrations.frameio.project_folders import LocalFrameioQueue, QueueFrameioWriter
 from t6.persons.person import AUTO_ACTOR, BAY_SCANNER, PERMISSIONS, SERVICES, People
-from t6.resolve.agent_jobs import agent_host
+from t6.integrations.resolve.agent_jobs import agent_host
 from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_reply
 from t6.server.app import Request, Response, WebhookApp
 from t6.server.queue import MAIN_QUEUE
@@ -38,7 +38,7 @@ AGENT_ACTIONS = ('claim', 'extend', 'check', 'report', 'fail', 'heartbeat')  # `
 
 
 class HostNames:
-    """`t6.resolve.agent_hosts.HostNames` read through the server (#862): `project resolve` for an open Resolve project's name, and the Machine
+    """`t6.integrations.resolve.agent_hosts.HostNames` read through the server (#862): `project resolve` for an open Resolve project's name, and the Machine
     name from `machine list` for a host. Each answer is read once per verb call; a read that fails answers None."""
 
     def __init__(self, api: 'VerbAPI') -> None:
@@ -115,7 +115,7 @@ class VerbAPI:
         """Server-owned `NotionSource` built lazily from `open_notion` and `$T6_NOTION_TOKEN` unless injected."""
         source = getattr(self, '_notion_source', None)
         if source is None:
-            from t6.notion.source import NotionSource
+            from t6.integrations.notion.source import NotionSource
             source = NotionSource(
                 lambda: self.open_notion(os.environ.get('T6_NOTION_TOKEN', '')),
                 mirror=getattr(self, '_mirror', None),
@@ -163,8 +163,8 @@ class VerbAPI:
         token = os.environ.get('T6_NOTION_TOKEN')
         if (not token and not self._has_custom_source()) or not self.data_sources.get('projects'):
             return {}
-        from t6.notion import NotionError
-        from t6.notion.reads import ProjectReader
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.reads import ProjectReader
         try:
             blank = sorted(p.page_id for p in ProjectReader(self.notion_source, self.data_sources['projects']).list() if not p.name.strip())
         except (NotionError, OSError) as error:
@@ -298,8 +298,8 @@ class VerbAPI:
                 return Response(200, refusal.model_dump(mode='json'))
             from t6.verbs import MediaMigrateInput
             from t6.deliverables.media import MediaStore
-            from t6.notion import NotionError
-            from t6.media_migration import read_external_links_once_for_migration
+            from t6.integrations.notion import NotionError
+            from t6.integrations.notion.media_migration import read_external_links_once_for_migration
             try:
                 data = json.loads(request.body)
                 if not isinstance(data, dict) or set(data) - {'idempotency_key', 'confirm'}:
@@ -462,8 +462,8 @@ class VerbAPI:
                 outcome = refusal
             else:
                 from t6.deliverables.package import PackageStore
-                from t6.notion.package_specs import PackageSpecReader
-                from t6.notion import NotionError
+                from t6.integrations.notion.package_specs import PackageSpecReader
+                from t6.integrations.notion import NotionError
                 from t6.cli import TOKEN_VARIABLE
                 store = PackageStore(self.people.registry, self.people.tokens)
                 try:
@@ -598,8 +598,8 @@ class VerbAPI:
 
     def _contact_find(self, inputs: Any) -> Any:
         """A short type-ahead list over the mirror Contacts: names and Telegram handles only."""
-        from t6.notion import NotionError
-        from t6.notion.reads import ContactReader
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.reads import ContactReader
         source = self.data_sources.get('contacts')
         if not source or (not self._has_custom_source() and 'T6_NOTION_TOKEN' not in os.environ):
             return Refused(rule='config', reason='Contacts are not configured')
@@ -617,10 +617,10 @@ class VerbAPI:
     def _contact_create(self, inputs: Any, actor: str) -> Any:
         """Add a Contact to Notion, marked "Added from Drives". Preview first; a name that already exists is refused."""
         from t6 import verbflow
-        from t6.notion import NotionError
-        from t6.notion.contacts import Contacts
-        from t6.notion.reads import ContactReader
-        from t6.notion.writes import Ambiguous as WriteAmbiguous, Rejected
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.contacts import Contacts
+        from t6.integrations.notion.reads import ContactReader
+        from t6.integrations.notion.writes import Ambiguous as WriteAmbiguous, Rejected
         name = ' '.join(inputs.name.split())
         if not name:
             return Refused(rule='name', reason='Give a name')
@@ -707,7 +707,7 @@ class VerbAPI:
                     return Response(403)
                 if not transcripts.holds_translate_lease(body.get('job_id'), body.get('token')) or not isinstance(body.get('text'), str):
                     return Response(403)
-                from t6.transcribe.translate import task_input
+                from t6.integrations.transcribe.translate import task_input
                 outcome = self.llm_service.run(task_input(body['text']), actor=actor, registry=self.people.registry)
                 return Response(200, outcome.model_dump(mode='json'))
             job_id = body.get('job_id')
@@ -737,8 +737,8 @@ class VerbAPI:
     def _agent_route(self, action: str, request: Request, actor: str) -> Response:
         """The fleet agents' routes (#786, #858): claim (by ready kinds), extend, check, report, fail, heartbeat, at `/v1/agent/*`.
         Only an `agent:<host>` identity is let in, and it sees its own host's jobs only."""
-        from t6.resolve import agent_jobs as agent
-        from t6.resolve.agent_heartbeats import AgentHeartbeats
+        from t6.integrations.resolve import agent_jobs as agent
+        from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
         if agent.agent_host(actor) is None:
             return Response(403)
         jobs = agent.ResolveAgentJobs(self.people.registry, self._bay_of_serial)
@@ -794,9 +794,9 @@ class VerbAPI:
         then commits once. A confirm answers `Ambiguous` when the Contact
         could not be confirmed, and nothing is committed.
         """
-        from t6.notion import NotionError
-        from t6.notion.contacts import Contacts
-        from t6.notion.writes import Rejected, Ambiguous as WriteAmbiguous
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.contacts import Contacts
+        from t6.integrations.notion.writes import Rejected, Ambiguous as WriteAmbiguous
         from t6.verbs import Ambiguous
         from uuid import UUID
         values = {'person_id': inputs.person_id, 'telegram_id': inputs.telegram_id}
@@ -846,9 +846,9 @@ class VerbAPI:
         import secrets
         from dataclasses import asdict
         from t6.ids import EntityKind, T6Id
-        from t6.notion import NotionError
-        from t6.notion.contacts import Contacts
-        from t6.notion.writes import Rejected, Ambiguous as WriteAmbiguous
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.contacts import Contacts
+        from t6.integrations.notion.writes import Rejected, Ambiguous as WriteAmbiguous
         from t6.projects.registry.core import normalize_page_id
         from t6.verbs import Ambiguous
         key = inputs.idempotency_key or secrets.token_hex(16)
@@ -929,9 +929,9 @@ class VerbAPI:
         """The Meeting Notes write verbs. Each write adds an audit row (the page ID, never the title or text)."""
         from dataclasses import asdict
         from datetime import date, datetime, timedelta, timezone
-        from t6.notion import NotionError
-        from t6.notion.meeting_notes import MeetingNotes, note_from_page
-        from t6.notion.writes import Ambiguous as WriteAmbiguous, Rejected
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.meeting_notes import MeetingNotes, note_from_page
+        from t6.integrations.notion.writes import Ambiguous as WriteAmbiguous, Rejected
         from t6.projects.registry import ProjectRefs
         from t6.projects.registry.core import normalize_page_id
         from t6.verbs import Ambiguous
@@ -1065,7 +1065,7 @@ class VerbAPI:
         """Tie a report to its Bay through the serial and the Bays rows, then keep it as that Bay's latest (`t6.bays.scan`)."""
         from t6.bays.scan import FORMAT_VERSION, BayScans, bay_for_serial
         from t6.bays.fleet import FleetSafetyError
-        from t6.notion import NotionError
+        from t6.integrations.notion import NotionError
         report = inputs.report
         if report.format_version != FORMAT_VERSION:
             return Refused(rule='format_version', reason=f'This t6 reads bay scan report format {FORMAT_VERSION}, not {report.format_version}')
@@ -1089,7 +1089,7 @@ class VerbAPI:
         """`_bay_of_serial` for many serials: the Bays rows are read once, on the first lookup, so a reply with no lookup reads none."""
         from t6.bays.scan import BayScans, bay_for_serial
         from t6.bays.fleet import FleetSafetyError
-        from t6.notion import NotionError
+        from t6.integrations.notion import NotionError
         read: list[Callable[[str], tuple[str | None, str]]] = []
 
         def bay_of(serial: str) -> tuple[str | None, str]:
@@ -1107,7 +1107,7 @@ class VerbAPI:
         """The Bay a machine serial belongs to, or why none does: how an agent's `resolve.observe` report is tied to a Bay (ADR 0008 decision 4)."""
         from t6.bays.scan import BayScans, bay_for_serial
         from t6.bays.fleet import FleetSafetyError
-        from t6.notion import NotionError
+        from t6.integrations.notion import NotionError
         try:
             machines = self._bays_rows()
         except (ValueError, KeyError, OSError, NotionError, FleetSafetyError) as error:
@@ -1153,7 +1153,7 @@ class VerbAPI:
             from t6.verb_calls import USAGE_WEEKS, VerbCalls
             return Done(result={'weeks': USAGE_WEEKS, 'usage': cast(JsonValue, VerbCalls(self.people.registry).weekly())})
         from t6.domain.studio_time import MANILA
-        from t6.resolve.agent_heartbeats import AgentHeartbeats
+        from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
         agents = [{**row, 'last_seen': datetime.fromtimestamp(row['last_seen'], MANILA).isoformat()} for row in AgentHeartbeats(self.people.registry).latest()]
         return Done(result={'agents': agents})
 
@@ -1161,8 +1161,8 @@ class VerbAPI:
         """`machine list` reads the Bays rows; `machine sync` previews, then on confirm writes the fleet facts (`t6.bays.fleet`)."""
         from dataclasses import asdict
         from t6.bays.fleet import Fleet, FleetSafetyError, MachineFacts
-        from t6.notion import NotionError
-        from t6.notion.writes import Ambiguous as WriteAmbiguous, Rejected
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.writes import Ambiguous as WriteAmbiguous, Rejected
         from t6.verbs import MachineFactChange, MachineFactSkipped, MachineSyncResult
         if not os.environ.get('T6_PREVIEW_SIGNING_KEY') and verb == 'sync':
             return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
@@ -1203,8 +1203,8 @@ class VerbAPI:
     def _machine_edit(self, inputs: Any, actor: str) -> Any:
         """`machine edit` previews each row's old and new values, then on confirm writes them and audits each applied row (`t6.bays.fleet`)."""
         from t6.bays.fleet import Fleet, FleetSafetyError, MachineEdit
-        from t6.notion import NotionError
-        from t6.notion.writes import Ambiguous as WriteAmbiguous, Rejected
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.writes import Ambiguous as WriteAmbiguous, Rejected
         from t6.verbs import MachineEditResult, MachineFactChange
         if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
             return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
@@ -1246,10 +1246,10 @@ class VerbAPI:
 
     def _camera_enrich(self, inputs: Any, actor: str) -> Any:
         import secrets
-        from t6.notion.cameras import get_cameras, validate_update, camera_to_json
-        from t6.notion import NotionError
-        from t6.notion.generated import CamerasRow
-        from t6.notion.writes import update_row, Rejected, Ambiguous as WriteAmbiguous
+        from t6.integrations.notion.cameras import get_cameras, validate_update, camera_to_json
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.generated import CamerasRow
+        from t6.integrations.notion.writes import update_row, Rejected, Ambiguous as WriteAmbiguous
         from t6.verbs import Ambiguous
         key = inputs.idempotency_key or secrets.token_hex(16)
         if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
@@ -1303,8 +1303,8 @@ class VerbAPI:
             return mention
         from t6.cli import TOKEN_VARIABLE
         from t6.lookup import Index, Lookup
-        from t6.notion import NotionError
-        from t6.notion.reads import ContactReader
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.reads import ContactReader
         from t6.projects.registry.core import normalize_page_id
         token, source = os.environ.get(TOKEN_VARIABLE), self.data_sources.get('contacts')
         if (not token and not self._has_custom_source()) or not source:
@@ -1491,7 +1491,7 @@ class VerbAPI:
         and with links and passwords withheld. `jev` gets the model, tokens and cost for the run report.
         """
         from t6.job_orders.draft import candidate_text, pick_match
-        from t6.llm.api import LLMDecideInput
+        from t6.integrations.llm.api import LLMDecideInput
         from t6.verbs import Done as _Done
 
         assert self.llm_service is not None
@@ -1524,7 +1524,7 @@ class VerbAPI:
         Returns the names of the lookups that ran, for the run report.
         """
         from t6.job_orders.draft import candidate_text, other_names
-        from t6.llm.api import LLMDecideInput
+        from t6.integrations.llm.api import LLMDecideInput
         from t6.verbs import Done as _Done, JoGetInput, PersonFindInput
 
         assert self.llm_service is not None
@@ -1572,10 +1572,10 @@ class VerbAPI:
 
         from datetime import date, datetime
         from dataclasses import asdict, replace
-        from t6.notion import NotionError, last_read_from_mirror
-        from t6.notion.reads import ProjectReader, DeliverableReader, is_live
-        from t6.notion.job_orders import JobOrders
-        from t6.notion.meeting_notes import note_from_page
+        from t6.integrations.notion import NotionError, last_read_from_mirror
+        from t6.integrations.notion.reads import ProjectReader, DeliverableReader, is_live
+        from t6.integrations.notion.job_orders import JobOrders
+        from t6.integrations.notion.meeting_notes import note_from_page
         from t6.domain.job_order_rules import status_group, is_active, is_done, health_flags, health_name
         from t6.domain import project_rules
         from t6.projects.registry import ProjectRefs, RegistryError
@@ -1712,7 +1712,7 @@ class VerbAPI:
             return item
         try:
             if noun == 'person':
-                from t6.notion.reads import ContactReader
+                from t6.integrations.notion.reads import ContactReader
                 from t6.cli_studio import _find_contacts
                 from uuid import UUID
                 contact_reader = ContactReader(notion, self.data_sources['contacts'])
@@ -1781,10 +1781,10 @@ class VerbAPI:
                         for part in source.get('description') or []]
                 return Done(result={'description': ''.join(run['text'] for run in runs), 'runs': runs})
             if noun == 'departments':
-                from t6.notion.departments import get_departments
+                from t6.integrations.notion.departments import get_departments
                 return Done(result={'departments': [{'id': d.option_id, 'name': d.name} for d in get_departments(notion, self.data_sources['job_orders'], include_misc=inputs.include_misc)]})
             if noun == 'camera':
-                from t6.notion.cameras import get_cameras
+                from t6.integrations.notion.cameras import get_cameras
                 cameras = get_cameras(notion, self.data_sources['cameras'], page_id=inputs.page_id)
                 return Done(result={'cameras': [{'page_id': c['id'], 'name': c['name'] or '', 'tags': c['tags']} for c in cameras]})
             if noun == 'lead':
@@ -1793,7 +1793,7 @@ class VerbAPI:
                 now = self.people.registry._clock()
                 with self.people.registry._transaction() as db:
                     current = latest_stages(db)
-                from t6.notion.reads import ContactReader, StudioReader
+                from t6.integrations.notion.reads import ContactReader, StudioReader
                 from t6.projects.registry.core import normalize_page_id
                 raw = ProjectReader(notion, self.data_sources['projects']).list()
                 contact_names = {normalize_page_id(c.page_id): c.name for c in ContactReader(notion, self.data_sources['contacts']).list()} if raw and 'contacts' in self.data_sources else {}
@@ -2026,7 +2026,7 @@ class VerbAPI:
                 result = _projects_resolve(notion, sources['projects'], inputs.text,
                                            inputs.registry_db or Path(os.environ.get('T6_REGISTRY_DB', 't6-registry.sqlite')), inputs.in_text)
             elif (noun, verb) == ('camera', 'get'):
-                from t6.notion.cameras import get_cameras
+                from t6.integrations.notion.cameras import get_cameras
                 result = get_cameras(notion, sources['cameras'], page_id=inputs.page_id)
             else:
                 return Refused(rule='verb', reason='Verb has no registered handler')
@@ -2250,7 +2250,7 @@ _FIXED_PATHS = {'/tap': 'tap', '/v1/commands': 'commands', '/v1/admin/media/migr
 
 def _read_error_code(error: BaseException) -> str:
     """Map a read failure to a short, fixed, data-free token for the request log."""
-    from t6.notion import NotionError
+    from t6.integrations.notion import NotionError
     if isinstance(error, NotionError):
         if error.code == 'timeout':
             return 'notion_timeout'

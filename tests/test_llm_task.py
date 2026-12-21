@@ -1,4 +1,4 @@
-"""t6.llm end to end through the scripted fake provider. No live provider, no recorded replies."""
+"""t6.integrations.llm end to end through the scripted fake provider. No live provider, no recorded replies."""
 
 import dataclasses
 import json
@@ -7,8 +7,8 @@ from enum import Enum
 
 from pydantic import BaseModel
 
-from t6.llm import Failed, Message, MissingSession, Ok, Task, Tokens, UnmaskedInput, run
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm import Failed, Message, MissingSession, Ok, Task, Tokens, UnmaskedInput, run
+from t6.integrations.llm.testing import FakeProvider
 from t6.privacy import Masked, Person, Project, Registry, Session, pseudonymize
 
 

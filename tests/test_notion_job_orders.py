@@ -7,12 +7,12 @@ from typing import Any
 import unittest
 
 from t6.domain import Department, JobOrder, JobOrderStatus
-from t6.notion.generated import JobOrdersRow
-from t6.notion.model import encode
-from t6.notion.job_orders import FIELDS, RELATIONS, UNMAPPED, JobOrders
-from t6.notion.schema import check_schema, load_snapshot, refresh_snapshot
-from t6.notion.testing import FakeNotion
-from t6.notion.writes import Ambiguous, Rejected
+from t6.integrations.notion.generated import JobOrdersRow
+from t6.integrations.notion.model import encode
+from t6.integrations.notion.job_orders import FIELDS, RELATIONS, UNMAPPED, JobOrders
+from t6.integrations.notion.schema import check_schema, load_snapshot, refresh_snapshot
+from t6.integrations.notion.testing import FakeNotion
+from t6.integrations.notion.writes import Ambiguous, Rejected
 from t6.privacy import WITHHELD
 
 JO = "ds-job-orders"
@@ -69,7 +69,7 @@ class ModelTests(unittest.TestCase):
 
     def test_no_notion_property_name_appears_outside_the_generated_mapping(self) -> None:
         names = [str(p["name"]) for p in load_snapshot()["databases"]["job_orders"]["properties"]]
-        for path in ("src/t6/domain/__init__.py", "src/t6/notion/job_orders.py"):
+        for path in ("src/t6/domain/__init__.py", "src/t6/integrations/notion/job_orders.py"):
             source = (ROOT / path).read_text(encoding="utf-8")
             for name in (n for n in names if not n.isalnum()):  # plain words such as Task are also domain words
                 self.assertNotIn(f'"{name}"', source, f"{name!r} in {path}")

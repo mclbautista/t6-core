@@ -31,7 +31,7 @@ from t6.ids import EntityKind, T6Id
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
-from t6.resolve.agent_jobs import PROBE, ResolveAgentJobs, _done
+from t6.integrations.resolve.agent_jobs import PROBE, ResolveAgentJobs, _done
 from t6.verbs import Outcome, Refused
 from t6.deliverables.vfxprep.premiere import (PROJECT_FILE, Difference, PremiereError, Sequence, compare, frames_timecode, project_sequences, read_project_file, read_xml,
                                  timecode_frames)

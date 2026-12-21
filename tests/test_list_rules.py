@@ -2,7 +2,7 @@ import unittest
 from dataclasses import replace
 
 from t6.domain.list_rules import ListItemView, ListView, MarkerOrigin, ParsedItem, color_counts, is_done, marker_item, match_markers, parse_items, parse_make, parse_numbers, progress, render_copy, split_code, visible_length
-from t6.resolve.markers import frame_timecode
+from t6.integrations.resolve.markers import frame_timecode
 
 
 class ListRulesTests(unittest.TestCase):

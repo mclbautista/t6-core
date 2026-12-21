@@ -111,8 +111,8 @@ class ConfigTests(unittest.TestCase):
         from test_drive_sheets import SheetsHttp, account
         http = SheetsHttp()
         http.tab_rows = {'Log': [list(HEADER)]}
-        with tempfile.NamedTemporaryFile('w', suffix='.json') as key, patch('t6.google.http.UrllibHttp', lambda: http), \
-                patch('t6.google.http.ServiceAccount.from_json', lambda _: account()):
+        with tempfile.NamedTemporaryFile('w', suffix='.json') as key, patch('t6.integrations.google.http.UrllibHttp', lambda: http), \
+                patch('t6.integrations.google.http.ServiceAccount.from_json', lambda _: account()):
             key.write('{}')
             key.flush()
             source = crm_source({'T6_CRM_SHEET_ID': 'synthetic-crm', 'GOOGLE_APPLICATION_CREDENTIALS': key.name})

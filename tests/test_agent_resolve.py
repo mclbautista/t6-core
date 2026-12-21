@@ -23,7 +23,7 @@ from t6.agent.resolve_adapter import ResolveAdapter
 from t6.agent.session import Refused, Session
 from t6.agent.state import read_state
 from t6.client import Client
-from t6.resolve.agent_jobs import fingerprint
+from t6.integrations.resolve.agent_jobs import fingerprint
 
 
 def NOW() -> dt.datetime:

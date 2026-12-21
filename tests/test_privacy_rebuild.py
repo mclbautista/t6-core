@@ -8,9 +8,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 from t6.domain.studio_time import MANILA
-from t6.notion.generated import StudiosRow
-from t6.notion.source import NotionSource
-from t6.notion.testing import FakeNotion, multi_select, title
+from t6.integrations.notion.generated import StudiosRow
+from t6.integrations.notion.source import NotionSource
+from t6.integrations.notion.testing import FakeNotion, multi_select, title
 from t6.privacy import Session
 from t6.privacy_build import Rebuild, next_rebuild_day, schedule_daily_rebuild
 from t6.projects.registry.sqlite import SqliteProjectRegistry

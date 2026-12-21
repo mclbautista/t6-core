@@ -10,8 +10,8 @@ from typing import Any
 
 from t6.domain.events import JobKind, JsonValue
 from t6.domain.studio_time import MANILA
-from t6.notion.reads import ContactReader, ProjectReader, StudioReader
-from t6.notion.source import NotionSource
+from t6.integrations.notion.reads import ContactReader, ProjectReader, StudioReader
+from t6.integrations.notion.source import NotionSource
 from t6.server.queue import MAIN_QUEUE
 from t6.worker.internal_queue import InternalJobQueue
 

@@ -13,15 +13,15 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from t6.frameio.api import FrameioApi
-from t6.frameio.client import FrameioReader, SignInNeeded
-from t6.frameio.model import FrameioProject
-from t6.frameio.readapi import ReadApi
-from t6.frameio.reads import FrameioReads
-from t6.frameio.requests import Failed, FileInfo, FrameioRequest, FrameioResult, Ok
-from t6.frameio.testing import FakeFrameio, StaticTokens
-from t6.frameio.worker import FrameioWorker
-from t6.frameio_hold import HeldActivity
+from t6.integrations.frameio.api import FrameioApi
+from t6.integrations.frameio.client import FrameioReader, SignInNeeded
+from t6.integrations.frameio.model import FrameioProject
+from t6.integrations.frameio.readapi import ReadApi
+from t6.integrations.frameio.reads import FrameioReads
+from t6.integrations.frameio.requests import Failed, FileInfo, FrameioRequest, FrameioResult, Ok
+from t6.integrations.frameio.testing import FakeFrameio, StaticTokens
+from t6.integrations.frameio.worker import FrameioWorker
+from t6.integrations.frameio.hold import HeldActivity
 from t6.ids import EntityKind, T6Id
 from t6.deliverables.media import DatabaseMediaLinks, MediaStore, active_links
 from t6.operator import ActionStore, OperatorService, TapResult
@@ -571,7 +571,7 @@ class UnlinkedActivityTests(MainWorkerCase):
 
     def test_the_admin_media_migration_route_releases_the_held_activity_like_the_other_link_routes(self) -> None:
         """The route sits outside the verb registry; a link made by any other way is released when the migration is confirmed."""
-        from t6.notion.testing import FakeNotion, external_link_properties
+        from t6.integrations.notion.testing import FakeNotion, external_link_properties
         self.event('fp-1', 'evt-1')
         self.drain()
         self.link(self.show_a, 'fp-1')  # the link is there, the activity is still held: nothing has released it yet
@@ -594,7 +594,7 @@ class UnlinkedActivityTests(MainWorkerCase):
 
     def test_project_start_through_the_api_releases_the_held_activity(self) -> None:
         """A real /v1/project/start preview, job and confirm: the Frame.io step links the project, and the held review is sent once."""
-        from t6.frameio.project_folders import ProjectFolders
+        from t6.integrations.frameio.project_folders import ProjectFolders
         from t6.projects.start import ProjectStartStore
 
         class Writer:
@@ -820,8 +820,8 @@ class AccountScopeTests(LinkCase):
 
 class FrameioWorkerBoundaryTests(unittest.TestCase):
     def test_the_frameio_worker_side_never_imports_the_t6_database_or_the_hold(self) -> None:
-        root = Path(__file__).parents[1] / 'src' / 't6' / 'frameio'
-        forbidden = ('sqlite3', 't6.projects.registry', 't6.frameio_hold', 't6.deliverables.media', 't6.persons.person', 't6.operator')
+        root = Path(__file__).parents[1] / 'src' / 't6' / 'integrations' / 'frameio'
+        forbidden = ('sqlite3', 't6.projects.registry', 't6.integrations.frameio.hold', 't6.deliverables.media', 't6.persons.person', 't6.operator')
         for name in ('worker.py', 'readapi.py', 'reads.py', 'api.py', 'tokens.py', 'client.py', 'requests.py', 'model.py'):
             tree = ast.parse((root / name).read_text())
             for node in ast.walk(tree):

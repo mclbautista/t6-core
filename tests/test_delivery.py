@@ -1,7 +1,7 @@
 import unittest
 from typing import Any
 
-from t6.notion.testing import package_spec_properties
+from t6.integrations.notion.testing import package_spec_properties
 from t6.verbs import Done, Preview, Refused, catalogue
 from test_package import PackageTests
 

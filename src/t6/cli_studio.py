@@ -18,8 +18,8 @@ from t6.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, TOKEN_VARIABLE, _f
 if TYPE_CHECKING:
     from t6.domain import Contact, Project
     from t6.lookup import Candidate, Resolution
-    from t6.notion.source import NotionSource
-    from t6.notion.sync import NotionClient
+    from t6.integrations.notion.source import NotionSource
+    from t6.integrations.notion.sync import NotionClient
 
 JSON = dict[str, Any]
 
@@ -80,7 +80,7 @@ def run(args: argparse.Namespace, open_notion: Callable[[str], NotionClient]) ->
 
         return _print({"standing_cc": standing_cc()})
     try:
-        from t6.notion import NotionError
+        from t6.integrations.notion import NotionError
     except ImportError:
         return _fail(f"{args.command} needs the notion extra: pip install 't6[notion]'")
     token = os.environ.get(TOKEN_VARIABLE)
@@ -91,7 +91,7 @@ def run(args: argparse.Namespace, open_notion: Callable[[str], NotionClient]) ->
         source_key = {"contacts": "contacts", "projects": "projects"}[args.command]
         if source_key not in sources:
             return _fail(f"--data-sources has no '{source_key}' entry")
-        from t6.notion.source import NotionSource
+        from t6.integrations.notion.source import NotionSource
 
         notion = NotionSource(lambda: open_notion(token))
         if args.command == "contacts":
@@ -192,7 +192,7 @@ def _contacts_find(
     suggest: bool = False,
     prefer_telegram: bool = False,
 ) -> JSON:
-    from t6.notion.reads import ContactReader
+    from t6.integrations.notion.reads import ContactReader
 
     return _find_contacts(ContactReader(client, data_source_id).list(), _contact, mention, mentions, suggest, prefer_telegram)
 
@@ -205,7 +205,7 @@ def _projects_resolve(
     in_text: bool = False,
 ) -> JSON:
     from t6.lookup import Index, Lookup
-    from t6.notion.reads import ProjectReader
+    from t6.integrations.notion.reads import ProjectReader
 
     projects = ProjectReader(client, data_source_id).list()
     if registry_db.is_file():

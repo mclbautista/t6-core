@@ -8,10 +8,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from uuid import UUID
 
-from t6.notion.errors import NotionError
-from t6.notion.reads import ContactReader
-from t6.notion.source import NotionSource
-from t6.notion.sync import NotionClient
+from t6.integrations.notion.errors import NotionError
+from t6.integrations.notion.reads import ContactReader
+from t6.integrations.notion.source import NotionSource
+from t6.integrations.notion.sync import NotionClient
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 

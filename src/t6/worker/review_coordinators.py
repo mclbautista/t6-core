@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from t6.deliverables.media_links import MediaLinks
-from t6.notion.reads import ContactReader, ProjectReader
+from t6.integrations.notion.reads import ContactReader, ProjectReader
 
 
 class ReviewCoordinators:

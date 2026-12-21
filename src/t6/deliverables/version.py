@@ -136,7 +136,7 @@ class VersionStore:
                 if nonce is None:
                     if self.reader is None:
                         return Refused(rule='frameio', reason='Frame.io reader is not configured')
-                    from t6.frameio.requests import Failed
+                    from t6.integrations.frameio.requests import Failed
                     versions = self.reader.versions(values['frameio_file'])
                     if isinstance(versions, Failed):
                         return Refused(rule='frameio', reason=versions.reason)

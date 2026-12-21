@@ -71,9 +71,9 @@ def apply_message(client: Any, data_source: str, people: Any, message: Any, give
     from t6.domain import Contact
     from t6.domain.deadlines import deadline
     from t6.domain.job_order_rules import canonical_name, jo_key, normalize_department, parse_header, parse_number, telegram_key
-    from t6.notion import NotionError
-    from t6.notion.departments import get_departments
-    from t6.notion.reads import ContactReader
+    from t6.integrations.notion import NotionError
+    from t6.integrations.notion.departments import get_departments
+    from t6.integrations.notion.reads import ContactReader
 
     clash = sorted(RULE_FIELDS & set(given))
     if clash:
@@ -165,7 +165,7 @@ def find_forms(reader: Any, registry: SqliteProjectRegistry, inputs: Any) -> tup
     wanted = jo_key(project_page_id(registry, inputs.project), int(digits))
     if wanted is None:
         return ()
-    from t6.notion.source import last_read_from_mirror
+    from t6.integrations.notion.source import last_read_from_mirror
 
     orders = tuple(o for o in reader.list(oldest_first=True)
                    if o.project_id and (found := parse_number(o.number)) is not None and jo_key(normalize_page_id(o.project_id), int(found)) == wanted)

@@ -14,8 +14,8 @@ from t6.domain.list_history_csv import csv_filename, history_csv
 from t6.deliverables.lists.names import PersonNames
 from t6.deliverables.lists.store import queue_ack
 from t6.deliverables.lists.lists import Lists
-from t6.notion.source import NotionSource
-from t6.notion.sync import NotionClient
+from t6.integrations.notion.source import NotionSource
+from t6.integrations.notion.sync import NotionClient
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 

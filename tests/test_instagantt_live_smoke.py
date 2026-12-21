@@ -7,7 +7,7 @@ Run by the worker host with the Aside Browser profile connected and the QA proje
     T6_INSTAGANTT_QA_WORKBOOK='Instagantt Sync Sandbox' python -m unittest tests.test_instagantt_live_smoke
 
 The Instagantt page does not show the signed-in account, so no account is checked: identity is the Aside profile
-above; the workbook and the project ID are checked on the page (see `t6.instagantt.aside`).
+above; the workbook and the project ID are checked on the page (see `t6.integrations.instagantt.aside`).
 It reads only. The project ID is fixed to the QA project from #812; no other project can be targeted.
 """
 
@@ -18,9 +18,9 @@ import os
 import unittest
 from pathlib import Path
 
-from t6.instagantt.aside import AsideBrowser
-from t6.instagantt.live import TargetScope
-from t6.instagantt.live_read import read_snapshot
+from t6.integrations.instagantt.aside import AsideBrowser
+from t6.integrations.instagantt.live import TargetScope
+from t6.integrations.instagantt.live_read import read_snapshot
 
 EXPECTED = json.loads((Path(__file__).parent / "fixtures" / "instagantt" / "qa_project_tasks.json").read_text())
 QA_PROJECT_ID = EXPECTED["project"]

@@ -12,7 +12,7 @@ from t6.persons.person import SERVICES, People
 from t6.preview import PreviewTokens
 from t6.projects.registry import sqlite as migrations
 from t6.projects.registry.sqlite import RESOLVE_WORKER_RETIRED, RESOLVE_WORKER_RETIRED_VERSION, SqliteProjectRegistry
-from t6.resolve.agent_jobs import agent_identity
+from t6.integrations.resolve.agent_jobs import agent_identity
 from t6.server.app import Request
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
@@ -90,10 +90,10 @@ class RouteTests(unittest.TestCase):
             self.api({'resolve-secret': 'resolve'})
 
     def test_the_resolve_worker_modules_are_gone(self) -> None:
-        for module in ('t6.resolve.worker', 't6.resolve.marker_jobs'):
+        for module in ('t6.integrations.resolve.worker', 't6.integrations.resolve.marker_jobs'):
             with self.subTest(module=module), self.assertRaises(ImportError):
                 __import__(module)
-        import t6.resolve.timelines as timelines
+        import t6.integrations.resolve.timelines as timelines
         self.assertFalse(hasattr(timelines, 'ScriptingTimelines') or hasattr(timelines, 'scripting_resolve'))
         self.assertTrue(all(hasattr(timelines, name) for name in ('ResolveTimeline', 'TimelineReader')))
         self.assertFalse(hasattr(timelines, 'StampFailure'))

@@ -42,14 +42,14 @@ def _address(value: str) -> tuple[str, int]:
 
 
 if TYPE_CHECKING:
-    from t6.notion.mirror import MirrorReader
+    from t6.integrations.notion.mirror import MirrorReader
 
 
 def mirror_reader_from_env(
     environ: Mapping[str, str], source_configs: Mapping[str, DataSourceConfig] | None = None
 ) -> MirrorReader | None:
     """Build a read-only `MirrorReader` for all configured sources when the mirror is active."""
-    from t6.notion import MirrorReader, mirror_db_path
+    from t6.integrations.notion import MirrorReader, mirror_db_path
 
     path = mirror_db_path(environ)
     if path is None:
@@ -96,7 +96,7 @@ def main() -> int:
         frameio = None
         read_url, read_secret = (environ.get("T6_FRAMEIO_READ_URL") or "").strip(), environ.get("T6_FRAMEIO_READ_SECRET") or ""
         if read_url and read_secret:  # the Link Frame.io project button reads the T6 account's projects through the Frame.io worker
-            from t6.frameio.client import FrameioReader
+            from t6.integrations.frameio.client import FrameioReader
             from t6.worker.client import HttpTransport
 
             frameio = FrameioReader(HttpTransport(read_url, timeout=30), read_secret)

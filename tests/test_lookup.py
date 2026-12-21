@@ -2,7 +2,7 @@
 
 Seams under test: `Lookup` methods in, `Resolution` out. Entities are plain
 `t6.domain` values; the LLM strategy is a plain callable (a fake here, and a
-scripted Jev through `t6.llm` in one test); Notion is the in-memory fake.
+scripted Jev through `t6.integrations.llm` in one test); Notion is the in-memory fake.
 """
 
 import dataclasses
@@ -11,11 +11,11 @@ import unittest
 from collections.abc import Mapping, Sequence
 
 from t6.domain import Contact, Deliverable, JobOrder, Machine, NotionEntity, Project, Studio
-from t6.llm import CandidateDecisions, CandidateKeys, Choice, DataPolicy, DecisionsRequest, Ok, Task, candidate_key, run
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm import CandidateDecisions, CandidateKeys, Choice, DataPolicy, DecisionsRequest, Ok, Task, candidate_key, run
+from t6.integrations.llm.testing import FakeProvider
 from t6.lookup import AliasWrite, Index, Lookup, Policy, Resolution
-from t6.notion.models import project_from_page
-from t6.notion.testing import FakeNotion, project_properties
+from t6.integrations.notion.models import project_from_page
+from t6.integrations.notion.testing import FakeNotion, project_properties
 from t6.privacy import Withheld, withhold
 
 

@@ -4,7 +4,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from t6.instagantt import InstaganttError, Task, link_timelines, parse_export, read_export
+from t6.integrations.instagantt import InstaganttError, Task, link_timelines, parse_export, read_export
 from t6.deliverables.media_links import MediaLink
 from t6.testing import StaticMediaLinks
 

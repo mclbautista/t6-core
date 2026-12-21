@@ -4,9 +4,9 @@ import json
 import unittest
 from typing import Any
 
-from t6.llm.jo_draft_timing import MAX_CANDIDATES, measure, summarize
-from t6.llm.testing import FakeProvider
-from t6.llm.transport import DecisionsRequest
+from t6.integrations.llm.jo_draft_timing import MAX_CANDIDATES, measure, summarize
+from t6.integrations.llm.testing import FakeProvider
+from t6.integrations.llm.transport import DecisionsRequest
 from t6.privacy import Person, Project, Registry
 
 REGISTRY = Registry(people=[Person("Maya Reyes", aliases=["Maya"])], projects=[Project("Harbor Lights", code="HBR")])

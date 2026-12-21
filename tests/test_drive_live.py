@@ -39,7 +39,7 @@ class PracticeTests(DriveReloadFixture):
         with patch.dict(os.environ, {'T6_DRIVE_PROJECT_SPREADSHEET_ID': 'synthetic-projects',
                                      'T6_DRIVE_TRACKER_SPREADSHEET_ID': 'synthetic-tracker',
                                      'GOOGLE_APPLICATION_CREDENTIALS': str(credential)}), \
-                patch('t6.google.http.UrllibHttp.send', side_effect=http.send):
+                patch('t6.integrations.google.http.UrllibHttp.send', side_effect=http.send):
             http.fail = True
             failed = self.call('reload', idempotency_key='failed-read')
             self.assertIsInstance(failed, Refused)
@@ -195,7 +195,7 @@ class PracticeTests(DriveReloadFixture):
                'T6_DRIVE_TRACKER_SPREADSHEET_ID': 'synthetic-tracker',
                'GOOGLE_APPLICATION_CREDENTIALS': str(credential)}
         nightly = NightlyReload(self.registry, PreviewTokens('test'), queue, environ=env)
-        with patch('t6.google.http.UrllibHttp.send', side_effect=http.send):
+        with patch('t6.integrations.google.http.UrllibHttp.send', side_effect=http.send):
             worker = Worker(InternalQueueClient(queue), 'main', {'drive.reload': nightly.handle})
             self.assertTrue(worker.run_once())
         result = queue.result(job.job_id, 'main')

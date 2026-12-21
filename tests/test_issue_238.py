@@ -9,11 +9,11 @@ from test_person import MemoryRegistry
 from t6.deliverables.deliverable import DeliverableStore
 from t6.deliverables.deliverable_templates import PROJECT_TYPES, TEMPLATES
 from t6.ids import EntityKind, T6Id
-from t6.notion import codec
-from t6.notion.deliverable_projection import DeliverableProjection
-from t6.notion.generated import DeliverablesRow, ProjectsRow
-from t6.notion.testing import FakeNotion, project_properties
-from t6.notion_edits import NotionEdits
+from t6.integrations.notion import codec
+from t6.integrations.notion.deliverable_projection import DeliverableProjection
+from t6.integrations.notion.generated import DeliverablesRow, ProjectsRow
+from t6.integrations.notion.testing import FakeNotion, project_properties
+from t6.integrations.notion.edits import NotionEdits
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
 from t6.verbs import Done, Preview, Refused
@@ -56,7 +56,7 @@ class TemplateProjectionTests(unittest.TestCase):
         self.store = DeliverableStore(self.db, PreviewTokens('secret'), lambda page: ProjectsRow.from_page(self.client.retrieve_page(page)).project_type)
         self.projection = DeliverableProjection(self.client, Bridge(self.db), 'deliverables')
         prop = self.fake._data_sources['deliverables']['properties']['T6 ID']['id']
-        patcher = patch('t6.notion.deliverable_projection.projection_id', return_value=prop)
+        patcher = patch('t6.integrations.notion.deliverable_projection.projection_id', return_value=prop)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.seq = 0
@@ -135,9 +135,9 @@ class TemplateProjectionTests(unittest.TestCase):
         self.assertEqual(record['stage']['template'], 'sound_only')
 
     def test_version_lock_and_delivery_project_once_per_status_change(self) -> None:
-        from t6.frameio.model import Version
-        from t6.notion.package_specs import PackageSpecReader
-        from t6.notion.testing import package_spec_properties
+        from t6.integrations.frameio.model import Version
+        from t6.integrations.notion.package_specs import PackageSpecReader
+        from t6.integrations.notion.testing import package_spec_properties
         from t6.deliverables.package import PackageStore
         from t6.deliverables.version import VersionStore
 

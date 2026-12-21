@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Any
 from t6.cli import TOKEN_VARIABLE, _fail, _read_data_sources
 
 if TYPE_CHECKING:
-    from t6.notion.source import NotionSource
-    from t6.notion.sync import NotionClient
+    from t6.integrations.notion.source import NotionSource
+    from t6.integrations.notion.sync import NotionClient
 
 JSON = dict[str, Any]
 
@@ -82,7 +82,7 @@ def run(args: argparse.Namespace, open_notion: Callable[[str], NotionClient]) ->
                 return _print(_deadline(args.phrase, args.posted, (), person))
         if args.command == "deadline" and not args.assignees:
             return _print(_deadline(args.phrase, args.posted, ()))
-        from t6.notion import NotionError
+        from t6.integrations.notion import NotionError
     except (OSError, ValueError) as error:
         return _fail(str(error))
     except ImportError:
@@ -91,11 +91,11 @@ def run(args: argparse.Namespace, open_notion: Callable[[str], NotionClient]) ->
     if not token:
         return _fail(f"set {TOKEN_VARIABLE} to a Notion integration token")
     try:
-        from t6.notion.source import NotionSource
+        from t6.integrations.notion.source import NotionSource
 
         notion = NotionSource(lambda: open_notion(token))
         if args.command == "deadline":
-            from t6.notion.reads import ContactReader
+            from t6.integrations.notion.reads import ContactReader
 
             reader = ContactReader(notion, "")
             return _print(_deadline(args.phrase, args.posted, tuple(reader.get(ref) for ref in args.assignees), person if args.person else None))
@@ -162,7 +162,7 @@ def _deadline(phrase: str, posted: datetime | None, assignees: tuple[Any, ...], 
 
 def _get(client: NotionSource | NotionClient, data_source_id: str, ref: str) -> JSON:
     from t6.domain.job_order_rules import parse_telegram_key
-    from t6.notion.job_orders import JobOrders
+    from t6.integrations.notion.job_orders import JobOrders
 
     from t6.job_orders.job_order import JobOrderStore
     from t6.preview import PreviewTokens
@@ -206,8 +206,8 @@ def check_fields(client: NotionSource | NotionClient, data_source_id: str, given
     """
     from t6.domain.studio_people import with_standing_cc
     from t6.domain.studio_time import END_OF_DAY, MANILA
-    from t6.notion.departments import UnknownDepartment, get_departments, resolve_department
-    from t6.notion.job_orders import FIELDS, RELATIONS
+    from t6.integrations.notion.departments import UnknownDepartment, get_departments, resolve_department
+    from t6.integrations.notion.job_orders import FIELDS, RELATIONS
 
     fields: JSON = dict(given)
     unknown = sorted(set(fields) - {*FIELDS, *RELATIONS, "project_id", "source_text"})

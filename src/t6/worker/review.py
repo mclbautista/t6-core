@@ -25,8 +25,8 @@ import html
 
 from t6.domain.dateformats import long_date
 from t6.domain.events import JobKind, JsonValue
-from t6.frameio.model import FrameioFile, ShareLink, decode
-from t6.frameio.requests import Comments, FileInfo, FrameioRequest, FrameioResult, Ok, ShareLinks
+from t6.integrations.frameio.model import FrameioFile, ShareLink, decode
+from t6.integrations.frameio.requests import Comments, FileInfo, FrameioRequest, FrameioResult, Ok, ShareLinks
 from t6.worker.client import WorkerJob
 from t6.worker.gateway import GatewayClient
 from t6.worker.runner import Handler, Refused

@@ -53,8 +53,8 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(result['entries'][0]['page_id'], 'chat-row')
 
     def test_one_off_migration_reader_retains_unclassifiable_rows(self) -> None:
-        from t6.notion.testing import FakeNotion, external_link_properties
-        from t6.media_migration import read_external_links_once_for_migration
+        from t6.integrations.notion.testing import FakeNotion, external_link_properties
+        from t6.integrations.notion.media_migration import read_external_links_once_for_migration
         fake = FakeNotion()
         fake.add_data_source('links')
         fake.add_page('links', external_link_properties(system='Frame.io', kind='project', external_id='ref', projects=['page']))
@@ -82,8 +82,8 @@ class MediaTests(unittest.TestCase):
         self.assertEqual([location['ref'] for location in store.list(project.project.id)], ['db/live'])
 
     def test_one_off_migration_reader_carries_the_active_checkbox(self) -> None:
-        from t6.notion.testing import FakeNotion, external_link_properties
-        from t6.media_migration import read_external_links_once_for_migration
+        from t6.integrations.notion.testing import FakeNotion, external_link_properties
+        from t6.integrations.notion.media_migration import read_external_links_once_for_migration
         fake = FakeNotion()
         fake.add_data_source('links')
         fake.add_page('links', external_link_properties(system='resolve', kind='project', external_id='on', projects=['page'], active=True))
@@ -249,7 +249,7 @@ class ReaderTests(unittest.TestCase):
         self.assertIn(self.first, refused.reason)
 
     def test_an_instagantt_project_id_as_exported_links_through_its_own_kind(self) -> None:
-        from t6.instagantt import link_timelines, parse_export
+        from t6.integrations.instagantt import link_timelines, parse_export
         from t6.deliverables.media import active_links
         export = 'Project,Project ID,Task Name,Start Date,End Date\nShow Alpha,pr_8Kd2mXq41ZtYw,Cut,2026-01-05,2026-02-13\n'
         media = linked(self.registry, self.store, self.first, 'instagantt-project', 'pr_8Kd2mXq41ZtYw', 'working')
@@ -333,7 +333,7 @@ class ReaderTests(unittest.TestCase):
         offenders = [str(path) for path in root.rglob('*.py') if pattern.search(path.read_text())]
         self.assertEqual(offenders, [])
         with self.assertRaises(ImportError):
-            __import__('t6.notion.external_links')
+            __import__('t6.integrations.notion.external_links')
 
 
 class FrameioProjectLinkTests(unittest.TestCase):

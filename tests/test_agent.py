@@ -27,7 +27,7 @@ from t6.agent.home import DEFAULT_LIMITS, HOME_VARIABLE, AgentHome
 from t6.agent.jobs import JobClient
 from t6.agent.resolve_adapter import CLOSED, ResolveAdapter, inspect_resolve
 from t6.cli import main
-from t6.resolve.agent_heartbeats import AgentHeartbeats
+from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
 from test_resolve_agent import Flow
 
 PLAN = {"host": "edit-a", "resolve_project": "WED"}

@@ -32,7 +32,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from t6.instagantt.live import DatePair, LiveScheduleSnapshot, Task, Watched
+from t6.integrations.instagantt.live import DatePair, LiveScheduleSnapshot, Task, Watched
 from t6.schedule.contract import Candidate, ScheduleSnapshot
 from t6.schedule_sync.plan import (
     Addition,

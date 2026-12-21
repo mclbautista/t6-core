@@ -8,9 +8,9 @@ from t6 import verbflow
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.resolve.agent_hosts import HostNames, pick_host
-from t6.resolve.agent_jobs import ResolveAgentJobs, agent_identity
-from t6.resolve.timelines import TimelineReader
+from t6.integrations.resolve.agent_hosts import HostNames, pick_host
+from t6.integrations.resolve.agent_jobs import ResolveAgentJobs, agent_identity
+from t6.integrations.resolve.timelines import TimelineReader
 from t6.verbs import Ambiguous, NeedsPerson, Outcome, Refused
 
 NO_HOST = 'Not exactly one observed Mac has this Project open in Resolve; choose the Mac'
@@ -24,7 +24,7 @@ class TimelineStore:
     records the Timeline **pending** and, in the same transaction, queues a `resolve.plan` on the Mac with the
     Project open in Resolve (#863): its report queues the apply with the plan's fingerprint and the one
     `timeline.stamp` operation, and the apply's end marks it stamped or failed with the reason
-    (`t6.resolve.agent_jobs`). The Mac is picked from the agents' heartbeats (`t6.resolve.agent_hosts`); none or
+    (`t6.integrations.resolve.agent_jobs`). The Mac is picked from the agents' heartbeats (`t6.integrations.resolve.agent_hosts`); none or
     several is `NeedsPerson` with the Macs as `choices`, and the person sends `host`. The Resolve project is the
     Project's active Media location of kind resolve-project (on the project server), so the copy recorded here is
     the canonical copy. The name is only a label. The reader is optional: without one the stamp is recorded as

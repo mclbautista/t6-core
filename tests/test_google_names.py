@@ -1,7 +1,7 @@
 """The one builder of the Notion-backed names and emails the three Google handlers share (#560)."""
 import unittest
 
-from t6.google.names import NotionNames, notion_names
+from t6.integrations.google.names import NotionNames, notion_names
 from test_person import MemoryRegistry
 
 

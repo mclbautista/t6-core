@@ -7,10 +7,10 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from t6.transcribe.adapter import transcribe
-from t6.transcribe import render_docx
-from t6.transcribe.folder import preview_folder, run_folder
-from t6.transcribe.testing import FakeElevenLabs
+from t6.integrations.transcribe.adapter import transcribe
+from t6.integrations.transcribe import render_docx
+from t6.integrations.transcribe.folder import preview_folder, run_folder
+from t6.integrations.transcribe.testing import FakeElevenLabs
 
 
 DATA = {'words': [{'type': 'word', 'text': 'Hello', 'start': 0, 'end': 0.5}]}

@@ -12,10 +12,10 @@ import unittest
 SRC_ROOT = Path(__file__).resolve().parents[1] / "src" / "t6"
 EXEMPT_DIRECT_MODULES = frozenset(
     {
-        "notion/client.py",
-        "notion/source.py",
-        "notion/sync.py",
-        "notion/testing.py",
+        "integrations/notion/client.py",
+        "integrations/notion/source.py",
+        "integrations/notion/sync.py",
+        "integrations/notion/testing.py",
     }
 )
 NOTION_READ_METHODS = frozenset(
@@ -32,35 +32,35 @@ RAW_CLIENT_CALLABLES = frozenset({"open_notion", "NotionClient", "AsyncNotionCli
 # Every non-default `freshness="live"` call outside `notion/source.py` must be listed here
 # as `(relpath_under_src_t6, enclosing_function, call_name): "one-line reason"`.
 LIVE_READ_ALLOWLIST: dict[tuple[str, str, str], str] = {
-    ("notion/writes.py", "_write", "retrieve_page"): "Confirm saved page properties immediately after create_page or update_page.",
-    ("notion/job_orders.py", "JobOrders.find_by_telegram_key", "query_data_source"): "Retry once live when mirrored telegram_key lookup misses.",
-    ("notion/job_orders.py", "JobOrders.find_all_by_telegram_key", "query_data_source"): "Retry once live when mirrored telegram_key lookup misses.",
-    ("notion/job_orders.py", "JobOrders.create", "get"): "Confirm saved Job Order and body immediately after create.",
-    ("notion/job_orders.py", "JobOrders.ensure_body", "list_block_children"): "Read live page block body before appending missing body.",
-    ("notion/job_orders.py", "JobOrders._write_body", "list_block_children"): "Confirm appended paragraph blocks immediately after body write.",
-    ("notion/job_orders.py", "JobOrders._read", "list_block_children"): "Read live page block body (block bodies are not mirrored).",
-    ("notion/reads.py", "DeliverableReader.for_project", "query_data_source"): "Retry once live when mirrored project deliverables lookup misses.",
+    ("integrations/notion/writes.py", "_write", "retrieve_page"): "Confirm saved page properties immediately after create_page or update_page.",
+    ("integrations/notion/job_orders.py", "JobOrders.find_by_telegram_key", "query_data_source"): "Retry once live when mirrored telegram_key lookup misses.",
+    ("integrations/notion/job_orders.py", "JobOrders.find_all_by_telegram_key", "query_data_source"): "Retry once live when mirrored telegram_key lookup misses.",
+    ("integrations/notion/job_orders.py", "JobOrders.create", "get"): "Confirm saved Job Order and body immediately after create.",
+    ("integrations/notion/job_orders.py", "JobOrders.ensure_body", "list_block_children"): "Read live page block body before appending missing body.",
+    ("integrations/notion/job_orders.py", "JobOrders._write_body", "list_block_children"): "Confirm appended paragraph blocks immediately after body write.",
+    ("integrations/notion/job_orders.py", "JobOrders._read", "list_block_children"): "Read live page block body (block bodies are not mirrored).",
+    ("integrations/notion/reads.py", "DeliverableReader.for_project", "query_data_source"): "Retry once live when mirrored project deliverables lookup misses.",
     ("job_orders/job_order.py", "find_forms", "list"): "Retry once live when mirrored duplicate-key lookup misses.",
-    ("notion/meeting_notes.py", "MeetingNotes.create", "retrieve_page"): "Confirm saved Meeting Note immediately after create and block append.",
-    ("notion/meeting_notes.py", "MeetingNotes.mark_sent", "retrieve_page"): "Confirm Meeting Note immediately after mark_sent update.",
-    ("notion/schema.py", "refresh_snapshot", "retrieve_data_source"): "Refresh committed schema snapshot from live Notion data sources.",
-    ("notion/schema.py", "check_schema", "retrieve_data_source"): "Check live Notion data source properties against schema snapshot.",
-    ("notion/schema.py", "_audit_projects", "query_data_source"): "Audit live Projects pages against registry during schema check.",
-    ("notion/projection.py", "ProjectProjection.sync_status", "retrieve_page"): "Check current Notion status baseline before projecting status change.",
-    ("notion/projection.py", "ProjectProjection.sync_status", "retrieve_data_source"): "Resolve live Status select option name before projecting status.",
-    ("notion/projection.py", "ProjectProjection._register_lead", "retrieve_data_source"): "Resolve live Leads Status option name before defaulting a new page's blank Status.",
-    ("notion/projection.py", "ProjectProjection.sync", "retrieve_page"): "Read live Project page before projecting T6 ID, Code and Rotation.",
-    ("notion/projection.py", "ProjectProjection.reconcile", "retrieve_page"): "Reconcile live Notion page state for notion.page_changed event.",
-    ("notion/jo_projection.py", "JobOrderProjection.reconcile", "retrieve_page"): "Reconcile live Job Order page state for notion.page_changed event.",
-    ("notion/jo_projection.py", "JobOrderProjection.sync", "query_data_source"): "Deduplicate or recover Job Order create by T6 ID against live Notion.",
-    ("notion/jo_projection.py", "JobOrderProjection.sync", "retrieve_page"): "Check current Notion status baseline before projecting Job Order.",
-    ("notion/deliverable_projection.py", "DeliverableProjection._option", "retrieve_data_source"): "Resolve live Deliverable Status option name before projecting status.",
-    ("notion/deliverable_projection.py", "DeliverableProjection.reconcile", "retrieve_page"): "Reconcile live Deliverable page state for notion.page_changed event.",
-    ("notion/deliverable_projection.py", "DeliverableProjection.sync", "query_data_source"): "Deduplicate Deliverable create by T6 ID against live Notion.",
-    ("notion/deliverable_projection.py", "DeliverableProjection.sync", "retrieve_page"): "Check current Deliverable name and status before projecting.",
-    ("notion/editor.py", "editor", "retrieve_user"): "Resolve Notion webhook author user display name live.",
-    ("notion/migration.py", "read_legacy_projects", "query_data_source"): "One-off legacy Projects migration reads live Notion rows.",
-    ("media_migration.py", "read_external_links_once_for_migration", "query_data_source"): "One-off External Links migration reads live Notion rows.",
+    ("integrations/notion/meeting_notes.py", "MeetingNotes.create", "retrieve_page"): "Confirm saved Meeting Note immediately after create and block append.",
+    ("integrations/notion/meeting_notes.py", "MeetingNotes.mark_sent", "retrieve_page"): "Confirm Meeting Note immediately after mark_sent update.",
+    ("integrations/notion/schema.py", "refresh_snapshot", "retrieve_data_source"): "Refresh committed schema snapshot from live Notion data sources.",
+    ("integrations/notion/schema.py", "check_schema", "retrieve_data_source"): "Check live Notion data source properties against schema snapshot.",
+    ("integrations/notion/schema.py", "_audit_projects", "query_data_source"): "Audit live Projects pages against registry during schema check.",
+    ("integrations/notion/projection.py", "ProjectProjection.sync_status", "retrieve_page"): "Check current Notion status baseline before projecting status change.",
+    ("integrations/notion/projection.py", "ProjectProjection.sync_status", "retrieve_data_source"): "Resolve live Status select option name before projecting status.",
+    ("integrations/notion/projection.py", "ProjectProjection._register_lead", "retrieve_data_source"): "Resolve live Leads Status option name before defaulting a new page's blank Status.",
+    ("integrations/notion/projection.py", "ProjectProjection.sync", "retrieve_page"): "Read live Project page before projecting T6 ID, Code and Rotation.",
+    ("integrations/notion/projection.py", "ProjectProjection.reconcile", "retrieve_page"): "Reconcile live Notion page state for notion.page_changed event.",
+    ("integrations/notion/jo_projection.py", "JobOrderProjection.reconcile", "retrieve_page"): "Reconcile live Job Order page state for notion.page_changed event.",
+    ("integrations/notion/jo_projection.py", "JobOrderProjection.sync", "query_data_source"): "Deduplicate or recover Job Order create by T6 ID against live Notion.",
+    ("integrations/notion/jo_projection.py", "JobOrderProjection.sync", "retrieve_page"): "Check current Notion status baseline before projecting Job Order.",
+    ("integrations/notion/deliverable_projection.py", "DeliverableProjection._option", "retrieve_data_source"): "Resolve live Deliverable Status option name before projecting status.",
+    ("integrations/notion/deliverable_projection.py", "DeliverableProjection.reconcile", "retrieve_page"): "Reconcile live Deliverable page state for notion.page_changed event.",
+    ("integrations/notion/deliverable_projection.py", "DeliverableProjection.sync", "query_data_source"): "Deduplicate Deliverable create by T6 ID against live Notion.",
+    ("integrations/notion/deliverable_projection.py", "DeliverableProjection.sync", "retrieve_page"): "Check current Deliverable name and status before projecting.",
+    ("integrations/notion/editor.py", "editor", "retrieve_user"): "Resolve Notion webhook author user display name live.",
+    ("integrations/notion/migration.py", "read_legacy_projects", "query_data_source"): "One-off legacy Projects migration reads live Notion rows.",
+    ("integrations/notion/media_migration.py", "read_external_links_once_for_migration", "query_data_source"): "One-off External Links migration reads live Notion rows.",
     ("bays/fleet/bays.py", "Fleet._check_schema", "retrieve_data_source"): "Check live Bays schema before fleet sync or edit.",
     ("bays/fleet/bays.py", "Fleet._moved", "retrieve_page"): "Confirm Bays row was not edited or moved right before write.",
     ("bays/fleet/bays.py", "Fleet._write", "retrieve_page"): "Read back saved Machine row immediately after fleet update.",
@@ -72,11 +72,11 @@ LIVE_READ_ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("cli_jo.py", "_get", "get"): "Confirm live Job Order fields on jo get.",
     ("cli_jo.py", "_get", "find_by_telegram_key"): "Confirm live Job Order by Telegram key on jo get.",
     ("verbs.py", "deliverable_define.project_type", "retrieve_page"): "Read live Project Type when defining a Deliverable.",
-    ("notion/mirror.py", "MirrorSyncer.rescan_source", "query_data_source"): "Full mirror rescan reads live Notion data source rows.",
-    ("notion/mirror.py", "MirrorSyncer.rescan_source", "retrieve_data_source"): "Full mirror rescan reads live Notion data source metadata.",
-    ("notion/mirror.py", "MirrorSyncer.poll_source", "query_data_source"): "Incremental mirror poll queries live Notion changes since high-water mark.",
-    ("notion/mirror.py", "MirrorWriter.handle_page_changed", "retrieve_page"): "Refresh latest Notion page properties on notion.page_changed webhook event.",
-    ("notion/mirror.py", "MirrorWriter.refresh_page", "retrieve_page"): "Refresh latest Notion page properties after API verb write.",
+    ("integrations/notion/mirror.py", "MirrorSyncer.rescan_source", "query_data_source"): "Full mirror rescan reads live Notion data source rows.",
+    ("integrations/notion/mirror.py", "MirrorSyncer.rescan_source", "retrieve_data_source"): "Full mirror rescan reads live Notion data source metadata.",
+    ("integrations/notion/mirror.py", "MirrorSyncer.poll_source", "query_data_source"): "Incremental mirror poll queries live Notion changes since high-water mark.",
+    ("integrations/notion/mirror.py", "MirrorWriter.handle_page_changed", "retrieve_page"): "Refresh latest Notion page properties on notion.page_changed webhook event.",
+    ("integrations/notion/mirror.py", "MirrorWriter.refresh_page", "retrieve_page"): "Refresh latest Notion page properties after API verb write.",
     ("server/verbs.py", "VerbAPI._dispatch", "PackageSpecReader"): "Read live Package Spec during deliverable.deliver.",
     ("server/verbs.py", "VerbAPI._meeting_notes", "retrieve_page"): "Verify live Meeting Note state before mutation and read back after write.",
     ("server/verbs.py", "VerbAPI._typed_read", "list"): "Retry once against live Notion when a mirrored read finds no match.",
@@ -310,7 +310,7 @@ def find_direct_notion_read_violations(source: str, relpath: str) -> list[str]:
 
 def find_live_freshness_calls(source: str, relpath: str) -> tuple[list[LiveFreshnessCall], list[str]]:
     """Return `(live_calls, violations)` for `freshness` parameters/keywords outside `notion/source.py`."""
-    if relpath == "notion/source.py":
+    if relpath == "integrations/notion/source.py":
         return [], []
     tree = ast.parse(source, filename=relpath)
     live_calls: list[LiveFreshnessCall] = []
@@ -381,29 +381,29 @@ class NotionReadGuardTests(unittest.TestCase):
 
     def test_guard_catches_planted_direct_reads_and_unlisted_live_reads(self) -> None:
         bad_client_param = 'def bad(client):\n    return client.retrieve_page("x")\n'
-        self.assertTrue(find_direct_notion_read_violations(bad_client_param, "notion/example.py"))
+        self.assertTrue(find_direct_notion_read_violations(bad_client_param, "integrations/notion/example.py"))
 
         bad_typed_client = 'def bad(client: NotionClient):\n    return client.retrieve_page("x")\n'
-        self.assertTrue(find_direct_notion_read_violations(bad_typed_client, "notion/example.py"))
+        self.assertTrue(find_direct_notion_read_violations(bad_typed_client, "integrations/notion/example.py"))
 
         bad_open_notion = 'def bad(open_notion, t):\n    with open_notion(t) as c:\n        return c.query_data_source("ds")\n'
-        self.assertTrue(find_direct_notion_read_violations(bad_open_notion, "notion/example.py"))
+        self.assertTrue(find_direct_notion_read_violations(bad_open_notion, "integrations/notion/example.py"))
 
         bad_write_client_read = (
             'def bad(source: NotionSource):\n'
             '    with source.open_write_client() as c:\n'
             '        return c.retrieve_page("x")\n'
         )
-        self.assertTrue(find_direct_notion_read_violations(bad_write_client_read, "notion/example.py"))
+        self.assertTrue(find_direct_notion_read_violations(bad_write_client_read, "integrations/notion/example.py"))
 
         bad_live_default = 'def sneaky(source: NotionSource, *, freshness: str = "live"):\n    return source.retrieve_page("x", freshness=freshness)\n'
-        _, live_violations = find_live_freshness_calls(bad_live_default, "notion/example.py")
+        _, live_violations = find_live_freshness_calls(bad_live_default, "integrations/notion/example.py")
         self.assertTrue(live_violations)
 
         unlisted_live = 'def sneaky(source: NotionSource):\n    return source.retrieve_page("x", freshness="live")\n'
-        calls, live_violations = find_live_freshness_calls(unlisted_live, "notion/example.py")
+        calls, live_violations = find_live_freshness_calls(unlisted_live, "integrations/notion/example.py")
         self.assertEqual(live_violations, [])
-        self.assertEqual({(c.relpath, c.enclosing_function, c.call_name) for c in calls} - set(LIVE_READ_ALLOWLIST), {("notion/example.py", "sneaky", "retrieve_page")})
+        self.assertEqual({(c.relpath, c.enclosing_function, c.call_name) for c in calls} - set(LIVE_READ_ALLOWLIST), {("integrations/notion/example.py", "sneaky", "retrieve_page")})
 
 
 if __name__ == "__main__":

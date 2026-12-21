@@ -12,8 +12,8 @@ from unittest.mock import patch
 from t6.drives import Drive, Ownership, Role
 from t6.drives.testing import InMemoryDriveStore
 from t6.ids import EntityKind, T6Id
-from t6.notion.swing_drives import SwingDrivesProperties as P, read_swing_drives
-from t6.notion.testing import FakeNotion, checkbox, date, multi_select, relation, rich_text, select, title
+from t6.integrations.notion.swing_drives import SwingDrivesProperties as P, read_swing_drives
+from t6.integrations.notion.testing import FakeNotion, checkbox, date, multi_select, relation, rich_text, select, title
 from t6.drives.swing_import import SWING_SOURCE, _row_key, import_swing_drives
 
 CONTACT_A = 'a' * 32

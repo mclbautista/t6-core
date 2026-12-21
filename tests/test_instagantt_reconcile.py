@@ -11,12 +11,12 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from t6.instagantt import testing_plans as plans
-from t6.instagantt.browser import BrowserUnavailable
-from t6.instagantt.checkpoint import PlanIdentity, WriterBusy
-from t6.instagantt.live import Outcome
-from t6.instagantt.reconcile import ReconcileEntry, ReconcileResult, dump_reconcile_result, parse_reconcile_result
-from t6.instagantt.testing import FakeBrowser, SimulatedCrash
+from t6.integrations.instagantt import testing_plans as plans
+from t6.integrations.instagantt.browser import BrowserUnavailable
+from t6.integrations.instagantt.checkpoint import PlanIdentity, WriterBusy
+from t6.integrations.instagantt.live import Outcome
+from t6.integrations.instagantt.reconcile import ReconcileEntry, ReconcileResult, dump_reconcile_result, parse_reconcile_result
+from t6.integrations.instagantt.testing import FakeBrowser, SimulatedCrash
 from test_instagantt_apply_additions import OP1, OP2, AdditionsTestCase, add, plan_of
 from test_instagantt_apply_edits import SCOPE, edit, pair
 
@@ -349,7 +349,7 @@ class ReconcileFailClosedTests(ReconcileTestCase):
             ReconcileEntry.model_validate({"run_id": "r"})
 
     def test_it_needs_a_store(self) -> None:
-        from t6.instagantt.worker import BrowserScheduleWorker
+        from t6.integrations.instagantt.worker import BrowserScheduleWorker
 
         with self.assertRaises(RuntimeError):
             BrowserScheduleWorker(self.fake).reconcile(SCOPE)

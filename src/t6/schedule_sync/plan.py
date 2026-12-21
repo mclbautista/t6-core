@@ -22,7 +22,7 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, field_validator, model_validator
 
-from t6.instagantt.live import DatePair, TargetScope, WatchedKind, check_id
+from t6.integrations.instagantt.live import DatePair, TargetScope, WatchedKind, check_id
 
 SCHEMA_VERSION: Final = "ChangePlan/v1"
 

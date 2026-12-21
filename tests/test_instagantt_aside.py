@@ -6,9 +6,9 @@ import unittest
 from unittest import mock
 from typing import Any
 
-from t6.instagantt import aside
-from t6.instagantt.aside import AsideBrowser
-from t6.instagantt.browser import BrowserUnavailable, WriteNotPossible
+from t6.integrations.instagantt import aside
+from t6.integrations.instagantt.aside import AsideBrowser
+from t6.integrations.instagantt.browser import BrowserUnavailable, WriteNotPossible
 
 PID = "gS7oSXLixstHMZZNmHTv"
 

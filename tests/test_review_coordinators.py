@@ -4,10 +4,10 @@ import unittest
 from types import SimpleNamespace
 from typing import Any
 
-from t6.notion import NotionSource
-from t6.notion.generated import ContactsRow, ProjectsRow
-from t6.notion.reads import ContactReader, ProjectReader
-from t6.notion.testing import FakeNotion, relation, rich_text, title
+from t6.integrations.notion import NotionSource
+from t6.integrations.notion.generated import ContactsRow, ProjectsRow
+from t6.integrations.notion.reads import ContactReader, ProjectReader
+from t6.integrations.notion.testing import FakeNotion, relation, rich_text, title
 from t6.worker.client import WorkerJob
 from t6.worker.gateway import GatewayClient
 from t6.worker.review import SEND_ANYWAY_AT_ATTEMPT, ReviewMessage

@@ -3,15 +3,15 @@
 import unittest
 from unittest import mock
 
-from t6.notion.departments import (
+from t6.integrations.notion.departments import (
     Department,
     UnknownDepartment,
     display_rank,
     get_departments,
     resolve_department,
 )
-from t6.notion.generated import JobOrdersRow
-from t6.notion.testing import FakeNotion
+from t6.integrations.notion.generated import JobOrdersRow
+from t6.integrations.notion.testing import FakeNotion
 
 SOURCE = "ds-job-orders"
 NAMES = ["VFX", "Misc", "SOUND", "TOC", "Zebra", "AE", "ADMIN", "Apple", "OE", "COLOR", "COOR", "MISC"]

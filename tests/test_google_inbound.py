@@ -7,12 +7,12 @@ from unittest.mock import patch
 
 from t6.bays.bay import BayStore
 from t6.domain.events import JsonValue
-from t6.google.calendar import CalendarError
-from t6.google.inbound import CHANGED_KIND, RENEW_KIND, ChannelRenewal, InboundEdits
-from t6.google.sync import BOOKING_SYNC_KIND, CalendarSync, event_id
-from t6.google.testing import FakeCalendar, FakeIdentities, FakeNames
-from t6.notion.generated import BaysRow
-from t6.notion.testing import FakeNotion, title
+from t6.integrations.google.calendar import CalendarError
+from t6.integrations.google.inbound import CHANGED_KIND, RENEW_KIND, ChannelRenewal, InboundEdits
+from t6.integrations.google.sync import BOOKING_SYNC_KIND, CalendarSync, event_id
+from t6.integrations.google.testing import FakeCalendar, FakeIdentities, FakeNames
+from t6.integrations.notion.generated import BaysRow
+from t6.integrations.notion.testing import FakeNotion, title
 from t6.server.testing import FakeClock
 from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from t6.worker.runner import Worker
@@ -298,8 +298,8 @@ class EditorNotNamed(InboundCase):
         import json as jsonlib
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import rsa
-        from t6.google.http import GoogleCalendar, ServiceAccount
-        from t6.google.testing import FakeHttp
+        from t6.integrations.google.http import GoogleCalendar, ServiceAccount
+        from t6.integrations.google.testing import FakeHttp
         from t6.worker.client import WorkerJob
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
@@ -367,7 +367,7 @@ class InternalActorsAndParameters(unittest.TestCase):
     def test_the_frameio_actor_is_written_through_the_one_constant(self) -> None:
         import inspect
         from t6.deliverables import version
-        from t6.frameio import share_views
+        from t6.integrations.frameio import share_views
         for module in (version, share_views):
             source = inspect.getsource(module)
             self.assertIn('FRAMEIO_ACTOR', source, module.__name__)
@@ -376,8 +376,8 @@ class InternalActorsAndParameters(unittest.TestCase):
     def test_parameters_nothing_passes_are_gone(self) -> None:
         import inspect
         from t6.drives.verbs import DriveVerbs
-        from t6.google.inbound import inbound_handlers
-        from t6.google.sharing import sharing_handlers
+        from t6.integrations.google.inbound import inbound_handlers
+        from t6.integrations.google.sharing import sharing_handlers
         self.assertNotIn('http', inspect.signature(inbound_handlers).parameters)
         self.assertNotIn('http', inspect.signature(sharing_handlers).parameters)
         self.assertNotIn('store', inspect.signature(DriveVerbs.overdue).parameters)
@@ -521,7 +521,7 @@ class ChannelRenewalTests(InboundCase):
         self.assertEqual(runs, [self.clock.now, self.clock.now + DAY])
 
     def test_no_address_or_token_means_no_inbound(self) -> None:
-        from t6.google.inbound import NoInbound
+        from t6.integrations.google.inbound import NoInbound
         from t6.worker.client import WorkerJob
         result: Any = NoInbound().handle(WorkerJob(1, 'main', CHANGED_KIND, 'k', {}, 't', 1))
         self.assertEqual(result['event'], 'skipped')
@@ -592,8 +592,8 @@ class TokenChangeAtStartTests(InboundCase):
 
 class ConfigTests(unittest.TestCase):
     def test_without_the_notify_settings_both_jobs_finish_and_say_so(self) -> None:
-        from t6.google.config import NOTIFY_URL_VARIABLE, CHANNEL_TOKEN_VARIABLE
-        from t6.google.inbound import inbound_handlers
+        from t6.integrations.google.config import NOTIFY_URL_VARIABLE, CHANNEL_TOKEN_VARIABLE
+        from t6.integrations.google.inbound import inbound_handlers
         from t6.worker.client import WorkerJob
         handlers = inbound_handlers({}, lambda: MemoryRegistry(), lambda registry: None)
         self.assertEqual(set(handlers), {CHANGED_KIND, RENEW_KIND})
@@ -604,7 +604,7 @@ class ConfigTests(unittest.TestCase):
             self.assertIn(CHANNEL_TOKEN_VARIABLE, result['reason'])
 
     def test_a_token_that_is_too_long_for_google_is_refused(self) -> None:
-        from t6.google.config import channel_token
+        from t6.integrations.google.config import channel_token
         with self.assertRaises(ValueError):
             channel_token({'T6_GOOGLE_CHANNEL_TOKEN': 'x' * 257})
         self.assertEqual(channel_token({'T6_GOOGLE_CHANNEL_TOKEN': ' abc '}), 'abc')

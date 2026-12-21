@@ -7,7 +7,7 @@ import threading
 from typing import Any
 from collections.abc import Sequence
 
-from t6.llm.transport import Completion, DecisionsRequest, Request as LLMRequest, ToolSpec
+from t6.integrations.llm.transport import Completion, DecisionsRequest, Request as LLMRequest, ToolSpec
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 from test_drive_reload import DriveReloadFixture, HEADER
 from test_llm_drive_photo import photo
 from t6.drives.capture import CaptureResolver
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm.testing import FakeProvider
 from t6.server.http import make_server
 from t6.server.verbs import VerbAPI
 from t6.worker import Worker
@@ -88,8 +88,8 @@ class DriveGuessFixture(DriveReloadFixture):
         return {d['label']: d for d in self.http('drive/list')['drives']}
 
     def project(self, name: str, code: str, contact: str | None = None, active: bool = True) -> str:
-        from t6.notion.generated import ProjectsRow
-        from t6.notion.testing import project_properties, relation
+        from t6.integrations.notion.generated import ProjectsRow
+        from t6.integrations.notion.testing import project_properties, relation
         from t6.projects.registry import Rotation
         page = self.notion.add_page('synthetic-projects', {**project_properties(name=name),
                     ProjectsRow.notion_name('t6_post_coordinator'): relation(*([contact] if contact else []))})
@@ -99,8 +99,8 @@ class DriveGuessFixture(DriveReloadFixture):
 
     def coordinator(self) -> str:
         from t6.ids import EntityKind, T6Id
-        from t6.notion.generated import ContactsRow
-        from t6.notion.testing import rich_text
+        from t6.integrations.notion.generated import ContactsRow
+        from t6.integrations.notion.testing import rich_text
         self.notion.add_data_source('synthetic-contacts')
         page = self.notion.add_page('synthetic-contacts', {
             ContactsRow.notion_name('telegram_handle'): rich_text('synthetic_coordinator')})
@@ -233,7 +233,7 @@ class DriveGuessTests(DriveGuessFixture):
         self.assertEqual(self.inventory()['SYN D01']['status'], 'released')
 
     def test_last_release_to_poster_or_tagged_person_ranks_up_and_guesses_stop_at_three(self) -> None:
-        from t6.notion.generated import ContactsRow
+        from t6.integrations.notion.generated import ContactsRow
         contact = self.coordinator()
         self.notion.update_page(contact, {ContactsRow.notion_name('name'): {'type': 'title', 'title': [{'text': {'content': 'Synthetic tagged'}}]}})
         with self.registry._transaction() as db:

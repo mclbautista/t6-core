@@ -10,14 +10,14 @@ from unittest.mock import patch
 from cli_api_fake import client_patch
 from t6.approval import Approvals
 from t6.bays.bay import BayStore
-from t6.frameio import CreateProjectFolders, Failed
-from t6.frameio.api import FrameioApi
-from t6.frameio.project_folders import ProjectFolders
-from t6.frameio.reads import FrameioReads
-from t6.frameio.testing import FakeFrameio, StaticTokens
+from t6.integrations.frameio import CreateProjectFolders, Failed
+from t6.integrations.frameio.api import FrameioApi
+from t6.integrations.frameio.project_folders import ProjectFolders
+from t6.integrations.frameio.reads import FrameioReads
+from t6.integrations.frameio.testing import FakeFrameio, StaticTokens
 from t6.ids import EntityKind, T6Id
-from t6.notion.generated import BaysRow, ProjectsRow
-from t6.notion.testing import FakeNotion, project_properties, title
+from t6.integrations.notion.generated import BaysRow, ProjectsRow
+from t6.integrations.notion.testing import FakeNotion, project_properties, title
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.start import ProjectStartStore
@@ -694,7 +694,7 @@ class ProjectStartWorkerTests(unittest.TestCase):
                                'media': [], 'bookings': []}, actor='starter', idempotency_key='k')
         assert isinstance(started, Done)
         handlers = self.handlers(self.environ)
-        with patch('t6.notion.NotionClient', side_effect=lambda token: self.fake.client()):  # each read closes its own
+        with patch('t6.integrations.notion.NotionClient', side_effect=lambda token: self.fake.client()):  # each read closes its own
             worker = Worker(InternalQueueClient(InternalJobQueue(self.path)), 'main', handlers)
             self.assertTrue(worker.run_once())
         preview = store.job_result(started.result['job_id'], actor='starter')

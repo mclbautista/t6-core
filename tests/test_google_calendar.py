@@ -8,10 +8,10 @@ from typing import Any
 from unittest.mock import patch
 
 from t6.bays.bay import BayStore
-from t6.google.sync import BOOKING_SYNC_KIND, CalendarSync
-from t6.google.testing import FakeCalendar, FakeNames
-from t6.notion.generated import BaysRow
-from t6.notion.testing import FakeNotion, title
+from t6.integrations.google.sync import BOOKING_SYNC_KIND, CalendarSync
+from t6.integrations.google.testing import FakeCalendar, FakeNames
+from t6.integrations.notion.generated import BaysRow
+from t6.integrations.notion.testing import FakeNotion, title
 from t6.server.testing import FakeClock
 from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from t6.worker.runner import Worker
@@ -149,9 +149,9 @@ class BookingCalendarSyncTests(unittest.TestCase):
         import tempfile
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import rsa
-        from t6.google.config import CALENDARS_VARIABLE, CREDENTIAL_VARIABLE
-        from t6.google.sync import calendar_handler
-        from t6.google.testing import FakeHttp
+        from t6.integrations.google.config import CALENDARS_VARIABLE, CREDENTIAL_VARIABLE
+        from t6.integrations.google.sync import calendar_handler
+        from t6.integrations.google.testing import FakeHttp
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
         directory = tempfile.TemporaryDirectory()
@@ -171,7 +171,7 @@ class BookingCalendarSyncTests(unittest.TestCase):
         self.assertEqual((sent['summary'], sent['description'], sent['start']), ('Example Show', f'Person: Ana Example\nBooking ID: {booking}', {'dateTime': '2026-11-20T10:00:00.000000+08:00'}))
 
     def test_a_job_with_no_calendar_configured_finishes_and_says_so(self) -> None:
-        from t6.google.sync import NoCalendar
+        from t6.integrations.google.sync import NoCalendar
         worker = Worker(InternalQueueClient(self.queue), 'main', {BOOKING_SYNC_KIND: NoCalendar().handle}, internal_client=None)
         done = self.write('bay', 'book', {'bay': self.bays[0], 'person': 'writer', 'project': self.project, 'start': '2026-11-20T10:00:00+08:00', 'end': '2026-11-20T12:00:00+08:00'})
         self.assertTrue(worker.run_once())
@@ -219,7 +219,7 @@ class MainWorkerHandlerTests(unittest.TestCase):
         import tempfile
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import rsa
-        from t6.google.config import CREDENTIAL_VARIABLE
+        from t6.integrations.google.config import CREDENTIAL_VARIABLE
         from t6.worker.__main__ import ConfigError
         pem = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
         with tempfile.TemporaryDirectory() as directory:
@@ -246,7 +246,7 @@ class GoogleCredentialTests(unittest.TestCase):
             tree = ast.parse(path.read_text())
             if any(isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch(r'[A-Z0-9_]*GOOGLE[A-Z0-9_]*(CREDENTIALS|KEY|TOKEN|SECRET)[A-Z0-9_]*', node.value) for node in ast.walk(tree)):
                 holders.append(path.relative_to(root).as_posix())
-        self.assertEqual(holders, ['google/config.py'])
+        self.assertEqual(holders, ['integrations/google/config.py'])
 
     def test_apps_naming_the_credential_fail_the_consumer_check(self) -> None:
         from test_consumer_check import run_check
@@ -257,9 +257,9 @@ class GoogleCredentialTests(unittest.TestCase):
         root = Path(__file__).parents[1] / 'src' / 't6'
         for path in root.rglob('*.py'):
             relative = path.relative_to(root).as_posix()
-            if relative.startswith(('google/', 'worker/')) or relative in ('bays/bay.py', 'persons/person.py', 'projects/registry/sqlite.py', 'drives/sheets.py', 'schedule_read.py', 'studios/sheet_writer.py', 'studios/config.py', 'deliverables/vfxprep/export.py'):
+            if relative.startswith(('integrations/google/', 'worker/')) or relative in ('bays/bay.py', 'persons/person.py', 'projects/registry/sqlite.py', 'drives/sheets.py', 'schedule_read.py', 'studios/sheet_writer.py', 'studios/config.py', 'deliverables/vfxprep/export.py'):
                 continue
-            self.assertNotIn('t6.google', path.read_text(), relative)
+            self.assertNotIn('t6.integrations.google', path.read_text(), relative)
 
 
 if __name__ == '__main__':

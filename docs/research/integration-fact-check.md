@@ -50,7 +50,7 @@ Admin Console; whether the T6 account can use them is unverified.
 - Frame.io Web App scopes: `openid email profile offline_access additional_info.roles`.
 - The API call carries `Authorization: Bearer <access token>`.
 - Adobe's reference does not give the error body or status of a refused token
-  call. `t6.frameio.tokens` treats 400, 401 and 403 as "a person must sign in"
+  call. `t6.integrations.frameio.tokens` treats 400, 401 and 403 as "a person must sign in"
   (the OAuth standard). This is unverified against Adobe.
 
 **Unverified for T6.** No T6 credential has been tested.
@@ -134,10 +134,10 @@ answer carries `x-ratelimit-limit`, `x-ratelimit-remaining` and
   `last_viewed_at`, among others.
 - A share activity has `id`, `inserted_at`, `type` (the example is
   `share_viewed`), `asset_id` and `user`.
-- The reference has no approval object. `t6.frameio` reads approval from the
+- The reference has no approval object. `t6.integrations.frameio` reads approval from the
   file's `Status` metadata field. That field name is not in the reference.
 - The file reference does not say how to tell that a file is in a version
-  stack. `t6.frameio` asks for the children of the file's `parent_id` and
+  stack. `t6.integrations.frameio` asks for the children of the file's `parent_id` and
   treats a 404 as "the parent is a folder".
 - A new version is a second file in a version stack. The live API (checked
   2026-11-16, t6-core#423) answers 404 to `POST .../files/:file_id/version/local_upload`
@@ -192,7 +192,7 @@ spreadsheet. Standalone Table View cannot be exported. Native CSV, headers,
 project IDs and milestones on the T6 account are unverified.
 
 A sanitized Standalone CSV sample has `task_id`, `task_name`, `start_date` and
-`due_date`, and no project name or ID column. `t6.instagantt.read_export`
+`due_date`, and no project name or ID column. `t6.integrations.instagantt.read_export`
 fails on it with `the export has no column for: project`. Its one task has
 blank dates, so it shows neither date formats nor milestones. Do not guess the
 project: decide how an export is tied to its External Links row.

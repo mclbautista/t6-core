@@ -6,7 +6,7 @@ import unittest
 import urllib.error
 from email.message import Message as Headers
 
-from t6.llm import (
+from t6.integrations.llm import (
     Choice,
     ConfigError,
     DecisionsRequest,
@@ -24,7 +24,7 @@ from t6.llm import (
     ToolSpec,
     Trace,
 )
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm.testing import FakeProvider
 
 
 class Recorder:
@@ -204,14 +204,14 @@ class OpenAIChatTests(unittest.TestCase):
 
 class MissingUsageTests(unittest.TestCase):
     def test_missing_usage_is_unknown(self) -> None:
-        from t6.llm.transport import _completion
+        from t6.integrations.llm.transport import _completion
         result = _completion(b'{"choices":[{"message":{"content":"{}"}}]}', 'model')
         self.assertIsNone(result.tokens.prompt)
         self.assertIsNone(result.tokens.completion)
         self.assertIsNone(result.tokens.total)
 
     def test_partial_usage_is_unknown(self) -> None:
-        from t6.llm.transport import _completion
+        from t6.integrations.llm.transport import _completion
         result = _completion(b'{"choices":[{"message":{"content":"{}"}}],"usage":{"prompt_tokens":0}}', 'model')
         self.assertEqual(result.tokens.prompt, 0)
         self.assertIsNone(result.tokens.completion)

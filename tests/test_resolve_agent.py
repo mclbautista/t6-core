@@ -11,8 +11,8 @@ from t6.client import APIError, Client
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.queue_dismiss import JobDismissals
-from t6.resolve.agent_heartbeats import UNOBSERVED_SECONDS, AgentHeartbeats
-from t6.resolve.agent_jobs import FingerprintMismatch, Invalid, ProjectBusy, ProjectOpenElsewhere, ResolveAgentJobs, agent_host, agent_identity, fingerprint
+from t6.integrations.resolve.agent_heartbeats import UNOBSERVED_SECONDS, AgentHeartbeats
+from t6.integrations.resolve.agent_jobs import FingerprintMismatch, Invalid, ProjectBusy, ProjectOpenElsewhere, ResolveAgentJobs, agent_host, agent_identity, fingerprint
 from t6.server.app import Request, Response
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI

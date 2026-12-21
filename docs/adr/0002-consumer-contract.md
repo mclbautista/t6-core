@@ -129,7 +129,7 @@ Every app follows these ten rules. Each has its reason.
 
 ## Consequences
 
-- t6.notion write functions read back and return the saved domain object, or
+- t6.integrations.notion write functions read back and return the saved domain object, or
   a typed failure that says whether the write may have happened (ambiguous).
   Apps keep idempotency keys and retry decisions.
 - Credential withholding applies to every free-text field and page body
@@ -151,14 +151,14 @@ rules above and ADRs 0003 and 0006 take precedence.
    Read-only exploration by Claude through the Notion connector is exempt; any
    write goes through t6. *Why:* one place to change when an outside system
    changes.
-3. **Apps use `t6.domain`.** No app imports `t6.notion.generated` or uses a
+3. **Apps use `t6.domain`.** No app imports `t6.integrations.notion.generated` or uses a
    Notion property name. *Why:* apps then do not break when Notion changes.
 5. **App state stays in the app.** The watchdog ledger and the gateway and
    netops outboxes are not moved into t6-core. The t6-core queue is for
    webhook jobs only. *Why:* app state follows the app's own retry and
    retention choices.
 9. **Frame.io.** Only the Frame.io worker holds the token. It serves a small
-   read API on the LAN and tailnet, and a token-free `t6.frameio` client calls
+   read API on the LAN and tailnet, and a token-free `t6.integrations.frameio` client calls
    it. *Why:* one holder of the credential.
 10. **Resolve** (exception, 2026-11-22, single writer). Only the Resolve
     worker writes: it runs on one Mac with Resolve Studio and is the only

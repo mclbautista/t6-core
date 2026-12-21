@@ -16,8 +16,8 @@ from t6.deliverables.package import PackageStore, gate_refusal
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
-from t6.resolve.agent_jobs import APPLY, PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
-from t6.resolve.agent_hosts import HostNames, pick_host
+from t6.integrations.resolve.agent_jobs import APPLY, PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
+from t6.integrations.resolve.agent_hosts import HostNames, pick_host
 from t6.verbs import NeedsPerson, Outcome, Refused
 from t6.deliverables.vfxprep.plans import PlanRefusal, marker_operations, nest_operations, rename_operations, validate_operations
 from t6.deliverables.vfxprep.stored import package_profile, package_spec, stored_shots, vfx_prep_package
@@ -41,7 +41,7 @@ class VfxprepWrites:
         """`values`: `package`, `host`, `resolve_project`, `plan_job`, `turnover`, and by verb `sheet` (rename, the CSV text) or `apply_job` (undo:
         the job to reverse; restore: the job whose restore point to import). `plan_job` is a fresh plan of the current state. `mark` and `nest` take
         no shot list: they use the shots `vfxprep read` stored. Without `host`, the Mac with the Package's Project open is picked from the agents'
-        heartbeats (`t6.resolve.agent_hosts`); none or several is `NeedsPerson` with the Macs as `choices`."""
+        heartbeats (`t6.integrations.resolve.agent_hosts`); none or several is `NeedsPerson` with the Macs as `choices`."""
         if verb not in VERBS:
             return Refused(rule='verb', reason='Unknown vfxprep write verb')
         package = values.get('package')

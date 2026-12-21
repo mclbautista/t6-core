@@ -17,9 +17,9 @@ from t6.bays.fleet import (
     match_key,
     role_group,
 )
-from t6.notion.schema import load_snapshot, refresh_snapshot
-from t6.notion.testing import FakeNotion, date, rich_text, select, title
-from t6.notion.writes import Ambiguous, Rejected
+from t6.integrations.notion.schema import load_snapshot, refresh_snapshot
+from t6.integrations.notion.testing import FakeNotion, date, rich_text, select, title
+from t6.integrations.notion.writes import Ambiguous, Rejected
 
 BAYS = "ds-bays"
 NOW = datetime(2026, 11, 14, 4, 0, tzinfo=UTC)

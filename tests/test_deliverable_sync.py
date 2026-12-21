@@ -4,8 +4,8 @@ from test_registry_sync import SyncTestCase
 from test_registry_service import WORKER_SECRET
 from test_server_app import InProcess
 from t6.deliverables.deliverable import DeliverableStore
-from t6.notion.deliverable_projection import DeliverableProjection
-from t6.notion.generated import DeliverablesRow
+from t6.integrations.notion.deliverable_projection import DeliverableProjection
+from t6.integrations.notion.generated import DeliverablesRow
 from t6.preview import PreviewTokens
 from t6.verbs import Done, Preview
 from t6.worker import QueueClient, Worker
@@ -31,7 +31,7 @@ class DeliverableSyncTests(SyncTestCase):
         projection = DeliverableProjection(self.client, RegistryClient(transport, WORKER_SECRET), 'deliverables')
         worker = Worker(QueueClient(transport, WORKER_SECRET), 'main', {'deliverable.sync': projection.sync})
         property_id = self.notion._data_sources['deliverables']['properties']['T6 ID']['id']
-        with patch('t6.notion.deliverable_projection.projection_id', return_value=property_id):
+        with patch('t6.integrations.notion.deliverable_projection.projection_id', return_value=property_id):
             self.assertTrue(worker.run_once())
         record = store.get(result.result['deliverable_id'])
         assert record is not None
@@ -56,7 +56,7 @@ class DeliverableSyncTests(SyncTestCase):
         projection = DeliverableProjection(self.client, RegistryClient(transport, WORKER_SECRET), 'deliverables')
         worker = Worker(QueueClient(transport, WORKER_SECRET), 'main', {'deliverable.sync': projection.sync})
         property_id = self.notion._data_sources['deliverables']['properties']['T6 ID']['id']
-        with patch('t6.notion.deliverable_projection.projection_id', return_value=property_id):
+        with patch('t6.integrations.notion.deliverable_projection.projection_id', return_value=property_id):
             self.assertTrue(worker.run_once())
             edit = {'deliverable': result.result['deliverable_id'], 'code': 'FTR', 'episode': None}
             preview = store.edit(edit, actor='alice', idempotency_key='edit')
@@ -77,12 +77,12 @@ class DeliverableSyncTests(SyncTestCase):
                 DeliverableProjection(self.client, RegistryClient(InProcess(self.app), WORKER_SECRET), 'deliverables').sync(job)
 
     def test_the_bundled_snapshot_has_the_deliverable_projection_id(self) -> None:
-        from t6.notion.deliverable_projection import projection_id
+        from t6.integrations.notion.deliverable_projection import projection_id
         self.assertTrue(projection_id())
 
     def test_identity_edit_is_restored_by_property_id(self) -> None:
         from unittest.mock import patch
-        from t6.notion import codec
+        from t6.integrations.notion import codec
         from t6.worker.client import WorkerJob
         page = self.page()
         project = self.new('SHOW', page=page)
@@ -101,7 +101,7 @@ class DeliverableSyncTests(SyncTestCase):
         assert isinstance(done, Done)
         projection = DeliverableProjection(self.client, RegistryClient(InProcess(self.app), WORKER_SECRET), 'deliverables')
         worker = Worker(QueueClient(InProcess(self.app), WORKER_SECRET), 'main', {'deliverable.sync': projection.sync})
-        with patch('t6.notion.deliverable_projection.projection_id', return_value=prop_id):
+        with patch('t6.integrations.notion.deliverable_projection.projection_id', return_value=prop_id):
             self.assertTrue(worker.run_once())
             record = store.get(done.result['deliverable_id'])
             assert record is not None

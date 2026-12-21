@@ -11,7 +11,7 @@ import urllib.error
 from email.message import Message as Headers
 from typing import Any
 
-from t6.llm import (
+from t6.integrations.llm import (
     CandidateDecisions,
     CandidateKeys,
     Choice,
@@ -31,7 +31,7 @@ from t6.llm import (
     candidate_key,
     run,
 )
-from t6.llm.testing import FakeProvider
+from t6.integrations.llm.testing import FakeProvider
 from t6.privacy import Masked, Person, Project, Registry, Session, Withheld, pseudonymize, withhold
 
 # The app owns the prompt: question wording and criteria live here, not in t6.

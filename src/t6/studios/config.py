@@ -6,14 +6,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from t6.drives.sheets import GoogleSheetsSource, SheetSource
-from t6.google.config import CREDENTIAL_VARIABLE
+from t6.integrations.google.config import CREDENTIAL_VARIABLE
 
 SHEET_VARIABLE = 'T6_CRM_SHEET_ID'
 
 
 def crm_source(environ: Mapping[str, str]) -> SheetSource | None:
     """The CRM Sheet, or None when `T6_CRM_SHEET_ID` or the service account key file is unset (every CRM feature is then off)."""
-    from t6.google.http import ServiceAccount, UrllibHttp
+    from t6.integrations.google.http import ServiceAccount, UrllibHttp
     sheet = (environ.get(SHEET_VARIABLE) or '').strip()
     if not sheet:
         return None

@@ -1,7 +1,7 @@
 """vfxprep plans: the exact operations for `mark`, `nest` and `rename`, and the validators that check them (spec #771, #788).
 
 Pure: no I/O, no Resolve. Every plan is built from the state a Resolve agent reported (`resolve.plan` job report, see
-`t6.resolve.agent_jobs`), never from names alone: a plate is found by its `t6t_` stamp (the customData of the marker at
+`t6.integrations.resolve.agent_jobs`), never from names alone: a plate is found by its `t6t_` stamp (the customData of the marker at
 the timeline's first frame), a marker by its customData, a clip by its pool entry. A case no rule covers raises
 `PlanRefusal` with a named rule, so the verb stops and asks instead of guessing.
 

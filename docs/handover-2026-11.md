@@ -56,7 +56,7 @@ through the API first. The fix is #498 and mclbautista/t6-jo-watchdog#159.
 5. **Statuses stay as they are in Notion.** The API never makes a new Status option.
 6. **One Concern list, in the API.** The weekly run closes no Concern. A close that comes from a
    written line is announced first. The old reports store was not imported.
-7. **LLM calls go through `t6.llm` with zero data retention.** There are two written exceptions,
+7. **LLM calls go through `t6.integrations.llm` with zero data retention.** There are two written exceptions,
    set in the API's provider config: the watchdog's extraction provider, and the Decisions
    provider (Deliverable matching and the message filter). Both get masked input.
 8. **Less caution for changes.** Only two things are in real daily use by the team: the Job

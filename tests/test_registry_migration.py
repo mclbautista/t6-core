@@ -20,8 +20,8 @@ from t6.domain import Deliverable, Project, ProjectStatusChanged
 from t6.drives import Assignment, Drive, Ref, Role
 from t6.drives.testing import InMemoryDriveStore
 from t6.lookup import Index, Lookup
-from t6.notion.migration import read_legacy_projects
-from t6.notion.testing import FakeNotion, external_link_properties, project_properties, relation, title
+from t6.integrations.notion.migration import read_legacy_projects
+from t6.integrations.notion.testing import FakeNotion, external_link_properties, project_properties, relation, title
 from t6.projects.registry import (
     PROJECT_ID_PREFIX,
     CodeHeld,
@@ -363,7 +363,7 @@ class NotionRelationsTests(MigrationTestCase):
 
     def test_the_project_read_from_notion_gains_its_t6_id_and_keeps_its_episodes(self) -> None:
         ids = self.migrate()
-        from t6.notion.models import project_from_page
+        from t6.integrations.notion.models import project_from_page
 
         refs = ProjectRefs(self.registry)
         series = refs.identified(project_from_page(self.notion.page(THIRD_PAGE)))

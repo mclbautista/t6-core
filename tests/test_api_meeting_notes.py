@@ -9,9 +9,9 @@ from typing import Any
 from unittest.mock import patch
 
 from t6.client import Client
-from t6.notion.generated import MeetingNotesRow
-from t6.notion.sync import NotionClient
-from t6.notion.testing import FakeNotion, date, title
+from t6.integrations.notion.generated import MeetingNotesRow
+from t6.integrations.notion.sync import NotionClient
+from t6.integrations.notion.testing import FakeNotion, date, title
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Person, Registry
@@ -157,7 +157,7 @@ class MeetingNotesVerbTests(unittest.TestCase):
         self.assertEqual(self.listed(title="X") + self.listed(title="Y"), [])
 
     def test_create_with_a_failed_body_is_ambiguous_with_the_page_id(self) -> None:
-        from t6.notion.errors import NotionError
+        from t6.integrations.notion.errors import NotionError
         with patch.object(NotionClient, "append_block_children", side_effect=NotionError(400, "validation_error", "no")):
             result = self.reports.meeting_notes_create(MeetingNotesCreateInput(title="Half", meeting_date="2026-11-16", project_ids=[], attendee_ids=[], blocks=[block("x")]))
         assert isinstance(result, Ambiguous)

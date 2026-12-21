@@ -3,8 +3,8 @@ import unittest
 from typing import Any
 
 from t6.ids import EntityKind, T6Id
-from t6.notion.package_specs import PackageSpecReader
-from t6.notion.testing import FakeNotion, package_spec_properties
+from t6.integrations.notion.package_specs import PackageSpecReader
+from t6.integrations.notion.testing import FakeNotion, package_spec_properties
 from t6.deliverables.package import PackageStore
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered

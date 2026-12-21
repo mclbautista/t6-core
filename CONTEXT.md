@@ -471,7 +471,7 @@ One policy matches a mention to a Contact (`t6.lookup`):
 ## Departments
 
 Job Orders belong to a **Department**. Notion's `Department` options are the
-truth: `t6.notion.departments.get_departments` reads them live, with option
+truth: `t6.integrations.notion.departments.get_departments` reads them live, with option
 IDs. t6-core owns the display order (TOC, AE, OE, COOR, COLOR, VFX, SOUND,
 ADMIN, then any other Department A to Z, then none) and the alias `TO` for
 `TOC`. MISC is not a Department, unless a reader asks for it (`departments --include-misc`). A token that matches no live option is an
@@ -780,7 +780,7 @@ Modelled in `t6.schedule`; layout in [schedule-monthly-calendar.md](docs/schedul
 
 ## Live schedule
 
-Modelled in `t6.instagantt` (spec #696, contract `t6.instagantt.live`). The browser sits behind the worker; callers see only these models.
+Modelled in `t6.integrations.instagantt` (spec #696, contract `t6.integrations.instagantt.live`). The browser sits behind the worker; callers see only these models.
 
 - **ScheduleWorker**: the service interface to the live Instagantt project: `read` returns a LiveScheduleSnapshot, `apply`
   returns an ApplyResult. `BrowserScheduleWorker` also has `reconcile`, which is not on the interface yet.
@@ -983,7 +983,7 @@ bindings. Project bindings and registry behavior continue as before.
 
 ## Notion reads
 
-Every Notion read goes through the reader layer (`t6.notion.source.NotionSource`),
+Every Notion read goes through the reader layer (`t6.integrations.notion.source.NotionSource`),
 never directly through `NotionClient` or `open_notion` (enforced by the AST
 guard in `tests/test_notion_read_guard.py`).
 
@@ -995,6 +995,6 @@ guard in `tests/test_notion_read_guard.py`).
   lookups, unmirrored page block bodies (`list_block_children`), webhook
   reconciliation, one-off migrations, or explicit live reads like `jo get`.
 - **Allowlisted reasons**: every `freshness="live"` call site outside
-  `t6.notion.source` must be listed in `LIVE_READ_ALLOWLIST` in
+  `t6.integrations.notion.source` must be listed in `LIVE_READ_ALLOWLIST` in
   `tests/test_notion_read_guard.py` with a one-line reason explaining why live
   Notion is required.

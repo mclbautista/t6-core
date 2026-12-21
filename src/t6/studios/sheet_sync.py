@@ -137,8 +137,8 @@ def install(handlers: Mapping[str, Handler], environ: Mapping[str, str],
         return dict(handlers)
     from t6.projects.registry.sqlite import SqliteProjectRegistry
     registry = SqliteProjectRegistry(environ['T6_DATABASE'])
-    from t6.notion.generated import ProjectsRow
-    from t6.notion.projection import CRM_RELATIONS
+    from t6.integrations.notion.generated import ProjectsRow
+    from t6.integrations.notion.projection import CRM_RELATIONS
     history_properties = [str(ProjectsRow.notion_id(field)) for field in ('status', *(field for field, _ in CRM_RELATIONS))]
     trigger = SheetSyncTrigger(InternalJobQueue(registry), status_property=status_property, history_properties=history_properties)
     wrapped = {kind: trigger.wrap(handler, kind) for kind, handler in handlers.items()

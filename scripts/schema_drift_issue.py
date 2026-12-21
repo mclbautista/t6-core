@@ -10,7 +10,7 @@ import json
 import sys
 from pathlib import Path
 
-from t6.notion.schema import drift_markdown
+from t6.integrations.notion.schema import drift_markdown
 
 
 def main(argv: list[str]) -> int:

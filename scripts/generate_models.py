@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate `src/t6/notion/generated.py` from the committed schema snapshot.
+"""Generate `src/t6/integrations/notion/generated.py` from the committed schema snapshot.
 
     uv run python scripts/generate_models.py          # rewrite the module
     uv run python scripts/generate_models.py --check  # exit 1 if it is stale
@@ -23,8 +23,8 @@ import unicodedata
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-SNAPSHOT = ROOT / "src" / "t6" / "notion" / "schema_snapshot.json"
-OUTPUT = ROOT / "src" / "t6" / "notion" / "generated.py"
+SNAPSHOT = ROOT / "src" / "t6" / "integrations" / "notion" / "schema_snapshot.json"
+OUTPUT = ROOT / "src" / "t6" / "integrations" / "notion" / "generated.py"
 
 RESERVED = {"page_id", "from_page", "to_properties", "notion_fields", "notion_name", "database"}
 
@@ -103,7 +103,7 @@ def render(snapshot: dict[str, Any]) -> str:
         "from dataclasses import dataclass",
         "from typing import Any, ClassVar",
         "",
-        "from t6.notion.model import NotionModel, notion",
+        "from t6.integrations.notion.model import NotionModel, notion",
     ]
     classes: list[tuple[str, str]] = []
     for key, database in snapshot["databases"].items():

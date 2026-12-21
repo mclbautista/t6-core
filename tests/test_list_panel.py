@@ -21,7 +21,7 @@ from test_abang import MemoryRegistry
 from test_lists import CHAT, MAKER, OTHER, TOPIC, ListGateway
 from t6.domain.panel_links import is_token, panel_url
 from t6.init_data import InitDataError, data_check_string, parse_public_key, verify_init_data
-from t6.notion.testing import FakeNotion
+from t6.integrations.notion.testing import FakeNotion
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import _migrate

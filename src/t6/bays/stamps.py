@@ -11,7 +11,7 @@ no observation of the project reads `no_observation`, never "no stamps". A copy 
 that name; when several do, which one was read is unknown, so all of them stay `not_inspected: other_copies`.
 
 A Mac whose Resolve adapter is not ready never runs the job, so its heartbeat says why instead: a Bay whose Mac sent an observed heartbeat
-(`t6.resolve.agent_heartbeats`, within 90 s) with the Resolve adapter not ready and a reason code reads `not_inspected: <code>`. The heartbeat
+(`t6.integrations.resolve.agent_heartbeats`, within 90 s) with the Resolve adapter not ready and a reason code reads `not_inspected: <code>`. The heartbeat
 is tied to the Bay by the serial it carries, through the same mapping as an observation (`bay_for_serial`, ADR 0008 decision 4), never by
 name. A fresh read copy of the Project still wins (its stamps hold for 3 days); the heartbeat replaces `no_observation`, `stale` and an older
 try's result, since it says what the Mac is doing now.
@@ -29,9 +29,9 @@ from t6.deliverables.media import active_links
 from t6.deliverables.media_links import MediaLink
 from t6.projects.registry.core import normalize_page_id
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.resolve.agent_heartbeats import AgentHeartbeats
-from t6.resolve.agent_hosts import HostNames, open_hosts
-from t6.resolve.agent_jobs import NOT_INSPECTED_REASONS
+from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
+from t6.integrations.resolve.agent_hosts import HostNames, open_hosts
+from t6.integrations.resolve.agent_jobs import NOT_INSPECTED_REASONS
 
 if TYPE_CHECKING:
     from t6.verbs import Outcome
@@ -93,7 +93,7 @@ class BayStamps:
         self.registry = registry
 
     def record(self, db: sqlite3.Connection, bay_id: str, host: str, report: dict[str, Any], received_at: float) -> None:
-        """Keep a validated `resolve.observe` report (`t6.resolve.agent_jobs`) as the Bay's latest. An older report changes nothing."""
+        """Keep a validated `resolve.observe` report (`t6.integrations.resolve.agent_jobs`) as the Bay's latest. An older report changes nothing."""
         observed_at = datetime.fromisoformat(report["observed_at"]).timestamp()
         db.execute("INSERT INTO bay_stamp_coverage (bay_id, host, serial, observed_at, received_at, result, reason, resolve_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                    "ON CONFLICT(bay_id) DO UPDATE SET host = excluded.host, serial = excluded.serial, observed_at = excluded.observed_at, "
@@ -121,7 +121,7 @@ class BayStamps:
     def refresh(self, project: str, names: HostNames | None, key: str | None) -> Outcome:
         """Queue a read-only `resolve.observe` on each observed Mac with the Project open in Resolve, and return the jobs. A job already queued or
         running on a Mac is reused, and the same `key` gives the same jobs."""
-        from t6.resolve.agent_jobs import ResolveAgentJobs
+        from t6.integrations.resolve.agent_jobs import ResolveAgentJobs
         from t6.verbs import Done, Refused
         links = self._links(project)
         if not links:

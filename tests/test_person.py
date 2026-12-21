@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 from cli_api_fake import client_patch
 from t6.cli import main
-from t6.notion.generated import ContactsRow
-from t6.notion.testing import FakeNotion, rich_text, title
+from t6.integrations.notion.generated import ContactsRow
+from t6.integrations.notion.testing import FakeNotion, rich_text, title
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.core import normalize_page_id

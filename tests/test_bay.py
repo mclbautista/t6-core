@@ -4,8 +4,8 @@ from typing import Any
 from unittest.mock import patch
 
 from t6.bays.bay import BayStore
-from t6.notion.generated import BaysRow
-from t6.notion.testing import FakeNotion, multi_select, title
+from t6.integrations.notion.generated import BaysRow
+from t6.integrations.notion.testing import FakeNotion, multi_select, title
 from test_person import MemoryRegistry
 
 
@@ -101,7 +101,7 @@ class BookingTests(unittest.TestCase):
         return str(done.result['booking_id'])
 
     def sync_jobs(self, states: tuple[str, ...] = ('queued', 'claimed')) -> list[Any]:
-        from t6.google.sync import BOOKING_SYNC_KIND
+        from t6.integrations.google.sync import BOOKING_SYNC_KIND
         from t6.worker.internal_queue import InternalJobQueue
         return InternalJobQueue(self.registry).find(BOOKING_SYNC_KIND, states=states)
 
@@ -112,7 +112,7 @@ class BookingTests(unittest.TestCase):
             queue.finish(job.job_id, {'event': 'skipped'})
 
     def test_a_booking_change_queues_its_sync_through_the_internal_job_queue(self) -> None:
-        from t6.google.sync import BOOKING_SYNC_KIND
+        from t6.integrations.google.sync import BOOKING_SYNC_KIND
         from t6.worker.internal_queue import InternalJobQueue
         with patch.object(InternalJobQueue, 'submit', autospec=True, side_effect=InternalJobQueue.submit) as submit:
             booking = self.book('one', '2026-11-20T10:00:00+08:00', '2026-11-20T11:00:00+08:00')

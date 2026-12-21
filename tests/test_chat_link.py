@@ -615,7 +615,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
         import os
         import tempfile
         import threading
-        from t6.notion.testing import FakeNotion, project_properties
+        from t6.integrations.notion.testing import FakeNotion, project_properties
         from t6.privacy import Registry as PrivacyRegistry
         from t6.projects.registry import Rotation
         from t6.projects.registry.sqlite import SqliteProjectRegistry
@@ -735,8 +735,8 @@ class ProjectLinksVerbTests(unittest.TestCase):
 
     def test_missing_links_and_broken_notion_degrade_cleanly(self) -> None:
         from t6.client import Client
-        from t6.notion import NotionError
-        from t6.notion.source import NotionSource
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.source import NotionSource
         from t6.projects.registry import Rotation
         from t6.verbs import ProjectLinksInput
 
