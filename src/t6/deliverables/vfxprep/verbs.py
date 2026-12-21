@@ -252,7 +252,7 @@ def _read(call: Callable[['VfxPrepStore'], Any], wrap: Callable[[dict[str, Any]]
 
 
 def vfxprep_prepare(inputs: VfxPrepPrepareInput, open_notion: Callable[..., Any]) -> 'Outcome':
-    from t6.cli import TOKEN_VARIABLE, _read_data_sources
+    from t6.apps.cli import TOKEN_VARIABLE, _read_data_sources
     from t6.integrations.notion import NotionError
     from t6.integrations.notion.package_specs import PackageSpecReader
     from t6.integrations.notion.show_profiles import ShowProfileReader

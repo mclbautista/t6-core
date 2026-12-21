@@ -16,7 +16,7 @@ from typing import Any
 import unittest
 from unittest import mock
 
-from t6.cli import main
+from t6.apps.cli import main
 from t6.domain import Deliverable, Project
 from t6.lookup import Index, Lookup
 from t6.integrations.notion.models import project_from_page
@@ -31,7 +31,7 @@ from t6.projects.registry import (
     SqliteProjectRegistry,
 )
 from t6.projects.registry.check import KINDS
-from t6.server.testing import FakeClock
+from t6.apps.server.testing import FakeClock
 
 PROJECTS = "ds-projects"
 ACTOR = "test"

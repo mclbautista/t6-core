@@ -13,11 +13,11 @@ from typing import Any
 import unittest
 from unittest import mock
 
-from t6.server import Grant, JobQueue, Request, Response, ServerConfig, WebhookApp
-from t6.server.http import make_server
-from t6.server.signatures import notion_signature
-from t6.server.testing import FakeClock
-from t6.worker import QueueClient, QueueRejected, Worker
+from t6.apps.server import Grant, JobQueue, Request, Response, ServerConfig, WebhookApp
+from t6.apps.server.http import make_server
+from t6.apps.server.signatures import notion_signature
+from t6.apps.server.testing import FakeClock
+from t6.apps.worker import QueueClient, QueueRejected, Worker
 from http_helper import start_test_server
 
 FRAMEIO_SECRET = "frameio-secret"

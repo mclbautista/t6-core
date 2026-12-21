@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import patch
 from pydantic import BaseModel
 
-from t6.cli import _build_parser, main
+from t6.apps.cli import _build_parser, main
 from t6.verbs import Verb, add_parsers, Ambiguous, Done, NeedsPerson, Preview, Refused, Outcome, outcome_json
 
 

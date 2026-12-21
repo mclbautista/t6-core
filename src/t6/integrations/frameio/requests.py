@@ -20,13 +20,13 @@ from typing import ClassVar, Protocol, TypeAlias
 import uuid
 
 from t6.domain.events import JsonValue
-from t6.server.queue import FRAMEIO_QUEUE
+from t6.apps.server.queue import FRAMEIO_QUEUE
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 
 
 class RequestQueue(Protocol):
-    """What `ask` needs of a queue: the methods of `t6.worker.QueueClient`."""
+    """What `ask` needs of a queue: the methods of `t6.apps.worker.QueueClient`."""
 
     def submit(self, queue: str, kind: str, dedupe_key: str, payload: Mapping[str, JsonValue] | None = None) -> int: ...
 

@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from t6.cli import main
+from t6.apps.cli import main
 from t6.integrations.notion import NotionError
 from t6.integrations.notion.generated import MODELS, BaysRow, JobOrdersRow, ProjectsRow
 from t6.integrations.notion.model import NotionModel

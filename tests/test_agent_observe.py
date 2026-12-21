@@ -6,11 +6,11 @@ import unittest
 from typing import Any
 
 from agent_api_fake import FakeAPI
-from t6.agent.agent import Agent, run_inline
-from t6.agent.fake_resolve import FakeResolve
-from t6.agent.adapter import Readiness
-from t6.agent.home import AgentHome
-from t6.agent.resolve_adapter import ResolveAdapter
+from t6.apps.agent.agent import Agent, run_inline
+from t6.apps.agent.fake_resolve import FakeResolve
+from t6.apps.agent.adapter import Readiness
+from t6.apps.agent.home import AgentHome
+from t6.apps.agent.resolve_adapter import ResolveAdapter
 
 READS = {"GetVersionString", "GetProjectManager", "GetCurrentProject", "GetName", "GetUniqueId", "GetTimelineCount", "GetTimelineByIndex",
          "GetMarkers", "GetMarkerCustomData"}

@@ -3,8 +3,8 @@ from dataclasses import replace
 import json
 from pathlib import Path
 
-from t6.server import Request, Response, WebhookApp
-from t6.server.routes import load_routes
+from t6.apps.server import Request, Response, WebhookApp
+from t6.apps.server.routes import load_routes
 from test_server_app import FRAMEIO_WORKER_SECRET, WORKER_SECRET, ServerTestCase, comment, frameio_request, notion_event, notion_request
 
 

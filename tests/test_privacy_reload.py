@@ -14,10 +14,10 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Session
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.server.app import Request
-from t6.server.queue import JobQueue
-from t6.server.verbs import PrivacyList, VerbAPI, read_config_from_env
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.server.app import Request
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import PrivacyList, VerbAPI, read_config_from_env
+from t6.apps.worker.internal_queue import InternalJobQueue
 
 
 def _obj(people: list[str], projects: list[str] | None = None) -> dict[str, Any]:
@@ -139,7 +139,7 @@ class PrivacyListTests(unittest.TestCase):
         self.assertEqual(len(warnings), 2)
 
     def test_server_startup_logs_warning_when_privacy_registry_uses_legacy_format(self) -> None:
-        from t6.server.__main__ import main as server_main
+        from t6.apps.server.__main__ import main as server_main
 
         legacy_file = self.tmp / 'startup_legacy.json'
         legacy_file.write_text(json.dumps(['Client Corp']), encoding='utf-8')
@@ -153,7 +153,7 @@ class PrivacyListTests(unittest.TestCase):
             'T6_READ_PRIVACY_REGISTRY': str(legacy_file),
         }
         stderr = io.StringIO()
-        with patch.dict(os.environ, env, clear=True), patch('t6.server.__main__.serve'), patch('t6.server.__main__.make_server'), patch('t6.server.__main__.threading.Thread'), contextlib.redirect_stderr(stderr):
+        with patch.dict(os.environ, env, clear=True), patch('t6.apps.server.__main__.serve'), patch('t6.apps.server.__main__.make_server'), patch('t6.apps.server.__main__.threading.Thread'), contextlib.redirect_stderr(stderr):
             self.assertEqual(server_main(), 0)
         self.assertIn('legacy', stderr.getvalue())
 
@@ -226,7 +226,7 @@ if __name__ == '__main__':
 class LLMServiceLiveRegistryTests(unittest.TestCase):
     def test_a_name_added_to_the_file_is_masked_in_the_next_llm_run_without_a_restart(self) -> None:
         from t6.integrations.llm.testing import FakeProvider
-        from t6.server.llm import LLMService
+        from t6.apps.server.llm import LLMService
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp) / 'privacy_registry.json'
             file.write_text(json.dumps({'people': [{'name': 'Ana Cruz'}], 'projects': [], 'ids': []}), encoding='utf-8')

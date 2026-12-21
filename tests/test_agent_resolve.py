@@ -14,14 +14,14 @@ from typing import Any
 from unittest import mock
 
 from agent_api_fake import FakeAPI
-from t6.agent import operations
-from t6.agent.agent import Agent, run_inline
-from t6.agent.fake_resolve import FakeResolve, FakeResolveError, MediaPool, Project, Timeline
-from t6.agent.home import AgentHome
-from t6.agent.operations import apply_one, validate, verify
-from t6.agent.resolve_adapter import ResolveAdapter
-from t6.agent.session import Refused, Session
-from t6.agent.state import read_state
+from t6.apps.agent import operations
+from t6.apps.agent.agent import Agent, run_inline
+from t6.apps.agent.fake_resolve import FakeResolve, FakeResolveError, MediaPool, Project, Timeline
+from t6.apps.agent.home import AgentHome
+from t6.apps.agent.operations import apply_one, validate, verify
+from t6.apps.agent.resolve_adapter import ResolveAdapter
+from t6.apps.agent.session import Refused, Session
+from t6.apps.agent.state import read_state
 from t6.client import Client
 from t6.integrations.resolve.agent_jobs import fingerprint
 

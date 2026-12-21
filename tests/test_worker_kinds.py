@@ -9,12 +9,12 @@ import unittest
 from test_server_app import InProcess
 
 from t6.domain.events import JobKind
-from t6.server import Grant, JobQueue, ServerConfig, WebhookApp
-from t6.server.testing import FakeClock
-from t6.worker import QueueClient, Worker
-from t6.worker.client import WorkerJob
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-from t6.worker.runner import Handler
+from t6.apps.server import Grant, JobQueue, ServerConfig, WebhookApp
+from t6.apps.server.testing import FakeClock
+from t6.apps.worker import QueueClient, Worker
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker.runner import Handler
 
 SECRET = "worker-secret"
 KIND = JobKind.FRAMEIO_FILE_VERSIONED.value

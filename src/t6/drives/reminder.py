@@ -17,9 +17,9 @@ from t6.drives.debug import message_link
 from t6.verbs import Done
 from t6.drives.sqlite import SqliteDriveStore
 from t6.persons.person import People
-from t6.worker import WorkerJob
-from t6.worker.gateway import GatewayClient
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.worker import WorkerJob
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue
 
 
 class MorningReminder:

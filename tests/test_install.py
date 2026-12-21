@@ -76,7 +76,7 @@ else:
                     # A fresh environment may include setuptools on Python 3.11.
                     allowed = {"t6", "pip", "setuptools"} | BASE_PACKAGES
                     if extra == "[client]":
-                        self.run_command(python, "-c", "import sys; import t6.client; assert not any(x.startswith(('t6.server', 't6.integrations.notion')) for x in sys.modules)")
+                        self.run_command(python, "-c", "import sys; import t6.client; assert not any(x.startswith(('t6.apps.server', 't6.integrations.notion')) for x in sys.modules)")
                     if extra == "[notion]":
                         allowed |= NOTION_PACKAGES
                         self.run_command(python, "-c", "import t6.integrations.notion, t6.integrations.notion.testing")

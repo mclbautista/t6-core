@@ -12,9 +12,9 @@ from t6.integrations.notion.generated import JobOrdersRow, DeliverablesRow, Meet
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.server.http import make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.apps.server.http import make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import Done, Preview, Refused
 from t6.privacy import Person, Registry
 from http_helper import start_test_server
@@ -302,7 +302,7 @@ class ReadTests(unittest.TestCase):
 
     def test_concern_notes_scan_uses_masked_llm_and_records_change(self) -> None:
         from t6.integrations.llm.testing import FakeProvider
-        from t6.server.llm import LLMService
+        from t6.apps.server.llm import LLMService
         from t6.projects.registry import Registered
         from t6.verbs import ConcernScanInput, ConcernChangesInput
         from t6.integrations.notion.generated import ProjectsRow
@@ -446,7 +446,7 @@ class ReadTests(unittest.TestCase):
         import json
         from t6.projects.registry import Registered
         from t6.integrations.notion.generated import ProjectsRow
-        from t6.server.app import Request
+        from t6.apps.server.app import Request
         page = self.notion.add_page('projects', {'Name': title('Masked'), ProjectsRow.notion_name('pm_notes'): rich_text('As of 2026-11-01\nWaiting on Client Corp')})
         project = self.registry.register(actor='setup', idempotency_key='masked-project', notion_page_id=page['id'])
         assert isinstance(project, Registered)
@@ -488,7 +488,7 @@ class ReadTests(unittest.TestCase):
 
     def test_drive_reads_are_masked_for_the_mcp_service(self) -> None:
         import json
-        from t6.server.app import Request
+        from t6.apps.server.app import Request
         drive = self.seed_drive('Client Corp master')
         for path, body in (('/v1/drive/get', {'drive': drive}), ('/v1/drive/list', {})):
             with self.subTest(path):
@@ -1373,7 +1373,7 @@ class ReadTests(unittest.TestCase):
 
     def test_server_configuration_loads_owned_files(self) -> None:
         from pathlib import Path
-        from t6.server.verbs import read_config_from_env
+        from t6.apps.server.verbs import read_config_from_env
         sources = Path(self.tmp.name) / 'sources.json'
         names = Path(self.tmp.name) / 'names.json'
         sources.write_text('{"projects":"owned"}', encoding='utf-8')
@@ -1428,7 +1428,7 @@ class ReadTests(unittest.TestCase):
     def test_cli_reads_need_no_client_side_source_file(self) -> None:
         import contextlib
         import io
-        from t6.cli import main
+        from t6.apps.cli import main
         env = {'T6_API_URL': f'http://127.0.0.1:{self.server.server_port}', 'T6_API_SECRET': 'secret'}
         for args in (['project', 'list'], ['person', 'get', '--person-id', self.person['id']],
                      ['jo', 'get', self.jo['id']], ['departments'], ['project', 'list', '--status-group', 'on_hold'],

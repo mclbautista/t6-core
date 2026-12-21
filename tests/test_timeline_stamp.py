@@ -10,12 +10,12 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from t6.agent.agent import Agent, run_inline
-from t6.agent.fake_resolve import FakeResolve
-from t6.agent.home import AgentHome
-from t6.agent.operations import validate
-from t6.agent.resolve_adapter import ResolveAdapter
-from t6.agent.session import Refused as AgentRefused
+from t6.apps.agent.agent import Agent, run_inline
+from t6.apps.agent.fake_resolve import FakeResolve
+from t6.apps.agent.home import AgentHome
+from t6.apps.agent.operations import validate
+from t6.apps.agent.resolve_adapter import ResolveAdapter
+from t6.apps.agent.session import Refused as AgentRefused
 from t6.client import APIError
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
@@ -188,8 +188,8 @@ class StampThroughAgentTests(unittest.TestCase):
 
     def test_a_stamp_seen_only_in_get_markers_is_still_the_stamp(self) -> None:
         """In a read-only session GetMarkerCustomData answers None while GetMarkers holds the stamp: None is never "no stamp"."""
-        from t6.agent.operations import first_frame_stamp
-        from t6.agent.session import Session
+        from t6.apps.agent.operations import first_frame_stamp
+        from t6.apps.agent.session import Session
         self.resolve.project.timelines[0].markers[0] = {'color': 'Blue', 'name': 'T6', 'note': '', 'duration': 1, 'customData': STAMP}
         self.resolve.read_only = True
         session = Session(self.resolve.connect())

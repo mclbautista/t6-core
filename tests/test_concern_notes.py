@@ -179,9 +179,9 @@ class ConcernAutoScanTests(ConcernNotesTests):
     def api(self) -> Any:
         import tempfile
         from t6.persons.person import People
-        from t6.server import ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server import ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         queue = JobQueue(tmp.name + '/queue')

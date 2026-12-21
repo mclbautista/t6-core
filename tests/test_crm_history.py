@@ -15,7 +15,7 @@ from test_server_app import notion_request
 from t6.integrations.notion.testing import title
 from t6.integrations.notion.edits import NotionEdits
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.worker.internal_queue import InternalJobQueue
 
 OTHER_SOURCE = '22222222222222222222222222222222'
 LEAD_OWNER = 'dzRn'

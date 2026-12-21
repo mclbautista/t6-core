@@ -7,8 +7,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from t6.server import Request, Response, WebhookApp
-from t6.server.http import make_server
+from t6.apps.server import Request, Response, WebhookApp
+from t6.apps.server.http import make_server
 from test_server_app import ServerTestCase
 from http_helper import start_test_server
 
@@ -91,7 +91,7 @@ class ConcernExportServerTests(ServerTestCase):
         self.assertEqual(os.listdir(self.file.parent), ["concerns.csv"])  # the temporary file is removed
 
     def test_settings_come_from_the_environment(self) -> None:
-        from t6.server import ServerConfig
+        from t6.apps.server import ServerConfig
         config = ServerConfig.from_env({"T6_CONCERNS_EXPORT_PUSH_SECRET": "a", "T6_CONCERNS_EXPORT_READ_TOKEN": "b", "T6_CONCERNS_EXPORT_FILE": "/data/c.csv"})
         self.assertEqual((config.concerns_export_push_secret, config.concerns_export_read_token, config.concerns_export_file), ("a", "b", "/data/c.csv"))
         self.assertEqual(ServerConfig.from_env({}).concerns_export_file, "t6-concerns-export.csv")

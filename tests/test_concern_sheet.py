@@ -18,8 +18,8 @@ from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Preview
-from t6.worker.client import WorkerJob
-from t6.worker.runner import Refused as JobRefused
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.runner import Refused as JobRefused
 from test_concern_export import PUSH, FakeVps
 
 KEY = 'secret'
@@ -214,11 +214,11 @@ class ConcernsSheetSubmitTests(unittest.TestCase):
 class WorkerWiringTests(unittest.TestCase):
     def handlers(self, **extra: str) -> Any:
         from unittest.mock import patch
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         environ = {'T6_SERVER_URL': 'http://q', 'T6_WORKER_SECRET': 's', 'T6_WORKER_QUEUE': 'main', 'T6_API_URL': 'http://api', 'T6_DATABASE': tmp.name + '/t6.db', **extra}
-        with patch('t6.worker.__main__.HttpTransport'), contextlib.redirect_stderr(io.StringIO()):
+        with patch('t6.apps.worker.__main__.HttpTransport'), contextlib.redirect_stderr(io.StringIO()):
             return configured_handlers(environ, WorkerSettings.from_env(environ), None).get('main', {})  # type: ignore[arg-type]
 
     def test_the_main_worker_runs_the_submit_job_only_with_the_signing_key(self) -> None:

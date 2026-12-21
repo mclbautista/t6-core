@@ -31,10 +31,10 @@ from t6.persons.person import CALENDAR_ACTOR, People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Preview, Refused
-from t6.worker.client import WorkerJob
-from t6.server.queue import Submitted
-from t6.worker.internal_queue import InternalJobQueue
-from t6.worker.runner import Handler
+from t6.apps.worker.client import WorkerJob
+from t6.apps.server.queue import Submitted
+from t6.apps.worker.internal_queue import InternalJobQueue
+from t6.apps.worker.runner import Handler
 
 if TYPE_CHECKING:
     from t6.integrations.google.names import Identities  # names.py needs the Notion extra; the type is only for the checker

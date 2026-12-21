@@ -22,7 +22,7 @@ import urllib.parse
 from t6.domain.events import JsonValue
 from t6.integrations.frameio.model import Approval, BriefingShow, Comment, FileLocation, FrameioProject, ShareLink, Version, decode
 from t6.integrations.frameio.requests import Approvals, BriefingFeed, Comments, Failed, FileNotFound, FrameioProjects, ShareLinks, Versions
-from t6.worker.client import Transport
+from t6.apps.worker.client import Transport
 
 SIGN_IN_REQUIRED = "sign_in_required"
 FILE_NOT_FOUND = "file not found"

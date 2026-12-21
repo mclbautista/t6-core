@@ -12,9 +12,9 @@ from unittest.mock import patch
 import test_vfxprep_writes as base
 from test_vfxprep_plans import state
 from cli_api_fake import client_patch
-from t6.cli import main
+from t6.apps.cli import main
 from t6.client import Client
-from t6.mcp import MCPServer
+from t6.apps.mcp import MCPServer
 from t6.integrations.resolve.agent_jobs import agent_identity
 from t6.verbs import VERBS, Done, Preview, Refused
 from t6.deliverables.vfxprep.verbs import VfxPrepCheckInput, VfxPrepMarkInput, VfxPrepRecoveryInput, VfxPrepRenameInput
@@ -28,7 +28,7 @@ class VfxPrepWriteVerbTests(base.WritesTests):
 
     def call(self, actor: str, verb: str, inputs: Any) -> Any:
         env = {'T6_PREVIEW_SIGNING_KEY': 'signing', 'T6_PERSON_ID': actor}
-        with patch.dict(os.environ, env, clear=True), patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _t: None):
+        with patch.dict(os.environ, env, clear=True), patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _t: None):
             return getattr(Client(), 'vfxprep_' + verb)(inputs)
 
     def mark_inputs(self, plan: int, **extra: Any) -> VfxPrepMarkInput:
@@ -114,7 +114,7 @@ class VfxPrepWriteVerbTests(base.WritesTests):
         env = {'T6_PREVIEW_SIGNING_KEY': 'signing', 'T6_PERSON_ID': 'editor'}
         args = ['vfxprep', 'mark', '--package', base.PACKAGE, '--host', base.HOST, '--resolve-project', base.REF, '--plan-job', str(plan),
                 '--turnover', '/Turnover/Ep1', '--idempotency-key', 'k']
-        with patch.dict(os.environ, env, clear=True), patch('t6.cli._open_registry', return_value=self.registry), \
+        with patch.dict(os.environ, env, clear=True), patch('t6.apps.cli._open_registry', return_value=self.registry), \
              client_patch(lambda _t: None), redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 main([*args, '--shots', 'shots.json'])

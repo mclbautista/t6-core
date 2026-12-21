@@ -58,7 +58,7 @@ webhook server, the worker and poll-and-diff.
 
 ## Webhook server, queue and worker
 
-`t6.server` runs on the VPS: `t6 server run` (`python -m t6.server` still works). `t6.worker` runs on the
+`t6.apps.server` runs on the VPS: `t6 server run`. `t6.apps.worker` runs on the
 Mac mini. Both use the standard library; the `server` extra adds the packages
 that the edge route file and the API need.
 
@@ -88,7 +88,7 @@ that the edge route file and the API need.
 - **Worker.** `Worker(QueueClient(HttpTransport(url), secret), "main", handlers)`
   claims, runs and acks one job per `run_once()`. The server never calls a
   worker.
-- **Worker entrypoint.** `t6 worker run` (`python -m t6.worker`) polls one queue in a loop,
+- **Worker entrypoint.** `t6 worker run` polls one queue in a loop,
   sleeps between empty polls and exits cleanly on SIGTERM. It exits with code 2
   and a message on stderr when a required variable is missing or no handler is
   registered for its queue. The `main` queue gets the
@@ -98,7 +98,7 @@ that the edge route file and the API need.
   payloads only: do not put secrets or real jobs in it. The `frameio` queue
   runs the [Frame.io worker](#frameio) and calls its `tick()` before every
   poll. It needs the Adobe credential and token file variables below. A handler that raises
-  `t6.worker.Refused` fails its job for good, with no retry.
+  `t6.apps.worker.Refused` fails its job for good, with no retry.
 
 | Worker variable | Use |
 | --- | --- |
@@ -168,7 +168,7 @@ On first open of a t6 database, `T6_OPERATOR_IDS` seeds the `operator` permissio
 
 The CLI is an API client: set `T6_API_URL` and `T6_API_SECRET`. The CLI waits 10 s for a reply (600 s for `concern scan`); `T6_API_TIMEOUT_SECONDS` sets the wait for every call. The API secret is bound to one Person or service, and that identity and its stored permissions decide what a registered verb may do. There is no command-line actor flag.
 
-Tests use `t6.server.testing.FakeClock`; no test opens a connection to a
+Tests use `t6.apps.server.testing.FakeClock`; no test opens a connection to a
 provider.
 
 ## Consumer contract
@@ -203,7 +203,7 @@ It needs no extra.
 
 - `ProjectRegistry` is the contract. `SqliteProjectRegistry(path)` is the
   durable implementation (SQLite WAL, standard library). Run one instance for
-  all of T6; `python -m t6.server` opens it at `T6_REGISTRY_DB`.
+  all of T6; `t6 server run` opens it at `T6_REGISTRY_DB`.
 - `register(actor=, idempotency_key=, notion_page_id=None, code=None, rotation=Rotation.OUT)`
   mints a Project with a new ID (`t6p_` and an opaque suffix) at revision 1.
   It returns `Registered`, `PageAlreadyBound`, `CodeHeld` or `KeyReused`.
@@ -801,7 +801,7 @@ holds no Frame.io credentials.
 
 ```python
 from t6.integrations.frameio import Ok, ShareLinks, ask
-from t6.worker import HttpTransport, QueueClient
+from t6.apps.worker import HttpTransport, QueueClient
 
 result = ask(QueueClient(HttpTransport(server_url), secret), ShareLinks(frameio_project_id="..."))
 if isinstance(result, Ok):
@@ -821,7 +821,7 @@ if isinstance(result, Ok):
 - **Worker.** `FrameioWorker(tokens, run, notify)` gives the handlers for the
   `frameio` queue. `tokens` is the token store (t6-core#15) and `run` executes
   one request against the Frame.io API (t6-core#16). `frameio_backend` in
-  `t6.worker.__main__` builds the pair from the environment. `tick()`
+  `t6.apps.worker.__main__` builds the pair from the environment. `tick()`
   refreshes the token once a day.
 - **Reads.** `t6.integrations.frameio.reads.FrameioReads` runs a request against Frame.io
   V4 (`https://api.frame.io/v4`). It finds the T6 account from the token; set
@@ -897,7 +897,7 @@ if isinstance(result, Ok):
   When the clip length or the comment's position is not known (an image, a
   PDF), the wait is `T6_REVIEW_QUIET_SECONDS` (default 900). A later comment
   never brings the message forward: the timer keeps the longest wait. When a timer runs out, the
-  main worker runs `frameio.review_done` (`t6.worker.review.ReviewMessage`)
+  main worker runs `frameio.review_done` (`t6.apps.worker.review.ReviewMessage`)
   and sends one Telegram message through the gateway's `/notify` to
   the first active Project Chat link, or `T6_REVIEW_CHAT` (and `T6_REVIEW_TOPIC`
   if set) when no link is found. The main worker resolves the Frame.io project through its
@@ -1752,7 +1752,7 @@ import from the `t6` package, in any `.py` file including tests, is a
 `t6-import` finding that names the file, the line and the module, for example
 `imports t6.domain.deadlines`; the rules run in the API, so the app calls it
 instead. A `python -m t6.<module>` run (in a `.py` string or list such as
-`["python", "-m", "t6.server"]`, or in a compose, YAML, JSON or TOML file) is a
+`["python", "-m", "t6.apps.server"]`, or in a compose, YAML, JSON or TOML file) is a
 `t6-module` finding: use `t6 server run`, `t6 worker run` or another `t6` command
 (an allow-list entry for rule `t6-module` may cover it until it expires). Python docstrings and
 virtualenv or cache directories are skipped. The command prints JSON and exits
@@ -1949,14 +1949,14 @@ and `agent_heartbeat`. Reaching the routes over the LAN (port 8081) is t6-netops
 
 ### T6 agent
 
-`t6.agent` (#860, spec #856) is the one T6 process on a studio Mac: `t6 agent run`, as the logged-in user (LaunchAgent `dev.t6.agent`),
+`t6.apps.agent` (#860, spec #856) is the one T6 process on a studio Mac: `t6 agent run`, as the logged-in user (LaunchAgent `dev.t6.agent`),
 with `T6_API_URL` and `T6_API_SECRET` (the Mac's `agent:<host>` secret). It moved here from resolve-automation, with the fake Resolve
-(`t6.agent.fake_resolve`) its tests run against; no test needs Resolve installed.
+(`t6.apps.agent.fake_resolve`) its tests run against; no test needs Resolve installed.
 
 - **Adapters.** One per app, each with its `kinds`, `ready()` and `run(job)`; MCP status (`mcp_up()`) is reported apart and never blocks
   a job. The Resolve adapter runs `resolve.plan` and `resolve.apply` (operations `marker.add`, `marker.delete`,
   `timeline.set_start_timecode`, `timeline.rename`, `timeline.create_nested`, `timeline.delete`, `timeline.import`). It is ready when
-  Resolve is running, a scripting test call succeeds and a project is open. `premiere.probe` keeps its handler (`t6.agent.premiere_probe`)
+  Resolve is running, a scripting test call succeeds and a project is open. `premiere.probe` keeps its handler (`t6.apps.agent.premiere_probe`)
   for the Premiere adapter (#866).
 - **Ready kinds.** Each round (every 10 s when idle) asks every adapter `ready()` and claims only the ready kinds, so a closed Resolve
   leaves its jobs queued, not failed.
@@ -1980,7 +1980,7 @@ with `T6_API_URL` and `T6_API_SECRET` (the Mac's `agent:<host>` secret). It move
 
 ### Resolve worker (retired)
 
-The legacy Resolve worker (`python -m t6.worker` with `T6_WORKER_QUEUE=resolve`) is retired (#861, spec #856 D12): the T6 agent
+The legacy Resolve worker (`t6 worker run` with `T6_WORKER_QUEUE=resolve`) is retired (#861, spec #856 D12): the T6 agent
 writes the stamp (`timeline.stamp`, #863) and reads the markers for `/tl` and `/tlsync` (`resolve.markers`, #870). The
 `/v1/resolve/*` routes, the `resolve` identity and the `resolve` queue are gone: a `resolve` identity in `T6_API_SECRETS` now stops
 the API at start, so remove that secret first (t6-netops#203). Migration 83 dismisses every job still queued or claimed on the
@@ -2040,13 +2040,13 @@ client with the caller's API key and pass it to
 SDK's word-level JSON as a dictionary. `language="en"` overrides the default
 Filipino language hint; English remains the secondary hint.
 
-Transcribe worker variables (`python -m t6.worker` with `T6_WORKER_QUEUE=transcribe`):
+Transcribe worker variables (`t6 worker run` with `T6_WORKER_QUEUE=transcribe`):
 
 | Variable | Read by | Meaning |
 | --- | --- | --- |
 | `T6_TRANSCRIBE_SHARES` | the transcribe worker only | Path of a JSON file on the worker's host mapping each NAS share name to its mount point there, for example `{"Audio": "/Volumes/Audio"}`. Required, no default; the worker exits 2 when it is unset, unreadable, not a JSON object of strings, empty, or has a relative mount point. |
 | `ELEVENLABS_API_KEY` | the transcribe worker only | The ElevenLabs key. No other process holds it. |
-| `T6_TRANSCRIBE_RATE` | the API server (`python -m t6.server`) | Price per audio hour used for previews, default `0.4` USD. The worker never reads it. |
+| `T6_TRANSCRIBE_RATE` | the API server (`t6 server run`) | Price per audio hour used for previews, default `0.4` USD. The worker never reads it. |
 
 ### Floor reads: bangko, hand-to-mouth, sabit
 

@@ -13,9 +13,9 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Registry
 from t6.projects.registry import SqliteProjectRegistry
-from t6.server.app import Request
-from t6.server.llm import LLMService
-from t6.server.verbs import VerbAPI
+from t6.apps.server.app import Request
+from t6.apps.server.llm import LLMService
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import Outcome
 
 

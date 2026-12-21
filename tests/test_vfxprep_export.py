@@ -11,10 +11,10 @@ from typing import Any
 from unittest.mock import patch
 
 from cli_api_fake import client_patch
-from t6.cli import main
+from t6.apps.cli import main
 from t6.integrations.google.sheets import GoogleSheets, SheetsError
 from t6.integrations.google.testing import FakeHttp, FakeSheets
-from t6.mcp import MCPServer
+from t6.apps.mcp import MCPServer
 from t6.integrations.notion.testing import FakeNotion
 from t6.verbs import VERBS, catalogue
 from t6.deliverables.vfxprep.rules import FULL_HEADER, RENAME_TAB, TRACKER_HEADER, TRACKER_TAB, decode_sheet, rename_csv, rename_tab_rows, rows_to_csv, tracker_rows
@@ -106,7 +106,7 @@ class ExportTests(unittest.TestCase):
         reset = _sheets.set(self.sheets)
         try:
             with patch.dict(os.environ, env, clear=True), patch('t6.projects.registry.SqliteProjectRegistry', return_value=self.registry), \
-                 patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _token: fake.client()), \
+                 patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _token: fake.client()), \
                  redirect_stdout(out), redirect_stderr(io.StringIO()):
                 main(list(args))
         finally:

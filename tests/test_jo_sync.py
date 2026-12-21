@@ -9,15 +9,15 @@ from t6.job_orders.job_order import JobOrderStore
 from t6.integrations.notion import codec
 from t6.preview import PreviewTokens
 from t6.verbs import Done, Preview
-from t6.worker import QueueClient, Worker
-from t6.worker.registry import RegistryClient
+from t6.apps.worker import QueueClient, Worker
+from t6.apps.worker.registry import RegistryClient
 
 
 class JoSyncTests(SyncTestCase):
     def test_projection_refuses_when_snapshot_lacks_property_ids(self) -> None:
         from t6.integrations.notion.jo_projection import JobOrderProjection
-        from t6.worker.runner import Refused
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.runner import Refused
+        from t6.apps.worker.client import WorkerJob
         projection = JobOrderProjection(self.client, RegistryClient(InProcess(self.app), WORKER_SECRET), 'job-orders')
         job = WorkerJob(job_id=1, queue='main', token='token', kind='jo.sync', dedupe_key='test', payload={'intent_id': 1}, attempt=1)
         # The bundled snapshot now has the live IDs; simulate one captured before the properties existed.
@@ -35,7 +35,7 @@ class JoSyncTests(SyncTestCase):
     def test_conflicting_notion_status_keeps_intent_pending(self) -> None:
         from unittest.mock import MagicMock, patch
         from t6.integrations.notion.jo_projection import JobOrderProjection
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.client import WorkerJob
         notion = MagicMock()
         registry = MagicMock()
         registry.jo_sync_state.return_value = {'done': False, 'jo_id': 'jo', 'page_id': 'page', 'operation': 'update', 'fields': {}, 'payload': {'status': 'Done'}, 'current_status': 'Done', 'assignee_id': None, 'notes': []}
@@ -188,7 +188,7 @@ class JoSyncTests(SyncTestCase):
         from t6.integrations.notion.generated import JobOrdersRow
         from t6.integrations.notion.jo_projection import JobOrderProjection
         from t6.persons.person import People
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server.verbs import VerbAPI
         from t6.verbs import JoGetInput
         source = 'job-orders'
         self.notion.add_snapshot_data_source(source, 'job_orders')
@@ -331,7 +331,7 @@ class JoSyncTests(SyncTestCase):
 
     def test_worker_registration_and_sync_access_are_scoped(self) -> None:
         from test_registry_service import READER_SECRET
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
         transport = InProcess(self.app)
         settings = WorkerSettings('http://server.invalid', WORKER_SECRET, 'main')
         handlers = configured_handlers({'T6_NOTION_TOKEN': 'fake', 'T6_NOTION_JOB_ORDERS_DATA_SOURCE': 'job-orders'}, settings, transport)

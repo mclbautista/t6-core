@@ -16,10 +16,10 @@ from test_drive_reload import DriveReloadFixture, HEADER
 from test_llm_drive_photo import photo
 from t6.drives.capture import CaptureResolver
 from t6.integrations.llm.testing import FakeProvider
-from t6.server.http import make_server
-from t6.server.verbs import VerbAPI
-from t6.worker import Worker
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.server.http import make_server
+from t6.apps.server.verbs import VerbAPI
+from t6.apps.worker import Worker
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from http_helper import start_test_server
 
 

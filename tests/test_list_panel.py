@@ -20,19 +20,19 @@ import sqlite3
 from test_abang import MemoryRegistry
 from test_lists import CHAT, MAKER, OTHER, TOPIC, ListGateway
 from t6.domain.panel_links import is_token, panel_url
-from t6.init_data import InitDataError, data_check_string, parse_public_key, verify_init_data
+from t6.apps.server.init_data import InitDataError, data_check_string, parse_public_key, verify_init_data
 from t6.integrations.notion.testing import FakeNotion
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import _migrate
-from t6.server import Request, ServerConfig, WebhookApp
-from t6.server.http import PUBLIC_BODY_LIMITS, make_server
-from t6.server.panel import EXPIRED_MESSAGE, Panel, PanelConfig
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
-from t6.worker.gateway import GatewayClient
-from t6.worker.list_index import ListIndexSettings, ListMenus
-from t6.worker.lists import ListCopies
+from t6.apps.server import Request, ServerConfig, WebhookApp
+from t6.apps.server.http import PUBLIC_BODY_LIMITS, make_server
+from t6.apps.server.panel import EXPIRED_MESSAGE, Panel, PanelConfig
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.list_index import ListIndexSettings, ListMenus
+from t6.apps.worker.lists import ListCopies
 from http_helper import start_test_server
 
 BOT_ID, BOT = 777000, 'sixto_bot'
@@ -408,7 +408,7 @@ class PanelTests(unittest.TestCase):
             verify_init_data(data, public_key=self.public, bot_id=BOT_ID + 1, now=self.now)
 
     def test_the_edge_route_file_cannot_claim_the_panel_path(self) -> None:
-        from t6.server.routes import load_routes
+        from t6.apps.server.routes import load_routes
         for path in ('/panel', '/panel/x'):
             with tempfile.TemporaryDirectory() as directory:
                 filename = directory + '/routes.yaml'

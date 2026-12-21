@@ -8,15 +8,15 @@ from pathlib import Path
 from typing import Any
 
 from t6.domain.studio_time import MANILA
-from t6.mcp import MCPServer
+from t6.apps.mcp import MCPServer
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Registry
 from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
 from t6.integrations.resolve.agent_jobs import agent_identity
-from t6.server.app import Request
-from t6.server.verbs import VerbAPI
-from t6.verb_calls import KEEP_DAYS, VerbCalls
+from t6.apps.server.app import Request
+from t6.apps.server.verbs import VerbAPI
+from t6.apps.ops.verb_calls import KEEP_DAYS, VerbCalls
 from test_person import MemoryRegistry
 
 ROOT = Path(__file__).resolve().parents[1]

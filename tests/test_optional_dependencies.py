@@ -6,7 +6,7 @@ import unittest
 
 class OptionalDependencyTests(unittest.TestCase):
     def test_capture_server_and_client_import_without_pillow(self) -> None:
-        for module in ('t6.drives.capture', 't6.server', 't6.client'):
+        for module in ('t6.drives.capture', 't6.apps.server', 't6.client'):
             with self.subTest(module=module):
                 result = subprocess.run(
                     [sys.executable, '-c',

@@ -9,11 +9,11 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from t6.agent.fake_resolve import FakeResolve
-from t6.wheel.layout import layout_answer
-from t6.wheel.server import Helper
+from t6.apps.agent.fake_resolve import FakeResolve
+from t6.apps.wheel.layout import layout_answer
+from t6.apps.wheel.server import Helper
 
-SHIPPED = Path(__file__).parent.parent / "src" / "t6" / "wheel" / "wheel.yaml"
+SHIPPED = Path(__file__).parent.parent / "src" / "t6" / "apps" / "wheel" / "wheel.yaml"
 GOOD = "hotkey: option+shift+w\nwheel:\n  - label: Up\n    action: undo.last\n"
 
 

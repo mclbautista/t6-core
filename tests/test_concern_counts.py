@@ -18,9 +18,9 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.server.http import make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.apps.server.http import make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import ConcernCountsInput, Done, Preview, Refused
 from test_person import MemoryRegistry
 from http_helper import start_test_server

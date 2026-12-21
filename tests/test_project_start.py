@@ -23,8 +23,8 @@ from t6.preview import PreviewTokens
 from t6.projects.start import ProjectStartStore
 from t6.projects.registry import Registered
 from t6.verbs import VERBS, Done, Preview, Refused, catalogue, invoke
-from t6.worker import Worker
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker import Worker
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from test_person import MemoryRegistry
 
 EPISODES = [{'code': 'Ep01', 'episode': 'Episode 1', 'due': '2026-12-01', 'air': None},
@@ -651,9 +651,9 @@ class ProjectStartTests(unittest.TestCase):
         self.assertEqual(entry['role'], 'operator')
         self.assertFalse(entry['read_only'])
         self.assertTrue({'project', 'deliverables', 'media', 'bookings', 'job', 'idempotency_key', 'confirm'} <= set(entry['input_schema']['properties']))
-        from t6.cli import main
+        from t6.apps.cli import main
         out = io.StringIO()
-        with patch.dict(os.environ, {'T6_PERSON_ID': 'starter'}), patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
+        with patch.dict(os.environ, {'T6_PERSON_ID': 'starter'}), patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _: None), redirect_stdout(out):
             status = main(['project', 'start', self.project, '--deliverable', json.dumps(EPISODES[0]), '--media', json.dumps(MEDIA[0]), '--idempotency-key', 'cli'])
         self.assertEqual(status, 0)
         self.assertIsInstance(json.loads(out.getvalue())['result']['job_id'], int)
@@ -683,8 +683,8 @@ class ProjectStartWorkerTests(unittest.TestCase):
                         'T6_DATABASE': str(self.path), 'T6_NOTION_TOKEN': 'fake', 'T6_PREVIEW_SIGNING_KEY': 'test'}
 
     def handlers(self, environ: dict[str, str]) -> Any:
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
-        with patch('t6.worker.__main__.HttpTransport'):
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+        with patch('t6.apps.worker.__main__.HttpTransport'):
             return configured_handlers(environ, WorkerSettings.from_env(environ), None).get('main', {})  # type: ignore[arg-type]
 
     def test_the_worker_plans_a_start_with_the_project_type_read_from_notion(self) -> None:
@@ -713,7 +713,7 @@ class ProjectStartWorkerTests(unittest.TestCase):
         assert isinstance(grant, Preview)
         self.assertIsInstance(approvals.write('grant', {'approval': waiting.result['approval_id']}, actor='lead', idempotency_key='g', confirm=grant.token), Done)
         writer = FakeFrameioWriter(FakeFrameio())
-        with patch('t6.worker.__main__.QueueFrameioWriter', return_value=writer):
+        with patch('t6.apps.worker.__main__.QueueFrameioWriter', return_value=writer):
             apply = self.handlers(self.environ)['project_start.apply']  # built on the queue writer, which this test swaps for its own
             worker = Worker(InternalQueueClient(InternalJobQueue(self.path)), 'main', {'project_start.apply': apply})
             self.assertTrue(worker.run_once())

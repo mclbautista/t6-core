@@ -4,9 +4,9 @@ import unittest
 import urllib.error
 import urllib.request
 
-from t6.server.app import Request, Response
+from t6.apps.server.app import Request, Response
 from t6.drives.photos import LIMIT as PHOTO_LIMIT
-from t6.server.http import CATALOG_BODY_BYTES, CONCERNS_EXPORT_BODY_BYTES, CONCERNS_EXPORT_PATH, CATALOG_SNAPSHOT_PATH, MAX_BODY_BYTES, PHOTO_ADD_PATH, TAILNET_BODY_LIMITS, make_server
+from t6.apps.server.http import CATALOG_BODY_BYTES, CONCERNS_EXPORT_BODY_BYTES, CONCERNS_EXPORT_PATH, CATALOG_SNAPSHOT_PATH, MAX_BODY_BYTES, PHOTO_ADD_PATH, TAILNET_BODY_LIMITS, make_server
 from http_helper import start_test_server
 
 

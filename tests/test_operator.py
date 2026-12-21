@@ -11,12 +11,12 @@ from test_registry_codes import CodesTestCase
 from test_registry_service import READER_SECRET, WORKER_SECRET, WRITER_SECRET
 from test_server_app import TAP_SECRET, InProcess
 
-from t6.operator import ActionStore, OperatorService
+from t6.apps.ops.operator import ActionStore, OperatorService
 from t6.projects.registry import SqliteProjectRegistry
-from t6.server import Grant, Request, Response, ServerConfig, WebhookApp
-from t6.worker import QueueClient, Worker
-from t6.worker.gateway import GatewayClient
-from t6.worker.operator import CardDelivery, OperatorClient
+from t6.apps.server import Grant, Request, Response, ServerConfig, WebhookApp
+from t6.apps.worker import QueueClient, Worker
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.operator import CardDelivery, OperatorClient
 
 OPERATOR = 42
 OUTSIDER = 99
@@ -446,7 +446,7 @@ class DeliveryTests(OperatorTestCase):
         self.assertNotIn(f"op-edit:{token}:1", self.gateway.keys)
 
     def test_the_worker_with_a_gateway_wires_the_delivery_handler(self) -> None:
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
 
         env = {"T6_SERVER_URL": "http://x", "T6_WORKER_SECRET": "s", "T6_WORKER_QUEUE": "main"}
         settings = WorkerSettings.from_env(env)

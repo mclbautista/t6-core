@@ -1,7 +1,6 @@
 """The top level of `src/t6` holds only the agreed names (spec #899).
 
-NOT_YET_MOVED lists the modules and packages that still sit at the top and have a ticket to move them. Each
-move ticket removes its names from the list; the last ticket empties it. A name that is on neither list fails.
+A name that is not in AGREED fails: put a new module in a concept folder, `integrations` or `apps`.
 """
 
 from pathlib import Path
@@ -22,32 +21,15 @@ AGREED = frozenset({
     "__init__", "__main__", "py.typed",
 })
 
-NOT_YET_MOVED = frozenset({
-    "agent", "cli", "cli_jo", "cli_studio",
-    "consumer",
-    "init_data",
-    "mcp", "operator", "ops",
-    "privacy_build", "queue_dismiss",
-    "server",
-    "verb_calls", "wheel", "worker",
-})
-
 
 def top_level() -> set[str]:
     return {path.name.removesuffix(".py") for path in SRC.iterdir() if path.name != "__pycache__" and not path.name.startswith(".")}
 
 
 class LayoutTest(unittest.TestCase):
-    def test_the_two_lists_do_not_overlap(self) -> None:
-        self.assertEqual(AGREED & NOT_YET_MOVED, frozenset())
-
-    def test_every_top_level_name_is_agreed_or_listed_as_not_yet_moved(self) -> None:
-        unknown = sorted(top_level() - AGREED - NOT_YET_MOVED)
+    def test_every_top_level_name_is_agreed(self) -> None:
+        unknown = sorted(top_level() - AGREED)
         self.assertEqual(unknown, [], "loose module or folder at the top of src/t6: put it in a concept folder")
-
-    def test_a_moved_name_is_taken_off_the_not_yet_moved_list(self) -> None:
-        gone = sorted(NOT_YET_MOVED - top_level())
-        self.assertEqual(gone, [], "moved: remove it from NOT_YET_MOVED")
 
 
 if __name__ == "__main__":

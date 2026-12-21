@@ -7,8 +7,8 @@ from typing import Any
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.server.app import Request, Response
-from t6.server.verbs import VerbAPI, request_line
+from t6.apps.server.app import Request, Response
+from t6.apps.server.verbs import VerbAPI, request_line
 
 LINE = re.compile(r't6\.server: request time=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z identity=(\S+) verb=(\S+) outcome=(\S+) ms=\d+')
 

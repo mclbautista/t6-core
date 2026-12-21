@@ -10,11 +10,11 @@ from t6.integrations.notion.generated import ContactsRow
 from t6.integrations.notion.testing import FakeNotion, rich_text, title
 from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.server import Request, ServerConfig, WebhookApp
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
-from t6.worker.gateway import GatewayClient
-from t6.worker.linked_chats import LinkedChats
+from t6.apps.server import Request, ServerConfig, WebhookApp
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.linked_chats import LinkedChats
 
 COORDINATOR, VENDOR, OTHER = 't6n_' + '1' * 32, 't6n_' + '2' * 32, 't6n_' + '3' * 32
 

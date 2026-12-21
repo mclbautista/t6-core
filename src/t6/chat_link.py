@@ -91,7 +91,7 @@ def decided(
     chat, topic = values.get('chat'), values.get('topic')
     if action not in ('link-chat', 'unlink-chat') or type(chat) is not int:
         return
-    from t6.worker.internal_queue import InternalJobQueue
+    from t6.apps.worker.internal_queue import InternalJobQueue
 
     payload = {
         'approval_id': approval_id,
@@ -316,7 +316,7 @@ class ChatLinks:
                     return preview
                 db.execute('INSERT INTO approvals VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL)', (approval_id, 'chat link', target, actor, json.dumps('permission:operator'), 'requested'))
                 now = self.registry._clock()
-                from t6.worker.internal_queue import InternalJobQueue
+                from t6.apps.worker.internal_queue import InternalJobQueue
                 InternalJobQueue(self.registry, clock=lambda: now).submit('main', 'chat_link_reminder', approval_id, {'approval': approval_id}, run_at=now + CHAT_LINK_REMINDER_SECONDS, db=db)
                 cursor = db.execute('INSERT INTO audit (project_id, action, actor, at, before, after) VALUES (?, ?, ?, ?, NULL, ?)', (approval_id, 'approval_request', actor, now, json.dumps({'gate': 'chat link', 'target': target})))
                 db.execute('INSERT INTO activity (project_id, subject_id, at, actor, action, summary, audit_id) VALUES (?, ?, ?, ?, ?, ?, ?)', (project_id, approval_id, now, actor, 'approval_request', 'Approval requested for ' + target, cursor.lastrowid))
@@ -335,7 +335,7 @@ class ChatLinks:
             else:
                 db.execute('INSERT INTO chat_links VALUES (?, ?, ?, ?, ?)', (link_id, project_id, chat, topic, desired))
             history = db.execute('INSERT INTO chat_link_history (link_id, state, actor, at) VALUES (?, ?, ?, ?)', (link_id, desired, actor, now))
-            from t6.worker.internal_queue import InternalJobQueue
+            from t6.apps.worker.internal_queue import InternalJobQueue
             InternalJobQueue(self.registry, clock=lambda: now).submit('main', 'chat_subscriptions', f'{link_id}:{history.lastrowid}', {}, db=db)
             plan.update(chat_link_id=link_id, approval_id=preview_row[0])
             cursor = db.execute('INSERT INTO audit (project_id, action, actor, at, before, after) VALUES (?, ?, ?, ?, ?, ?)', (project_id, 'project_' + verb.replace('-', '_'), actor, now, json.dumps(link), json.dumps(plan)))

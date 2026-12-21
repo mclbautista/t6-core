@@ -24,21 +24,21 @@ from t6.integrations.frameio.worker import FrameioWorker
 from t6.integrations.frameio.hold import HeldActivity
 from t6.ids import EntityKind, T6Id
 from t6.deliverables.media import DatabaseMediaLinks, MediaStore, active_links
-from t6.operator import ActionStore, OperatorService, TapResult
+from t6.apps.ops.operator import ActionStore, OperatorService, TapResult
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered, Rotation
-from t6.server import Grant, JobQueue, Request, ServerConfig, WebhookApp
-from t6.server.verbs import VerbAPI
+from t6.apps.server import Grant, JobQueue, Request, ServerConfig, WebhookApp
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import Done, Preview
-from t6.worker import QueueClient, Worker
-from t6.worker.client import WorkerJob
-from t6.worker.gateway import GatewayClient
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-from t6.worker.operator import CardDelivery, OperatorClient
-from t6.worker.review import ReviewMessage
-from t6.worker.review_hold import HoldUnlinked
-from t6.worker.review_target import ReviewTarget
+from t6.apps.worker import QueueClient, Worker
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.worker.operator import CardDelivery, OperatorClient
+from t6.apps.worker.review import ReviewMessage
+from t6.apps.worker.review_hold import HoldUnlinked
+from t6.apps.worker.review_target import ReviewTarget
 from test_operator import CALLBACK_PREFIX, GATEWAY_SECRET, FakeGateway
 from test_person import MemoryRegistry
 from test_server_app import TAP_SECRET, InProcess
@@ -562,7 +562,7 @@ class UnlinkedActivityTests(MainWorkerCase):
         def failing() -> int:
             raise RuntimeError('the hook broke')
 
-        with patch.object(self.app, 'release_held_activity', failing), self.assertLogs('t6.server.app', 'ERROR') as logged:
+        with patch.object(self.app, 'release_held_activity', failing), self.assertLogs('t6.apps.server.app', 'ERROR') as logged:
             done = self.verb('/v1/media/link', {'owner': self.show_a, 'kind': 'frameio-project', 'ref': 'fp-1', 'role': 'frameio-project',
                                                 'idempotency_key': 'media-link'})
         self.assertEqual(done['outcome'], 'done')
@@ -821,7 +821,7 @@ class AccountScopeTests(LinkCase):
 class FrameioWorkerBoundaryTests(unittest.TestCase):
     def test_the_frameio_worker_side_never_imports_the_t6_database_or_the_hold(self) -> None:
         root = Path(__file__).parents[1] / 'src' / 't6' / 'integrations' / 'frameio'
-        forbidden = ('sqlite3', 't6.projects.registry', 't6.integrations.frameio.hold', 't6.deliverables.media', 't6.persons.person', 't6.operator')
+        forbidden = ('sqlite3', 't6.projects.registry', 't6.integrations.frameio.hold', 't6.deliverables.media', 't6.persons.person', 't6.apps.ops.operator')
         for name in ('worker.py', 'readapi.py', 'reads.py', 'api.py', 'tokens.py', 'client.py', 'requests.py', 'model.py'):
             tree = ast.parse((root / name).read_text())
             for node in ast.walk(tree):

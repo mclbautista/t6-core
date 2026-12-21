@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from t6.worker.__main__ import main
+from t6.apps.worker.__main__ import main
 
 
 class TranscribeRoleTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class TranscribeRoleTests(unittest.TestCase):
         class Transport:
             def send(self, *args: object) -> object:
                 raise AssertionError('no requests expected')
-        with patch('t6.integrations.transcribe.worker.configured', return_value={'transcript.preview': lambda job: None}), patch('t6.worker.internal_queue.InternalJobQueue', side_effect=AssertionError('database opened')), patch('sqlite3.connect', side_effect=AssertionError('database opened')):
+        with patch('t6.integrations.transcribe.worker.configured', return_value={'transcript.preview': lambda job: None}), patch('t6.apps.worker.internal_queue.InternalJobQueue', side_effect=AssertionError('database opened')), patch('sqlite3.connect', side_effect=AssertionError('database opened')):
             self.assertEqual(main(settings, transport=Transport(), stop=stop), 0)  # type: ignore[arg-type]
 
 

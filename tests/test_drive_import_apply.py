@@ -7,7 +7,7 @@ import unittest
 from typing import Any
 from pathlib import Path
 
-from t6.cli import main
+from t6.apps.cli import main
 from t6.drives.sqlite import SqliteDriveStore
 from t6.projects.registry import Registered, SqliteProjectRegistry
 from test_drives_importer import LOG_SHEETS, SHEETS, write_workbook

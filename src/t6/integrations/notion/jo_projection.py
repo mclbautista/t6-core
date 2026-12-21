@@ -15,9 +15,9 @@ from t6.integrations.notion.model import encode
 from t6.integrations.notion.source import NotionSource, as_source
 from t6.integrations.notion.sync import NotionClient
 from t6.integrations.notion.writes import Ambiguous, Rejected
-from t6.worker.client import WorkerJob
-from t6.worker.registry import RegistryClient
-from t6.worker.runner import Handler, Refused
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.registry import RegistryClient
+from t6.apps.worker.runner import Handler, Refused
 
 
 def projection_ids() -> tuple[str, str]:

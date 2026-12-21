@@ -10,7 +10,7 @@ from unittest.mock import patch
 from t6.client import Client
 from t6.integrations.llm.decisions import OpenRouterDecisions
 from t6.integrations.llm.testing import FakeProvider
-from t6.server.llm import LLMService
+from t6.apps.server.llm import LLMService
 from test_server_llm_decide import Send
 from t6.integrations.notion.generated import ContactsRow, JobOrdersRow, ProjectsRow
 from t6.integrations.notion.testing import FakeNotion, relation, rich_text, select, title
@@ -19,9 +19,9 @@ from t6.preview import PreviewTokens
 from t6.privacy import Person, Registry
 from t6.projects.registry import Rotation
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.server.http import make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.apps.server.http import make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from t6.verbs import Done, JoDraftInput, Refused
 from http_helper import start_test_server
 

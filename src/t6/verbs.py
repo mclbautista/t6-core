@@ -145,7 +145,7 @@ class ActivityOutput(BaseModel):
 
 
 def project_activity(inputs: ActivityInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
+    from t6.apps.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
     from t6.projects.registry import RegistryError, normalize_code
 
     try:
@@ -262,7 +262,7 @@ class ProjectWriteOutput(BaseModel):
 
 
 def _project_write(inputs: ProjectHoldInput | ProjectResumeInput, verb: str) -> Outcome:
-    from t6.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
+    from t6.apps.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
     from t6.preview import PreviewTokens
     from t6.projects.writes import ProjectWrites
     from t6.projects.registry import RegistryError
@@ -626,7 +626,7 @@ class LegacyPersonGetInput(BaseModel):
 
 def _people() -> People:
     import secrets
-    from t6.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
+    from t6.apps.cli import DEFAULT_REGISTRY_DB, REGISTRY_DB_VARIABLE, _open_registry
     from t6.persons.person import People
     from t6.preview import PreviewTokens
     registry = _registry.get() or _open_registry(Path(os.environ.get(REGISTRY_DB_VARIABLE, DEFAULT_REGISTRY_DB)))
@@ -863,8 +863,8 @@ def jo_write(inputs: JoRaiseInput | JoAssignInput | JoReassignInput | JoNoteInpu
     """Write a Job Order verb. `data_source` is the server's own Job Orders data source; the CLI, which has none, reads a file.
 
     A `JoRaiseInput.message` is raw text: the rules (Name, number, Department, deadline, keys) run here, never in the caller."""
-    from t6.cli import TOKEN_VARIABLE, _read_data_sources
-    from t6.cli_jo import check_fields, prepare_fields
+    from t6.apps.cli import TOKEN_VARIABLE, _read_data_sources
+    from t6.apps.cli_jo import check_fields, prepare_fields
     from t6.job_orders.job_order import JobOrderStore
     from t6.integrations.notion import NotionError
     from t6.preview import PreviewTokens
@@ -1197,7 +1197,7 @@ class PackageGetOutput(BaseModel):
 def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHandoffInput | PackageAcceptInput | PackageRejectInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.deliverables.package import PackageStore
     from t6.preview import PreviewTokens
-    from t6.cli import TOKEN_VARIABLE, _read_data_sources
+    from t6.apps.cli import TOKEN_VARIABLE, _read_data_sources
     from t6.integrations.notion import NotionError
     key = os.environ.get('T6_PREVIEW_SIGNING_KEY', '')
     if not key:
@@ -1251,13 +1251,13 @@ class QueueDismissOutput(BaseModel):
 
 
 def queue_failed(inputs: QueueFailedInput, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.queue_dismiss import JobDismissals
+    from t6.apps.ops.queue_dismiss import JobDismissals
     return Done(result={'jobs': JobDismissals(_people().registry, _people().tokens).failed()})
 
 
 def queue_dismiss(inputs: QueueDismissInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.preview import PreviewTokens
-    from t6.queue_dismiss import JobDismissals
+    from t6.apps.ops.queue_dismiss import JobDismissals
     key = os.environ.get('T6_PREVIEW_SIGNING_KEY', '')
     if not key:
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
@@ -1683,7 +1683,7 @@ class VersionOutput(BaseModel):
 def version_write(inputs: VersionAddInput | VersionLockInput, open_notion: Callable[..., Any]) -> Outcome:
     from t6.deliverables.version import VersionStore
     from t6.integrations.frameio.client import FrameioReader
-    from t6.worker.client import HttpTransport
+    from t6.apps.worker.client import HttpTransport
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
     url, secret = os.environ.get('T6_FRAMEIO_READ_URL'), os.environ.get('T6_FRAMEIO_READ_SECRET')
@@ -1785,7 +1785,7 @@ def deliverable_define(inputs: DeliverableDefineInput, open_notion: Callable[...
     from t6.deliverables.deliverable import DeliverableStore
     if not os.environ.get('T6_PREVIEW_SIGNING_KEY'):
         return Refused(rule='config', reason='Set T6_PREVIEW_SIGNING_KEY')
-    from t6.cli import TOKEN_VARIABLE
+    from t6.apps.cli import TOKEN_VARIABLE
     from t6.integrations.notion.generated import ProjectsRow
     from t6.integrations.notion import NotionError
 
@@ -2569,7 +2569,7 @@ class DriveMappingOutput(DrivePracticeOutput):
 
 
 def drive_mapping_propose(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
-    from t6.cli import TOKEN_VARIABLE, _read_data_sources
+    from t6.apps.cli import TOKEN_VARIABLE, _read_data_sources
     from t6.drives.mapping import propose_mapping
     from t6.drives.sheets import SheetSource, WorkbookSheetSource, configured_sources
     from t6.integrations.notion.reads import ProjectReader
@@ -4722,7 +4722,7 @@ def run(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
         if isinstance(outcome, Done):
             payload = outcome.result.model_dump(mode="json") if isinstance(outcome.result, BaseModel) else outcome.result
         elif isinstance(outcome, Refused):
-            from t6.cli import _fail
+            from t6.apps.cli import _fail
             return _fail(outcome.reason)
     if entry.handler is project_activity and not args.json and isinstance(outcome, Done):
         for item in outcome.result["entries"]:

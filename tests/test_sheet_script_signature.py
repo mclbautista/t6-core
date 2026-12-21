@@ -7,7 +7,7 @@ from pathlib import Path
 
 from t6.concerns.export import COLUMNS
 from t6.concerns.sheet import ACTIONS
-from t6.server.signatures import SHEET_SIGNATURE_HEADER, SHEET_TIMESTAMP_HEADER, WebhookRejected, verify_sheet
+from t6.apps.server.signatures import SHEET_SIGNATURE_HEADER, SHEET_TIMESTAMP_HEADER, WebhookRejected, verify_sheet
 
 FOLDER = Path(__file__).resolve().parent.parent / 'apps-script' / 'concerns-sheet'
 SECRET = 'example-submit-secret'

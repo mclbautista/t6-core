@@ -42,9 +42,9 @@ class DriveReminderTests(DriveReloadFixture):
 
     def reminder_worker(self) -> None:
         from t6.drives.reminder import MorningReminder
-        from t6.worker import Worker
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker import Worker
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
         from t6.preview import PreviewTokens
         from t6.persons.person import People
         from typing import Any
@@ -110,8 +110,8 @@ class DriveReminderTests(DriveReloadFixture):
 
     def test_startup_restores_one_morning_job_without_sheet_configuration(self) -> None:
         import threading
-        from t6.worker.__main__ import main
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.__main__ import main
+        from t6.apps.worker.internal_queue import InternalJobQueue
         from test_worker_main import ENVIRON
         stop = threading.Event()
         stop.set()

@@ -10,7 +10,7 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from t6.ids import EntityKind, T6Id
-from t6.mcp import MCPServer
+from t6.apps.mcp import MCPServer
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered

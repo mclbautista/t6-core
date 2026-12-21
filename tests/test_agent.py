@@ -18,15 +18,15 @@ from unittest import mock
 
 import agent_children
 from agent_api_fake import FakeAPI
-from t6.agent import agent as agent_module
-from t6.agent.adapter import Adapter
-from t6.agent.agent import HEARTBEAT_SECONDS, Agent, run_inline
-from t6.agent.child import call_in_child, run_in_child
-from t6.agent.fake_resolve import FakeResolve
-from t6.agent.home import DEFAULT_LIMITS, HOME_VARIABLE, AgentHome
-from t6.agent.jobs import JobClient
-from t6.agent.resolve_adapter import CLOSED, ResolveAdapter, inspect_resolve
-from t6.cli import main
+from t6.apps.agent import agent as agent_module
+from t6.apps.agent.adapter import Adapter
+from t6.apps.agent.agent import HEARTBEAT_SECONDS, Agent, run_inline
+from t6.apps.agent.child import call_in_child, run_in_child
+from t6.apps.agent.fake_resolve import FakeResolve
+from t6.apps.agent.home import DEFAULT_LIMITS, HOME_VARIABLE, AgentHome
+from t6.apps.agent.jobs import JobClient
+from t6.apps.agent.resolve_adapter import CLOSED, ResolveAdapter, inspect_resolve
+from t6.apps.cli import main
 from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
 from test_resolve_agent import Flow
 
@@ -147,13 +147,13 @@ class ReadyKindsTests(AgentCase):
         self.assertEqual(self.api.heartbeats[-1]["serial"], "SERIAL-A")
 
     def test_resolve_running_asks_pgrep_for_the_resolve_process(self) -> None:
-        from t6.agent.observe import PROCESS_CALL, resolve_running
+        from t6.apps.agent.observe import PROCESS_CALL, resolve_running
         for code, expected in ((0, True), (1, False)):
-            with self.subTest(code=code), mock.patch("t6.agent.observe.subprocess.run") as run:
+            with self.subTest(code=code), mock.patch("t6.apps.agent.observe.subprocess.run") as run:
                 run.return_value.returncode = code
                 self.assertIs(resolve_running(), expected)
                 self.assertEqual(run.call_args.args[0], PROCESS_CALL)
-        with mock.patch("t6.agent.observe.subprocess.run") as run:
+        with mock.patch("t6.apps.agent.observe.subprocess.run") as run:
             run.return_value.returncode = 2
             with self.assertRaises(RuntimeError):
                 resolve_running()

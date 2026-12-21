@@ -8,8 +8,8 @@ from t6.integrations.notion.deliverable_projection import DeliverableProjection
 from t6.integrations.notion.generated import DeliverablesRow
 from t6.preview import PreviewTokens
 from t6.verbs import Done, Preview
-from t6.worker import QueueClient, Worker
-from t6.worker.registry import RegistryClient
+from t6.apps.worker import QueueClient, Worker
+from t6.apps.worker.registry import RegistryClient
 
 
 class DeliverableSyncTests(SyncTestCase):
@@ -68,8 +68,8 @@ class DeliverableSyncTests(SyncTestCase):
         self.assertEqual(DeliverablesRow.from_page(self.notion.page(record['bindings'][0]['page_id'])).name, 'FTR')
 
     def test_missing_snapshot_id_refuses(self) -> None:
-        from t6.worker.client import WorkerJob
-        from t6.worker.runner import Refused
+        from t6.apps.worker.client import WorkerJob
+        from t6.apps.worker.runner import Refused
         job = WorkerJob(job_id=1, queue='main', token='token', kind='deliverable.sync', dedupe_key='test', payload={'intent_id': 1}, attempt=1)
         # The bundled snapshot now has the live ID; simulate one captured before the property existed.
         with patch.object(DeliverablesRow, 'notion_id', return_value=None):
@@ -83,7 +83,7 @@ class DeliverableSyncTests(SyncTestCase):
     def test_identity_edit_is_restored_by_property_id(self) -> None:
         from unittest.mock import patch
         from t6.integrations.notion import codec
-        from t6.worker.client import WorkerJob
+        from t6.apps.worker.client import WorkerJob
         page = self.page()
         project = self.new('SHOW', page=page)
         self.drain()
@@ -116,7 +116,7 @@ class DeliverableSyncTests(SyncTestCase):
             self.assertEqual(len(self.registry.activity(project['id'])), count)
 
     def test_worker_registers_handler_and_restricts_observation(self) -> None:
-        from t6.worker.__main__ import WorkerSettings, configured_handlers
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
         from test_registry_service import READER_SECRET
         transport = InProcess(self.app)
         settings = WorkerSettings('http://server.invalid', WORKER_SECRET, 'main')

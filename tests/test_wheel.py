@@ -10,9 +10,9 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from t6.agent.fake_resolve import FakeResolve
-from t6.wheel.commands import COMPOSITE_MODES, UndoRecord, run_command
-from t6.wheel.server import Helper
+from t6.apps.agent.fake_resolve import FakeResolve
+from t6.apps.wheel.commands import COMPOSITE_MODES, UndoRecord, run_command
+from t6.apps.wheel.server import Helper
 
 NORMAL, DIFFERENCE = COMPOSITE_MODES["normal"], COMPOSITE_MODES["difference"]
 

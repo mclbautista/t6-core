@@ -25,8 +25,8 @@ from typing import Protocol
 from t6.domain.events import JobKind, JsonValue
 from t6.integrations.frameio.model import ResolvedComment
 from t6.integrations.frameio.requests import REQUEST_KINDS, FrameioRequest, ResolveComment, from_job
-from t6.worker.client import WorkerJob
-from t6.worker.runner import Handler, Refused
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.runner import Handler, Refused
 
 REFRESH_SECONDS = 24 * 3600.0
 REFRESH_RETRY_SECONDS = 15 * 60.0

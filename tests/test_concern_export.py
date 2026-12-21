@@ -17,8 +17,8 @@ from t6.domain.studio_time import MANILA
 from t6.ids import EntityKind, T6Id
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
-from t6.server import Request, ServerConfig, WebhookApp
-from t6.server.queue import JobQueue
+from t6.apps.server import Request, ServerConfig, WebhookApp
+from t6.apps.server.queue import JobQueue
 from t6.verbs import Done, Refused
 from test_person import MemoryRegistry
 
@@ -83,7 +83,7 @@ class ConcernExportTests(unittest.TestCase):
         from t6.concerns.export import ConcernsExportPush
         from t6.persons.person import People
         from t6.privacy import Registry
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server.verbs import VerbAPI
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         queue = JobQueue(tmp.name + '/queue')

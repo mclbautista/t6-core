@@ -17,7 +17,7 @@ from t6.integrations.notion.edits import NotionEdits
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
 from t6.verbs import Done, Preview, Refused
-from t6.worker.client import WorkerJob
+from t6.apps.worker.client import WorkerJob
 
 
 class Bridge:

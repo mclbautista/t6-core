@@ -8,10 +8,10 @@ from t6.integrations.notion import NotionSource
 from t6.integrations.notion.generated import ContactsRow, ProjectsRow
 from t6.integrations.notion.reads import ContactReader, ProjectReader
 from t6.integrations.notion.testing import FakeNotion, relation, rich_text, title
-from t6.worker.client import WorkerJob
-from t6.worker.gateway import GatewayClient
-from t6.worker.review import SEND_ANYWAY_AT_ATTEMPT, ReviewMessage
-from t6.worker.review_coordinators import ReviewCoordinators
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.review import SEND_ANYWAY_AT_ATTEMPT, ReviewMessage
+from t6.apps.worker.review_coordinators import ReviewCoordinators
 from test_worker_review import CHAT, FakeNotify
 
 PROJECTS, CONTACTS = "ds-projects", "ds-contacts"
@@ -123,7 +123,7 @@ class MessageTests(unittest.TestCase):
                 self.assertTrue(text.endswith("in total"))
 
     def test_the_worker_looks_coordinators_up_only_with_the_notion_token_and_both_data_sources(self) -> None:
-        from t6.worker.__main__ import review_coordinators
+        from t6.apps.worker.__main__ import review_coordinators
 
         full = {"T6_NOTION_TOKEN": "t", "T6_NOTION_PROJECTS_DATA_SOURCE": PROJECTS, "T6_NOTION_CONTACTS_DATA_SOURCE": CONTACTS}
         self.assertIsNotNone(review_coordinators(full, Links()))

@@ -12,9 +12,9 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import Rotation
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.server import Request, ServerConfig, WebhookApp
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.apps.server import Request, ServerConfig, WebhookApp
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 
 SOURCES = ('projects', 'job_orders', 'deliverables', 'meeting_notes', 'contacts', 'cameras')
 OPERATOR, STAFF = 't6n_' + '1' * 32, 't6n_' + '2' * 32
@@ -101,7 +101,7 @@ class JoCommandJevTests(JoCommandTests):
         from t6.integrations.llm.decisions import OpenRouterDecisions
         from t6.integrations.llm.testing import FakeProvider
         from t6.privacy import Registry
-        from t6.server.llm import LLMService
+        from t6.apps.server.llm import LLMService
 
         body = {'model': 'jev-test', 'usage': {'input_tokens': 21, 'output_tokens': 5},
                 'answers': {'c0': {'type': 'choice', 'choice': 'match', 'probabilities': {'match': 0.9, 'maybe': 0.06, 'no': 0.04}}}}

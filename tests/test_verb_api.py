@@ -11,11 +11,11 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.projects.registry import Registered
-from t6.server.http import make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI, service_permissions_from_env
-from t6.server.app import Request, ServerConfig, WebhookApp
-from t6.operator import ActionStore, OperatorService
+from t6.apps.server.http import make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI, service_permissions_from_env
+from t6.apps.server.app import Request, ServerConfig, WebhookApp
+from t6.apps.ops.operator import ActionStore, OperatorService
 from t6.verbs import catalogue
 from http_helper import start_test_server
 
@@ -105,7 +105,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(self.registry.activity(project.project.id)[0].actor, self.actor)
         import io
         from contextlib import redirect_stdout
-        from t6.cli import main
+        from t6.apps.cli import main
         env = {'T6_API_URL': 'http://127.0.0.1:%s' % self.server.server_port, 'T6_API_SECRET': 'operator-secret', 'T6_NOTION_TOKEN': 'fake'}
         with patch.dict(os.environ, env), redirect_stdout(io.StringIO()) as out:
             self.assertEqual(main(['admin', 'media', 'migrate', '--idempotency-key', 'cli-migrate']), 0)
@@ -137,7 +137,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(self.registry.activity(project.project.id)[0].actor, self.actor)
         import io
         from contextlib import redirect_stdout
-        from t6.cli import main
+        from t6.apps.cli import main
         env = {'T6_API_URL': 'http://127.0.0.1:%s' % self.server.server_port, 'T6_API_SECRET': 'operator-secret'}
         with patch.dict(os.environ, env), redirect_stdout(io.StringIO()) as out:
             self.assertEqual(main(['media', 'link', project.project.id, 'nas-path', '/other', '--role', 'backup']), 0)
@@ -154,7 +154,7 @@ class VerbAPITests(unittest.TestCase):
     def test_timeline_verbs_over_the_api_and_cli(self) -> None:
         import io
         from contextlib import redirect_stdout
-        from t6.cli import main
+        from t6.apps.cli import main
         from t6.client import Client
         from t6.verbs import Done, MediaLinkInput, Preview, TimelineLinkInput, TimelineListInput
         project = self.registry.register(actor='setup', idempotency_key='timeline-project')
@@ -291,7 +291,7 @@ class VerbAPITests(unittest.TestCase):
         self.assertEqual(result['result']['project_id'], project_id)
 
     def test_queue_failed_and_dismiss_are_operator_only_over_the_api(self) -> None:
-        from t6.worker.internal_queue import InternalJobQueue
+        from t6.apps.worker.internal_queue import InternalJobQueue
         inside = InternalJobQueue(self.registry, max_attempts=1)
         job = inside.submit('main', 'sample.kind', 'k1').job_id
         claim = inside.claim('main', 60)
@@ -352,8 +352,8 @@ class VerbAPITests(unittest.TestCase):
             denied = self.request('/v1/jo/' + verb, inputs, secret='staff-secret')[1]
             self.assertEqual((denied['outcome'], denied['rule']), ('refused', 'permission'))
         with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'secret'}), \
-             patch('t6.cli._read_data_sources', return_value={'job_orders': 'jo'}), \
-             patch('t6.cli_jo.prepare_fields', return_value={'project_id': project.project.id}):
+             patch('t6.apps.cli._read_data_sources', return_value={'job_orders': 'jo'}), \
+             patch('t6.apps.cli_jo.prepare_fields', return_value={'project_id': project.project.id}):
             preview = self.request('/v1/jo/raise', data)[1]
             self.assertEqual(preview['outcome'], 'preview')
             self.assertRegex(preview['plan']['idempotency_key'], r'^[0-9a-f]+$')
@@ -648,8 +648,8 @@ class ClientTests(VerbAPITests):
         inputs = JoRaiseInput(file=draft, data_sources=sources)
         client = Client('http://127.0.0.1:%s' % self.server.server_port, 'operator-secret')
         with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'secret'}), \
-             patch('t6.cli._read_data_sources', return_value={'job_orders': 'jo'}), \
-             patch('t6.cli_jo.prepare_fields', return_value={'project_id': project.project.id}):
+             patch('t6.apps.cli._read_data_sources', return_value={'job_orders': 'jo'}), \
+             patch('t6.apps.cli_jo.prepare_fields', return_value={'project_id': project.project.id}):
             preview = client.jo_raise(inputs)
             assert isinstance(preview, Preview)
             inputs.idempotency_key = preview.plan['idempotency_key']
@@ -728,7 +728,7 @@ class ClientTests(VerbAPITests):
     def test_cli_and_health_use_http(self) -> None:
         import io
         from contextlib import redirect_stdout
-        from t6.cli import main
+        from t6.apps.cli import main
         project = self.registry.register(code='CLI', actor='setup', idempotency_key='setup-cli')
         assert isinstance(project, Registered)
         env = {'T6_API_URL': 'http://127.0.0.1:%s' % self.server.server_port, 'T6_API_SECRET': 'operator-secret'}

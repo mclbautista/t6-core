@@ -174,11 +174,11 @@ class ApprovalTests(unittest.TestCase):
 class ApprovalCardTests(unittest.TestCase):
     def setUp(self) -> None:
         import tempfile
-        from t6.operator import ActionStore, OperatorService
+        from t6.apps.ops.operator import ActionStore, OperatorService
         from t6.persons.person import People
-        from t6.server import Grant, ServerConfig, WebhookApp
-        from t6.server.queue import JobQueue
-        from t6.server.verbs import VerbAPI
+        from t6.apps.server import Grant, ServerConfig, WebhookApp
+        from t6.apps.server.queue import JobQueue
+        from t6.apps.server.verbs import VerbAPI
         from test_operator import FakeGateway
         self.registry = MemoryRegistry()
         self.addCleanup(self.registry.db.close)
@@ -205,7 +205,7 @@ class ApprovalCardTests(unittest.TestCase):
 
     def send(self, path: str, body: dict, *, secret: str = 'person', headers: dict | None = None) -> dict:  # type: ignore[type-arg]
         import json
-        from t6.server import Request
+        from t6.apps.server import Request
         response = self.api(Request('POST', path, {'Authorization': 'Bearer ' + secret, **(headers or {})}, json.dumps(body).encode()))
         self.assertEqual(response.status, 200, response.body)
         return response.body  # type: ignore[return-value]
@@ -213,9 +213,9 @@ class ApprovalCardTests(unittest.TestCase):
     def drain(self) -> None:
         from test_operator import GATEWAY_SECRET
         from test_server_app import InProcess
-        from t6.worker import QueueClient, Worker
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.operator import CardDelivery, OperatorClient
+        from t6.apps.worker import QueueClient, Worker
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.operator import CardDelivery, OperatorClient
         transport = InProcess(self.app)
         worker = Worker(QueueClient(transport, 'worker'), 'main', CardDelivery(OperatorClient(transport, 'worker'), GatewayClient(self.gateway, GATEWAY_SECRET)).handlers())
         while worker.run_once():
@@ -263,8 +263,8 @@ class ApprovalCardTests(unittest.TestCase):
     def test_project_start_confirm_delivers_one_card_for_its_approval(self) -> None:
         from t6.projects.start import JOB_KIND, ProjectStartStore
         from t6.projects.registry import Registered
-        from t6.worker import Worker
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker import Worker
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
         self.registry._new_id = lambda: 't6p_' + '4' * 24
         project = self.registry.register(actor=self.actor, idempotency_key='start-project', notion_page_id='11111111-1111-1111-1111-111111111111')
         assert isinstance(project, Registered)
@@ -315,7 +315,7 @@ class ApprovalCardTests(unittest.TestCase):
         self.assertEqual((approval['state'], approval['reason']), ('denied', 'Changes requested'))
 
     def test_request_survives_restart_before_card_creation(self) -> None:
-        from t6.server import WebhookApp
+        from t6.apps.server import WebhookApp
         store = Approvals(self.registry, PreviewTokens('test'))
         values = {'gate': 'drive wipe', 'target': 'drive', 'tapper_rule': 'person:' + self.actor}
         preview = store.write('request', values, actor=self.actor, idempotency_key='recovery')
@@ -330,7 +330,7 @@ class ApprovalCardTests(unittest.TestCase):
         import io
         from contextlib import redirect_stdout
         from unittest.mock import patch
-        from t6.cli import main
+        from t6.apps.cli import main
         with patch('t6.client.Client.call', return_value=Done(result={})) as call, redirect_stdout(io.StringIO()):
             self.assertEqual(main(['approval', 'request-grade', 'cut']), 0)
         self.assertEqual(call.call_args.args[2].gate, 'grade')
@@ -362,10 +362,10 @@ class ApprovalCardTests(unittest.TestCase):
         from typing import Any
         from test_operator import GATEWAY_SECRET, FakeGateway
         from t6.projects.registry import Registered
-        from t6.worker import Worker
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.linked_chats import LinkedChats
+        from t6.apps.worker import Worker
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.linked_chats import LinkedChats
 
         sent_topics: list[tuple[int, int | None, str, str]] = []
 
@@ -404,10 +404,10 @@ class ApprovalCardTests(unittest.TestCase):
         from typing import Any
         from test_operator import GATEWAY_SECRET, FakeGateway
         from t6.projects.registry import Registered
-        from t6.worker import Worker
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.linked_chats import LinkedChats
+        from t6.apps.worker import Worker
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.linked_chats import LinkedChats
 
         sent_topics: list[tuple[int, int | None, str]] = []
 
@@ -447,10 +447,10 @@ class ApprovalCardTests(unittest.TestCase):
         from typing import Any
         from test_operator import GATEWAY_SECRET, FakeGateway
         from t6.projects.registry import Registered
-        from t6.worker import Worker
-        from t6.worker.gateway import GatewayClient
-        from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
-        from t6.worker.linked_chats import LinkedChats
+        from t6.apps.worker import Worker
+        from t6.apps.worker.gateway import GatewayClient
+        from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
+        from t6.apps.worker.linked_chats import LinkedChats
 
         sent_topics: list[tuple[int, int | None, str]] = []
 

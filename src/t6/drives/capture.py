@@ -28,12 +28,12 @@ from t6.integrations.llm.task import run
 from t6.integrations.llm.result import Ok
 from t6.privacy import withhold
 from t6.integrations.notion.source import NotionSource
-from t6.worker import WorkerJob
+from t6.apps.worker import WorkerJob
 
 from t6.drives.recording import recording_input
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, DriveCaptureInput, Outcome, Refused
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.worker.internal_queue import InternalJobQueue
 
 
 def recording_chat(environ: Mapping[str, str] | None = None) -> int | None:

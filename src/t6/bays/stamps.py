@@ -1,6 +1,6 @@
 """Bay stamp observations: the Timeline stamps a Resolve running on a bay held when its agent last read them (#381, ADR 0008 decision 7).
 
-The agent's read-only `resolve.observe` job reads the one project open in Resolve (`t6.agent.observe`); its report is tied to a Bay (`t6b_`)
+The agent's read-only `resolve.observe` job reads the one project open in Resolve (`t6.apps.agent.observe`); its report is tied to a Bay (`t6b_`)
 through the machine serial, as a bay scan report is (`t6.bays.scan`), and kept here: the latest result per Bay (its coverage) and the latest
 read of each project copy. `bay stamps <project>` reads them back. Nothing here writes Resolve, stamps a timeline or fixes anything.
 

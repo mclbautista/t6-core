@@ -4,8 +4,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from t6.server import JobQueue
-from t6.server.testing import FakeClock
+from t6.apps.server import JobQueue
+from t6.apps.server.testing import FakeClock
 
 
 class QueueTests(unittest.TestCase):

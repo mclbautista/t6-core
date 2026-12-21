@@ -4,8 +4,8 @@ from __future__ import annotations
 import os
 import time
 
-from t6.agent.adapter import Readiness
-from t6.agent.jobs import Job
+from t6.apps.agent.adapter import Readiness
+from t6.apps.agent.jobs import Job
 
 KIND = "test.job"
 RESTORE = {"drp": "/Turnover/backups/x/WED.drp", "drt": "/Turnover/backups/x/MAIN.drt", "otio": "/Turnover/backups/x/MAIN.otio"}

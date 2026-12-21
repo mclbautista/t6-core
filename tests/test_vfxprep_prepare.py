@@ -12,9 +12,9 @@ from typing import Any
 from unittest.mock import patch
 
 from cli_api_fake import client_patch
-from t6.cli import main
+from t6.apps.cli import main
 from t6.ids import EntityKind, T6Id
-from t6.mcp import MCPServer
+from t6.apps.mcp import MCPServer
 from t6.integrations.notion.package_specs import ChecklistItem, PackageSpecReader
 from t6.integrations.notion.testing import FakeNotion, package_spec_properties, show_profile_properties
 from t6.deliverables.package import PackageStore
@@ -67,7 +67,7 @@ class VfxPrepPrepareTests(unittest.TestCase):
         out = io.StringIO()
         env = {'T6_PREVIEW_SIGNING_KEY': 'test', 'T6_PERSON_ID': actor, 'T6_NOTION_TOKEN': 'x'}
         with patch.dict(os.environ, env, clear=True), patch('t6.projects.registry.SqliteProjectRegistry', return_value=self.registry), \
-             patch('t6.cli._open_registry', return_value=self.registry), client_patch(lambda _token: self.fake.client()), \
+             patch('t6.apps.cli._open_registry', return_value=self.registry), client_patch(lambda _token: self.fake.client()), \
              redirect_stdout(out), redirect_stderr(io.StringIO()):
             main(list(args))
         return json.loads(out.getvalue())  # type: ignore[no-any-return]

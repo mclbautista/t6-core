@@ -1,6 +1,6 @@
 """The Frame.io worker's read API, for apps that need Frame.io data and hold no token.
 
-Read-only HTTP on the LAN and tailnet (serve it with `t6.server.http.make_server`).
+Read-only HTTP on the LAN and tailnet (serve it with `t6.apps.server.http.make_server`).
 Every route needs `Authorization: Bearer <secret>`. No route returns the
 token, and only GET is accepted.
 
@@ -30,7 +30,7 @@ from t6.domain.events import JsonValue
 from t6.integrations.frameio.api import FrameioError
 from t6.integrations.frameio.requests import Approvals, BriefingFeed, Comments, FileLocate, FrameioProjects, FrameioRequest, ShareLinks, Versions
 from t6.integrations.frameio.worker import FrameioWorker, SignInRequired
-from t6.server.app import Request, Response
+from t6.apps.server.app import Request, Response
 
 SIGN_IN_REQUIRED = "sign_in_required"
 

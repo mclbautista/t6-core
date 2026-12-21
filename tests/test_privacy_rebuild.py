@@ -12,11 +12,11 @@ from t6.integrations.notion.generated import StudiosRow
 from t6.integrations.notion.source import NotionSource
 from t6.integrations.notion.testing import FakeNotion, multi_select, title
 from t6.privacy import Session
-from t6.privacy_build import Rebuild, next_rebuild_day, schedule_daily_rebuild
+from t6.apps.ops.privacy_build import Rebuild, next_rebuild_day, schedule_daily_rebuild
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.server.verbs import PrivacyList, read_config_from_env
-from t6.worker import Worker
-from t6.worker.internal_queue import InternalJobQueue, InternalQueueClient
+from t6.apps.server.verbs import PrivacyList, read_config_from_env
+from t6.apps.worker import Worker
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 
 
 class RebuildTests(unittest.TestCase):

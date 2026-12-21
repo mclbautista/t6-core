@@ -6,7 +6,7 @@ from typing import Any
 from t6.integrations.notion.errors import NotionError
 from t6.integrations.notion.source import NotionSource, as_source
 from t6.integrations.notion.sync import NotionClient
-from t6.worker.client import WorkerJob
+from t6.apps.worker.client import WorkerJob
 
 
 def editor(notion: NotionSource | NotionClient, job: WorkerJob) -> tuple[str, str | None]:

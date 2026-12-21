@@ -2,6 +2,6 @@
 
 import sys
 
-from t6.cli import main
+from t6.apps.cli import main
 
 sys.exit(main())

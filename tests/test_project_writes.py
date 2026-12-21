@@ -8,12 +8,12 @@ import unittest
 from unittest.mock import patch
 
 from cli_api_fake import client_patch
-from t6.cli import main
+from t6.apps.cli import main
 from t6.preview import PreviewTokens, finish_preview_job, submit_preview_job
 from t6.projects.writes import ProjectWrites
 from t6.projects.registry import Registered, Rotation, SqliteProjectRegistry
 from t6.verbs import Done, Outcome, Preview, Refused
-from t6.worker.internal_queue import InternalJobQueue
+from t6.apps.worker.internal_queue import InternalJobQueue
 
 
 class ProjectWritesTests(unittest.TestCase):

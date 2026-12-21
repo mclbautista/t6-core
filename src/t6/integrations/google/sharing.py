@@ -27,13 +27,13 @@ from t6.integrations.google.calendar import Calendar, CalendarError
 from t6.integrations.google.config import bay_calendars, credential_path
 from t6.integrations.google.sync import NoCalendar
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.worker.client import WorkerJob
-from t6.worker.runner import Handler
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.runner import Handler
 
 if TYPE_CHECKING:
     from t6.integrations.google.names import Identities  # names.py needs the Notion extra; the type is only for the checker
-    from t6.server.queue import Submitted
-    from t6.worker.internal_queue import InternalJobQueue
+    from t6.apps.server.queue import Submitted
+    from t6.apps.worker.internal_queue import InternalJobQueue
 
 SHARING_KIND = 'booking.calendar_sharing'
 RECONCILE_KIND = 'google.reconcile_sharing'
@@ -51,7 +51,7 @@ def short_hash(email: str) -> str:
 
 def enqueue(registry: SqliteProjectRegistry, db: sqlite3.Connection, person: str, verb: str, key: str, now: float) -> None:
     """Queue the sharing update in the same transaction as the grant or revoke. `key` is the change's idempotency key."""
-    from t6.worker.internal_queue import InternalJobQueue  # imported here: t6.persons.person imports this module, and the queue imports t6.persons.person
+    from t6.apps.worker.internal_queue import InternalJobQueue  # imported here: t6.persons.person imports this module, and the queue imports t6.persons.person
     InternalJobQueue(registry, clock=lambda: now).submit(QUEUE, SHARING_KIND, f'{person}:{verb}:{key}', {'person_id': person}, db=db)
 
 
@@ -63,7 +63,7 @@ class SharingSync:
         self.service_account = service_account.strip().casefold()
 
     def schedule(self, queue: InternalJobQueue | None = None, run_at: float | None = None) -> Submitted:
-        from t6.worker.internal_queue import InternalJobQueue  # imported here: t6.persons.person imports this module, and the queue imports t6.persons.person
+        from t6.apps.worker.internal_queue import InternalJobQueue  # imported here: t6.persons.person imports this module, and the queue imports t6.persons.person
         """Queue one reconcile run, once per day: the key is the day it is due."""
         queue = queue or InternalJobQueue(self.registry, clock=self.clock)
         due = self.clock() if run_at is None else run_at

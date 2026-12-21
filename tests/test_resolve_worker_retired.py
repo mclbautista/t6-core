@@ -13,9 +13,9 @@ from t6.preview import PreviewTokens
 from t6.projects.registry import sqlite as migrations
 from t6.projects.registry.sqlite import RESOLVE_WORKER_RETIRED, RESOLVE_WORKER_RETIRED_VERSION, SqliteProjectRegistry
 from t6.integrations.resolve.agent_jobs import agent_identity
-from t6.server.app import Request
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.apps.server.app import Request
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from test_person import MemoryRegistry
 
 REASON = 'Resolve worker retired; link again once the agent stamps'
@@ -104,7 +104,7 @@ class WorkerRoleTests(unittest.TestCase):
         import contextlib
         import io
         import threading
-        from t6.worker.__main__ import main
+        from t6.apps.worker.__main__ import main
         stop = threading.Event()
         stop.set()
         errors = io.StringIO()
