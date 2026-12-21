@@ -14,7 +14,9 @@ class ImageCommandTest(unittest.TestCase):
         self.assertEqual([json.loads(cmd) for cmd in cmds], [["t6", "server", "run"]])
 
     def test_smoke_test_checks_the_default_command(self) -> None:
-        self.assertIn('["t6","server","run"]', (ROOT / "scripts" / "image-smoke-test.sh").read_text())
+        script = (ROOT / "scripts" / "image-smoke-test.sh").read_text()
+        live = [line for line in script.splitlines() if not line.lstrip().startswith("#")]
+        self.assertTrue(any('= \'["t6","server","run"]\'' in line for line in live), "no live line checks the default command")
 
 
 if __name__ == "__main__":

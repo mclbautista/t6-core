@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from bay_scan_fixtures import library, project, snapshot
@@ -19,6 +20,18 @@ from t6.bays.scan import FORMAT_VERSION, BayScanReport
 SCRIPT = Path(bay_scanner.__file__)
 RESOLVE_PROCESS = "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/MacOS/Resolve"
 NOW = datetime(2026, 11, 22, 2, 0, 4, tzinfo=timezone.utc)
+
+
+def imported_modules(source: str, **parse_args: Any) -> set[str]:
+    """Top-level names the source imports; every `from` import must be absolute."""
+    imported: set[str] = set()
+    for node in ast.walk(ast.parse(source, **parse_args)):
+        if isinstance(node, ast.Import):
+            imported |= {alias.name.split(".")[0] for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, "relative import"
+            imported.add((node.module or "").split(".")[0])
+    return imported
 
 
 class ScriptTests(unittest.TestCase):
@@ -114,14 +127,7 @@ class ScriptTests(unittest.TestCase):
         self.assertIsNone(bay_scanner.resolve_version(Path(self.tmp.name) / "missing.plist"))
 
     def test_the_script_imports_only_the_standard_library_and_runs_on_python_39(self) -> None:
-        tree = ast.parse(SCRIPT.read_text(encoding="utf-8"), feature_version=(3, 9))
-        imported: set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported |= {alias.name.split(".")[0] for alias in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                self.assertEqual(node.level, 0)
-                imported.add((node.module or "").split(".")[0])
+        imported = imported_modules(SCRIPT.read_text(encoding="utf-8"), feature_version=(3, 9))
         self.assertTrue(imported)
         self.assertEqual(imported - set(sys.stdlib_module_names), set())
         self.assertNotIn("t6", imported)
@@ -138,13 +144,7 @@ class ScriptCommandTests(unittest.TestCase):
         path = Path(out.getvalue().strip())
         self.assertTrue(path.is_absolute())
         self.assertEqual(path, SCRIPT.resolve())
-        modules: set[str] = set()
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Import):
-                modules.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                self.assertEqual(node.level, 0)
-                modules.add((node.module or "").split(".")[0])
+        modules = imported_modules(path.read_text(encoding="utf-8"))
         self.assertNotIn("t6", modules)
         self.assertLessEqual(modules, set(sys.stdlib_module_names) | {"__future__"})
 
