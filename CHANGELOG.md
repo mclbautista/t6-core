@@ -4,6 +4,10 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
+The src/t6 reorganization release (spec #899). Breaking for every repo that imports old `t6` module paths or runs `python -m t6.<module>`.
+
 ### Changed
 
 - Breaking: spec #899 moves every module of `src/t6` under a business concept (#900 to #909, #911), and the old module paths no longer exist. Import from the new paths, or reach t6-core through `t6.client`, `t6.verbs` or a `t6 ...` command. The main moves: `t6.notion`, `t6.llm`, `t6.frameio`, `t6.google`, `t6.instagantt`, `t6.resolve` and `t6.transcribe` are now under `t6.integrations`; `t6.registry` is `t6.projects.registry`; `t6.crm` is `t6.studios`; `t6.planner` is `t6.cameras`; the bay, concern, deliverable, list, Drive, person and job order modules moved into `t6.bays`, `t6.concerns`, `t6.deliverables`, `t6.drives`, `t6.persons` and `t6.job_orders`; `t6.cli`, `t6.mcp`, `t6.server`, `t6.worker`, `t6.agent` and `t6.wheel` are now under `t6.apps`.

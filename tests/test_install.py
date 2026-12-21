@@ -82,7 +82,7 @@ else:
                         self.run_command(python, "-c", "import t6.integrations.notion, t6.integrations.notion.testing")
                     self.assertLessEqual(set(installed["packages"]), allowed)
                     output = self.run_command(environment / "bin" / "t6", "version")
-                    self.assertEqual(json.loads(output), {"version": "0.6.32"})
+                    self.assertEqual(json.loads(output), {"version": "0.7.0"})
 
     @staticmethod
     def run_command(executable: Path, *arguments: str) -> str:
