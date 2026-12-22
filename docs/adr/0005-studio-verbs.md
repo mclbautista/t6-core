@@ -70,6 +70,8 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | --- | --- | --- |
 | `agent list` | `reader` | Every Mac's T6 agent from its last heartbeat. Also a `t6 mcp` tool. Read by the fleet page and the Ansible inventory through a service identity. |
 | `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
+| `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` (#925) | `staff` | Any active staff Person. A billing entry exists only for a Person with `pipeline`: for anyone else it is not listed, and changing it answers "Entry not found". Anyone may log one. `project crm-links` and `project links` leave out billing links, and `project activity` leaves out the history of billing entries, in the same way. A `project links` lookup by chat never shows billing links. |
+| `crm pipeline` (#925) | `pipeline` | Only the Persons on the pipeline page's access list; it shows billing. `admin` does not include it. |
 
 `agent_usage` (#872) is a read permission that allows `agent usage` and nothing else; `admin` includes it. The fleet page's service
 `fleet-page` (mclbautista/t6-fleet#1) is the one service meant to hold it, through `T6_API_SERVICE_PERMISSIONS`. Not `admin`, which is far
@@ -82,3 +84,11 @@ Staff roles (spec #856 D14):
 | Assistant editors | `/vfxprep` in Telegram: the `vfxprep` reads (`reader`) and writes (`staff`). A write needs the owner or a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
 | Online editors, TOC and colorists | The read-only fleet status: `agent list` (`reader`). No record links a person to a Mac, so they see every agent Mac. |
 | The owner | Everything above, and `agent usage` (`admin`, which includes `agent_usage`). |
+## Exception, 2026-12-23: the CRM log write verbs apply at once
+
+`crm log`, `crm update`, `crm done` and `crm cancel` (#925) apply without a preview, like `crm snooze`: they are typed in a chat or tapped on
+the DM. Nothing is lost by a wrong one: every change is an append-only version, `crm done` has an undo, and `crm update`, `crm done`,
+`crm cancel` and the DM buttons refuse an outdated revision, also when the change would write nothing. Two repeats are harmless instead of
+refused: a DM button is not outdated by the same person's own earlier Done and Undo, and a row of the CRM Sheet that already reads like the
+current entry, or that nobody edited, imports as "Unchanged" and writes nothing. Each write and each DM tap needs an idempotency key
+(`verb_requests`), so a retry changes nothing.

@@ -474,8 +474,10 @@ The Sheet writer signs in with the service account only, with the
 `spreadsheets.readonly`. t6 writes values only. Cyril sets up these tabs once
 by hand (netops #185):
 
-- `Log`: people type here. Its Project column has a data-validation dropdown
-  from the list in `Projects!A:A`.
+- `Log`: people type here, then press Import. Its Project column has a
+  data-validation dropdown from the list in `Projects!A:A`. Columns `Date`,
+  `Project`, `Kind`, `Note`, `Link`, `By`, `Remind on`, `Done`; the Apps Script
+  adds `Result`, `Entry ID`, `Revision` and `Row key`.
 - `Projects`: hidden. Column A holds one line per open Lead and active Project,
   `Name · t6p_...`, sorted by name, from row 1 with no header. t6 rewrites the
   whole column; do not type in it.
@@ -501,12 +503,57 @@ property) in `crm_edit_history`; Contact and Studio names are read from Notion a
 the time of the edit, and By is the Notion editor's name. A Project that is not
 in a CRM stage is ignored. From is blank for a relation t6 has not seen before.
 
-The API also reads the Sheet (`spreadsheets.readonly` scope) when
-`T6_CRM_SHEET_ID` is set. `project crm-links PROJECT` (operator) reads the `Log`
-tab and returns the Project's links grouped by kind: `quote`, `billing` and
-`gmail_thread`. Log rows map to a Project only by the `t6p_` ID in the Project
-column; a row with no ID, an unknown ID or no date is reported by the reader and
-never guessed. t6 does not read Notion page bodies.
+### CRM log, Import and Refresh
+
+The record of contacts, quotes, bills and reminders is the CRM log in the t6
+database (#925), not the Sheet. Entries are written with `crm log`, `crm update`,
+`crm done` and `crm cancel` (any active staff Person; each applies at once and
+adds an append-only version), read with `crm entries PROJECT`, or recorded from
+the `Log` tab with its Import button. `project crm-links PROJECT` (operator), the
+links card, last contact and the reminders all read the database.
+
+The buttons are `apps-script/crm-sheet/` (see its README). Each press is a signed
+POST to `/webhook/sheets/crm`: add the route to the edge's routes file (verifier
+`sheets_hmac`, secret from `T6_CRM_SHEET_SUBMIT_SECRET`, job kind
+`sheets.crm_log`, queue `main`; see [edge-routes.example.yaml](edge-routes.example.yaml)).
+Signing is as for the Concerns sheet above. The body is
+`{"id": "<unique per click>", "email": "<clicker's Google email>", "action": "import" | "refresh"}`.
+The main worker (`T6_DATABASE`, `T6_CRM_SHEET_ID` and the service account key)
+reads the tab, applies the rows as actor `sheet:<email>` and writes `Result`,
+`Entry ID` and `Revision` back. It reads the tab again right before writing: a
+row is found by its `Row key`, and text typed meanwhile is left as it is. A Refresh can still overwrite text typed
+in the moment between that read and the write, because Google Sheets cannot
+check and write in one step.
+
+After the first deploy of #925, press Import once. Until then the database holds
+none of the rows already typed in the tab, so last contact, links and reminders
+do not see them.
+
+### Staff pipeline page
+
+The API's public listener serves `GET /panel/pipeline` (the page, no data) and
+`POST /panel/pipeline/open` (body at most 8,000 bytes). It signs a viewer in the
+same way as the lists panel (`T6_TELEGRAM_BOT_ID`,
+`T6_TELEGRAM_MINIAPP_PUBLIC_KEY`), so it opens as a Telegram Mini App. The edge
+must route both paths to the API, and the Mini App must be registered with the
+bot (private deploy repository). It changes nothing.
+
+The access list is the `pipeline` permission: `person grant PERSON_ID pipeline`
+adds a person and `person revoke` removes them from the next request on. The page
+shows billing, so grant it only to people who follow up on billing. The read
+behind it is `crm pipeline` (also `POST /v1/crm/pipeline` and
+`t6 crm pipeline`).
+
+The same permission shows billing entries everywhere else: `crm entries`,
+`crm update`, `crm done`, `crm cancel`, `project activity`, `project crm-links`
+and `project links`.
+Without it they are left out, also for `admin` and for services. The registry's
+audit route (`GET /registry/projects/{id}/audit`), which only services read, never
+shows them. A `project links`
+lookup by chat never shows billing, because everyone in the chat reads the answer.
+Two places do not use the permission: the billing reminders in the daily DM go to
+the roles below, who can finish them with its buttons, and the `Log` tab shows all
+entries to whoever can open the Sheet.
 
 ### Daily CRM DM
 
@@ -517,21 +564,27 @@ Concerns, a missing client role or Studio). It is on when `T6_CRM_SHEET_ID`,
 Leads with a blank Lead Owner), `T6_GATEWAY_URL`, `T6_GATEWAY_SECRET`,
 `T6_NOTION_TOKEN` and `T6_NOTION_PROJECTS_DATA_SOURCE` are all set, and off
 otherwise. Leads are cold after 28 days (Leads), 7 (Negotiations), 3 (Proposal
-Made) and 2 (Onboarding) without contact. A `Log` row dated later, or a stage
+Made) and 2 (Onboarding) without contact. A log entry dated later, or a stage
 change, restarts the count; a Lead with neither counts from when it was
 registered. A Lead Owner who is not a Person with a Telegram ID is treated as
-blank. Nobody with nothing due gets a message. The Sheet is read at send time,
-so a failed read fails the job and is retried (see `queue failed`).
+blank. Nobody with nothing due gets a message.
 
-A `Log` row of Kind `quote` or `billing` with a Remind on date is a reminder from
-that date (Manila) until Done is ticked, whatever the Project's stage, and joins
-the same DM under "Reminders". Quotes go to the Post Producers
+A log entry of kind `quote` or `billing` with a Remind on date is a reminder from
+that date (Manila) until it is done, whatever the Project's stage, and joins
+the same DM under "Reminders". Each reminder has Done and Undo buttons for a
+recipient who is a Person (payloads `crm-done:<entry>:<revision>` and
+`crm-undo:<entry>:<revision>`, which the gateway forwards to `POST /tap`; up to
+45 reminders get buttons). A button on an entry changed since the DM was sent is
+refused with "Changed since your last refresh"; a person's own Done and Undo
+taps do not count as a change. Quotes go to the Post Producers
 (`T6_CRM_POST_PRODUCER_TELEGRAM_IDS`); billing goes to them, the Accountants
 (`T6_CRM_ACCOUNTANT_TELEGRAM_IDS`) and the Finance Heads
 (`T6_CRM_FINANCE_HEAD_TELEGRAM_IDS`). Each is a comma list of Telegram user IDs,
 not Persons; a holder who is also an active Person gets one DM with everything.
 An unset role gets no reminders, and a non-numeric ID stops the worker at
-startup.
+startup. Set the three on the API too, with the same values: it accepts the
+buttons of a billing reminder only from these roles or a holder of the
+`pipeline` permission. A non-numeric ID there makes every button of the DM fail.
 
 ### Snooze
 
@@ -542,6 +595,8 @@ is snoozed, their items in the DM (cold Leads and due reminders) go to the Post 
 (`T6_CRM_POST_PRODUCER_TELEGRAM_IDS`; one who is a Person can be snoozed too) who are not snoozed, each
 with a "Covering for NAME" line, else to the default owner. The default owner's
 own items go to the Post Producers, and stay with the default owner when none
-is available; a snooze never drops an item. A snoozed Post Producer's own Leads
+is available; a snooze never drops an item. A billing reminder stays with the
+snoozed person if the default owner has neither a billing role nor the `pipeline`
+permission. A snoozed Post Producer's own Leads
 go to the other Post Producers, else the default owner. The person's items
 return on the day after the end date, with no job needed.

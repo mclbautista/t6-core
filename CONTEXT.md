@@ -599,6 +599,20 @@ The Leads side of a Project, before it is In-Progress (spec #705).
 - **Snooze**: a person pauses their own CRM DMs through a date (Manila, inclusive,
   at most 30 days). Their items go to the Post Producers, then the default owner.
 
+- **Log entry**: one contact, quote, bill or reminder on a Project, held in the
+  t6 database (#925): Project, date, kind (call, message, meeting, proposal,
+  quote, billing, other), note, link, by, remind-on date and done flag. Every
+  change adds a version with who, when and from where; versions are append-only.
+  An entry is **cancelled**, never deleted. An edit made against an outdated
+  version is refused with "Changed since your last refresh".
+- **Import**: the CRM Sheet button that records the new and changed rows of the
+  Log tab. A row that cannot go in stays in the tab with a reason.
+- **Refresh**: the CRM Sheet button that shows the current version of each row
+  not edited since, and adds entries logged elsewhere.
+- **Pipeline page**: the view-only staff page of open Leads, due quotes and
+  billing, and Log rows that need fixing. Its access list is the `pipeline`
+  permission.
+
 `lead list` reads the open Leads with stage, Lead Owner, Studio, the Lead
 contacts and days in stage.
 

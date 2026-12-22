@@ -111,6 +111,10 @@ RESOLVE_WORKER_RETIRED_VERSION = 83
 
 # Each migration runs in the same transaction as its version record. Version 1
 # adopts the previous release's schema. bindings.project_id stores IDs of any entity kind.
+_CRM_BILLING = ("audit.action = 'crm_log' AND EXISTS (SELECT 1 FROM crm_log_versions v "
+                "WHERE v.entry_id = json_extract(audit.after, '$.entry_id') AND v.kind = 'billing')")
+"""An audit row about a CRM log entry that is or was billing."""
+
 _MIGRATIONS = (
     (1, False, _SCHEMA),
     (2, False, ""),
@@ -588,6 +592,17 @@ _MIGRATIONS = (
         matched_by TEXT NOT NULL, host TEXT NOT NULL, resolve_version TEXT, observed_at REAL NOT NULL, received_at REAL NOT NULL,
         timelines TEXT NOT NULL, PRIMARY KEY (bay_id, copy_key)
     )"""),
+    # The CRM log (#925): one append-only row per version of an entry, the Sheet row (or call) each entry came from, and the
+    # rows the last Import could not take, for the staff pipeline page.
+    (85, False, """CREATE TABLE crm_log_versions (
+        entry_id TEXT NOT NULL, revision INTEGER NOT NULL, project_id TEXT NOT NULL REFERENCES projects(id), day TEXT NOT NULL,
+        kind TEXT NOT NULL, note TEXT, link TEXT, by_name TEXT, remind_on TEXT, done INTEGER NOT NULL, cancelled INTEGER NOT NULL,
+        actor TEXT NOT NULL, at REAL NOT NULL, source TEXT NOT NULL, PRIMARY KEY (entry_id, revision)
+    );
+    CREATE TABLE crm_log_row_keys (row_key TEXT PRIMARY KEY, entry_id TEXT NOT NULL);
+    CREATE TABLE crm_import_failures (
+        row INTEGER NOT NULL, row_key TEXT NOT NULL, day TEXT, project TEXT, kind TEXT, note TEXT, reason TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL
+    )"""),
 )
 
 
@@ -647,6 +662,10 @@ def _migrate(db: sqlite3.Connection) -> None:
                     items = json.loads(checklist)
                     if any("kind" not in item for item in items):
                         db.execute("UPDATE packages SET checklist = ? WHERE id = ?", (json.dumps([{"kind": "handoff", "evidence": None, "automated_by": None, **item} for item in items]), package))
+            if version == 85:
+                for operation in ("UPDATE", "DELETE"):
+                    db.execute(f"CREATE TRIGGER crm_log_versions_no_{operation.lower()} BEFORE {operation} ON crm_log_versions "
+                               "BEGIN SELECT RAISE(ABORT, 'CRM log versions are append-only'); END")
             if version == 63:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER crm_edit_history_no_{operation.lower()} BEFORE {operation} ON crm_edit_history "
@@ -956,18 +975,18 @@ class SqliteProjectRegistry:
             holder = _page_holder(db, normalize_page_id(notion_page_id))
             return None if holder is None else _read(db, holder)
 
-    def audit(self, project_id: str) -> tuple[AuditEntry, ...]:
+    def audit(self, project_id: str, *, billing: bool = True) -> tuple[AuditEntry, ...]:
         with self._transaction() as db:
             rows = db.execute(
-                "SELECT project_id, action, actor, at, before, after FROM audit WHERE project_id = ? ORDER BY id",
-                (project_id,),
+                f"SELECT project_id, action, actor, at, before, after FROM audit WHERE project_id = ? AND (? OR NOT ({_CRM_BILLING})) ORDER BY id",
+                (project_id, billing),
             ).fetchall()
         return tuple(
             AuditEntry(row[0], row[1], row[2], row[3], None if row[4] is None else json.loads(row[4]), json.loads(row[5]))
             for row in rows
         )
 
-    def activity(self, project_id: str, *, since: float | None = None, limit: int | None = None) -> tuple[ActivityEntry, ...]:
+    def activity(self, project_id: str, *, since: float | None = None, limit: int | None = None, billing: bool = True) -> tuple[ActivityEntry, ...]:
         if limit is not None and limit < 1:
             raise ValueError("limit must be positive")
         with self._transaction() as db:
@@ -975,8 +994,9 @@ class SqliteProjectRegistry:
             expire_due(db, self._clock(), project_id)  # a grant ends by the clock; its expiry is logged when the Package is read
             rows = db.execute(
                 "SELECT project_id, subject_id, at, actor, action, summary, audit_id FROM activity "
-                "WHERE project_id = ? AND (? IS NULL OR at >= ?) ORDER BY at DESC, id DESC LIMIT ?",
-                (project_id, since, since, -1 if limit is None else limit),
+                "WHERE project_id = ? AND (? IS NULL OR at >= ?) AND (? OR NOT EXISTS ("
+                f"SELECT 1 FROM audit WHERE audit.id = activity.audit_id AND {_CRM_BILLING})) ORDER BY at DESC, id DESC LIMIT ?",
+                (project_id, since, since, billing, -1 if limit is None else limit),
             ).fetchall()
         return tuple(ActivityEntry(*row) for row in rows)
 

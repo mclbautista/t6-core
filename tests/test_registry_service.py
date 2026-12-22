@@ -152,6 +152,19 @@ class BindingTests(RegistryTestCase):
 
 
 class AuditAndSyncTests(RegistryTestCase):
+    def test_the_audit_route_leaves_out_billing_entries_of_the_crm_log(self) -> None:
+        from datetime import date
+        from t6.studios.entries import LogEntries, Values
+        project = self.project(self.register())["id"]
+        log = LogEntries(self.registry)
+        call = log.add(Values(project, date(2026, 12, 1), "call"), actor="ada", source="api")
+        log.add(Values(project, date(2026, 12, 1), "billing"), actor="ada", source="api")
+        turned = log.add(Values(project, date(2026, 12, 1), "quote"), actor="ada", source="api")
+        log.change(turned.entry_id, actor="ada", source="api", kind="billing")
+        entries = json.loads(json.dumps(self.send("GET", f"/registry/projects/{project}/audit").body["entries"]))
+        self.assertEqual([entry["after"]["entry_id"] for entry in entries if entry["action"] == "crm_log"], [call.entry_id])
+        self.assertEqual(len([entry for entry in self.registry.audit(project) if entry.action == "crm_log"]), 4)
+
     def test_registration_and_binding_are_audited_with_actor_and_time(self) -> None:
         project = self.project(self.register(page=PAGE))
         answer = self.send("GET", f"/registry/projects/{project['id']}/audit")

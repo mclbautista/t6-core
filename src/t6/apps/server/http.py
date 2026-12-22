@@ -29,7 +29,7 @@ CONCERNS_EXPORT_BODY_BYTES = 8_000_000
 TAILNET_BODY_LIMITS = {CATALOG_SNAPSHOT_PATH: CATALOG_BODY_BYTES, PHOTO_ADD_PATH: PHOTO_BODY_BYTES, CONCERNS_EXPORT_PATH: CONCERNS_EXPORT_BODY_BYTES}
 """The only paths the tailnet listener lets past `MAX_BODY_BYTES`."""
 
-PUBLIC_BODY_LIMITS = {"/panel": 0, "/panel/open": 8_000, "/panel/act": 8_000}
+PUBLIC_BODY_LIMITS = {"/panel": 0, "/panel/open": 8_000, "/panel/act": 8_000, "/panel/pipeline": 0, "/panel/pipeline/open": 8_000}
 """The lists panel (#749) takes small bodies on the public listener (see `t6.apps.server.panel.PANEL_BODY_BYTES`): the page is a GET with none, the two calls carry initData."""
 
 __all__ = ["PUBLIC_BODY_LIMITS", "make_server"]

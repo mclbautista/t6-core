@@ -5,3 +5,5 @@
 - {path: /events/google/calendar, verifier: google_channel, secret_env: T6_GOOGLE_CHANNEL_TOKEN, job_kind: google.calendar_changed, queue: main}
 # The Concerns sheet's Submit (#735). Apps Script signs `{timestamp}:{body}` with this secret (see docs/deployment.md).
 - {path: /webhook/sheets/concerns, verifier: sheets_hmac, secret_env: T6_SHEET_SUBMIT_SECRET, job_kind: sheets.concerns_submit, queue: main}
+# Import and Refresh of the CRM Sheet's Log tab (#925). Same signing, its own secret.
+- {path: /webhook/sheets/crm, verifier: sheets_hmac, secret_env: T6_CRM_SHEET_SUBMIT_SECRET, job_kind: sheets.crm_log, queue: main}

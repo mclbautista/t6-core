@@ -1,66 +1,33 @@
-"""The CRM Sheet Log: rows by Project, last contact, links by kind, reminders due."""
+"""The CRM log by Project: last contact, links by kind, reminders due; and the CRM Sheet settings."""
 import tempfile
 import unittest
-from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 from unittest.mock import patch
 
-from t6.studios.log import CrmLog, due_reminders, links_by_kind, read_log
+from t6.studios.entries import Values
+from t6.studios.log import CrmLog, LogRow, due_reminders, links_by_kind
 
 A = 't6p_' + 'a' * 24
 B = 't6p_' + 'b' * 24
 HEADER = ('Date', 'Project', 'Kind', 'Note', 'Link', 'By', 'Remind on', 'Done')
 
 
-class FakeSheet:
-    workbook = 'synthetic-crm'
-
-    def __init__(self, log: Sequence[tuple[Any, ...]] | None, header: tuple[str, ...] = HEADER) -> None:
-        self._tabs: dict[str, Sequence[tuple[Any, ...]]] = {'Projects': (('x',),)}
-        if log is not None:
-            self._tabs['Log'] = (header, *log)
-
-    def tabs(self) -> Mapping[str, Sequence[tuple[Any, ...]]]:
-        return self._tabs
+def _day(value: Any) -> date:
+    """A date, a datetime, or a Sheet serial number."""
+    if isinstance(value, datetime):
+        return value.date()
+    return value if isinstance(value, date) else date(1899, 12, 30) + timedelta(days=value)
 
 
-def row(day: Any, project: Any, kind: Any = 'call', link: Any = None, remind: Any = None, done: Any = None) -> tuple[Any, ...]:
-    return (day, project, kind, 'note', link, 'Synthetic', remind, done)
-
-
-class ReadLogTests(unittest.TestCase):
-    def test_rows_map_to_projects_by_id_and_the_rest_are_reported_not_guessed(self) -> None:
-        log = read_log(FakeSheet([
-            row(46000, f'Big Show · {A}'),
-            row(datetime(2026, 11, 20, 9, 30), f'Other · {B}'),
-            row(46001, 'No id here'),
-            row(46002, None),
-            row(46003, 't6p_' + 'c' * 24),
-            row(None, f'Big Show · {A}'),
-            (None,) * 8,
-        ]), {A, B})
-        self.assertEqual(sorted(log.by_project), [A, B])
-        self.assertEqual(log.by_project[B][0].day, date(2026, 11, 20))
-        self.assertEqual(log.by_project[A][0].day, date(2025, 12, 9))
-        self.assertEqual([(u.row, u.reason) for u in log.unmapped],
-                         [(4, 'no project'), (5, 'no project'), (6, 'unknown project'), (7, 'no date')])
-
-    def test_columns_are_found_by_header_name_in_any_order(self) -> None:
-        sheet = FakeSheet([(f'x · {A}', 46000, 'quote', 'https://example.invalid/q')], header=('Project', 'Date', 'Kind', 'Link'))
-        log = read_log(sheet, {A})
-        self.assertEqual((log.by_project[A][0].kind, log.by_project[A][0].link), ('quote', 'https://example.invalid/q'))
-
-    def test_missing_tab_or_column_is_an_error(self) -> None:
-        with self.assertRaises(ValueError):
-            read_log(FakeSheet(None), {A})
-        with self.assertRaises(ValueError):
-            read_log(FakeSheet([], header=('Date', 'Kind')), {A})
+def row(day: Any, project: str, kind: str = 'call', link: str | None = None, remind: Any = None, done: bool = False) -> Values:
+    return Values(project[-len(A):], _day(day), kind, 'note', link, 'Synthetic', None if remind is None else _day(remind), done)
 
 
 class DerivedTests(unittest.TestCase):
     def log(self) -> CrmLog:
-        return read_log(FakeSheet([
+        log = CrmLog()
+        for values in (
             row(46000, A, 'call'),
             row(46010, A, 'quote', 'https://example.invalid/q1', remind=46020),
             row(46005, A, 'billing', 'https://example.invalid/b1', remind=46030, done=True),
@@ -68,7 +35,10 @@ class DerivedTests(unittest.TestCase):
             row(46007, A, 'other', 'https://example.invalid/o'),
             row(46008, A, 'quote', None),
             row(46100, B, 'billing', 'https://example.invalid/b2', remind=46200),
-        ]), {A, B})
+        ):
+            log.by_project.setdefault(values.project_id, []).append(
+                LogRow(values.project_id, values.day, values.kind, values.note, values.link, values.by, values.remind_on, values.done))
+        return log
 
     def test_last_contact_is_the_later_of_newest_row_and_stage_change(self) -> None:
         log = self.log()
@@ -79,7 +49,7 @@ class DerivedTests(unittest.TestCase):
         self.assertEqual(log.last_contact(A, lambda _: date(2000, 1, 1)), newest)
 
     def test_last_contact_without_rows_is_the_stage_change_or_none(self) -> None:
-        log = read_log(FakeSheet([]), {A})
+        log = CrmLog()
         self.assertIsNone(log.last_contact(A, lambda _: None))
         self.assertEqual(log.last_contact(A, lambda _: date(2026, 1, 2)), date(2026, 1, 2))
 
@@ -118,6 +88,6 @@ class ConfigTests(unittest.TestCase):
             source = crm_source({'T6_CRM_SHEET_ID': 'synthetic-crm', 'GOOGLE_APPLICATION_CREDENTIALS': key.name})
             assert source is not None
             self.assertEqual(source.workbook, 'synthetic-crm')
-            self.assertEqual(read_log(source, {A}).by_project, {})
+            self.assertEqual(source.tabs()['Log'], (HEADER,))
         self.assertEqual(http.scopes, ['https://www.googleapis.com/auth/spreadsheets.readonly'])
         self.assertEqual(http.ids, ['synthetic-crm'])

@@ -17,7 +17,7 @@ BODY = {"id": "click-1", "email": "cyril@example.com", "rows": [{"concern": "t6c
 class SheetWebhookTests(ServerTestCase):
     def setUp(self) -> None:
         super().setUp()
-        routes = load_routes("docs/edge-routes.example.yaml", {"FRAMEIO_WEBHOOK_SECRET": "f", "NOTION_WEBHOOK_TOKEN": "n", "T6_GOOGLE_CHANNEL_TOKEN": "g", "T6_SHEET_SUBMIT_SECRET": SECRET})
+        routes = load_routes("docs/edge-routes.example.yaml", {"FRAMEIO_WEBHOOK_SECRET": "f", "NOTION_WEBHOOK_TOKEN": "n", "T6_GOOGLE_CHANNEL_TOKEN": "g", "T6_SHEET_SUBMIT_SECRET": SECRET, "T6_CRM_SHEET_SUBMIT_SECRET": "crm-secret"})
         self.app = WebhookApp(self.queue, replace(self.app._config, edge_routes=routes), self.clock, self.tokens.append)
 
     def request(self, body: dict[str, Any] | bytes = BODY, *, secret: str = SECRET, age: float = 0, headers: dict[str, str] | None = None) -> Request:

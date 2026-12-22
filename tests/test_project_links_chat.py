@@ -152,7 +152,7 @@ class ProjectLinksChatTests(unittest.TestCase):
 
     def test_the_card_still_carries_crm_links_for_each_project(self) -> None:
         card = {'quote': ['https://example.com/q']}
-        with patch('t6.verbs._card_links', lambda project_id: (card, False) if project_id == self.ids['XYZ-9'] else ({}, True)):
+        with patch('t6.verbs._card_links', lambda project_id, billing: (card, False) if project_id == self.ids['XYZ-9'] and not billing else ({}, True)):
             projects = ProjectLinksOutput.model_validate(self.read('gateway-secret', chat=CHAT, topic=12)).projects
         self.assertEqual([(p.code, p.links, p.links_unavailable) for p in projects], [('ABC-123', {}, True), ('XYZ-9', card, False)])
 

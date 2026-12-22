@@ -21,6 +21,7 @@ project and together are the one holder for their credentials.
 | ElevenLabs | Transcribe worker | Request transcription through t6. |
 | Telegram | Gateway | Request Telegram transport through the gateway. |
 | Frame.io | Frame.io worker | Request Frame.io work through t6. |
+| CRM Sheet webhook signing secret (`T6_CRM_SHEET_SUBMIT_SECRET`) | Edge server (`t6 server run` in edge mode, on the VPS), which verifies the signature. The t6 API and main worker do not hold it. | The CRM Sheet's Apps Script keeps the one authorized signing copy in its Script Properties and uses it only to sign Import and Refresh requests to `/webhook/sheets/crm`. |
 | `bay-scanner` service token | Mac mini only (1Password) | Post bay scan reports to the t6 API, tailnet only. No bay holds it (ADR 0008, #18). |
 
 The API applies masking and the zero data retention (ZDR) flag to `llm run`;

@@ -1,0 +1,43 @@
+# CRM Sheet Log (Apps Script)
+
+`Code.gs` adds the `CRM` menu to the CRM Sheet (t6-core #925). It holds no rules: t6 reads the `Log` tab, records what can go in, and writes
+the results back with its service account.
+
+- **Import** records every new or changed row. Each row gets a `Result`; a row that cannot go in stays as typed with the reason. Pressing it
+  twice is harmless. Ticking `Done` on several reminders and pressing Import finishes them together.
+- **Refresh** shows the current version of every row you have not edited, and adds entries logged elsewhere. An edit you have not imported
+  stays. If Import refused it with "Changed since your last refresh", Refresh shows the current version and keeps your text in `Result`.
+- You can keep working while t6 fills the tab. It finds a row that moved. If you typed in a row meanwhile, your text stays and `Result` says
+  "This row changed while t6 was working": press Import. The one limit: Refresh can still overwrite text typed in the last moment before it
+  writes, because Google Sheets cannot check and write in one step.
+- Use a new row for a new contact. If you clear a row and type another contact there before pressing a button, t6 takes it as an edit of the
+  old one.
+- Move, copy or sort whole rows only. The hidden columns must stay with their row, or entries can be logged twice or swap contents. To get
+  a cleared row back, press Refresh; do not type it again.
+- Paste a copy below its original, and press Import before you sort or move the two. Until then t6 takes the upper one as the original. If
+  that is the copy, it goes on with the original's entry and history, and the original becomes a new entry. If the original was also changed
+  or cancelled in Sixto meanwhile, the copy is refused and the original is logged a second time.
+- A row removed from the tab is not removed from t6, and Refresh adds it back. Cancel an entry in Sixto.
+- The columns `Entry ID`, `Revision` and `Row key` are hidden. Do not type in them.
+
+## Setup on the Mac mini
+
+Run as Cyril, under his Google account, in a normal terminal. Never in a Sixto container.
+
+1. `npm install -g @google/clasp`, then `clasp login`, as for the Concerns sheet.
+2. In the CRM Sheet: `Extensions > Apps Script`. Copy the script id from Project Settings.
+3. In this folder: `cp .clasp.json.example .clasp.json`, paste the script id, then `clasp push`.
+4. In the editor, Project Settings > Script Properties, add `WEBHOOK_URL` (the edge URL `/webhook/sheets/crm`) and `SUBMIT_SECRET`
+   (the value of `T6_CRM_SHEET_SUBMIT_SECRET`). These stay in private config and Script Properties, never in this repo.
+5. Reload the sheet, accept the permissions, then press `CRM > Import` once. This records the rows already in the tab.
+
+Anyone who can edit the sheet can press both buttons, and the entry records who did. The signature is the same as the Concerns sheet's
+(see `../concerns-sheet/README.md` for the hand check), with its own secret.
+
+## Manual check
+
+Do this on the real sheet after the core release and the edge route are live, with Cyril's yes.
+
+1. Type a row and press Import: `Result` shows "Imported". Press it again: "Unchanged", and no second entry.
+2. Type a row with no Project: `Result` gives the reason and the row stays.
+3. Log a contact in Sixto and press Refresh: a new row appears.

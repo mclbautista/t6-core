@@ -170,7 +170,7 @@ def project_activity(inputs: ActivityInput, open_notion: Callable[..., Any]) -> 
         if project is None:
             return Refused(rule="project", reason="Project not found")
         return Done(result=ActivityOutput(entries=[ActivityItem(**asdict(item)) for item in registry.activity(
-            project.id, since=since, limit=inputs.limit
+            project.id, since=since, limit=inputs.limit, billing=_sees_billing()
         )]))
     except (ValueError, OSError, RegistryError) as error:
         return Refused(rule="input", reason=str(error))
@@ -390,32 +390,23 @@ class ProjectLinksOutput(BaseModel):
     suggested_code: str | None = None  # ... and the topic is named `CODE - Name`; only given when `can_link`
 
 
-CARD_LINKS_TIMEOUT_SECONDS = 5.0
+def _sees_billing() -> bool:
+    """Whether the caller may see the CRM log's billing entries (#925): only a Person with the `pipeline` permission."""
+    return _people().authorize(_actor.get(), 'pipeline') is None
 
 
-def _card_links(project_id: str) -> tuple[dict[str, list[str]], bool]:
-    """The Project's CRM Log links for the card, and whether the read failed. Off (no CRM Sheet) is no links, not a failure."""
-    from concurrent.futures import ThreadPoolExecutor
-    from t6.studios.config import crm_source
-    from t6.studios.log import card_links, read_log
+def _card_links(project_id: str, billing: bool) -> tuple[dict[str, list[str]], bool]:
+    """The Project's CRM log links for the card. The second value is `links_unavailable`: false, as the t6 database holds the log."""
+    from t6.studios.entries import database_log
+    from t6.studios.log import card_links
 
-    def read() -> dict[str, list[str]]:
-        source = crm_source(os.environ)
-        return card_links(read_log(source, {project_id}), project_id) if source is not None else {}
-
-    pool = ThreadPoolExecutor(max_workers=1)
-    try:
-        return pool.submit(read).result(timeout=CARD_LINKS_TIMEOUT_SECONDS), False
-    except Exception:  # a timeout or any read error; the card never waits on, or fails with, the Sheet
-        return {}, True
-    finally:
-        pool.shutdown(wait=False)
+    return card_links(database_log(_people().registry, billing=billing), project_id), False
 
 
-def _links_card(links: Any, project: str) -> Outcome:
+def _links_card(links: Any, project: str, billing: bool) -> Outcome:
     card: Outcome = links.links(project)
     if isinstance(card, Done):
-        card.result['links'], card.result['links_unavailable'] = _card_links(card.result['project_id'])
+        card.result['links'], card.result['links_unavailable'] = _card_links(card.result['project_id'], billing)
     return card
 
 
@@ -435,11 +426,12 @@ def project_links(inputs: ProjectLinksInput, open_notion: Callable[..., Any]) ->
         return Refused(rule='input', reason='A Project or a chat is required, and a topic needs its chat')
     people = _people()
     links = ChatLinks(people.registry, people.tokens, _project_name_reader(open_notion))
+    # an answer for a chat is read by everyone in that chat, so it never shows billing
     if inputs.project is not None:
-        card = _links_card(links, inputs.project)
+        card = _links_card(links, inputs.project, inputs.chat is None and _sees_billing())
         return Done(result={**card.result, 'projects': [card.result]}) if isinstance(card, Done) else card
     assert inputs.chat is not None
-    cards = [_links_card(links, project_id) for project_id in links.linked_project_ids(inputs.chat, inputs.topic)]
+    cards = [_links_card(links, project_id, False) for project_id in links.linked_project_ids(inputs.chat, inputs.topic)]
     result: dict[str, Any] = {'projects': [card.result for card in cards if isinstance(card, Done)], 'can_link': False, 'suggested_code': None}
     if not result['projects']:
         name = (inputs.topic_name or '').strip() or None
@@ -517,22 +509,202 @@ class ProjectCrmLinksOutput(BaseModel):
 
 
 def project_crm_links(inputs: ProjectCrmLinksInput, open_notion: Callable[..., Any]) -> Outcome:
-    """A Project's CRM Log links grouped by kind, in one read of the CRM Sheet."""
+    """A Project's CRM log links grouped by kind."""
     from t6.chat_link import ChatLinks
-    from t6.studios.config import SHEET_VARIABLE, crm_source
-    from t6.studios.log import links_by_kind, read_log
+    from t6.studios.entries import database_log
+    from t6.studios.log import links_by_kind
 
-    with _people().registry._transaction() as db:
+    registry = _people().registry
+    with registry._transaction() as db:
         row = ChatLinks._resolve_project(db, inputs.project)
     if not row:
         return Refused(rule='project', reason='Project not found')
+    return Done(result={'project_id': row[0], 'links': links_by_kind(database_log(registry, billing=_sees_billing()), row[0])})
+
+
+class CrmEntry(BaseModel):
+    entry_id: str
+    revision: int
+    project_id: str
+    date: str
+    kind: str
+    note: str | None
+    link: str | None
+    by: str | None
+    remind_on: str | None
+    done: bool
+    cancelled: bool
+
+
+class CrmEntryOutput(BaseModel):
+    entry: CrmEntry
+
+
+class CrmLogInput(BaseModel):
+    project: str
+    kind: str
+    date: str | None = None
+    note: str | None = None
+    link: str | None = None
+    by: str | None = None
+    remind_on: str | None = None
+    done: bool = False
+    idempotency_key: str | None = None
+
+
+class CrmUpdateInput(BaseModel):
+    """Only the fields sent are changed; an empty text clears a note, link, by or remind_on."""
+    entry: str
+    revision: int
+    project: str | None = None
+    kind: str | None = None
+    date: str | None = None
+    note: str | None = None
+    link: str | None = None
+    by: str | None = None
+    remind_on: str | None = None
+    idempotency_key: str | None = None
+
+
+class CrmDoneInput(BaseModel):
+    entry: str
+    revision: int
+    undo: bool = False
+    idempotency_key: str | None = None
+
+
+class CrmCancelInput(BaseModel):
+    entry: str
+    revision: int
+    idempotency_key: str | None = None
+
+
+class CrmEntriesInput(BaseModel):
+    project: str
+
+
+class CrmEntriesOutput(BaseModel):
+    entries: list[CrmEntry]
+
+
+def _crm_project(project: str) -> str:
+    from t6.chat_link import ChatLinks
+    from t6.studios.entries import EntryRefused
+
+    with _people().registry._transaction() as db:
+        row = ChatLinks._resolve_project(db, project)
+    if not row:
+        raise EntryRefused('project', 'Project not found')
+    return row[0]
+
+
+def _crm_day(text: str, rule: str) -> IsoDate:
+    from t6.studios.entries import EntryRefused
+
     try:
-        source = crm_source(os.environ)
-        if source is None:
-            return Refused(rule='config', reason=f'Set {SHEET_VARIABLE}')
-        return Done(result={'project_id': row[0], 'links': links_by_kind(read_log(source, {row[0]}), row[0])})
-    except (OSError, ValueError) as error:
-        return Refused(rule='crm_sheet', reason=str(error))
+        return IsoDate.fromisoformat(text.strip())
+    except ValueError:
+        raise EntryRefused(rule, f'{rule} must be a date like 2026-01-31')
+
+
+def _crm_text(value: str | None) -> str | None:
+    return None if value is None else value.strip() or None
+
+
+def _actor_name(open_notion: Callable[..., Any]) -> str | None:
+    """The actor's Contact name, the default `by` of a logged entry; None when it cannot be read."""
+    from t6.integrations.notion import NotionError
+    from t6.integrations.notion.generated import ContactsRow
+
+    person = _people().get(_actor.get())
+    page = next((b['page_id'] for b in person['bindings'] if b['active']), None) if person else None
+    token = os.environ.get('T6_NOTION_TOKEN')
+    if page is None or (_notion_source.get() is None and not token):
+        return None
+    try:
+        return ContactsRow.from_page(_verb_notion_source(open_notion, token or '').retrieve_page(page)).name or None
+    except NotionError:
+        return None
+
+
+def _crm_request(verb: str, inputs: BaseModel) -> Any:
+    """The idempotency record of a write: its key, which every write needs (ADR 0005), and the caller and inputs as sent."""
+    from t6.studios.entries import EntryRefused, Request
+
+    values = inputs.model_dump()
+    key = values.pop('idempotency_key')
+    if key is None or not key.strip():
+        raise EntryRefused('idempotency_key', 'A nonblank idempotency key is required')
+    return Request(key, json.dumps({'verb': verb, 'actor': _actor.get(), **values}, sort_keys=True, separators=(',', ':')))
+
+
+def _crm_write(verb: str, inputs: BaseModel, write: Callable[[Any, Any], Any]) -> Outcome:
+    """Run one write on the CRM log; a refusal carries its rule and the sentence to show.
+
+    A repeated request is answered before `write` looks anything up, so a Project code changed since then does not matter.
+    """
+    from t6.studios.entries import EntryRefused, LogEntries
+
+    try:
+        entries, request = LogEntries(_people().registry, billing=_sees_billing()), _crm_request(verb, inputs)
+        return Done(result={'entry': (entries.repeated(request) or write(entries, request)).as_json()})
+    except EntryRefused as error:
+        return Refused(rule=error.rule, reason=error.reason)
+
+
+def crm_log(inputs: CrmLogInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Log a contact, quote, bill or reminder on a Project."""
+    from t6.studios.entries import Values
+
+    def write(entries: Any, request: Any) -> Any:
+        values = Values(_crm_project(inputs.project), entries.today() if inputs.date is None else _crm_day(inputs.date, 'date'),
+                        inputs.kind.strip().lower(), _crm_text(inputs.note), _crm_text(inputs.link),
+                        _crm_text(inputs.by) or _actor_name(open_notion),
+                        None if _crm_text(inputs.remind_on) is None else _crm_day(str(inputs.remind_on), 'remind_on'), inputs.done)
+        return entries.add(values, actor=_actor.get(), source='api', request=request)
+
+    return _crm_write('crm log', inputs, write)
+
+
+def crm_update(inputs: CrmUpdateInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Change an entry. The revision is the one the editor read; an outdated one is refused."""
+    def write(entries: Any, request: Any) -> Any:
+        changes: dict[str, Any] = {name: _crm_text(value) for name, value in (('note', inputs.note), ('link', inputs.link), ('by', inputs.by))
+                                   if value is not None}
+        if inputs.project is not None:
+            changes['project_id'] = _crm_project(inputs.project)
+        if inputs.kind is not None:
+            changes['kind'] = inputs.kind.strip().lower()
+        if inputs.date is not None:
+            changes['day'] = _crm_day(inputs.date, 'date')
+        if inputs.remind_on is not None:
+            changes['remind_on'] = None if _crm_text(inputs.remind_on) is None else _crm_day(inputs.remind_on, 'remind_on')
+        return entries.change(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, request=request, **changes)
+
+    return _crm_write('crm update', inputs, write)
+
+
+def crm_done(inputs: CrmDoneInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Finish a reminder, or undo that."""
+    return _crm_write('crm done', inputs, lambda entries, request: entries.change(
+        inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, done=not inputs.undo, request=request))
+
+
+def crm_cancel(inputs: CrmCancelInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Cancel an entry. It stays in the history and no longer counts."""
+    return _crm_write('crm cancel', inputs, lambda entries, request: entries.cancel(
+        inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, request=request))
+
+
+def crm_entries(inputs: CrmEntriesInput, open_notion: Callable[..., Any]) -> Outcome:
+    """A Project's log entries at their current revisions, cancelled ones included. Billing shows only to the `pipeline` permission."""
+    from t6.studios.entries import EntryRefused, LogEntries
+
+    try:
+        project = _crm_project(inputs.project)
+    except EntryRefused as error:
+        return Refused(rule=error.rule, reason=error.reason)
+    return Done(result={'entries': [entry.as_json() for entry in LogEntries(_people().registry, billing=_sees_billing()).current(project)]})
 
 
 class PersonAddInput(BaseModel):
@@ -1537,6 +1709,44 @@ class LeadRead(BaseModel):
 
 class LeadListOutput(BaseModel):
     leads: list[LeadRead]
+
+
+class CrmPipelineInput(ReadInput):
+    lead_owner: str | None = None
+
+
+class CrmPipelineLead(BaseModel):
+    name: str
+    stage: str
+    lead_owners: list[str]
+    last_contact: str | None
+    days_since_contact: int | None
+    cold: bool
+
+
+class CrmPipelineDue(BaseModel):
+    project: str
+    kind: str
+    remind_on: str
+    note: str | None
+    link: str | None
+    by: str | None
+
+
+class CrmPipelineRow(BaseModel):
+    row: int
+    date: str | None
+    project: str | None
+    kind: str | None
+    note: str | None
+    reason: str
+
+
+class CrmPipelineOutput(BaseModel):
+    leads: list[CrmPipelineLead]
+    due: list[CrmPipelineDue]
+    to_fix: list[CrmPipelineRow]
+    lead_owners: list[str]
 
 
 class JoListInput(ReadInput):
@@ -4040,8 +4250,14 @@ VERBS: tuple[Verb, ...] = (
     Verb("lead", "list", "List the open Leads with CRM stage and client roles", (), LeadListInput, LeadListOutput, "reader", "Read the Projects in a CRM stage other than Lost.", api_read, read_only=True),
     Verb("crm", "snooze", "Snooze your CRM reminders until a date", (), CrmSnoozeInput, CrmSnoozeOutput, "reader", "Your own CRM DMs pause through the end date (at most 30 days); your Leads and reminders go to the Post Producer, then the default owner.", crm_snooze),
     Verb("crm", "unsnooze", "End your CRM snooze early", (), CrmUnsnoozeInput, CrmUnsnoozeOutput, "reader", "Your CRM DMs resume at the next 10:00 Manila.", crm_unsnooze),
+    Verb("crm", "log", "Log a contact, quote, bill or reminder on a Project", (), CrmLogInput, CrmEntryOutput, "staff", "Applies at once. Kinds: call, message, meeting, proposal, quote, billing, other; dates are yyyy-mm-dd and default to today in Manila.", crm_log),
+    Verb("crm", "update", "Change a CRM log entry", (), CrmUpdateInput, CrmEntryOutput, "staff", "Applies at once and adds a version. An outdated revision is refused: Changed since your last refresh.", crm_update),
+    Verb("crm", "done", "Finish a CRM reminder, or undo that", (), CrmDoneInput, CrmEntryOutput, "staff", "Applies at once; undo reopens the reminder. An outdated revision is refused: Changed since your last refresh.", crm_done),
+    Verb("crm", "cancel", "Cancel a CRM log entry", (), CrmCancelInput, CrmEntryOutput, "staff", "An entry is cancelled, never deleted.", crm_cancel),
+    Verb("crm", "entries", "Read a Project's CRM log entries", (), CrmEntriesInput, CrmEntriesOutput, "staff", "Current revisions, cancelled entries included. Billing entries need the pipeline permission.", crm_entries, read_only=True),
+    Verb("crm", "pipeline", "Read the open Leads, what is due, and Log rows that need fixing", (), CrmPipelineInput, CrmPipelineOutput, "pipeline", "Real names, no IDs. Needs the pipeline permission: it shows billing.", api_read, read_only=True),
     Verb("project", "links", "Read a Project's links card, or the cards of the Projects linked to a chat", (), ProjectLinksInput, ProjectLinksOutput, "operator", "Read a Project's links card (project) or the cards of the Projects linked to a chat and topic (chat, topic): Notion and Frame.io links, every chat link with its state (active, inactive, waiting, denied, dead) and CRM links. An operator may read any Project; the `project_links` grant reads only what is linked to the chat it names. For a topic with no Project, `can_link` and `suggested_code` (from `topic_name` and `asker_telegram_id`) say whether the asker may /link it and to which code.", project_links, read_only=True),
-    Verb("project", "crm-links", "Read a Project's CRM links by kind", (), ProjectCrmLinksInput, ProjectCrmLinksOutput, "operator", "Read the CRM Sheet Log; links grouped by kind.", project_crm_links, read_only=True),
+    Verb("project", "crm-links", "Read a Project's CRM links by kind", (), ProjectCrmLinksInput, ProjectCrmLinksOutput, "operator", "Read the CRM log; links grouped by kind. Billing links need the pipeline permission.", project_crm_links, read_only=True),
     Verb("project", "link-chat", "Link a Telegram chat to a Project", (), ProjectChatInput, ProjectChatOutput, "coordinator", "Approval is required.", project_link_chat),
     Verb("project", "unlink-chat", "Unlink a Telegram chat from a Project", (), ProjectChatInput, ProjectChatOutput, "coordinator", "Approval is required.", project_unlink_chat),
     Verb("project", "start", "Start a Project: a previewed plan, then its t6 steps", (), ProjectStartInput, ProjectStartOutput, "operator", "A preview by job; confirm requests the Approval and the Start waits. When the Approval is granted the Frame.io step, Deliverables, Media locations and Bookings are applied once, as the Person who confirmed; a denied Approval applies nothing. The manual steps are listed and recorded then.", project_start),
@@ -4051,7 +4267,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("project", "resume", "Resume a held Project", (), ProjectResumeInput, ProjectWriteOutput,
          "operator", "Only a held Project can be resumed.", project_resume),
     Verb("project", "activity", "Show Project activity, newest first", (),
-         ActivityInput, ActivityOutput, "reader", "Activity is append-only.", project_activity, read_only=True),
+         ActivityInput, ActivityOutput, "reader", "Activity is append-only. Billing entries of the CRM log need the pipeline permission.", project_activity, read_only=True),
     Verb('package', 'list', 'List open Packages', (), PackageListInput, PackageListOutput, 'reader', 'Filter to Packages with missing items.', package_list, read_only=True),
     Verb('queue', 'failed', 'List the failed internal jobs', (), QueueFailedInput, QueueFailedOutput, 'operator', 'The dead jobs of the internal queue in the t6 database, not the webhook jobs on the VPS edge (see `t6 admin queue`).', queue_failed, read_only=True),
     Verb('queue', 'dismiss', 'Dismiss a failed internal job', (), QueueDismissInput, QueueDismissOutput, 'operator', 'Preview and confirm; a reason is required and the dismissal is audited. A dismissed job is never run again and no longer counts as failed. Covers the internal queue in the t6 database only.', queue_dismiss),

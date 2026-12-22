@@ -1,5 +1,6 @@
 import json
 import unittest
+from datetime import date, timedelta
 from typing import Any
 from unittest.mock import patch
 
@@ -9,6 +10,7 @@ from t6.chat_link import ChatLinks
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
+from t6.studios.entries import LogEntries, Values
 from t6.verbs import Done, Preview, Refused, catalogue
 from http_helper import start_test_server
 
@@ -770,46 +772,60 @@ class ProjectLinksVerbTests(unittest.TestCase):
         finally:
             self.api.notion_source = old_source
 
+    def _log(self, *rows: tuple[str, str | None], project: str | None = None) -> None:
+        """CRM log entries, one day after another, as (kind, link)."""
+        entries = LogEntries(self.registry)
+        for days, (kind, link) in enumerate(rows):
+            entries.add(Values(project or self.project_id, date(2025, 12, 9) + timedelta(days=days), kind, link=link), actor='setup', source='api')
+
+    def _other_project(self) -> str:
+        self.registry._new_id = lambda: 't6p_' + 'e' * 24
+        other = self.registry.register(actor=self.operator, idempotency_key='other-project')
+        assert isinstance(other, Registered)
+        return str(other.project.id)
+
     def test_crm_links_by_kind_from_the_crm_log(self) -> None:
         from t6.client import Client
         from t6.verbs import ProjectCrmLinksInput
 
-        class Sheet:
-            workbook = 'synthetic-crm'
-
-            def tabs(self) -> dict[str, tuple[tuple[Any, ...], ...]]:
-                header = ('Date', 'Project', 'Kind', 'Note', 'Link', 'By', 'Remind on', 'Done')
-                return {'Log': (header,
-                                (46000, f'Big Show \u00b7 {self_id}', 'quote', None, 'https://example.invalid/q', None, None, None),
-                                (46001, f'Big Show \u00b7 {self_id}', 'billing', None, 'https://example.invalid/b', None, None, None),
-                                (46002, 'Someone Else \u00b7 t6p_' + 'e' * 24, 'quote', None, 'https://example.invalid/x', None, None, None))}
-
-        self_id = self.project_id
+        self._log(('quote', 'https://example.invalid/q'), ('billing', 'https://example.invalid/b'))
+        self._log(('quote', 'https://example.invalid/x'), project=self._other_project())
+        self._allow_billing()
         client = Client(self.base_url, 'operator-secret')
-        with patch('t6.studios.config.crm_source', lambda environ: Sheet()):
-            by_code = client.project_crm_links(ProjectCrmLinksInput(project='abc 123'))
-            missing = client.project_crm_links(ProjectCrmLinksInput(project='NOPE'))
+        by_code = client.project_crm_links(ProjectCrmLinksInput(project='abc 123'))
+        missing = client.project_crm_links(ProjectCrmLinksInput(project='NOPE'))
         assert isinstance(by_code, Done)
         self.assertEqual(by_code.result, {'project_id': self.project_id, 'links': {
             'quote': ['https://example.invalid/q'], 'billing': ['https://example.invalid/b'], 'gmail_thread': []}})
         assert isinstance(missing, Refused)
         self.assertEqual(missing.rule, 'project')
-        with patch.dict('os.environ', {}, clear=False), patch('t6.studios.config.crm_source', lambda environ: None):
-            off = client.project_crm_links(ProjectCrmLinksInput(project='abc 123'))
-        assert isinstance(off, Refused)
-        self.assertEqual((off.rule, off.reason), ('config', 'Set T6_CRM_SHEET_ID'))
 
-    def test_crm_links_reports_a_sheet_read_failure(self) -> None:
+    def _allow_billing(self) -> None:
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'pipeline')", (self.operator,))
+
+    def test_billing_links_need_the_pipeline_permission(self) -> None:
         from t6.client import Client
-        from t6.verbs import ProjectCrmLinksInput
-
-        def broken(environ: Any) -> Any:
-            raise ValueError('Google Sheets read failed (503)')
-
-        with patch('t6.studios.config.crm_source', broken):
-            res = Client(self.base_url, 'operator-secret').project_crm_links(ProjectCrmLinksInput(project='abc 123'))
-        assert isinstance(res, Refused)
-        self.assertEqual((res.rule, res.reason), ('crm_sheet', 'Google Sheets read failed (503)'))
+        from t6.verbs import ProjectCrmLinksInput, ProjectLinksInput
+        self._log(('quote', 'https://example.invalid/q'), ('billing', 'https://example.invalid/b'), ('billing', 'https://mail.google.com/mail/u/0/#inbox/bill'))
+        self._linked(-1, 1, 'chat')
+        for secret in ('operator-secret', 'admin-secret'):
+            with self.subTest(secret):
+                client = Client(self.base_url, secret)
+                links = client.project_crm_links(ProjectCrmLinksInput(project=self.project_id))
+                card = client.project_links(ProjectLinksInput(project=self.project_id))
+                assert isinstance(links, Done) and isinstance(card, Done)
+                self.assertEqual(links.result['links'], {'quote': ['https://example.invalid/q'], 'billing': [], 'gmail_thread': []})
+                self.assertEqual(card.result['links'], {'quote': ['https://example.invalid/q']})
+        self._allow_billing()
+        self.assertEqual(sorted(self._card()['links']), ['billing', 'gmail_thread', 'quote'])
+        # a lookup by chat is answered in that chat, where everyone reads it: never billing
+        chat = Client(self.base_url, 'operator-secret').project_links(ProjectLinksInput(chat=-1, topic=1))
+        assert isinstance(chat, Done)
+        self.assertEqual([card['links'] for card in chat.result['projects']], [{'quote': ['https://example.invalid/q']}])
+        both = Client(self.base_url, 'operator-secret').project_links(ProjectLinksInput(project=self.project_id, chat=-1, topic=1))
+        assert isinstance(both, Done)
+        self.assertEqual(both.result['links'], {'quote': ['https://example.invalid/q']})
 
     # --- link states (#689) ---
 
@@ -934,28 +950,12 @@ class ProjectLinksVerbTests(unittest.TestCase):
         assert isinstance(res, Done)
         return dict(res.result)
 
-    def _sheet(self, *rows: tuple[Any, ...]) -> Any:
-        class Sheet:
-            workbook = 'synthetic-crm'
-
-            def tabs(self) -> dict[str, tuple[tuple[Any, ...], ...]]:
-                return {'Log': (('Date', 'Project', 'Kind', 'Note', 'Link', 'By', 'Remind on', 'Done'), *rows)}
-        return lambda environ: Sheet()
-
     def test_card_lists_log_links_by_kind_newest_first_with_unknown_kinds(self) -> None:
-        me = f'Big Show \u00b7 {self.project_id}'
-        other = 'Someone Else \u00b7 t6p_' + 'e' * 24
-        source = self._sheet(
-            (46000, me, 'quote', None, 'https://example.invalid/q-old', None, None, None),
-            (46002, me, 'quote', None, 'https://example.invalid/q-new', None, None, None),
-            (46001, me, 'billing', None, 'https://example.invalid/b', None, None, None),
-            (46003, me, 'Proposal', None, 'https://example.invalid/p', None, None, None),
-            (46004, me, 'message', None, 'https://mail.google.com/mail/u/0/#inbox/abc', None, None, None),
-            (46005, me, 'call', 'no link here', None, None, None, None),
-            (46006, other, 'quote', None, 'https://example.invalid/x', None, None, None),
-        )
-        with patch('t6.studios.config.crm_source', source):
-            card = self._card()
+        self._log(('quote', 'https://example.invalid/q-old'), ('billing', 'https://example.invalid/b'), ('quote', 'https://example.invalid/q-new'),
+                  ('proposal', 'https://example.invalid/p'), ('message', 'https://mail.google.com/mail/u/0/#inbox/abc'), ('call', None))
+        self._log(('quote', 'https://example.invalid/x'), project=self._other_project())
+        self._allow_billing()
+        card = self._card()
         self.assertEqual(card['links'], {
             'quote': ['https://example.invalid/q-new', 'https://example.invalid/q-old'],
             'billing': ['https://example.invalid/b'],
@@ -966,36 +966,17 @@ class ProjectLinksVerbTests(unittest.TestCase):
         self.assertEqual(card['name'], 'Big Show')
 
     def test_card_with_no_links_has_no_links_and_no_error(self) -> None:
-        with patch('t6.studios.config.crm_source', self._sheet()):
-            empty = self._card()
-        with patch('t6.studios.config.crm_source', lambda environ: None):  # CRM Sheet not set up
-            off = self._card()
-        for card in (empty, off):
-            self.assertEqual((card['links'], card['links_unavailable'], card['code']), ({}, False, 'ABC-123'))
+        card = self._card()
+        self.assertEqual((card['links'], card['links_unavailable'], card['code']), ({}, False, 'ABC-123'))
 
-    def test_card_survives_a_sheet_error_or_timeout(self) -> None:
-        import threading
-
+    def test_card_links_do_not_depend_on_the_crm_sheet(self) -> None:
         def broken(environ: Any) -> Any:
             raise ValueError('Google Sheets read failed (503)')
 
-        release = threading.Event()
-        self.addCleanup(release.set)
-
-        class Slow:
-            workbook = 'slow'
-
-            def tabs(self) -> dict[str, tuple[tuple[Any, ...], ...]]:
-                release.wait(5)
-                return {}
-
+        self._log(('quote', 'https://example.invalid/q'))
         with patch('t6.studios.config.crm_source', broken):
-            failed = self._card()
-        with patch('t6.studios.config.crm_source', lambda environ: Slow()), patch('t6.verbs.CARD_LINKS_TIMEOUT_SECONDS', 0.05):
-            slow = self._card()
-        for card in (failed, slow):
-            self.assertEqual((card['links'], card['links_unavailable']), ({}, True))
-            self.assertEqual((card['name'], card['code'], card['notion_url']), ('Big Show', 'ABC-123', f"https://www.notion.so/{self.page_id.replace('-', '')}"))
+            card = self._card()
+        self.assertEqual((card['links'], card['links_unavailable']), ({'quote': ['https://example.invalid/q']}, False))
 
     def test_operator_only_authorization(self) -> None:
         from t6.client import Client

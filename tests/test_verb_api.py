@@ -552,9 +552,11 @@ class VerbAPITests(unittest.TestCase):
                          {'reports': frozenset({'agent_usage'})})
         self.assertEqual(service_permissions_from_env({'T6_API_SERVICE_PERMISSIONS': '{"fleet-page": ["agent_usage"]}'}),
                          {'fleet-page': frozenset({'agent_usage'})})
-        for value in ('{"unknown": ["operator"]}', '{"worker": ["bogus"]}', '{"worker": "operator"}'):
+        for value in ('{"unknown": ["operator"]}', '{"worker": ["bogus"]}', '{"worker": "operator"}', '{"reports": ["pipeline"]}'):  # pipeline: Persons only
             with self.assertRaises(ValueError):
                 service_permissions_from_env({'T6_API_SERVICE_PERMISSIONS': value})
+        with self.assertRaises(ValueError):
+            People(self.registry, PreviewTokens('test'), service_permissions={'reports': frozenset({'pipeline'})})
 
     def test_gateway_taps_identity_rules_and_audit(self) -> None:
         people = self.api.people
