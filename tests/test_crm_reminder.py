@@ -278,6 +278,18 @@ class CrmReminderTests(unittest.TestCase):
         self.run_day()
         self.assertEqual(self.sent(), {700000002: f'Hi,\nReminders\nQuote due 2026-11-20: Running Show, note\nQuote due 2026-11-21: {unread}, note'})
 
+    def test_covering_does_not_show_billing_to_a_default_owner_who_may_not_see_it(self) -> None:
+        from t6.studios.snooze import Snoozes
+        self.person('fin', 700000012)
+        project = self.lead('Q', CrmStage.LEADS, '2026-11-30', ())
+        self.reminders(CrmRoles(frozenset(), frozenset(), frozenset({700000012})))
+        self.log.append(row(datetime(2026, 11, 1), f'Q \u00b7 {project}', 'billing', None, datetime(2026, 11, 20)))
+        Snoozes(self.registry).snooze('fin', '2026-12-05')
+        self.assertEqual(list(self.reminder.digest(TODAY)), ['fin'])  # nobody else may see it, and a snooze never drops an item
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'pipeline')", (self.reminder.default_owner,))
+        self.assertEqual(list(self.reminder.digest(TODAY)), [self.reminder.default_owner])
+
     def test_a_snoozed_billing_holder_does_not_give_the_post_producer_a_second_copy(self) -> None:
         from t6.studios.snooze import Snoozes
         self.person('pat', 700000011)

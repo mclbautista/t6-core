@@ -17,7 +17,8 @@ from t6.domain.studio_time import MANILA
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
 from t6.studios.log import CrmLog, LogRow
 
-KINDS = ('call', 'message', 'meeting', 'proposal', 'quote', 'billing', 'other')
+BILLING = 'billing'
+KINDS = ('call', 'message', 'meeting', 'proposal', 'quote', BILLING, 'other')
 STALE = 'Changed since your last refresh'
 CANCELLED = 'This entry was cancelled'
 _COLUMNS = 'entry_id, revision, project_id, day, kind, note, link, by_name, remind_on, done, cancelled'
@@ -69,8 +70,13 @@ def _entry(row: tuple[Any, ...]) -> Entry:
 
 
 class LogEntries:
-    def __init__(self, registry: SqliteProjectRegistry) -> None:
-        self.registry = registry
+    """The log as one reader sees it. Without `billing`, a billing entry is as if it did not exist."""
+
+    def __init__(self, registry: SqliteProjectRegistry, *, billing: bool = True) -> None:
+        self.registry, self.billing = registry, billing
+
+    def _hidden(self, entry: Entry) -> bool:
+        return entry.values.kind == BILLING and not self.billing
 
     def today(self) -> date:
         return datetime.fromtimestamp(self.registry._clock(), MANILA).date()
@@ -82,7 +88,7 @@ class LogEntries:
                               'WHERE revision = (SELECT MAX(revision) FROM crm_log_versions n WHERE n.entry_id = v.entry_id) '
                               'AND (? IS NULL OR project_id = ?) '
                               'ORDER BY (SELECT MIN(rowid) FROM crm_log_versions f WHERE f.entry_id = v.entry_id)', (project_id, project_id)).fetchall()
-        return [_entry(row) for row in rows]
+        return [entry for entry in map(_entry, rows) if not self._hidden(entry)]
 
     def get(self, entry_id: str, revision: int | None = None) -> Entry | None:
         with self.registry._transaction() as db:
@@ -122,7 +128,7 @@ class LogEntries:
         """
         def write(db: sqlite3.Connection) -> Entry:
             current = self._read(db, entry_id)
-            if current is None:
+            if current is None or self._hidden(current):
                 raise EntryRefused('entry', 'Entry not found')
             if current.cancelled:
                 raise EntryRefused('cancelled', CANCELLED)
@@ -141,7 +147,7 @@ class LogEntries:
     def cancel(self, entry_id: str, *, actor: str, source: str, seen: int, request: Request | None = None) -> Entry:
         def write(db: sqlite3.Connection) -> Entry:
             current = self._read(db, entry_id)
-            if current is None:
+            if current is None or self._hidden(current):
                 raise EntryRefused('entry', 'Entry not found')
             if seen != current.revision:
                 raise EntryRefused('stale', STALE)
@@ -200,10 +206,10 @@ class LogEntries:
                summary=f'CRM log {v.kind} entry {what}')
 
 
-def database_log(registry: SqliteProjectRegistry) -> CrmLog:
+def database_log(registry: SqliteProjectRegistry, *, billing: bool = True) -> CrmLog:
     """The entries that count (not cancelled), by Project: what last contact, links and reminders are read from."""
     log = CrmLog()
-    for entry in LogEntries(registry).current():
+    for entry in LogEntries(registry, billing=billing).current():
         v = entry.values
         if not entry.cancelled:
             log.by_project.setdefault(v.project_id, []).append(

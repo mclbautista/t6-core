@@ -982,7 +982,7 @@ class SqliteProjectRegistry:
             for row in rows
         )
 
-    def activity(self, project_id: str, *, since: float | None = None, limit: int | None = None) -> tuple[ActivityEntry, ...]:
+    def activity(self, project_id: str, *, since: float | None = None, limit: int | None = None, billing: bool = True) -> tuple[ActivityEntry, ...]:
         if limit is not None and limit < 1:
             raise ValueError("limit must be positive")
         with self._transaction() as db:
@@ -990,8 +990,10 @@ class SqliteProjectRegistry:
             expire_due(db, self._clock(), project_id)  # a grant ends by the clock; its expiry is logged when the Package is read
             rows = db.execute(
                 "SELECT project_id, subject_id, at, actor, action, summary, audit_id FROM activity "
-                "WHERE project_id = ? AND (? IS NULL OR at >= ?) ORDER BY at DESC, id DESC LIMIT ?",
-                (project_id, since, since, -1 if limit is None else limit),
+                "WHERE project_id = ? AND (? IS NULL OR at >= ?) AND (? OR action <> 'crm_log' OR NOT EXISTS ("
+                "SELECT 1 FROM audit JOIN crm_log_versions v ON v.entry_id = json_extract(audit.after, '$.entry_id') "
+                "WHERE audit.id = activity.audit_id AND v.kind = 'billing')) ORDER BY at DESC, id DESC LIMIT ?",
+                (project_id, since, since, billing, -1 if limit is None else limit),
             ).fetchall()
         return tuple(ActivityEntry(*row) for row in rows)
 

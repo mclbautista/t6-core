@@ -43,6 +43,10 @@ class CrmCase(unittest.TestCase):
                            {'ada-secret': ADA, 'ben-secret': BEN, 'gateway-secret': 'gateway', 'reports-secret': 'reports'}, lambda _: None,
                            WebhookApp(queue, ServerConfig(), registry=self.registry))
 
+    def allow_billing(self, person: str) -> None:
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'pipeline')", (person,))
+
     def project(self, page: str = 'page-1') -> str:
         result = self.registry.register(actor='setup', idempotency_key=page, notion_page_id=page)
         assert isinstance(result, Registered)

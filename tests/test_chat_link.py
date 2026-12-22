@@ -790,6 +790,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
 
         self._log(('quote', 'https://example.invalid/q'), ('billing', 'https://example.invalid/b'))
         self._log(('quote', 'https://example.invalid/x'), project=self._other_project())
+        self._allow_billing()
         client = Client(self.base_url, 'operator-secret')
         by_code = client.project_crm_links(ProjectCrmLinksInput(project='abc 123'))
         missing = client.project_crm_links(ProjectCrmLinksInput(project='NOPE'))
@@ -798,6 +799,30 @@ class ProjectLinksVerbTests(unittest.TestCase):
             'quote': ['https://example.invalid/q'], 'billing': ['https://example.invalid/b'], 'gmail_thread': []}})
         assert isinstance(missing, Refused)
         self.assertEqual(missing.rule, 'project')
+
+    def _allow_billing(self) -> None:
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'pipeline')", (self.operator,))
+
+    def test_billing_links_need_the_pipeline_permission(self) -> None:
+        from t6.client import Client
+        from t6.verbs import ProjectCrmLinksInput, ProjectLinksInput
+        self._log(('quote', 'https://example.invalid/q'), ('billing', 'https://example.invalid/b'), ('billing', 'https://mail.google.com/mail/u/0/#inbox/bill'))
+        self._linked(-1, 1, 'chat')
+        for secret in ('operator-secret', 'admin-secret'):
+            with self.subTest(secret):
+                client = Client(self.base_url, secret)
+                links = client.project_crm_links(ProjectCrmLinksInput(project=self.project_id))
+                card = client.project_links(ProjectLinksInput(project=self.project_id))
+                assert isinstance(links, Done) and isinstance(card, Done)
+                self.assertEqual(links.result['links'], {'quote': ['https://example.invalid/q'], 'billing': [], 'gmail_thread': []})
+                self.assertEqual(card.result['links'], {'quote': ['https://example.invalid/q']})
+        self._allow_billing()
+        self.assertEqual(sorted(self._card()['links']), ['billing', 'gmail_thread', 'quote'])
+        # a lookup by chat is answered in that chat, where everyone reads it: never billing
+        chat = Client(self.base_url, 'operator-secret').project_links(ProjectLinksInput(chat=-1, topic=1))
+        assert isinstance(chat, Done)
+        self.assertEqual([card['links'] for card in chat.result['projects']], [{'quote': ['https://example.invalid/q']}])
 
     # --- link states (#689) ---
 
@@ -926,6 +951,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
         self._log(('quote', 'https://example.invalid/q-old'), ('billing', 'https://example.invalid/b'), ('quote', 'https://example.invalid/q-new'),
                   ('proposal', 'https://example.invalid/p'), ('message', 'https://mail.google.com/mail/u/0/#inbox/abc'), ('call', None))
         self._log(('quote', 'https://example.invalid/x'), project=self._other_project())
+        self._allow_billing()
         card = self._card()
         self.assertEqual(card['links'], {
             'quote': ['https://example.invalid/q-new', 'https://example.invalid/q-old'],

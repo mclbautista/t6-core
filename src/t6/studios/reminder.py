@@ -15,7 +15,7 @@ from typing import Any
 
 from t6.concerns.concern import ConcernStore
 from t6.studios.config import CrmRoles
-from t6.studios.entries import database_log
+from t6.studios.entries import BILLING, database_log
 from t6.studios.log import CrmLog, StageChange, due_reminders
 from t6.studios.snooze import Snoozes
 from t6.domain import CrmStage, Project
@@ -57,6 +57,7 @@ class Item:
     section: str
     lines: tuple[str, ...]
     buttons: tuple[tuple[str, str], ...] = ()  # one row of (text, payload) under the message
+    billing: bool = False
 
 
 Digest = dict[str, list[Item]]
@@ -143,6 +144,7 @@ class CrmReminder:
         """Move a snoozed person's items to the Post Producers who are not snoozed, else to the default owner.
 
         The default owner keeps the items when nobody else can take them, even if snoozed; a snooze never drops an item.
+        A billing item stays with the snoozed person when the default owner may not see billing.
         """
         snoozed = Snoozes(self.registry).active(today)
         if not any(person in snoozed for person in digest):
@@ -154,12 +156,17 @@ class CrmReminder:
             if person not in snoozed:
                 continue
             note = f'{self.name_of(person) or "a colleague"} (snoozed until {snoozed[person].isoformat()})'
-            for target in [p for p in producers if p != person] or [self.default_owner]:
-                for item in (i for i in items if target == person or not any(i is held for held in digest.get(target, ()))):
-                    covering.setdefault((target, id(item)), (item, []))[1].append(note)
+            for item in items:
+                fallback = person if item.billing and not self._sees_billing(self.default_owner) else self.default_owner
+                for target in [p for p in producers if p != person] or [fallback]:
+                    if target == person or not any(item is held for held in digest.get(target, ())):
+                        covering.setdefault((target, id(item)), (item, []))[1].append(note)
         for (target, _), (item, notes) in covering.items():
-            rerouted.setdefault(target, []).append(Item(item.section, (*item.lines, f'  Covering for {", ".join(notes)}'), item.buttons))
+            rerouted.setdefault(target, []).append(Item(item.section, (*item.lines, f'  Covering for {", ".join(notes)}'), item.buttons, item.billing))
         return rerouted
+
+    def _sees_billing(self, person: str) -> bool:
+        return person in map(self._recipient, self.roles.billing) or self.people.authorize(person, 'pipeline') is None
 
     def _recipient(self, telegram: int) -> str:
         """The active Person holding this Telegram ID, so one DM covers all their items; else `tg:<id>`."""
@@ -174,7 +181,7 @@ class CrmReminder:
             line = f'{row.kind.title()} due {row.remind_on}: {names[row.project_id]}, {row.note or "no note"}'
             label = f'{row.kind} {names[row.project_id]}'
             item = Item('reminders', (f'{line} {row.link}' if row.link else line,),
-                        ((f'Done: {label}'[:60], f'crm-done:{row.entry_id}:{row.revision}'), (f'Undo: {label}'[:60], f'crm-undo:{row.entry_id}:{row.revision}')))
+                        ((f'Done: {label}'[:60], f'crm-done:{row.entry_id}:{row.revision}'), (f'Undo: {label}'[:60], f'crm-undo:{row.entry_id}:{row.revision}')), row.kind == BILLING)
             for recipient in dict.fromkeys(self._recipient(t) for t in sorted(holders)):
                 digest.setdefault(recipient, []).append(item)
 

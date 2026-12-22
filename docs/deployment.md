@@ -544,6 +544,15 @@ shows billing, so grant it only to people who follow up on billing. The read
 behind it is `crm pipeline` (also `POST /v1/crm/pipeline` and
 `t6 crm pipeline`).
 
+The same permission shows billing entries everywhere else: `crm entries`,
+`crm update`, `crm done`, `crm cancel`, `project activity`, `project crm-links`
+and `project links`.
+Without it they are left out, also for `admin` and for services. A `project links`
+lookup by chat never shows billing, because everyone in the chat reads the answer.
+Two places do not use the permission: the billing reminders in the daily DM go to
+the roles below, who can finish them with its buttons, and the `Log` tab shows all
+entries to whoever can open the Sheet.
+
 ### Daily CRM DM
 
 At 10:00 Manila the main worker sends each Lead Owner one Telegram DM through
@@ -582,6 +591,8 @@ is snoozed, their items in the DM (cold Leads and due reminders) go to the Post 
 (`T6_CRM_POST_PRODUCER_TELEGRAM_IDS`; one who is a Person can be snoozed too) who are not snoozed, each
 with a "Covering for NAME" line, else to the default owner. The default owner's
 own items go to the Post Producers, and stay with the default owner when none
-is available; a snooze never drops an item. A snoozed Post Producer's own Leads
+is available; a snooze never drops an item. A billing reminder stays with the
+snoozed person if the default owner has neither a billing role nor the `pipeline`
+permission. A snoozed Post Producer's own Leads
 go to the other Post Producers, else the default owner. The person's items
 return on the day after the end date, with no job needed.

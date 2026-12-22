@@ -62,6 +62,7 @@ class LogEntryTests(CrmCase):
         changed = self.done('update', {'entry': entry, 'revision': 1, 'link': ''})['entry']
         self.assertEqual((changed['note'], changed['link'], changed['remind_on']), ('n', None, '2026-12-05'))
         other = self.project('page-2')
+        self.allow_billing(ADA)
         changed = self.done('update', {'entry': entry, 'revision': 2, 'project': other, 'kind': 'Billing', 'date': '2026-11-30', 'by': 'Casey'})['entry']
         self.assertEqual([changed[key] for key in ('project_id', 'kind', 'date', 'by', 'note')], [other, 'billing', '2026-11-30', 'Casey', 'n'])
         cleared = self.done('update', {'entry': entry, 'revision': 3, 'note': '', 'by': '', 'remind_on': ''})['entry']
@@ -99,6 +100,8 @@ class LogEntryTests(CrmCase):
         self.assertEqual(self.call('/v1/crm/done', {'entry': 'crm_missing', 'revision': 1})['rule'], 'entry')
 
     def test_finishing_a_reminder_changed_since_it_was_read_is_refused(self) -> None:
+        self.allow_billing(ADA)
+        self.allow_billing(BEN)
         entry = self.done('log', {'project': self.project(), 'kind': 'billing', 'remind_on': '2026-12-01'})['entry']['entry_id']
         self.done('update', {'entry': entry, 'revision': 1, 'remind_on': '2026-12-20', 'note': 'moved'}, 'ben-secret')
         refused = self.call('/v1/crm/done', {'entry': entry, 'revision': 1})
@@ -165,6 +168,57 @@ class LogEntryTests(CrmCase):
                 answer = self.call('/v1/crm/' + verb, {**body, 'idempotency_key': 'key'})
                 self.assertEqual((answer['outcome'], answer['rule']), ('refused', 'idempotency_key'))
         self.assertEqual(len(self.versions(entry)), 1)
+
+    def test_a_billing_entry_does_not_exist_for_someone_without_the_permission(self) -> None:
+        self.allow_billing(ADA)
+        project = self.project()
+        quote = self.done('log', {'project': project, 'kind': 'quote', 'note': 'seen'})['entry']['entry_id']
+        bill = self.done('log', {'project': project, 'kind': 'billing', 'note': 'hidden', 'remind_on': '2026-12-01'})['entry']['entry_id']
+        gone = self.done('log', {'project': project, 'kind': 'billing'})['entry']['entry_id']
+        self.done('cancel', {'entry': gone, 'revision': 1})
+        self.assertEqual([e['entry_id'] for e in self.done('entries', {'project': project})['entries']], [quote, bill, gone])
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'admin')", (BEN,))  # `admin` does not include it
+        self.assertEqual([e['entry_id'] for e in self.done('entries', {'project': project}, 'ben-secret')['entries']], [quote])
+        for entry in (bill, gone):
+            for verb, body in (('update', {'note': 'x'}), ('done', {}), ('cancel', {})):
+                for revision in (0, 1, 2):
+                    with self.subTest(verb, revision=revision):
+                        answer = self.call('/v1/crm/' + verb, {'entry': entry, 'revision': revision, **body}, 'ben-secret')
+                        self.assertEqual(answer, self.call('/v1/crm/' + verb, {'entry': 'crm_missing', 'revision': revision, **body}, 'ben-secret'))
+        self.assertEqual((len(self.versions(bill)), len(self.versions(gone))), (1, 2))
+
+    def test_the_permission_shows_billing_from_the_next_request_on(self) -> None:
+        project = self.project()
+        entry = self.done('log', {'project': project, 'kind': 'billing'})['entry']['entry_id']  # anyone on staff may log a bill
+        self.assertEqual(self.done('entries', {'project': project})['entries'], [])
+        self.allow_billing(ADA)
+        self.assertEqual([e['entry_id'] for e in self.done('entries', {'project': project})['entries']], [entry])
+        self.assertTrue(self.done('done', {'entry': entry, 'revision': 1})['entry']['done'])
+
+    def test_project_activity_shows_no_trace_of_a_billing_entry_without_the_permission(self) -> None:
+        self.allow_billing(ADA)
+        project = self.project()
+        self.done('log', {'project': project, 'kind': 'call'})
+        self.done('log', {'project': project, 'kind': 'billing'})
+        turned = self.done('log', {'project': project, 'kind': 'quote'})['entry']['entry_id']
+        self.done('update', {'entry': turned, 'revision': 1, 'kind': 'billing'})
+        def seen(secret: str, **inputs: Any) -> list[str]:
+            answer = self.call('/v1/project/activity', {'project': project, **inputs}, secret)
+            return [item['summary'] for item in answer['result']['entries'] if item['action'] == 'crm_log']
+        self.assertEqual(seen('ben-secret'), ['CRM log call entry added'])
+        self.assertEqual(seen('ben-secret', limit=1), ['CRM log call entry added'])  # nor by a short page
+        self.assertEqual(seen('ada-secret'), ['CRM log billing entry changed', 'CRM log quote entry added', 'CRM log billing entry added', 'CRM log call entry added'])
+
+    def test_a_retried_write_that_made_an_entry_billing_still_answers(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'quote'})['entry']['entry_id']
+        change = {'entry': entry, 'revision': 1, 'kind': 'billing', 'idempotency_key': 'to-billing'}
+        self.assertEqual(self.done('update', change), self.done('update', change))
+
+    def test_a_billing_holder_without_the_permission_still_finishes_it_from_the_dm(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'billing', 'remind_on': '2026-12-01'})['entry']['entry_id']
+        self.assertEqual(self.tap(f'crm-done:{entry}:1', 702), 'accepted')
+        self.assertEqual(self.tap(f'crm-undo:{entry}:1', 702, 'undo'), 'accepted')
 
     def tap(self, data: str, telegram: int = 701, key: str | None = None) -> str:
         body = {'data': data, 'from': {'id': telegram}}

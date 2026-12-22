@@ -299,8 +299,8 @@ class ProjectRegistry(Protocol):
         """The Project's audit entries, oldest first."""
         ...
 
-    def activity(self, project_id: str, *, since: float | None = None, limit: int | None = None) -> tuple[ActivityEntry, ...]:
-        """The Project activity, newest first."""
+    def activity(self, project_id: str, *, since: float | None = None, limit: int | None = None, billing: bool = True) -> tuple[ActivityEntry, ...]:
+        """The Project activity, newest first. Without `billing`, nothing about a CRM log entry that is or was billing."""
         ...
 
     def pending_sync(self) -> tuple[SyncIntent, ...]:
