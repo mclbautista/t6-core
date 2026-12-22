@@ -5,7 +5,7 @@ import json
 import tempfile
 import unittest
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -113,6 +113,7 @@ class ImportTests(SheetCase):
 
     def test_a_bad_row_stays_with_its_reason_and_goes_in_once_fixed(self) -> None:
         cases = {self.tab.type(date=SERIAL_DEC_1, project='No id', kind='call'): 'No project: pick one from the list',
+                 self.tab.type(date=SERIAL_DEC_1, kind='call'): 'No project: pick one from the list',
                  self.tab.type(date=SERIAL_DEC_1, project='t6p_' + 'c' * 24, kind='call'): 'Unknown project',
                  self.tab.type(project=self.label, kind='call'): 'No date',
                  self.tab.type(date='next week', project=self.label, kind='call'): 'The date must be a date',
@@ -169,6 +170,11 @@ class ImportTests(SheetCase):
         self.press()
         self.assertEqual({row: self.tab.get(row, 'result') for row in bad}, bad)
         self.assertEqual((self.tab.get(good, 'result'), len(self.entries())), ('Imported', 1))
+
+    def test_a_date_cell_with_a_time_goes_in_as_its_day(self) -> None:
+        self.tab.type(date=datetime(2026, 11, 20, 9, 30), project=self.label, kind='quote', remind_on=datetime(2026, 12, 5, 9, 30))
+        self.press()
+        self.assertEqual([(e.day, e.remind_on) for e in self.entries()], [(date(2026, 11, 20), date(2026, 12, 5))])
 
     def test_columns_are_found_by_header_name_in_any_order(self) -> None:
         self.tab.rows = [list(reversed(COLUMNS))]

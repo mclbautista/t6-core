@@ -44,6 +44,8 @@ def is_not_a_person(actor: str) -> bool:
 
 
 PERMISSIONS = frozenset({"operator", "coordinator", "bookings", "drives", "admin", "llm", "unmasked", "fleet", "bays_edit", "minutes", "bay_scan", "project_links", "agent_usage", "pipeline"})
+SERVICE_PERMISSIONS = PERMISSIONS - {"pipeline"}
+"""What `T6_API_SERVICE_PERMISSIONS` may grant a service. The pipeline page shows billing, so only Persons get `pipeline` (ADR 0005)."""
 STAFF_RULE = "role:staff"
 """An allowed-tapper rule: any active staff Person (a kind, not a permission, so it is not in `PERMISSIONS`)."""
 
@@ -53,7 +55,7 @@ class People:
                  service_permissions: Mapping[str, frozenset[str]] | None = None) -> None:
         self.registry, self.tokens = registry, tokens
         self.service_permissions = dict(service_permissions or {})
-        if any(name not in SERVICES or not grants <= PERMISSIONS
+        if any(name not in SERVICES or not grants <= SERVICE_PERMISSIONS
                for name, grants in self.service_permissions.items()):
             raise ValueError('Invalid service or permission in service grants')
 

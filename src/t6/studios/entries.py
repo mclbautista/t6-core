@@ -156,10 +156,10 @@ class LogEntries:
     def _only_own_ticks(self, db: sqlite3.Connection, current: Entry, seen: int, actor: str) -> bool:
         """Whether all that happened after revision `seen` is `actor` ticking or unticking `done`."""
         base = self._read(db, current.entry_id, seen)
-        if base is None or replace(base.values, done=current.values.done) != current.values:
+        if base is None:
             return False
-        return db.execute('SELECT 1 FROM crm_log_versions WHERE entry_id = ? AND revision > ? AND actor != ?',
-                          (current.entry_id, seen, actor)).fetchone() is None
+        later = db.execute(f'SELECT {_COLUMNS}, actor FROM crm_log_versions WHERE entry_id = ? AND revision > ?', (current.entry_id, seen)).fetchall()
+        return all(by == actor and replace(_entry(tuple(row)).values, done=base.values.done) == base.values for *row, by in later)
 
     def _once(self, request: Request | None, write: Callable[[sqlite3.Connection], Entry]) -> Entry:
         """Run `write` in one transaction. A repeated key returns what the first call returned and writes nothing."""

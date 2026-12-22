@@ -114,6 +114,13 @@ class LogEntryTests(CrmCase):
         self.assertEqual(self.tap(f'crm-undo:{entry}:1', 702, 'ben-undo'), 'rejected')
         self.assertEqual([v[5] for v in self.versions(entry)], [0, 1])
 
+    def test_a_tap_is_outdated_by_an_edit_that_was_put_back(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'note': 'first', 'remind_on': '2026-12-01'})['entry']['entry_id']
+        self.done('update', {'entry': entry, 'revision': 1, 'note': 'second'})
+        self.done('update', {'entry': entry, 'revision': 2, 'note': 'first'})  # the same person, and the entry reads as it did
+        self.assertEqual(self.tap(f'crm-done:{entry}:1'), 'rejected')
+        self.assertEqual([v[5] for v in self.versions(entry)], [0, 0, 0])
+
     def test_a_write_without_an_idempotency_key_is_refused(self) -> None:
         project = self.project()
         entry = self.done('log', {'project': project, 'kind': 'call'})['entry']['entry_id']

@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from pydantic import ValidationError
 
 from t6.integrations.frameio.project_folders import LocalFrameioQueue, QueueFrameioWriter
-from t6.persons.person import AUTO_ACTOR, BAY_SCANNER, PERMISSIONS, SERVICES, People
+from t6.persons.person import AUTO_ACTOR, BAY_SCANNER, SERVICE_PERMISSIONS, SERVICES, People
 from t6.integrations.resolve.agent_jobs import agent_host
 from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_reply
 from t6.apps.server.app import Request, Response, WebhookApp
@@ -2341,7 +2341,7 @@ def service_permissions_from_env(environ: Mapping[str, str]) -> dict[str, frozen
     grants: dict[str, frozenset[str]] = {}
     for name, roles in value.items():
         if (name not in SERVICES or not isinstance(roles, list)
-                or any(not isinstance(role, str) or role not in PERMISSIONS for role in roles)):
+                or any(not isinstance(role, str) or role not in SERVICE_PERMISSIONS for role in roles)):
             raise ValueError('Invalid service or permission in T6_API_SERVICE_PERMISSIONS')
         grants[name] = frozenset(roles)
     return grants
