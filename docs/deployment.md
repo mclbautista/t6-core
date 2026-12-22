@@ -520,7 +520,8 @@ Signing is as for the Concerns sheet above. The body is
 `{"id": "<unique per click>", "email": "<clicker's Google email>", "action": "import" | "refresh"}`.
 The main worker (`T6_DATABASE`, `T6_CRM_SHEET_ID` and the service account key)
 reads the tab, applies the rows as actor `sheet:<email>` and writes `Result`,
-`Entry ID` and `Revision` back.
+`Entry ID` and `Revision` back. It reads the tab again right before writing: a
+row is found by its `Row key`, and text typed meanwhile is left as it is.
 
 After the first deploy of #925, press Import once. Until then the database holds
 none of the rows already typed in the tab, so last contact, links and reminders

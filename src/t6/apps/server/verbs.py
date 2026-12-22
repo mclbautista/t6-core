@@ -1056,7 +1056,7 @@ class VerbAPI:
             return Response(200, {'outcome': 'rejected'})
         request = EntryRequest(key, json.dumps({'verb': 'crm tap', 'actor': person, 'data': data}, sort_keys=True, separators=(',', ':')))
         try:
-            LogEntries(self.people.registry).change(entry, actor=person, source='telegram', seen=int(revision), request=request,
+            LogEntries(self.people.registry).change(entry, actor=person, source='telegram', seen=int(revision), request=request, button=True,
                                                     done=action == 'crm-done')
         except EntryRefused as error:
             if error.reason == STALE:  # tell the person why nothing changed, in their own DM

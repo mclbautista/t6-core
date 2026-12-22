@@ -114,11 +114,11 @@ class LogEntries:
         return self._once(request, write)
 
     def change(self, entry_id: str, *, actor: str, source: str, seen: int | None = None, request: Request | None = None,
-               **changes: Any) -> Entry:
+               button: bool = False, **changes: Any) -> Entry:
         """Add a version with `changes`. `seen` is the revision the editor read; an outdated one is refused.
 
-        Ticking or unticking `done` alone is not outdated by the actor's own earlier ticks, so the Undo button sent with a
-        Done button still works after it. A change that leaves the entry as it is writes no version.
+        A `button` of the DM is not outdated by the actor's own earlier ticks, so the Undo button sent with a Done button still
+        works after it, and a second tap is harmless. A change that leaves the entry as it is writes no version.
         """
         def write(db: sqlite3.Connection) -> Entry:
             current = self._read(db, entry_id)
@@ -126,11 +126,11 @@ class LogEntries:
                 raise EntryRefused('entry', 'Entry not found')
             if current.cancelled:
                 raise EntryRefused('cancelled', CANCELLED)
+            if seen is not None and seen != current.revision and not (button and self._only_own_ticks(db, current, seen, actor)):
+                raise EntryRefused('stale', STALE)
             values = replace(current.values, **changes)
             if values == current.values:
                 return current
-            if seen is not None and seen != current.revision and not (set(changes) == {'done'} and self._only_own_ticks(db, current, seen, actor)):
-                raise EntryRefused('stale', STALE)
             self._check(values)
             entry = Entry(entry_id, current.revision + 1, values)
             self._write(db, entry, actor, source)
@@ -143,10 +143,10 @@ class LogEntries:
             current = self._read(db, entry_id)
             if current is None:
                 raise EntryRefused('entry', 'Entry not found')
-            if current.cancelled:
-                return current
             if seen != current.revision:
                 raise EntryRefused('stale', STALE)
+            if current.cancelled:
+                return current
             entry = Entry(entry_id, current.revision + 1, current.values, True)
             self._write(db, entry, actor, source)
             return entry

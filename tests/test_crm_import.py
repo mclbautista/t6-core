@@ -4,7 +4,7 @@ import io
 import json
 import tempfile
 import unittest
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from crm_helper import ADA, STALE, CrmCase
 from t6.studios.entries import database_log
-from t6.studios.sheet_log import COLUMNS, KIND, CrmSheetLog
+from t6.studios.sheet_log import CHANGED, COLUMNS, KIND, CrmSheetLog
 from t6.apps.server import Request, ServerConfig, WebhookApp
 from t6.apps.server.queue import JobQueue
 from t6.apps.server.routes import load_routes
@@ -32,8 +32,11 @@ class Tab:
     def __init__(self) -> None:
         self.rows: list[list[Any]] = [list(COLUMNS)]
         self.projects: list[str] = []
+        self.reads: list[Callable[[], None] | None] = []  # what people do just before the next reads
 
     def tabs(self) -> Mapping[str, tuple[tuple[Any, ...], ...]]:
+        if self.reads and (meanwhile := self.reads.pop(0)):
+            meanwhile()
         return {'Log': tuple(tuple(None if v == '' else v for v in row) for row in self.rows), 'Projects': tuple((line,) for line in self.projects)}
 
     def write_cells(self, tab: str, cells: Mapping[tuple[int, int], Any]) -> None:
@@ -86,6 +89,18 @@ class SheetCase(CrmCase):
         result = self.handler.handle(WorkerJob(job.job_id, 'main', job.kind, job.dedupe_key, job.payload, job.token, 1))
         self.queue.ack(job.job_id, job.token, result)
         return result
+
+    def press_while(self, meanwhile: Callable[[], None], action: str = 'import') -> Any:
+        """A press during which people change the tab, after t6 read it and before it writes."""
+        self.tab.reads = [None, meanwhile]
+        result = self.press(action)
+        self.assertEqual(self.tab.reads, [])
+        return result
+
+    def notes(self) -> dict[str, tuple[str, int, str]]:
+        """Each row of the tab by its note: Entry ID, Revision and Result."""
+        return {self.tab.get(n, 'note'): (self.tab.get(n, 'entry_id'), self.tab.get(n, 'revision'), self.tab.get(n, 'result'))
+                for n in range(2, len(self.tab.rows) + 1)}
 
     def entries(self) -> list[Any]:
         return [row for rows in database_log(self.registry).by_project.values() for row in rows]
@@ -256,6 +271,137 @@ class RefreshTests(SheetCase):
         self.tab.set(row, note='again')
         self.press()
         self.assertEqual((self.tab.get(row, 'result'), self.entries()), ('This entry was cancelled', []))
+
+
+class MeanwhileTests(SheetCase):
+    """People keep working in the tab between the job's read and its write."""
+
+    def three(self) -> dict[str, str]:
+        for note in 'ABC':
+            self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note=note)
+        self.press()
+        return {note: entry for note, (entry, _, _) in self.notes().items()}
+
+    def move(self, how: str) -> None:
+        rows = self.tab.rows
+        if how == 'deleted':
+            del rows[1]
+        elif how == 'inserted':
+            rows.insert(1, [''] * len(COLUMNS))
+        else:
+            rows[1:] = reversed(rows[1:])
+
+    def test_import_finds_rows_that_moved(self) -> None:
+        for how in ('deleted', 'inserted', 'sorted'):
+            with self.subTest(how):
+                self.setUp()
+                ids = self.three()
+                for number, note in enumerate('ABC', start=2):
+                    self.tab.set(number, kind='meeting')
+                self.press_while(lambda: self.move(how))
+                left = 'BC' if how == 'deleted' else 'ABC'
+                rows = self.notes()
+                rows.pop('', None)
+                self.assertEqual(rows, {note: (ids[note], 2, 'Updated') for note in left})
+                self.press()
+                self.assertEqual({e.note: (e.entry_id, e.kind) for e in self.entries()}, {note: (ids[note], 'meeting') for note in 'ABC'})
+                self.assertEqual([len(self.versions(entry)) for entry in ids.values()], [2, 2, 2])
+
+    def test_refresh_finds_rows_that_moved(self) -> None:
+        for how in ('deleted', 'inserted', 'sorted'):
+            with self.subTest(how):
+                self.setUp()
+                ids = self.three()
+                for note in 'ABC':
+                    self.done('update', {'entry': ids[note], 'revision': 1, 'note': note + '2'})
+                self.press_while(lambda: self.move(how), 'refresh')
+                left = 'BC' if how == 'deleted' else 'ABC'
+                rows = self.notes()
+                rows.pop('', None)
+                self.assertEqual(rows, {note + '2': (ids[note], 2, 'Updated') for note in left})
+
+    def test_import_leaves_text_typed_meanwhile_and_the_next_import_takes_it(self) -> None:
+        old = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press()
+        new = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='new')
+        self.tab.set(old, note='second')
+
+        def edit() -> None:
+            self.tab.set(old, note='third')
+            self.tab.set(new, note='newer')
+        self.press_while(edit)
+        self.assertEqual([(self.tab.get(row, 'note'), self.tab.get(row, 'result')) for row in (old, new)], [('third', CHANGED), ('newer', CHANGED)])
+        self.assertEqual([e.note for e in self.entries()], ['second', 'new'])
+        self.press()
+        self.assertEqual([self.tab.get(row, 'result') for row in (old, new)], ['Updated', 'Updated'])
+        self.assertEqual([e.note for e in self.entries()], ['third', 'newer'])
+
+    def test_refresh_leaves_text_typed_meanwhile_and_the_next_import_judges_it(self) -> None:
+        row = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press()
+        self.done('update', {'entry': self.tab.get(row, 'entry_id'), 'revision': 1, 'note': 'from Sixto'})
+        result = self.press_while(lambda: self.tab.set(row, note='mine'), 'refresh')
+        self.assertEqual([self.tab.get(row, name) for name in ('note', 'revision', 'result')], ['mine', 1, CHANGED])
+        self.assertEqual(result, {'updated': 0, 'added': 0})
+        self.press()
+        self.assertEqual(self.tab.get(row, 'result'), STALE)
+        self.assertEqual([e.note for e in self.entries()], ['from Sixto'])
+
+    def test_refresh_adds_below_a_row_typed_meanwhile(self) -> None:
+        entry = self.done('log', {'project': self.show, 'kind': 'message', 'note': 'from Sixto'})['entry']['entry_id']
+        self.press_while(lambda: self.tab.set(self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='typed'), row_key=''), 'refresh')
+        self.assertEqual(self.notes(), {'typed': ('', '', ''), 'from Sixto': (entry, 1, 'Added by Refresh')})
+
+    def test_refresh_does_not_add_an_entry_put_back_meanwhile(self) -> None:
+        self.three()
+        row = self.tab.rows.pop(2)
+        self.press_while(lambda: self.tab.rows.append(row), 'refresh')
+        self.assertEqual([self.tab.get(n, 'note') for n in range(2, len(self.tab.rows) + 1)], ['A', 'C', 'B'])
+
+    def test_a_row_copied_meanwhile_is_left_alone_with_its_copy(self) -> None:
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press_while(lambda: self.tab.rows.append(list(self.tab.rows[1])))
+        self.assertEqual([(row[8], row[9]) for row in self.tab.rows[1:]], [(CHANGED, ''), (CHANGED, '')])
+        self.assertEqual(len(self.entries()), 1)
+
+    def test_a_copy_that_still_has_the_key_of_its_row_does_not_change_the_entry(self) -> None:
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press()
+        self.tab.rows.append(list(self.tab.rows[1]))  # copied and edited after the script gave out the keys
+        self.tab.set(3, note='copy')
+        self.press()
+        self.assertEqual([self.tab.get(n, 'result') for n in (2, 3)], [CHANGED, CHANGED])
+        self.assertEqual([e.note for e in self.entries()], ['first'])
+
+    def test_a_row_deleted_in_the_last_moment_cannot_mix_up_entries(self) -> None:
+        """Google has no write that checks first, so a shift can still slip in: the Row key then settles whose row it is."""
+        ids = self.three()
+        write = self.tab.write_cells
+
+        def shifted(tab: str, cells: Mapping[tuple[int, int], Any]) -> None:
+            del self.tab.rows[1]
+            write(tab, cells)
+        with patch.object(self.tab, 'write_cells', shifted):
+            self.press()
+        self.assertEqual(self.notes()['B'][0], ids['A'])  # the hidden columns are one row off
+        self.press()
+        self.assertEqual({note: self.notes()[note] for note in 'BC'}, {note: (ids[note], 1, 'Unchanged') for note in 'BC'})
+        self.assertEqual({e.note: e.entry_id for e in self.entries()}, ids)
+
+    def test_an_edit_in_a_row_with_another_rows_entry_id_is_refused(self) -> None:
+        ids = self.three()
+        self.tab.set(3, entry_id=ids['A'], note='B edited')
+        self.press()
+        self.assertEqual(self.tab.get(3, 'result'), STALE)
+        self.assertEqual({e.note: e.entry_id for e in self.entries()}, ids)
+
+    def test_a_row_refresh_added_is_known_by_its_key(self) -> None:
+        entry = self.done('log', {'project': self.show, 'kind': 'message', 'note': 'from Sixto'})['entry']['entry_id']
+        self.press('refresh')
+        self.tab.set(2, entry_id='', revision='', note='edited')
+        self.press()
+        self.assertEqual((self.tab.get(2, 'entry_id'), self.tab.get(2, 'result')), (entry, 'Updated'))
+        self.assertEqual([e.note for e in self.entries()], ['edited'])
 
 
 class WriterTests(SheetCase):

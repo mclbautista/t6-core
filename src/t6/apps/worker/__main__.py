@@ -589,7 +589,7 @@ def crm_sheet_log_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
         return {}
 
     def source() -> SheetSource:
-        found = crm_source(environ)  # a new one per job: a source keeps the rows it first read
+        found = crm_source(environ)  # a new one per read: a source keeps the rows it first read
         assert found is not None
         return found
 

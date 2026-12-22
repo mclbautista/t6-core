@@ -7,6 +7,10 @@ The edge verifies the signed POST to `/webhook/sheets/crm` and queues its JSON b
 The job reads the tab itself and finds rows by the Apps Script's hidden `Row key`. Import applies the rows that carry one; each gets
 its result, and a row that cannot go in stays as typed with the reason. A row edited against an outdated revision is refused.
 Refresh shows the current version of every row the person has not edited, and adds the entries that are not in the tab.
+
+People keep working in the tab while the job runs, and Sheets has no write that checks first. So the job reads the tab again right before
+its one write. A row that moved is found by its `Row key`; what someone typed since the first read is left alone, and the row says so.
+The `Row key` alone says which entry a row is. If the `Entry ID` beside it is another entry's, its `Revision` is not trusted either.
 The actor is `sheet:<email>`. A redelivered job writes nothing twice: a `Row key` makes one entry, and an unchanged row makes no version.
 """
 from __future__ import annotations
@@ -30,6 +34,7 @@ KIND = 'sheets.crm_log'
 TAB = 'Log'
 ACTOR_PREFIX = 'sheet:'
 SOURCE = 'sheet'
+CHANGED = 'This row changed while t6 was working. Press the button again'
 COLUMNS = ('Date', 'Project', 'Kind', 'Note', 'Link', 'By', 'Remind on', 'Done', 'Result', 'Entry ID', 'Revision', 'Row key')
 _DATA = COLUMNS[:8]
 _PROJECT_ID = re.compile(r't6p_[0-9a-f]{24}')
@@ -79,10 +84,17 @@ class _Tab:
                      for number, values in enumerate(rows[1:], start=2)}
         self.labels = {found.group(): str(line[0]) for line in tabs.get('Projects', ()) if line and line[0] is not None
                        and (found := _PROJECT_ID.search(str(line[0])))}
-        self.cells: dict[tuple[int, int], object] = {}
+        self.places: dict[str, list[int]] = {}  # the rows that carry each Row key; more than one when a row was copied
+        for number, cells in self.rows.items():
+            if key := _text(cells['Row key']):
+                self.places.setdefault(key, []).append(number)
+        self.changes: dict[int, dict[str, object]] = {}  # what to write, by the row number of this read
 
     def set(self, number: int, name: str, value: object) -> None:
-        self.cells[number, self.columns[name] + 1] = value
+        self.changes.setdefault(number, {})[name] = value
+
+    def copied(self, number: int) -> bool:
+        return len(self.places.get(_text(self.rows[number]['Row key']) or '', ())) > 1
 
     def filled(self, number: int) -> bool:
         return any(_text(self.rows[number][name]) for name in _DATA if name != 'Done')
@@ -106,9 +118,31 @@ class CrmSheetLog:
         if not isinstance(email, str) or '@' not in email or action not in ('import', 'refresh'):
             raise JobRefused('A CRM Sheet request needs the clicker email and the action import or refresh')
         tab = _Tab(self._source())
-        count = self._import(tab, ACTOR_PREFIX + email.strip().lower()) if action == 'import' else self._refresh(tab)
-        self._writer.write_cells(TAB, tab.cells)  # a failed write is raised, so the queue retries it
-        return count
+        return self._import(tab, ACTOR_PREFIX + email.strip().lower()) if action == 'import' else self._refresh(tab)
+
+    def _write(self, tab: _Tab, new: list[tuple[str, Entry]]) -> tuple[set[str], int]:
+        """Write what `tab` collected, and the `new` rows by Row key. Returns the Row keys whose row was left as typed, and the rows added."""
+        now = _Tab(self._source())
+        cells: dict[tuple[int, int], object] = {}
+        left: set[str] = set()
+        for number, changes in tab.changes.items():
+            before = tab.rows[number]
+            key = _text(before['Row key']) or ''
+            places = now.places.get(key, [])
+            if len(places) != 1 or any(now.rows[places[0]][name] != before[name] for name in _DATA):
+                left.add(key)
+                # An imported row still learns its Entry ID and Revision, because the newer text was typed over the text that went in.
+                learned = {} if len(places) != 1 or 'Date' in changes else {name: changes[name] for name in ('Entry ID', 'Revision') if name in changes}
+                changes = {**learned, 'Result': CHANGED}
+            for place in places:
+                cells.update({(place, now.columns[name] + 1): value for name, value in changes.items()})
+        present = {_text(row['Entry ID']) for row in now.rows.values()}
+        new = [(key, entry) for key, entry in new if entry.entry_id not in present]
+        for place, (key, entry) in enumerate(new, start=now.last_filled() + 1):
+            shown = {**self._shown(tab, entry, 'Added by Refresh', None), 'Row key': key}
+            cells.update({(place, now.columns[name] + 1): value for name, value in shown.items()})
+        self._writer.write_cells(TAB, cells)  # a failed write is raised, so the queue retries it
+        return left, len(new)
 
     def _values(self, cells: Mapping[str, Any], known: set[str]) -> Values:
         """The entry a row describes; a `ValueError` carries the reason it cannot go in."""
@@ -129,13 +163,16 @@ class CrmSheetLog:
                       remind_on, cells['Done'] is True)
 
     def _entry_of(self, cells: Mapping[str, Any]) -> tuple[Entry | None, int]:
-        """The row's entry and the revision the row was written from. A row whose Entry ID never arrived is found by its Row key."""
-        entry_id = _text(cells['Entry ID'])
+        """The entry the row's key made, and the revision the row was written from: 1 if the Entry ID never arrived, 0 if unknown."""
+        entry_id = self._entries.for_key(_text(cells['Row key']) or '')
         if entry_id is None:
-            entry_id, seen = self._entries.for_key(_text(cells['Row key']) or ''), 1
+            return None, 0
+        written = _text(cells['Entry ID'])
+        if written is None:
+            seen = 1
         else:
-            seen = int(cells['Revision']) if isinstance(cells['Revision'], (int, float)) else 0
-        return (None, 0) if entry_id is None else (self._entries.get(entry_id), seen)
+            seen = int(cells['Revision']) if written == entry_id and isinstance(cells['Revision'], (int, float)) else 0
+        return self._entries.get(entry_id), seen
 
     def _known(self) -> set[str]:
         with self._registry._transaction() as db:
@@ -150,6 +187,8 @@ class CrmSheetLog:
                 continue
             entry, seen = self._entry_of(cells)
             try:
+                if tab.copied(number):  # the next press gives the copy a key of its own
+                    raise ValueError(CHANGED)
                 entry, result = self._apply(entry, seen, self._values(cells, known), actor, key)
             except (ValueError, EntryRefused) as error:
                 reason = str(error)
@@ -167,6 +206,7 @@ class CrmSheetLog:
                 db.execute('INSERT INTO crm_import_failures (row, row_key, day, project, kind, note, reason, actor, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
                            (number, _text(cells['Row key']), day.isoformat() if day else _text(cells['Date']), _text(cells['Project']), _text(cells['Kind']),
                             _text(cells['Note']), reason, actor, now))
+        self._write(tab, [])
         return {'failed': len(failures)}
 
     def _apply(self, entry: Entry | None, seen: int, values: Values, actor: str, key: str) -> tuple[Entry, str]:
@@ -186,14 +226,13 @@ class CrmSheetLog:
     def _refresh(self, tab: _Tab) -> JsonValue:
         known = self._known()
         shown: set[str] = set()
-        updated = 0
-        fixed: list[tuple[str]] = []  # Row keys that no longer show what Import refused
+        updated: set[str] = set()  # Row keys
         for number, cells in tab.rows.items():
             entry, seen = self._entry_of(cells)
             if entry is None:
                 continue
             shown.add(entry.entry_id)
-            if seen == entry.revision:
+            if seen == entry.revision or tab.copied(number):
                 continue
             base = self._entries.get(entry.entry_id, seen)
             try:
@@ -208,25 +247,21 @@ class CrmSheetLog:
                     for name in _DATA if cells[name] not in (None, ''))
             else:
                 continue  # an edit not imported yet stays; Import judges it
-            self._show(tab, number, entry, result, cells['Project'])
-            fixed.append((_text(cells['Row key']) or '',))
-            updated += 1
-        number = tab.last_filled()
-        added = 0
-        for entry in self._entries.current():
-            if entry.entry_id in shown or entry.cancelled:
-                continue
-            number, added = number + 1, added + 1
-            self._show(tab, number, entry, 'Added by Refresh', None)
-            tab.set(number, 'Row key', str(uuid.uuid4()))
+            tab.changes[number] = self._shown(tab, entry, result, cells['Project'])
+            updated.add(_text(cells['Row key']) or '')
+        new = [(str(uuid.uuid4()), entry) for entry in self._entries.current() if entry.entry_id not in shown and not entry.cancelled]
         with self._registry._transaction() as db:
-            db.executemany('DELETE FROM crm_import_failures WHERE row_key = ?', fixed)
-        return {'updated': updated, 'added': added}
+            db.executemany('INSERT INTO crm_log_row_keys (row_key, entry_id) VALUES (?, ?)', [(key, entry.entry_id) for key, entry in new])
+        left, added = self._write(tab, new)
+        updated -= left
+        with self._registry._transaction() as db:  # these rows no longer show what Import refused
+            db.executemany('DELETE FROM crm_import_failures WHERE row_key = ?', [(key,) for key in updated])
+        return {'updated': len(updated), 'added': added}
 
-    def _show(self, tab: _Tab, number: int, entry: Entry, result: str, label: Any) -> None:
+    def _shown(self, tab: _Tab, entry: Entry, result: str, label: Any) -> dict[str, object]:
+        """The cells of a row that shows `entry`."""
         v = entry.values
         if v.project_id not in str(label or ''):
             label = tab.labels.get(v.project_id, v.project_id)
-        for name, value in zip(COLUMNS, (_serial(v.day), label, v.kind, v.note or '', v.link or '', v.by or '', _serial(v.remind_on), v.done,
-                                         result, entry.entry_id, entry.revision)):
-            tab.set(number, name, value)
+        return dict(zip(COLUMNS, (_serial(v.day), label, v.kind, v.note or '', v.link or '', v.by or '', _serial(v.remind_on), v.done,
+                                  result, entry.entry_id, entry.revision)))

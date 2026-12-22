@@ -7,6 +7,8 @@ the results back with its service account.
   twice is harmless. Ticking `Done` on several reminders and pressing Import finishes them together.
 - **Refresh** shows the current version of every row you have not edited, and adds entries logged elsewhere. An edit you have not imported
   stays. If Import refused it with "Changed since your last refresh", Refresh shows the current version and keeps your text in `Result`.
+- You can keep working while t6 fills the tab. It finds a row that moved. If you typed in a row meanwhile, your text stays and `Result` says
+  "This row changed while t6 was working": press the button again.
 - A row removed from the tab is not removed from t6, and Refresh adds it back. Cancel an entry in Sixto.
 - The columns `Entry ID`, `Revision` and `Row key` are hidden. Do not type in them.
 

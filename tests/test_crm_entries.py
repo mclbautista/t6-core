@@ -88,10 +88,12 @@ class LogEntryTests(CrmCase):
         listed = self.done('entries', {'project': project})['entries']
         self.assertEqual([(e['entry_id'], e['cancelled']) for e in listed], [(entry, True)])
 
-    def test_done_and_undo_each_add_one_version_and_a_repeat_adds_none(self) -> None:
+    def test_done_and_undo_each_add_one_version_and_a_repeat_is_outdated(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
         self.assertTrue(self.done('done', {'entry': entry, 'revision': 1})['entry']['done'])
-        self.done('done', {'entry': entry, 'revision': 1})
+        self.done('done', {'entry': entry, 'revision': 2})  # already done, and up to date: nothing to write
+        for body in ({'revision': 1}, {'revision': 1, 'undo': True}):
+            self.assertEqual(self.call('/v1/crm/done', {'entry': entry, **body})['reason'], STALE)
         self.assertFalse(self.done('done', {'entry': entry, 'revision': 2, 'undo': True})['entry']['done'])
         self.assertEqual([v[5] for v in self.versions(entry)], [0, 1, 0])
         self.assertEqual(self.call('/v1/crm/done', {'entry': 'crm_missing', 'revision': 1})['rule'], 'entry')
@@ -107,10 +109,19 @@ class LogEntryTests(CrmCase):
         job = next(job for job in claimed if job.kind == 'chat.reply')  # the reason, in the tapper's own DM
         self.assertEqual((job.payload['chat'], job.payload['text']), (701, STALE))
 
-    def test_a_button_does_not_undo_another_persons_tick(self) -> None:
+    def test_an_outdated_update_or_cancel_is_refused_even_if_it_would_change_nothing(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'call', 'note': 'first'})['entry']['entry_id']
+        self.done('update', {'entry': entry, 'revision': 1, 'note': 'second'}, 'ben-secret')
+        self.assertEqual(self.call('/v1/crm/update', {'entry': entry, 'revision': 1, 'note': 'second'})['reason'], STALE)
+        self.done('cancel', {'entry': entry, 'revision': 2}, 'ben-secret')
+        self.assertEqual(self.call('/v1/crm/cancel', {'entry': entry, 'revision': 2})['reason'], STALE)
+        self.assertEqual(len(self.versions(entry)), 3)
+
+    def test_a_button_is_outdated_by_another_persons_tick(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
         self.assertEqual(self.tap(f'crm-done:{entry}:1'), 'accepted')
-        self.assertEqual(self.tap(f'crm-done:{entry}:1', 702, 'ben-done'), 'accepted')  # already done: nothing to change
+        self.assertEqual(self.tap(f'crm-done:{entry}:1', key='again'), 'accepted')  # the same person again: nothing to change
+        self.assertEqual(self.tap(f'crm-done:{entry}:1', 702, 'ben-done'), 'rejected')
         self.assertEqual(self.tap(f'crm-undo:{entry}:1', 702, 'ben-undo'), 'rejected')
         self.assertEqual([v[5] for v in self.versions(entry)], [0, 1])
 

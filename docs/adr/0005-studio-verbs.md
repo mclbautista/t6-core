@@ -88,5 +88,7 @@ Staff roles (spec #856 D14):
 
 `crm log`, `crm update`, `crm done` and `crm cancel` (#925) apply without a preview, like `crm snooze`: they are typed in a chat or tapped on
 the DM. Nothing is lost by a wrong one: every change is an append-only version, `crm done` has an undo, and `crm update`, `crm done`,
-`crm cancel` and the DM buttons refuse an outdated revision. Each write and each DM tap needs an idempotency key (`verb_requests`), so a
-retry changes nothing.
+`crm cancel` and the DM buttons refuse an outdated revision, also when the change would write nothing. Two repeats are harmless instead of
+refused: a DM button is not outdated by the same person's own earlier Done and Undo, and a row of the CRM Sheet that already reads like the
+current entry, or that nobody edited, imports as "Unchanged" and writes nothing. Each write and each DM tap needs an idempotency key
+(`verb_requests`), so a retry changes nothing.
