@@ -10,6 +10,7 @@ from http_helper import start_test_server
 from t6.client import Client
 from t6.verbs import CrmCancelInput, CrmDoneInput, CrmEntriesInput, CrmLogInput, CrmPipelineInput, CrmUpdateInput, Done, Refused
 from t6.apps.server.http import make_server
+from t6.projects.registry import Rotation
 from t6.studios.entries import database_log
 
 
@@ -160,6 +161,18 @@ class LogEntryTests(CrmCase):
         cancel = {'entry': entry, 'revision': 4, 'idempotency_key': 'cancel'}
         self.assertEqual(self.done('cancel', cancel), self.done('cancel', cancel))
         self.assertEqual([(v[0], v[5], v[6]) for v in self.versions(entry)], [(1, 0, 0), (2, 1, 0), (3, 0, 0), (4, 0, 0), (5, 0, 1)])
+
+    def test_a_retried_write_still_answers_after_the_project_got_another_code(self) -> None:
+        project = self.project()
+        self.registry.set_code(project, 'OLD-1', actor='setup', idempotency_key='code-1', expected_revision=1)
+        self.registry.set_rotation(project, Rotation.IN, actor='setup', idempotency_key='in', expected_revision=2)
+        log = {'project': 'OLD-1', 'kind': 'call', 'idempotency_key': 'log'}
+        logged = self.done('log', log)
+        update = {'entry': logged['entry']['entry_id'], 'revision': 1, 'project': 'OLD-1', 'note': 'n', 'idempotency_key': 'update'}
+        updated = self.done('update', update)
+        self.registry.set_code(project, 'NEW-1', actor='setup', idempotency_key='code-2', expected_revision=3)
+        self.assertEqual((self.done('log', log), self.done('update', update)), (logged, updated))
+        self.assertEqual(self.call('/v1/crm/log', {'project': 'OLD-1', 'kind': 'call'})['rule'], 'project')
 
     def test_a_key_reused_for_another_request_is_refused(self) -> None:
         project = self.project()

@@ -548,6 +548,25 @@ console.log(JSON.stringify(rows));
         self.assertEqual({note: result for note, (_, _, result) in self.notes().items()}, {'new': 'Imported', 'edited': 'Unchanged'})
         self.assertEqual([e.note for e in self.entries()], ['edited', 'new'])
 
+    def test_a_row_cleared_with_a_space_is_blank_too(self) -> None:
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press()
+        self.clear(2)
+        self.tab.set(2, note=' ')
+        self.press()
+        self.tab.set(2, date=SERIAL_DEC_1, project=self.label, kind='call', note='new')
+        self.press()
+        self.assertEqual([e.note for e in self.entries()], ['first', 'new'])
+
+    def test_a_copied_filled_row_is_a_new_entry(self) -> None:
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press()
+        self.tab.rows.append(list(self.tab.rows[1]))
+        self.tab.set(3, note='copy')
+        self.press()
+        self.assertEqual([e.note for e in self.entries()], ['first', 'copy'])
+        self.assertNotEqual(self.tab.get(2, 'row_key'), self.tab.get(3, 'row_key'))
+
     def test_refresh_brings_back_the_entry_of_a_cleared_row(self) -> None:
         self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
         self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='below')

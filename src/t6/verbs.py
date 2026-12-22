@@ -638,12 +638,16 @@ def _crm_request(verb: str, inputs: BaseModel) -> Any:
     return Request(key, json.dumps({'verb': verb, 'actor': _actor.get(), **values}, sort_keys=True, separators=(',', ':')))
 
 
-def _crm_write(write: Callable[[Any], Any]) -> Outcome:
-    """Run one write on the CRM log; a refusal carries its rule and the sentence to show."""
+def _crm_write(verb: str, inputs: BaseModel, write: Callable[[Any, Any], Any]) -> Outcome:
+    """Run one write on the CRM log; a refusal carries its rule and the sentence to show.
+
+    A repeated request is answered before `write` looks anything up, so a Project code changed since then does not matter.
+    """
     from t6.studios.entries import EntryRefused, LogEntries
 
     try:
-        return Done(result={'entry': write(LogEntries(_people().registry, billing=_sees_billing())).as_json()})
+        entries, request = LogEntries(_people().registry, billing=_sees_billing()), _crm_request(verb, inputs)
+        return Done(result={'entry': (entries.repeated(request) or write(entries, request)).as_json()})
     except EntryRefused as error:
         return Refused(rule=error.rule, reason=error.reason)
 
@@ -652,19 +656,19 @@ def crm_log(inputs: CrmLogInput, open_notion: Callable[..., Any]) -> Outcome:
     """Log a contact, quote, bill or reminder on a Project."""
     from t6.studios.entries import Values
 
-    def write(entries: Any) -> Any:
+    def write(entries: Any, request: Any) -> Any:
         values = Values(_crm_project(inputs.project), entries.today() if inputs.date is None else _crm_day(inputs.date, 'date'),
                         inputs.kind.strip().lower(), _crm_text(inputs.note), _crm_text(inputs.link),
                         _crm_text(inputs.by) or _actor_name(open_notion),
                         None if _crm_text(inputs.remind_on) is None else _crm_day(str(inputs.remind_on), 'remind_on'), inputs.done)
-        return entries.add(values, actor=_actor.get(), source='api', request=_crm_request('crm log', inputs))
+        return entries.add(values, actor=_actor.get(), source='api', request=request)
 
-    return _crm_write(write)
+    return _crm_write('crm log', inputs, write)
 
 
 def crm_update(inputs: CrmUpdateInput, open_notion: Callable[..., Any]) -> Outcome:
     """Change an entry. The revision is the one the editor read; an outdated one is refused."""
-    def write(entries: Any) -> Any:
+    def write(entries: Any, request: Any) -> Any:
         changes: dict[str, Any] = {name: _crm_text(value) for name, value in (('note', inputs.note), ('link', inputs.link), ('by', inputs.by))
                                    if value is not None}
         if inputs.project is not None:
@@ -675,22 +679,21 @@ def crm_update(inputs: CrmUpdateInput, open_notion: Callable[..., Any]) -> Outco
             changes['day'] = _crm_day(inputs.date, 'date')
         if inputs.remind_on is not None:
             changes['remind_on'] = None if _crm_text(inputs.remind_on) is None else _crm_day(inputs.remind_on, 'remind_on')
-        return entries.change(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision,
-                              request=_crm_request('crm update', inputs), **changes)
+        return entries.change(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, request=request, **changes)
 
-    return _crm_write(write)
+    return _crm_write('crm update', inputs, write)
 
 
 def crm_done(inputs: CrmDoneInput, open_notion: Callable[..., Any]) -> Outcome:
     """Finish a reminder, or undo that."""
-    return _crm_write(lambda entries: entries.change(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, done=not inputs.undo,
-                                                     request=_crm_request('crm done', inputs)))
+    return _crm_write('crm done', inputs, lambda entries, request: entries.change(
+        inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, done=not inputs.undo, request=request))
 
 
 def crm_cancel(inputs: CrmCancelInput, open_notion: Callable[..., Any]) -> Outcome:
     """Cancel an entry. It stays in the history and no longer counts."""
-    return _crm_write(lambda entries: entries.cancel(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision,
-                                                     request=_crm_request('crm cancel', inputs)))
+    return _crm_write('crm cancel', inputs, lambda entries, request: entries.cancel(
+        inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, request=request))
 
 
 def crm_entries(inputs: CrmEntriesInput, open_notion: Callable[..., Any]) -> Outcome:

@@ -57,7 +57,7 @@ function assignKeys_(sheet, header) {
   var values = sheet.getRange(2, 1, last - 1, header.length).getValues();
   var seen = {};
   values.forEach(function (row, i) {
-    var filled = TYPED_COLUMNS.some(function (name) { return row[header.indexOf(name)] !== ''; });
+    var filled = TYPED_COLUMNS.some(function (name) { return String(row[header.indexOf(name)]).trim() !== ''; });
     if (!filled) {
       [RESULT_COLUMN, ENTRY_COLUMN, REVISION_COLUMN, KEY_COLUMN].forEach(function (name) {
         if (row[header.indexOf(name)] !== '') sheet.getRange(i + 2, header.indexOf(name) + 1).setValue('');

@@ -92,7 +92,8 @@ class LogEntries:
 
     def get(self, entry_id: str, revision: int | None = None) -> Entry | None:
         with self.registry._transaction() as db:
-            return self._read(db, entry_id, revision)
+            entry = self._read(db, entry_id, revision)
+        return None if entry is None or self._hidden(entry) else entry
 
     def for_key(self, row_key: str) -> str | None:
         """The entry a Sheet row already made."""
@@ -175,20 +176,29 @@ class LogEntries:
         with self.registry._transaction() as db:
             if request is None:
                 return write(db)[0]
-            previous = db.execute('SELECT fingerprint, result FROM verb_requests WHERE idempotency_key = ?', (request.key,)).fetchone()
-            if previous:
-                if previous[0] != request.fingerprint:
-                    raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
-                made = json.loads(previous[1])
-                if made['billing'] and not self.billing:  # the write itself would be refused now
-                    raise EntryRefused('entry', 'Entry not found')
-                first = self._read(db, made['entry_id'], made['revision'])
-                assert first is not None
-                return first
-            entry, billing = write(db)
+            made = self._made(db, request)
+            if made is not None:
+                return made
+            entry, was_billing = write(db)
             db.execute('INSERT INTO verb_requests VALUES (?, ?, ?)',
-                       (request.key, request.fingerprint, json.dumps({'entry_id': entry.entry_id, 'revision': entry.revision, 'billing': billing})))
+                       (request.key, request.fingerprint, json.dumps({'entry_id': entry.entry_id, 'revision': entry.revision, 'was_billing': was_billing})))
             return entry
+
+    def repeated(self, request: Request) -> Entry | None:
+        """What the first call with this key returned, or None for a new request."""
+        with self.registry._transaction() as db:
+            return self._made(db, request)
+
+    def _made(self, db: sqlite3.Connection, request: Request) -> Entry | None:
+        previous = db.execute('SELECT fingerprint, result FROM verb_requests WHERE idempotency_key = ?', (request.key,)).fetchone()
+        if previous is None:
+            return None
+        if previous[0] != request.fingerprint:
+            raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
+        made = json.loads(previous[1])
+        if made['was_billing'] and not self.billing:  # the write itself would be refused now
+            raise EntryRefused('entry', 'Entry not found')
+        return self._read(db, made['entry_id'], made['revision'])
 
     @staticmethod
     def _check(values: Values) -> None:
