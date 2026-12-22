@@ -24,6 +24,7 @@ class LogRow:
     remind_on: date | None
     done: bool
     entry_id: str = ''
+    revision: int = 0
 
 
 @dataclass

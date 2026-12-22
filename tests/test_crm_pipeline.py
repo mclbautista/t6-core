@@ -10,7 +10,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from crm_helper import ADA, BEN, CrmCase, manila
+from crm_helper import ADA, BEN, STALE, CrmCase, manila
 from http_helper import start_test_server
 from test_crm_import import SERIAL_DEC_1, Tab
 from test_list_panel import BOT_ID, PanelTests
@@ -95,8 +95,47 @@ class PipelineReadTests(PipelineCase):
         job.handle(WorkerJob(2, 'main', KIND, 'b', {'email': 'producer@example.com', 'action': 'import'}, 't', 1))
         self.assertEqual(self.pipeline()['to_fix'], [])
 
+    def test_rows_of_lost_later_and_blank_status_projects_are_not_listed(self) -> None:
+        tab = Tab()
+        shows = [('Lead Show', 'Leads'), ('Lost Show', 'Lost'), ('Later Show', 'Malayo Pa'), ('Blank Show', None), ('Dropped Show', 'Leads')]
+        ids = {name: self.lead(name, status) for name, status in shows}
+        with self.registry._transaction() as db:  # the stage history overrides the Notion Status
+            db.execute("INSERT INTO project_stage_history (project_id, at, actor, field, to_value, event) VALUES (?, ?, 'setup', 'Status', 'Lost', 'synthetic-1')",
+                       (ids['Dropped Show'], self.now))
+        for name, project in ids.items():
+            tab.type(date=SERIAL_DEC_1, project=f'{name} · {project}', kind='lunch')
+        tab.type(date=SERIAL_DEC_1, project='No id', kind='call')
+        self.press(tab, 'import')
+        self.assertEqual([row['project'] for row in self.pipeline()['to_fix']], ['Lead Show', 'No id'])
+        self.done('log', {'project': ids['Dropped Show'], 'kind': 'quote', 'remind_on': '2026-11-01'})
+        self.assertEqual(self.pipeline()['due'], [])
+
+    def test_a_cancelled_reminder_is_not_due(self) -> None:
+        entry = self.done('log', {'project': self.lead('Lead Show', 'Leads'), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
+        self.done('cancel', {'entry': entry, 'revision': 1})
+        self.assertEqual(self.pipeline()['due'], [])
+
+    def test_a_refused_row_that_refresh_replaced_no_longer_needs_fixing(self) -> None:
+        show = self.lead('Lead Show', 'Leads')
+        tab = Tab()
+        row = tab.type(date=SERIAL_DEC_1, project=f'Lead Show · {show}', kind='call', note='first')
+        self.press(tab, 'import')
+        self.done('update', {'entry': tab.get(row, 'entry_id'), 'revision': 1, 'note': 'elsewhere'})
+        tab.set(row, note='mine')
+        self.press(tab, 'import')
+        self.assertEqual([r['reason'] for r in self.pipeline()['to_fix']], [STALE])
+        self.press(tab, 'refresh')
+        self.assertEqual(self.pipeline()['to_fix'], [])
+
+    def press(self, tab: Tab, action: str) -> None:
+        job = CrmSheetLog(self.registry, lambda: tab, tab)
+        job.handle(WorkerJob(1, 'main', KIND, action, {'email': 'producer@example.com', 'action': action}, 't', 1))
+
     def test_only_the_access_list_reads_it_and_removal_works_at_once(self) -> None:
         self.assertEqual(self.call('/v1/crm/pipeline', {}, 'ben-secret')['rule'], 'permission')
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'pipeline')", (BEN,))
+        self.assertEqual(self.call('/v1/crm/pipeline', {}, 'ben-secret')['outcome'], 'done')
         with self.registry._transaction() as db:
             db.execute('DELETE FROM person_permissions WHERE person_id = ?', (ADA,))
         self.assertEqual(self.call('/v1/crm/pipeline', {})['rule'], 'permission')
@@ -156,6 +195,17 @@ class PipelinePageTests(PipelineCase):
             db.execute('DELETE FROM person_permissions WHERE person_id = ?', (ADA,))
         status, body = self.open_page()
         self.assertEqual((status, 'leads' in body), (403, False))
+
+    def test_the_page_shows_due_and_rows_to_fix_and_filters_by_lead_owner(self) -> None:
+        show = self.lead('Due Show', 'Leads', '2026-11-01', self.pat)
+        self.done('log', {'project': show, 'kind': 'quote', 'remind_on': '2026-12-01'})
+        tab = Tab()
+        tab.type(date=SERIAL_DEC_1, project=f'Due Show · {show}', kind='lunch')
+        CrmSheetLog(self.registry, lambda: tab, tab).handle(WorkerJob(1, 'main', KIND, 'a', {'email': 'producer@example.com', 'action': 'import'}, 't', 1))
+        status, body = self.open_page(lead_owner='Pat Producer')
+        self.assertEqual((status, [lead['name'] for lead in body['leads']], [d['project'] for d in body['due']], [r['project'] for r in body['to_fix']]),
+                         (200, ['Due Show'], ['Due Show'], ['Due Show']))
+        self.assertEqual(self.call_page('/panel/pipeline/open', {'init_data': self.init_data(None, user=701), 'lead_owner': 5})[0], 400)
 
     def test_the_page_changes_nothing(self) -> None:
         show = self.lead('Due Show', 'Leads')

@@ -558,8 +558,11 @@ blank. Nobody with nothing due gets a message.
 A log entry of kind `quote` or `billing` with a Remind on date is a reminder from
 that date (Manila) until it is done, whatever the Project's stage, and joins
 the same DM under "Reminders". Each reminder has Done and Undo buttons for a
-recipient who is a Person (payloads `crm-done:<entry>` and `crm-undo:<entry>`,
-which the gateway forwards to `POST /tap`; up to 45 reminders get buttons). Quotes go to the Post Producers
+recipient who is a Person (payloads `crm-done:<entry>:<revision>` and
+`crm-undo:<entry>:<revision>`, which the gateway forwards to `POST /tap`; up to
+45 reminders get buttons). A button on an entry changed since the DM was sent is
+refused with "Changed since your last refresh"; a person's own Done and Undo
+taps do not count as a change. Quotes go to the Post Producers
 (`T6_CRM_POST_PRODUCER_TELEGRAM_IDS`); billing goes to them, the Accountants
 (`T6_CRM_ACCOUNTANT_TELEGRAM_IDS`) and the Finance Heads
 (`T6_CRM_FINANCE_HEAD_TELEGRAM_IDS`). Each is a comma list of Telegram user IDs,

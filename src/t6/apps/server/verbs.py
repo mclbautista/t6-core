@@ -1047,16 +1047,20 @@ class VerbAPI:
         except (ValueError, KeyError, OSError, NotionError) as error:
             return Refused(rule='input', reason=str(error))
 
-    def _crm_tap(self, data: str, person: str, key: object) -> Response:
-        """A Done or Undo button of the 10:00 CRM DM: set the reminder's done flag."""
-        from t6.studios.entries import EntryRefused, LogEntries, Request as EntryRequest
-        action, _, entry = data.partition(':')
-        if self.people.authorize(person, 'staff') or not isinstance(key, str) or not key.strip():
+    def _crm_tap(self, data: str, person: str, telegram_id: int, key: object) -> Response:
+        """A Done or Undo button of the 10:00 CRM DM (`crm-done:<entry>:<revision>`): set the reminder's done flag."""
+        from t6.studios.entries import STALE, EntryRefused, LogEntries, Request as EntryRequest
+        action, _, rest = data.partition(':')
+        entry, _, revision = rest.partition(':')
+        if self.people.authorize(person, 'staff') or not revision.isdecimal() or not isinstance(key, str) or not key.strip():
             return Response(200, {'outcome': 'rejected'})
         request = EntryRequest(key, json.dumps({'verb': 'crm tap', 'actor': person, 'data': data}, sort_keys=True, separators=(',', ':')))
         try:
-            LogEntries(self.people.registry).change(entry, actor=person, source='telegram', request=request, done=action == 'crm-done')
-        except EntryRefused:
+            LogEntries(self.people.registry).change(entry, actor=person, source='telegram', seen=int(revision), request=request,
+                                                    done=action == 'crm-done')
+        except EntryRefused as error:
+            if error.reason == STALE:  # tell the person why nothing changed, in their own DM
+                return self._refused_command(telegram_id, None, key, STALE)
             return Response(200, {'outcome': 'rejected'})
         return Response(200, {'outcome': 'accepted'})
 
@@ -2186,7 +2190,7 @@ class VerbAPI:
             return self._refused_command(chat, topic, key, f"/{body['command']} {args.strip()}: {response.body.get('reason') or 'refused'}")
         data = body.get('data')
         if isinstance(data, str) and data.startswith(('crm-done:', 'crm-undo:')):
-            return self._crm_tap(data, person[0], request.header('idempotency-key') or body.get('idempotency_key'))
+            return self._crm_tap(data, person[0], telegram_id, request.header('idempotency-key') or body.get('idempotency_key'))
         if isinstance(data, str) and data.startswith(DESTINATION_PREFIX):
             return handle_destination_tap(self, data, person[0], request.header('idempotency-key') or body.get('idempotency_key'))
         if isinstance(data, str) and data.startswith(MENU_PREFIX):

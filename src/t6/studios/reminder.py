@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import html
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time as daytime, timedelta
 from typing import Any
@@ -63,16 +63,20 @@ Digest = dict[str, list[Item]]
 """Person ID to the items that person gets today."""
 
 
-def read_leads(registry: Any, projects: Sequence[Project]) -> list[LeadFacts]:
-    """The open CRM Leads among `projects`. The stage is the newest stage history row, else the Notion Status."""
+def project_stages(registry: Any, projects: Sequence[Project]) -> Iterator[tuple[str, Project, CrmStage | None]]:
+    """Each registered Project among `projects` with its ID and CRM stage: the newest stage history row, else the Notion Status."""
     with registry._transaction() as db:
         current = latest_stages(db)
-    leads = []
     for project in projects:
         project_id = registry.bound_entity('notion', project.page_id)
-        if project_id is None:
-            continue
-        stage = crm_stage(current[project_id][0] if project_id in current else None, project.status)
+        if project_id is not None:
+            yield project_id, project, crm_stage(current[project_id][0] if project_id in current else None, project.status)
+
+
+def read_leads(registry: Any, projects: Sequence[Project]) -> list[LeadFacts]:
+    """The open CRM Leads among `projects`."""
+    leads = []
+    for project_id, project, stage in project_stages(registry, projects):
         if stage is None or not is_lead(stage):
             continue
         owners = (registry.bound_entity('notion', page) for page in project.lead_owner_ids)
@@ -170,7 +174,7 @@ class CrmReminder:
             line = f'{row.kind.title()} due {row.remind_on}: {names[row.project_id]}, {row.note or "no note"}'
             label = f'{row.kind} {names[row.project_id]}'
             item = Item('reminders', (f'{line} {row.link}' if row.link else line,),
-                        ((f'Done: {label}'[:60], f'crm-done:{row.entry_id}'), (f'Undo: {label}'[:60], f'crm-undo:{row.entry_id}')))
+                        ((f'Done: {label}'[:60], f'crm-done:{row.entry_id}:{row.revision}'), (f'Undo: {label}'[:60], f'crm-undo:{row.entry_id}:{row.revision}')))
             for recipient in dict.fromkeys(self._recipient(t) for t in sorted(holders)):
                 digest.setdefault(recipient, []).append(item)
 

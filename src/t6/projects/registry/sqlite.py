@@ -597,7 +597,7 @@ _MIGRATIONS = (
     );
     CREATE TABLE crm_log_row_keys (row_key TEXT PRIMARY KEY, entry_id TEXT NOT NULL);
     CREATE TABLE crm_import_failures (
-        row INTEGER NOT NULL, day TEXT, project TEXT, kind TEXT, note TEXT, reason TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL
+        row INTEGER NOT NULL, row_key TEXT NOT NULL, day TEXT, project TEXT, kind TEXT, note TEXT, reason TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL
     )"""),
 )
 

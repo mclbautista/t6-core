@@ -87,5 +87,6 @@ Staff roles (spec #856 D14):
 ## Exception, 2026-12-23: the CRM log write verbs apply at once
 
 `crm log`, `crm update`, `crm done` and `crm cancel` (#925) apply without a preview, like `crm snooze`: they are typed in a chat or tapped on
-the DM. Nothing is lost by a wrong one: every change is an append-only version, `crm done` has an undo, and `crm update` and `crm cancel`
-refuse an outdated revision. Each write and each DM tap is idempotent by key (`verb_requests`), so a retry changes nothing.
+the DM. Nothing is lost by a wrong one: every change is an append-only version, `crm done` has an undo, and `crm update`, `crm done`,
+`crm cancel` and the DM buttons refuse an outdated revision. Each write and each DM tap needs an idempotency key (`verb_requests`), so a
+retry changes nothing.

@@ -124,8 +124,8 @@ class CrmReminderTests(unittest.TestCase):
         self.run_day()
         entry = self.log.entries.current()[0].entry_id
         buttons = {call['to']: call['buttons'] for call in self.gateway.calls}
-        self.assertEqual(buttons[700000001], [[{'text': 'Done: quote Past', 'payload': f'crm-done:{entry}'},
-                                               {'text': 'Undo: quote Past', 'payload': f'crm-undo:{entry}'}]])
+        self.assertEqual(buttons[700000001], [[{'text': 'Done: quote Past', 'payload': f'crm-done:{entry}:1'},
+                                               {'text': 'Undo: quote Past', 'payload': f'crm-undo:{entry}:1'}]])
         self.assertEqual(buttons[999], [])  # no Person, so a tap could not be taken
 
     def test_thresholds_per_stage(self) -> None:

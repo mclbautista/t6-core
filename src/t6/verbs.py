@@ -562,6 +562,7 @@ class CrmUpdateInput(BaseModel):
 
 class CrmDoneInput(BaseModel):
     entry: str
+    revision: int
     undo: bool = False
     idempotency_key: str | None = None
 
@@ -621,14 +622,12 @@ def _actor_name(open_notion: Callable[..., Any]) -> str | None:
 
 
 def _crm_request(verb: str, inputs: BaseModel) -> Any:
-    """The idempotency record of a write: its key, and the caller and inputs as sent."""
+    """The idempotency record of a write: its key, which every write needs (ADR 0005), and the caller and inputs as sent."""
     from t6.studios.entries import EntryRefused, Request
 
     values = inputs.model_dump()
     key = values.pop('idempotency_key')
-    if key is None:
-        return None
-    if not key.strip():
+    if key is None or not key.strip():
         raise EntryRefused('idempotency_key', 'A nonblank idempotency key is required')
     return Request(key, json.dumps({'verb': verb, 'actor': _actor.get(), **values}, sort_keys=True, separators=(',', ':')))
 
@@ -678,7 +677,7 @@ def crm_update(inputs: CrmUpdateInput, open_notion: Callable[..., Any]) -> Outco
 
 def crm_done(inputs: CrmDoneInput, open_notion: Callable[..., Any]) -> Outcome:
     """Finish a reminder, or undo that."""
-    return _crm_write(lambda entries: entries.change(inputs.entry, actor=_actor.get(), source='api', done=not inputs.undo,
+    return _crm_write(lambda entries: entries.change(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, done=not inputs.undo,
                                                      request=_crm_request('crm done', inputs)))
 
 
@@ -4244,7 +4243,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("crm", "unsnooze", "End your CRM snooze early", (), CrmUnsnoozeInput, CrmUnsnoozeOutput, "reader", "Your CRM DMs resume at the next 10:00 Manila.", crm_unsnooze),
     Verb("crm", "log", "Log a contact, quote, bill or reminder on a Project", (), CrmLogInput, CrmEntryOutput, "staff", "Applies at once. Kinds: call, message, meeting, proposal, quote, billing, other; dates are yyyy-mm-dd and default to today in Manila.", crm_log),
     Verb("crm", "update", "Change a CRM log entry", (), CrmUpdateInput, CrmEntryOutput, "staff", "Applies at once and adds a version. An outdated revision is refused: Changed since your last refresh.", crm_update),
-    Verb("crm", "done", "Finish a CRM reminder, or undo that", (), CrmDoneInput, CrmEntryOutput, "staff", "Applies at once; undo reopens the reminder.", crm_done),
+    Verb("crm", "done", "Finish a CRM reminder, or undo that", (), CrmDoneInput, CrmEntryOutput, "staff", "Applies at once; undo reopens the reminder. An outdated revision is refused: Changed since your last refresh.", crm_done),
     Verb("crm", "cancel", "Cancel a CRM log entry", (), CrmCancelInput, CrmEntryOutput, "staff", "An entry is cancelled, never deleted.", crm_cancel),
     Verb("crm", "entries", "Read a Project's CRM log entries", (), CrmEntriesInput, CrmEntriesOutput, "staff", "Current revisions, cancelled entries included.", crm_entries, read_only=True),
     Verb("crm", "pipeline", "Read the open Leads, what is due, and Log rows that need fixing", (), CrmPipelineInput, CrmPipelineOutput, "pipeline", "Real names, no IDs. Needs the pipeline permission: it shows billing.", api_read, read_only=True),

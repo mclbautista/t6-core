@@ -117,7 +117,8 @@ class LogEntries:
                **changes: Any) -> Entry:
         """Add a version with `changes`. `seen` is the revision the editor read; an outdated one is refused.
 
-        A change that leaves the entry as it is writes no version.
+        Ticking or unticking `done` alone is not outdated by the actor's own earlier ticks, so the Undo button sent with a
+        Done button still works after it. A change that leaves the entry as it is writes no version.
         """
         def write(db: sqlite3.Connection) -> Entry:
             current = self._read(db, entry_id)
@@ -128,7 +129,7 @@ class LogEntries:
             values = replace(current.values, **changes)
             if values == current.values:
                 return current
-            if seen is not None and seen != current.revision:
+            if seen is not None and seen != current.revision and not (set(changes) == {'done'} and self._only_own_ticks(db, current, seen, actor)):
                 raise EntryRefused('stale', STALE)
             self._check(values)
             entry = Entry(entry_id, current.revision + 1, values)
@@ -151,6 +152,14 @@ class LogEntries:
             return entry
 
         return self._once(request, write)
+
+    def _only_own_ticks(self, db: sqlite3.Connection, current: Entry, seen: int, actor: str) -> bool:
+        """Whether all that happened after revision `seen` is `actor` ticking or unticking `done`."""
+        base = self._read(db, current.entry_id, seen)
+        if base is None or replace(base.values, done=current.values.done) != current.values:
+            return False
+        return db.execute('SELECT 1 FROM crm_log_versions WHERE entry_id = ? AND revision > ? AND actor != ?',
+                          (current.entry_id, seen, actor)).fetchone() is None
 
     def _once(self, request: Request | None, write: Callable[[sqlite3.Connection], Entry]) -> Entry:
         """Run `write` in one transaction. A repeated key returns what the first call returned and writes nothing."""
@@ -198,5 +207,5 @@ def database_log(registry: SqliteProjectRegistry) -> CrmLog:
         v = entry.values
         if not entry.cancelled:
             log.by_project.setdefault(v.project_id, []).append(
-                LogRow(v.project_id, v.day, v.kind, v.note, v.link, v.by, v.remind_on, v.done, entry.entry_id))
+                LogRow(v.project_id, v.day, v.kind, v.note, v.link, v.by, v.remind_on, v.done, entry.entry_id, entry.revision))
     return log

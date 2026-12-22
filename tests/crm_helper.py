@@ -1,5 +1,6 @@
 """Shared setup for the CRM log tests: a temporary t6 database with synthetic Persons and Projects."""
 import json
+import uuid
 import tempfile
 import unittest
 from datetime import datetime
@@ -48,6 +49,9 @@ class CrmCase(unittest.TestCase):
         return result.project.id
 
     def call(self, path: str, body: dict[str, Any], secret: str = 'ada-secret', **headers: str) -> dict[str, Any]:
+        """A CRM write gets a fresh idempotency key, as `t6.client` gives it, unless the body names one."""
+        if path in ('/v1/crm/log', '/v1/crm/update', '/v1/crm/done', '/v1/crm/cancel'):
+            body = {'idempotency_key': uuid.uuid4().hex, **body}
         answer = self.api(Request('POST', path, {'Authorization': 'Bearer ' + secret, **headers}, json.dumps(body).encode()))
         assert answer.status == 200, (answer.status, answer.body)
         return dict(answer.body)

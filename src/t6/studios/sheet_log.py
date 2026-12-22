@@ -164,8 +164,8 @@ class CrmSheetLog:
             db.execute('DELETE FROM crm_import_failures')  # every Import judges every row in the tab, so this is the whole list
             for number, cells, reason in failures:
                 day = _day(cells['Date'])
-                db.execute('INSERT INTO crm_import_failures (row, day, project, kind, note, reason, actor, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                           (number, day.isoformat() if day else _text(cells['Date']), _text(cells['Project']), _text(cells['Kind']),
+                db.execute('INSERT INTO crm_import_failures (row, row_key, day, project, kind, note, reason, actor, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                           (number, _text(cells['Row key']), day.isoformat() if day else _text(cells['Date']), _text(cells['Project']), _text(cells['Kind']),
                             _text(cells['Note']), reason, actor, now))
         return {'failed': len(failures)}
 
@@ -187,6 +187,7 @@ class CrmSheetLog:
         known = self._known()
         shown: set[str] = set()
         updated = 0
+        fixed: list[tuple[str]] = []  # Row keys that no longer show what Import refused
         for number, cells in tab.rows.items():
             entry, seen = self._entry_of(cells)
             if entry is None:
@@ -208,6 +209,7 @@ class CrmSheetLog:
             else:
                 continue  # an edit not imported yet stays; Import judges it
             self._show(tab, number, entry, result, cells['Project'])
+            fixed.append((_text(cells['Row key']) or '',))
             updated += 1
         number = tab.last_filled()
         added = 0
@@ -217,6 +219,8 @@ class CrmSheetLog:
             number, added = number + 1, added + 1
             self._show(tab, number, entry, 'Added by Refresh', None)
             tab.set(number, 'Row key', str(uuid.uuid4()))
+        with self._registry._transaction() as db:
+            db.executemany('DELETE FROM crm_import_failures WHERE row_key = ?', fixed)
         return {'updated': updated, 'added': added}
 
     def _show(self, tab: _Tab, number: int, entry: Entry, result: str, label: Any) -> None:

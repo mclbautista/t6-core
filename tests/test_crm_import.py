@@ -15,7 +15,7 @@ from t6.studios.entries import database_log
 from t6.studios.sheet_log import COLUMNS, KIND, CrmSheetLog
 from t6.apps.server import Request, ServerConfig, WebhookApp
 from t6.apps.server.queue import JobQueue
-from t6.apps.server.routes import Route
+from t6.apps.server.routes import load_routes
 from t6.apps.server.signatures import SHEET_SIGNATURE_HEADER, SHEET_TIMESTAMP_HEADER, sheet_signature
 from t6.apps.worker.client import WorkerJob
 from t6.apps.worker.runner import Refused as JobRefused
@@ -67,7 +67,9 @@ class SheetCase(CrmCase):
         self.label = f'Big Show · {self.show}'
         self.tab.projects = [self.label]
         self.queue = JobQueue(str(self.tmp / 'edge-queue'), clock=lambda: self.now)
-        self.app = WebhookApp(self.queue, ServerConfig(edge_routes=(Route('/webhook/sheets/crm', 'sheets_hmac', SECRET, KIND, 'main'),)), clock=lambda: self.now)
+        secrets = {name: 'unused' for name in ('FRAMEIO_WEBHOOK_SECRET', 'NOTION_WEBHOOK_TOKEN', 'T6_GOOGLE_CHANNEL_TOKEN', 'T6_SHEET_SUBMIT_SECRET')}
+        routes = load_routes(str(Path(__file__).resolve().parent.parent / 'docs' / 'edge-routes.example.yaml'), {**secrets, 'T6_CRM_SHEET_SUBMIT_SECRET': SECRET})
+        self.app = WebhookApp(self.queue, ServerConfig(edge_routes=routes), clock=lambda: self.now)
         self.handler = CrmSheetLog(self.registry, lambda: self.tab, self.tab)
         self.presses = 0
 
@@ -104,9 +106,10 @@ class ImportTests(SheetCase):
         row = self.tab.type(date='2026-12-01', project=self.label, kind='call')
         self.press()
         self.tab.set(row, entry_id='', revision='', result='')  # as if the write back was lost
+        entry = database_log(self.registry).by_project[self.show][0].entry_id
         self.press()
         self.assertEqual(len(self.entries()), 1)
-        self.assertEqual(self.tab.get(row, 'revision'), 1)
+        self.assertEqual([self.tab.get(row, name) for name in ('entry_id', 'revision', 'result')], [entry, 1, 'Unchanged'])
 
     def test_a_bad_row_stays_with_its_reason_and_goes_in_once_fixed(self) -> None:
         cases = {self.tab.type(date=SERIAL_DEC_1, project='No id', kind='call'): 'No project: pick one from the list',
@@ -226,6 +229,18 @@ class RefreshTests(SheetCase):
         self.assertEqual((self.tab.get(stale, 'note'), self.tab.get(stale, 'revision')), ('elsewhere', 2))
         self.assertIn('my other edit', self.tab.get(stale, 'result'))
 
+    def test_refresh_keeps_an_invalid_edit_and_adds_below_the_typed_rows(self) -> None:
+        row = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call')
+        self.press()
+        self.done('update', {'entry': self.tab.get(row, 'entry_id'), 'revision': 1, 'note': 'elsewhere'})
+        self.tab.set(row, date='next week')
+        typed = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='meeting', note='not imported')
+        entry = self.done('log', {'project': self.show, 'kind': 'message'})['entry']['entry_id']
+        self.press('refresh')
+        self.assertEqual((self.tab.get(row, 'date'), self.tab.get(row, 'note'), self.tab.get(row, 'revision')), ('next week', '', 1))
+        self.assertEqual(self.tab.get(typed, 'note'), 'not imported')
+        self.assertEqual((self.tab.get(typed + 1, 'entry_id'), len(self.tab.rows)), (entry, typed + 1))
+
     def test_a_cancelled_entry_is_marked_and_cannot_be_edited_from_the_tab(self) -> None:
         row = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call')
         self.press()
@@ -269,15 +284,16 @@ class ScriptTests(unittest.TestCase):
 
 
 class WorkerWiringTests(SheetCase):
-    def handlers(self, **extra: str) -> Any:
+    def handlers(self, credentials: bool = True, **extra: str) -> Any:
         from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         environ = {'T6_SERVER_URL': 'http://q', 'T6_WORKER_SECRET': 's', 'T6_WORKER_QUEUE': 'main', 'T6_API_URL': 'http://api', 'T6_DATABASE': tmp.name + '/t6.db', **extra}
         with patch('t6.apps.worker.__main__.HttpTransport'), patch('t6.studios.config.crm_source', lambda _: self.tab if extra else None), \
-                patch('t6.studios.sheet_writer.configured_writer', lambda _: self.tab if extra else None), contextlib.redirect_stderr(io.StringIO()):
+                patch('t6.studios.sheet_writer.configured_writer', lambda _: self.tab if extra and credentials else None), contextlib.redirect_stderr(io.StringIO()):
             return configured_handlers(environ, WorkerSettings.from_env(environ), None).get('main', {})  # type: ignore[arg-type]
 
     def test_the_main_worker_runs_the_job_only_with_the_crm_sheet(self) -> None:
         self.assertIn(KIND, self.handlers(T6_CRM_SHEET_ID='synthetic-crm'))
         self.assertNotIn(KIND, self.handlers())
+        self.assertNotIn(KIND, self.handlers(credentials=False, T6_CRM_SHEET_ID='synthetic-crm'))

@@ -1,8 +1,13 @@
 """CRM log entries through the API (t6-core #925): log, update, done, cancel, their history, and the DM buttons."""
 import sqlite3
 from datetime import date
+from typing import Any
 
 from crm_helper import ADA, BEN, STALE, CrmCase, manila
+from http_helper import start_test_server
+from t6.client import Client
+from t6.verbs import CrmCancelInput, CrmDoneInput, CrmEntriesInput, CrmLogInput, CrmPipelineInput, CrmUpdateInput, Done, Refused
+from t6.apps.server.http import make_server
 from t6.studios.entries import database_log
 
 
@@ -48,13 +53,19 @@ class LogEntryTests(CrmCase):
         self.assertEqual(self.done('update', {'entry': entry, 'revision': 1, 'note': 'second'}, 'ben-secret')['entry']['revision'], 2)
         refused = self.call('/v1/crm/update', {'entry': entry, 'revision': 1, 'note': 'overwrite'})
         self.assertEqual((refused['outcome'], refused['reason']), ('refused', STALE))
-        self.assertEqual([(v[0], v[1], v[4]) for v in self.versions(entry)], [(1, ADA, 'first'), (2, BEN, 'second')])
+        self.assertEqual([v[:3] + (v[4],) for v in self.versions(entry)],
+                         [(1, ADA, manila('2026-12-01T10:00'), 'first'), (2, BEN, manila('2026-12-01T11:00'), 'second')])
 
     def test_an_update_changes_only_what_is_sent_and_an_empty_text_clears(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'note': 'n', 'link': 'https://example.invalid/q',
                                   'remind_on': '2026-12-05'})['entry']['entry_id']
         changed = self.done('update', {'entry': entry, 'revision': 1, 'link': ''})['entry']
         self.assertEqual((changed['note'], changed['link'], changed['remind_on']), ('n', None, '2026-12-05'))
+        other = self.project('page-2')
+        changed = self.done('update', {'entry': entry, 'revision': 2, 'project': other, 'kind': 'Billing', 'date': '2026-11-30', 'by': 'Casey'})['entry']
+        self.assertEqual([changed[key] for key in ('project_id', 'kind', 'date', 'by', 'note')], [other, 'billing', '2026-11-30', 'Casey', 'n'])
+        cleared = self.done('update', {'entry': entry, 'revision': 3, 'note': '', 'by': '', 'remind_on': ''})['entry']
+        self.assertEqual([cleared[key] for key in ('note', 'by', 'remind_on', 'kind')], [None, None, None, 'billing'])
 
     def test_versions_are_append_only(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'call'})['entry']['entry_id']
@@ -66,10 +77,12 @@ class LogEntryTests(CrmCase):
     def test_a_cancelled_entry_is_kept_but_no_longer_counts(self) -> None:
         project = self.project()
         entry = self.done('log', {'project': project, 'kind': 'call'})['entry']['entry_id']
+        outdated = self.call('/v1/crm/cancel', {'entry': entry, 'revision': 0})
+        self.assertEqual((outdated['outcome'], outdated['reason']), ('refused', STALE))
         self.assertTrue(self.done('cancel', {'entry': entry, 'revision': 1})['entry']['cancelled'])
         self.assertEqual(database_log(self.registry).by_project, {})
         self.assertEqual([v[6] for v in self.versions(entry)], [0, 1])
-        for verb, body in (('update', {'revision': 2, 'note': 'x'}), ('done', {})):
+        for verb, body in (('update', {'revision': 2, 'note': 'x'}), ('done', {'revision': 2})):
             answer = self.call('/v1/crm/' + verb, {'entry': entry, **body})
             self.assertEqual((answer['outcome'], answer['rule']), ('refused', 'cancelled'))
         listed = self.done('entries', {'project': project})['entries']
@@ -77,17 +90,46 @@ class LogEntryTests(CrmCase):
 
     def test_done_and_undo_each_add_one_version_and_a_repeat_adds_none(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
-        self.assertTrue(self.done('done', {'entry': entry})['entry']['done'])
-        self.done('done', {'entry': entry})
-        self.assertFalse(self.done('done', {'entry': entry, 'undo': True})['entry']['done'])
+        self.assertTrue(self.done('done', {'entry': entry, 'revision': 1})['entry']['done'])
+        self.done('done', {'entry': entry, 'revision': 1})
+        self.assertFalse(self.done('done', {'entry': entry, 'revision': 2, 'undo': True})['entry']['done'])
         self.assertEqual([v[5] for v in self.versions(entry)], [0, 1, 0])
-        self.assertEqual(self.call('/v1/crm/done', {'entry': 'crm_missing'})['rule'], 'entry')
+        self.assertEqual(self.call('/v1/crm/done', {'entry': 'crm_missing', 'revision': 1})['rule'], 'entry')
+
+    def test_finishing_a_reminder_changed_since_it_was_read_is_refused(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'billing', 'remind_on': '2026-12-01'})['entry']['entry_id']
+        self.done('update', {'entry': entry, 'revision': 1, 'remind_on': '2026-12-20', 'note': 'moved'}, 'ben-secret')
+        refused = self.call('/v1/crm/done', {'entry': entry, 'revision': 1})
+        self.assertEqual((refused['outcome'], refused['reason']), ('refused', STALE))
+        self.assertEqual(self.tap('crm-done:' + entry + ':1'), 'rejected')
+        self.assertEqual([(v[0], v[5]) for v in self.versions(entry)], [(1, 0), (2, 0)])
+        claimed = iter(lambda: self.api.queue.claim('main', 60), None)
+        job = next(job for job in claimed if job.kind == 'chat.reply')  # the reason, in the tapper's own DM
+        self.assertEqual((job.payload['chat'], job.payload['text']), (701, STALE))
+
+    def test_a_button_does_not_undo_another_persons_tick(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
+        self.assertEqual(self.tap(f'crm-done:{entry}:1'), 'accepted')
+        self.assertEqual(self.tap(f'crm-done:{entry}:1', 702, 'ben-done'), 'accepted')  # already done: nothing to change
+        self.assertEqual(self.tap(f'crm-undo:{entry}:1', 702, 'ben-undo'), 'rejected')
+        self.assertEqual([v[5] for v in self.versions(entry)], [0, 1])
+
+    def test_a_write_without_an_idempotency_key_is_refused(self) -> None:
+        project = self.project()
+        entry = self.done('log', {'project': project, 'kind': 'call'})['entry']['entry_id']
+        for verb, body in (('log', {'project': project, 'kind': 'quote'}), ('update', {'entry': entry, 'revision': 1, 'note': 'x'}),
+                           ('done', {'entry': entry, 'revision': 1}), ('cancel', {'entry': entry, 'revision': 1})):
+            for key in (None, ' '):
+                with self.subTest(verb, key=key):
+                    answer = self.call('/v1/crm/' + verb, {**body, 'idempotency_key': key})
+                    self.assertEqual((answer['outcome'], answer['rule']), ('refused', 'idempotency_key'))
+        self.assertEqual((len(self.versions(entry)), len(database_log(self.registry).by_project[project])), (1, 1))
 
     def test_a_retried_write_with_one_key_does_not_apply_again(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
-        finish = {'entry': entry, 'idempotency_key': 'finish'}
+        finish = {'entry': entry, 'revision': 1, 'idempotency_key': 'finish'}
         first = self.done('done', finish)
-        self.done('done', {'entry': entry, 'undo': True, 'idempotency_key': 'reopen'})
+        self.done('done', {'entry': entry, 'revision': 2, 'undo': True, 'idempotency_key': 'reopen'})
         self.assertEqual(self.done('done', finish), first)
         edit = {'entry': entry, 'revision': 3, 'note': 'edited', 'idempotency_key': 'edit'}
         changed = self.done('update', edit)
@@ -100,7 +142,7 @@ class LogEntryTests(CrmCase):
         project = self.project()
         entry = self.done('log', {'project': project, 'kind': 'call', 'idempotency_key': 'key'})['entry']['entry_id']
         for verb, body in (('log', {'project': project, 'kind': 'quote'}), ('update', {'entry': entry, 'revision': 1, 'note': 'x'}),
-                           ('done', {'entry': entry}), ('cancel', {'entry': entry, 'revision': 1})):
+                           ('done', {'entry': entry, 'revision': 1}), ('cancel', {'entry': entry, 'revision': 1})):
             with self.subTest(verb):
                 answer = self.call('/v1/crm/' + verb, {**body, 'idempotency_key': 'key'})
                 self.assertEqual((answer['outcome'], answer['rule']), ('refused', 'idempotency_key'))
@@ -113,23 +155,59 @@ class LogEntryTests(CrmCase):
 
     def test_a_redelivered_tap_does_not_apply_again(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
-        self.assertEqual(self.tap('crm-done:' + entry, key='tap-1'), 'accepted')
-        self.assertEqual(self.tap('crm-undo:' + entry, key='tap-2'), 'accepted')
-        self.assertEqual(self.tap('crm-done:' + entry, key='tap-1'), 'accepted')
+        self.assertEqual(self.tap('crm-done:' + entry + ':1', key='tap-1'), 'accepted')
+        self.assertEqual(self.tap('crm-undo:' + entry + ':1', key='tap-2'), 'accepted')
+        self.assertEqual(self.tap('crm-done:' + entry + ':1', key='tap-1'), 'accepted')
         self.assertEqual([v[5] for v in self.versions(entry)], [0, 1, 0])
-        self.assertEqual(self.tap('crm-done:' + entry, key='tap-2'), 'rejected')  # that key was the undo
-        self.assertEqual(self.tap('crm-done:' + entry, key=''), 'rejected')
+        self.assertEqual(self.tap('crm-done:' + entry + ':1', key='tap-2'), 'rejected')  # that key was the undo
+        self.assertEqual(self.tap('crm-done:' + entry + ':1', key=''), 'rejected')
         self.assertEqual(len(self.versions(entry)), 3)
 
     def test_a_tap_on_a_cancelled_entry_is_rejected(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
         self.done('cancel', {'entry': entry, 'revision': 1})
-        self.assertEqual(self.tap('crm-done:' + entry), 'rejected')
+        self.assertEqual(self.tap('crm-done:' + entry + ':1'), 'rejected')
+        self.assertEqual(len(self.versions(entry)), 2)
+
+    def test_a_tap_that_cannot_apply_is_rejected_and_writes_nothing(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01', 'done': True})['entry']['entry_id']
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO persons VALUES (?, 'freelancer', '[]', '[]', 703, 0, 1)", ('t6n_' + 'c' * 32,))
+        self.assertEqual(self.tap(f'crm-undo:{entry}:1', 703), 'rejected')  # not staff
+        self.assertEqual(self.tap(f'crm-undo:{entry}'), 'rejected')  # no revision
+        self.assertEqual(self.tap('crm-undo:crm_missing:1'), 'rejected')
+        self.assertEqual(len(self.versions(entry)), 1)
+        self.done('cancel', {'entry': entry, 'revision': 1})
+        self.assertEqual(self.tap(f'crm-undo:{entry}:2'), 'rejected')
         self.assertEqual(len(self.versions(entry)), 2)
 
     def test_the_dm_buttons_finish_a_reminder_and_undo_a_wrong_tap(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
-        self.assertEqual(self.tap('crm-done:' + entry, 702), 'accepted')
-        self.assertEqual(self.tap('crm-undo:' + entry, 702), 'accepted')
+        self.assertEqual(self.tap('crm-done:' + entry + ':1', 702), 'accepted')
+        self.assertEqual(self.tap('crm-undo:' + entry + ':1', 702), 'accepted')
         self.assertEqual([(v[1], v[3], v[5]) for v in self.versions(entry)], [(ADA, 'api', 0), (BEN, 'telegram', 1), (BEN, 'telegram', 0)])
-        self.assertEqual(self.tap('crm-done:crm_missing'), 'rejected')
+        self.assertEqual(self.tap('crm-done:crm_missing:1'), 'rejected')
+
+
+class ClientTests(CrmCase):
+    def test_every_crm_method_of_the_client_reaches_its_verb(self) -> None:
+        server = make_server(('127.0.0.1', 0), self.api)
+        thread = start_test_server(server)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        client = Client(f'http://127.0.0.1:{server.server_port}', 'ada-secret')
+        project = self.project()
+
+        def result(outcome: object) -> dict[str, Any]:
+            assert isinstance(outcome, Done), outcome
+            return dict(outcome.result)
+
+        entry = result(client.crm_log(CrmLogInput(project=project, kind='quote')))['entry']['entry_id']
+        self.assertEqual(result(client.crm_update(CrmUpdateInput(entry=entry, revision=1, note='n')))['entry']['revision'], 2)
+        self.assertTrue(result(client.crm_done(CrmDoneInput(entry=entry, revision=2)))['entry']['done'])
+        self.assertTrue(result(client.crm_cancel(CrmCancelInput(entry=entry, revision=3)))['entry']['cancelled'])
+        self.assertEqual([e['revision'] for e in result(client.crm_entries(CrmEntriesInput(project=project)))['entries']], [4])
+        refused = client.crm_pipeline(CrmPipelineInput())
+        assert isinstance(refused, Refused), refused
+        self.assertEqual(refused.rule, 'permission')

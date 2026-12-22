@@ -9,15 +9,15 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from t6.domain import CrmStage, Project
-from t6.domain.project_rules import crm_stage, is_lead, status_key
+from t6.domain.project_rules import is_lead, status_key
 from t6.projects.registry.core import normalize_page_id
-from t6.projects.registry.sqlite import SqliteProjectRegistry, latest_stages
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.studios.entries import LogEntries, database_log
 from t6.studios.log import due_reminders
-from t6.studios.reminder import COLD_DAYS, stage_changes
+from t6.studios.reminder import COLD_DAYS, project_stages, stage_changes
 
 _HIDDEN = {'', 'malayo pa', 'lost'}
-_PROJECT_ID = re.compile(r'[\s·]*t6p_[0-9a-f]+')
+_PROJECT_ID = re.compile(r'[\s·]*(t6p_[0-9a-f]+)')
 
 
 def pipeline(registry: SqliteProjectRegistry, projects: Sequence[Project], contact_names: Mapping[str, str],
@@ -25,17 +25,13 @@ def pipeline(registry: SqliteProjectRegistry, projects: Sequence[Project], conta
     """`contact_names` is keyed by normalized page ID. `lead_owner` narrows the Leads to one Lead Owner's."""
     today = LogEntries(registry).today()
     with registry._transaction() as db:
-        current = latest_stages(db)
+        registered = {str(row[0]) for row in db.execute('SELECT id FROM projects')}
         failures = db.execute('SELECT row, day, project, kind, note, reason FROM crm_import_failures ORDER BY row').fetchall()
     log, last_change = database_log(registry), stage_changes(registry)
     names: dict[str, str] = {}  # the Projects that may appear
     leads: list[dict[str, Any]] = []
-    for project in projects:
-        project_id = registry.bound_entity('notion', project.page_id)
-        if project_id is None or status_key(project.status) in _HIDDEN:
-            continue
-        stage = crm_stage(current[project_id][0] if project_id in current else None, project.status)
-        if stage is CrmStage.LOST:
+    for project_id, project, stage in project_stages(registry, projects):
+        if status_key(project.status) in _HIDDEN or stage is CrmStage.LOST:
             continue
         names[project_id] = project.name or '(untitled)'
         if stage is None or not is_lead(stage):
@@ -53,6 +49,11 @@ def pipeline(registry: SqliteProjectRegistry, projects: Sequence[Project], conta
     due = [{'project': names[row.project_id], 'kind': row.kind, 'remind_on': row.remind_on.isoformat(), 'note': row.note, 'link': row.link, 'by': row.by}
            for row in sorted(due_reminders(log, today), key=lambda r: (r.remind_on or today, names.get(r.project_id, '')))
            if row.project_id in names and row.remind_on]
-    to_fix = [{'row': row, 'date': day, 'project': None if project is None else _PROJECT_ID.sub('', project).strip() or None,
-               'kind': kind, 'note': note, 'reason': reason} for row, day, project, kind, note, reason in failures]
+    to_fix = []
+    for row, day, label, kind, note, reason in failures:
+        found = _PROJECT_ID.search(label or '')
+        if found and found[1] in registered and found[1] not in names:  # a row with no real Project is still listed
+            continue
+        to_fix.append({'row': row, 'date': day, 'project': _PROJECT_ID.sub('', label or '').strip() or None,
+                       'kind': kind, 'note': note, 'reason': reason})
     return {'leads': leads, 'due': due, 'to_fix': to_fix, 'lead_owners': owners}
