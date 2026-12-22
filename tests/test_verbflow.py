@@ -106,13 +106,12 @@ class SpentTokenTests(unittest.TestCase):
 
 class VocabularyTests(unittest.TestCase):
     def test_drive_roles_are_a_public_import_of_the_verbs_module(self) -> None:
-        import t6.verbs
+        from typing import get_args
         from t6.verbs import DRIVE_ROLES, DriveRole
         from t6.vocabulary import DRIVE_ROLES as VOCABULARY_ROLES
         self.assertEqual(DRIVE_ROLES, VOCABULARY_ROLES)
         self.assertEqual(DRIVE_ROLES, ('master', 'backup', 'offline', 'swing', 'archive'))
-        self.assertEqual(set(DriveRole.__args__), set(DRIVE_ROLES))  # type: ignore[attr-defined]
-        self.assertIn('DRIVE_ROLES', t6.verbs.__dict__)
+        self.assertEqual(set(get_args(DriveRole)), set(DRIVE_ROLES))
 
     def test_the_verb_schemas_and_the_stores_read_the_same_lists(self) -> None:
         from t6.drives import Role

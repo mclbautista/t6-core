@@ -493,12 +493,18 @@ class ReadTests(unittest.TestCase):
         signing = patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'synthetic-signing'})
         signing.start()
         self.addCleanup(signing.stop)
-        bad = [{'path': '../x.mov', 'kind': 'file', 'size_bytes': 1}]
-        for target in (drive, 't6d_no_such_drive'):
-            with self.subTest(target):
-                refused = keeper.drive_catalog_snapshot(DriveCatalogSnapshotInput(drive=target, captured_on='2026-03-01', entries=bad, idempotency_key='bad-' + target))
-                assert isinstance(refused, Refused)
-                self.assertEqual(refused.rule, 'input')
+        bad_manifests: dict[str, list[dict[str, Any]]] = {
+            'dotdot': [{'path': '../x.mov', 'kind': 'file', 'size_bytes': 1}],
+            'missing size': [{'path': 'a.mov', 'kind': 'file'}],
+            'unknown kind': [{'path': 'a.mov', 'kind': 'link', 'size_bytes': 1}],
+            'duplicate path': [{'path': 'a.mov', 'kind': 'file', 'size_bytes': 1}, {'path': 'a.mov', 'kind': 'file', 'size_bytes': 2}],
+        }
+        for name, bad in bad_manifests.items():
+            for target in (drive, 't6d_no_such_drive'):
+                with self.subTest(name, target=target):
+                    refused = keeper.drive_catalog_snapshot(DriveCatalogSnapshotInput(drive=target, captured_on='2026-03-01', entries=bad, idempotency_key=f'bad-{name}-{target}'))
+                    assert isinstance(refused, Refused)
+                    self.assertEqual(refused.rule, 'input')
 
     def test_drive_reads_are_masked_for_the_mcp_service(self) -> None:
         import json
