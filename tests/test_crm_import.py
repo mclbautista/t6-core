@@ -156,8 +156,31 @@ class ImportTests(SheetCase):
         self.press()
         self.done('update', {'entry': self.tab.get(row, 'entry_id'), 'revision': 1, 'note': 'from Sixto'})
         self.press()
-        self.assertEqual(self.tab.get(row, 'result'), 'Unchanged')
+        self.assertEqual((self.tab.get(row, 'result'), self.tab.get(row, 'revision')), ('Unchanged', 1))
         self.assertEqual([e.note for e in self.entries()], ['from Sixto'])
+
+    def test_a_number_that_is_no_date_fails_only_its_row(self) -> None:
+        bad = {self.tab.type(date=20261201, project=self.label, kind='call'): 'The date must be a date',
+               self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='quote', remind_on=20261201): 'Remind on must be a date'}
+        good = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='meeting')
+        self.press()
+        self.assertEqual({row: self.tab.get(row, 'result') for row in bad}, bad)
+        self.assertEqual((self.tab.get(good, 'result'), len(self.entries())), ('Imported', 1))
+
+    def test_columns_are_found_by_header_name_in_any_order(self) -> None:
+        self.tab.rows = [list(reversed(COLUMNS))]
+        values = {'Date': SERIAL_DEC_1, 'Project': self.label, 'Kind': 'quote', 'Link': 'https://example.invalid/q', 'Done': False, 'Row key': 'key-2'}
+        self.tab.rows.append([values.get(name, '') for name in reversed(COLUMNS)])
+        self.press()
+        self.assertEqual([(e.kind, e.day, e.link) for e in self.entries()], [('quote', date(2026, 12, 1), 'https://example.invalid/q')])
+        written = dict(zip(self.tab.rows[0], self.tab.rows[1]))
+        self.assertEqual((written['Result'], written['Revision'], written['Date']), ('Imported', 1, SERIAL_DEC_1))
+
+    def test_a_missing_tab_or_column_fails_the_job_for_good(self) -> None:
+        job = WorkerJob(1, 'main', KIND, 'k', {'email': EMAIL, 'action': 'import'}, 't', 1)
+        for tabs, reason in (({}, 'no Log tab'), ({'Log': (('Date', 'Kind'),)}, 'no Project, ')):
+            with self.subTest(reason), patch.object(self.tab, 'tabs', lambda: tabs), self.assertRaisesRegex(JobRefused, reason):
+                self.handler.handle(job)
 
     def test_an_unsigned_press_queues_nothing(self) -> None:
         self.assertEqual(self.press(secret='wrong').status, 401)

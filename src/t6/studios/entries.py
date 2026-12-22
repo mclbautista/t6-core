@@ -5,8 +5,10 @@ entry is the entry. An entry is cancelled, never deleted.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
@@ -47,6 +49,13 @@ class Entry:
                 'done': v.done, 'cancelled': self.cancelled}
 
 
+@dataclass(frozen=True)
+class Request:
+    """A write's idempotency key and what it asked for, kept in `verb_requests` (ADR 0005)."""
+    key: str
+    fingerprint: str
+
+
 class EntryRefused(Exception):
     def __init__(self, rule: str, reason: str) -> None:
         super().__init__(reason)
@@ -80,35 +89,37 @@ class LogEntries:
             return self._read(db, entry_id, revision)
 
     def for_key(self, row_key: str) -> str | None:
-        """The entry a Sheet row (or a retried call) already made."""
+        """The entry a Sheet row already made."""
         with self.registry._transaction() as db:
             found = db.execute('SELECT entry_id FROM crm_log_row_keys WHERE row_key = ?', (row_key,)).fetchone()
         return None if found is None else str(found[0])
 
-    def add(self, values: Values, *, actor: str, source: str, row_key: str | None = None) -> Entry:
+    def add(self, values: Values, *, actor: str, source: str, row_key: str | None = None, request: Request | None = None) -> Entry:
         """A new entry. With a `row_key` already used, the entry it made is returned and nothing is written."""
         self._check(values)
-        with self.registry._transaction() as db:
+
+        def write(db: sqlite3.Connection) -> Entry:
             if row_key is not None:
                 found = db.execute('SELECT entry_id FROM crm_log_row_keys WHERE row_key = ?', (row_key,)).fetchone()
                 if found:
                     first = self._read(db, str(found[0]), 1)
                     assert first is not None
-                    if first.values != values:
-                        raise EntryRefused('idempotency_key', 'This key was already used for a different entry')
                     return first
             entry = Entry('crm_' + uuid.uuid4().hex, 1, values)
             if row_key is not None:
                 db.execute('INSERT INTO crm_log_row_keys (row_key, entry_id) VALUES (?, ?)', (row_key, entry.entry_id))
             self._write(db, entry, actor, source)
-        return entry
+            return entry
 
-    def change(self, entry_id: str, *, actor: str, source: str, seen: int | None = None, **changes: Any) -> Entry:
+        return self._once(request, write)
+
+    def change(self, entry_id: str, *, actor: str, source: str, seen: int | None = None, request: Request | None = None,
+               **changes: Any) -> Entry:
         """Add a version with `changes`. `seen` is the revision the editor read; an outdated one is refused.
 
-        A change that leaves the entry as it is writes nothing, so a retry is harmless.
+        A change that leaves the entry as it is writes no version.
         """
-        with self.registry._transaction() as db:
+        def write(db: sqlite3.Connection) -> Entry:
             current = self._read(db, entry_id)
             if current is None:
                 raise EntryRefused('entry', 'Entry not found')
@@ -122,10 +133,12 @@ class LogEntries:
             self._check(values)
             entry = Entry(entry_id, current.revision + 1, values)
             self._write(db, entry, actor, source)
-        return entry
+            return entry
 
-    def cancel(self, entry_id: str, *, actor: str, source: str, seen: int) -> Entry:
-        with self.registry._transaction() as db:
+        return self._once(request, write)
+
+    def cancel(self, entry_id: str, *, actor: str, source: str, seen: int, request: Request | None = None) -> Entry:
+        def write(db: sqlite3.Connection) -> Entry:
             current = self._read(db, entry_id)
             if current is None:
                 raise EntryRefused('entry', 'Entry not found')
@@ -135,7 +148,27 @@ class LogEntries:
                 raise EntryRefused('stale', STALE)
             entry = Entry(entry_id, current.revision + 1, current.values, True)
             self._write(db, entry, actor, source)
-        return entry
+            return entry
+
+        return self._once(request, write)
+
+    def _once(self, request: Request | None, write: Callable[[sqlite3.Connection], Entry]) -> Entry:
+        """Run `write` in one transaction. A repeated key returns what the first call returned and writes nothing."""
+        with self.registry._transaction() as db:
+            if request is None:
+                return write(db)
+            previous = db.execute('SELECT fingerprint, result FROM verb_requests WHERE idempotency_key = ?', (request.key,)).fetchone()
+            if previous:
+                if previous[0] != request.fingerprint:
+                    raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
+                made = json.loads(previous[1])
+                first = self._read(db, made['entry_id'], made['revision'])
+                assert first is not None
+                return first
+            entry = write(db)
+            db.execute('INSERT INTO verb_requests VALUES (?, ?, ?)',
+                       (request.key, request.fingerprint, json.dumps({'entry_id': entry.entry_id, 'revision': entry.revision})))
+            return entry
 
     @staticmethod
     def _check(values: Values) -> None:

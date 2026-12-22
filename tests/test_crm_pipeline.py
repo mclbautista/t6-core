@@ -1,6 +1,7 @@
 """The staff pipeline page (t6-core #925): the `crm pipeline` read verb over the API, and the page over HTTP."""
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from typing import Any
@@ -19,6 +20,7 @@ from t6.studios.sheet_log import KIND, CrmSheetLog
 from t6.apps.server import ServerConfig, WebhookApp
 from t6.apps.server.http import PUBLIC_BODY_LIMITS, make_server
 from t6.apps.server.panel import Panel, PanelConfig
+from t6.apps.server.pipeline_page import PIPELINE_PAGE
 from t6.apps.worker.client import WorkerJob
 
 
@@ -156,4 +158,22 @@ class PipelinePageTests(PipelineCase):
         self.assertEqual((status, 'leads' in body), (403, False))
 
     def test_the_page_changes_nothing(self) -> None:
-        self.assertEqual(self.call_page('/panel/pipeline/act', {})[0], 404)
+        show = self.lead('Due Show', 'Leads')
+        self.done('log', {'project': show, 'kind': 'quote', 'remind_on': '2026-12-01'})
+
+        def stored() -> list[Any]:
+            with self.registry._transaction() as db:
+                return db.execute('SELECT * FROM crm_log_versions').fetchall()
+
+        before = stored()
+        status, body = self.open_page()
+        self.assertEqual((status, len(body['due'])), (200, 1))
+        self.assertEqual(self.call_page('/panel/pipeline')[0], 405)  # POST to the page
+        self.assertEqual(self.call_page('/panel/pipeline/open', method='GET')[0], 405)
+        for method in ('PUT', 'PATCH', 'DELETE'):
+            for path in ('/panel/pipeline', '/panel/pipeline/open'):
+                with self.subTest(method=method, path=path), self.assertRaises(urllib.error.HTTPError) as refused:
+                    urllib.request.urlopen(urllib.request.Request(self.base + path, data=b'{}', method=method))
+                self.assertGreaterEqual(refused.exception.code, 400)
+        self.assertEqual(stored(), before)
+        self.assertEqual(re.findall(r'fetch\(([^,)]*)', PIPELINE_PAGE), ['"/panel/pipeline/open"'])

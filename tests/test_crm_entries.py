@@ -83,9 +83,49 @@ class LogEntryTests(CrmCase):
         self.assertEqual([v[5] for v in self.versions(entry)], [0, 1, 0])
         self.assertEqual(self.call('/v1/crm/done', {'entry': 'crm_missing'})['rule'], 'entry')
 
-    def tap(self, data: str, telegram: int = 701) -> str:
+    def test_a_retried_write_with_one_key_does_not_apply_again(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
+        finish = {'entry': entry, 'idempotency_key': 'finish'}
+        first = self.done('done', finish)
+        self.done('done', {'entry': entry, 'undo': True, 'idempotency_key': 'reopen'})
+        self.assertEqual(self.done('done', finish), first)
+        edit = {'entry': entry, 'revision': 3, 'note': 'edited', 'idempotency_key': 'edit'}
+        changed = self.done('update', edit)
+        self.assertEqual(self.done('update', edit), changed)
+        cancel = {'entry': entry, 'revision': 4, 'idempotency_key': 'cancel'}
+        self.assertEqual(self.done('cancel', cancel), self.done('cancel', cancel))
+        self.assertEqual([(v[0], v[5], v[6]) for v in self.versions(entry)], [(1, 0, 0), (2, 1, 0), (3, 0, 0), (4, 0, 0), (5, 0, 1)])
+
+    def test_a_key_reused_for_another_request_is_refused(self) -> None:
+        project = self.project()
+        entry = self.done('log', {'project': project, 'kind': 'call', 'idempotency_key': 'key'})['entry']['entry_id']
+        for verb, body in (('log', {'project': project, 'kind': 'quote'}), ('update', {'entry': entry, 'revision': 1, 'note': 'x'}),
+                           ('done', {'entry': entry}), ('cancel', {'entry': entry, 'revision': 1})):
+            with self.subTest(verb):
+                answer = self.call('/v1/crm/' + verb, {**body, 'idempotency_key': 'key'})
+                self.assertEqual((answer['outcome'], answer['rule']), ('refused', 'idempotency_key'))
+        self.assertEqual(len(self.versions(entry)), 1)
+
+    def tap(self, data: str, telegram: int = 701, key: str | None = None) -> str:
         body = {'data': data, 'from': {'id': telegram}}
-        return str(self.call('/tap', body, 'gateway-secret', **{'X-Telegram-User-Id': str(telegram), 'Idempotency-Key': data})['outcome'])
+        headers = {'X-Telegram-User-Id': str(telegram), 'Idempotency-Key': data if key is None else key}
+        return str(self.call('/tap', body, 'gateway-secret', **headers)['outcome'])
+
+    def test_a_redelivered_tap_does_not_apply_again(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
+        self.assertEqual(self.tap('crm-done:' + entry, key='tap-1'), 'accepted')
+        self.assertEqual(self.tap('crm-undo:' + entry, key='tap-2'), 'accepted')
+        self.assertEqual(self.tap('crm-done:' + entry, key='tap-1'), 'accepted')
+        self.assertEqual([v[5] for v in self.versions(entry)], [0, 1, 0])
+        self.assertEqual(self.tap('crm-done:' + entry, key='tap-2'), 'rejected')  # that key was the undo
+        self.assertEqual(self.tap('crm-done:' + entry, key=''), 'rejected')
+        self.assertEqual(len(self.versions(entry)), 3)
+
+    def test_a_tap_on_a_cancelled_entry_is_rejected(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']
+        self.done('cancel', {'entry': entry, 'revision': 1})
+        self.assertEqual(self.tap('crm-done:' + entry), 'rejected')
+        self.assertEqual(len(self.versions(entry)), 2)
 
     def test_the_dm_buttons_finish_a_reminder_and_undo_a_wrong_tap(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'remind_on': '2026-12-01'})['entry']['entry_id']

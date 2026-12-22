@@ -778,11 +778,18 @@ class ProjectLinksVerbTests(unittest.TestCase):
         for days, (kind, link) in enumerate(rows):
             entries.add(Values(project or self.project_id, date(2025, 12, 9) + timedelta(days=days), kind, link=link), actor='setup', source='api')
 
+    def _other_project(self) -> str:
+        self.registry._new_id = lambda: 't6p_' + 'e' * 24
+        other = self.registry.register(actor=self.operator, idempotency_key='other-project')
+        assert isinstance(other, Registered)
+        return str(other.project.id)
+
     def test_crm_links_by_kind_from_the_crm_log(self) -> None:
         from t6.client import Client
         from t6.verbs import ProjectCrmLinksInput
 
         self._log(('quote', 'https://example.invalid/q'), ('billing', 'https://example.invalid/b'))
+        self._log(('quote', 'https://example.invalid/x'), project=self._other_project())
         client = Client(self.base_url, 'operator-secret')
         by_code = client.project_crm_links(ProjectCrmLinksInput(project='abc 123'))
         missing = client.project_crm_links(ProjectCrmLinksInput(project='NOPE'))
@@ -918,10 +925,7 @@ class ProjectLinksVerbTests(unittest.TestCase):
     def test_card_lists_log_links_by_kind_newest_first_with_unknown_kinds(self) -> None:
         self._log(('quote', 'https://example.invalid/q-old'), ('billing', 'https://example.invalid/b'), ('quote', 'https://example.invalid/q-new'),
                   ('proposal', 'https://example.invalid/p'), ('message', 'https://mail.google.com/mail/u/0/#inbox/abc'), ('call', None))
-        self.registry._new_id = lambda: 't6p_' + 'e' * 24
-        other = self.registry.register(actor=self.operator, idempotency_key='other-project')
-        assert isinstance(other, Registered)
-        self._log(('quote', 'https://example.invalid/x'), project=other.project.id)
+        self._log(('quote', 'https://example.invalid/x'), project=self._other_project())
         card = self._card()
         self.assertEqual(card['links'], {
             'quote': ['https://example.invalid/q-new', 'https://example.invalid/q-old'],

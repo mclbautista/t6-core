@@ -1047,14 +1047,15 @@ class VerbAPI:
         except (ValueError, KeyError, OSError, NotionError) as error:
             return Refused(rule='input', reason=str(error))
 
-    def _crm_tap(self, data: str, person: str) -> Response:
+    def _crm_tap(self, data: str, person: str, key: object) -> Response:
         """A Done or Undo button of the 10:00 CRM DM: set the reminder's done flag."""
-        from t6.studios.entries import EntryRefused, LogEntries
+        from t6.studios.entries import EntryRefused, LogEntries, Request as EntryRequest
         action, _, entry = data.partition(':')
-        if self.people.authorize(person, 'staff'):
+        if self.people.authorize(person, 'staff') or not isinstance(key, str) or not key.strip():
             return Response(200, {'outcome': 'rejected'})
+        request = EntryRequest(key, json.dumps({'verb': 'crm tap', 'actor': person, 'data': data}, sort_keys=True, separators=(',', ':')))
         try:
-            LogEntries(self.people.registry).change(entry, actor=person, source='telegram', done=action == 'crm-done')
+            LogEntries(self.people.registry).change(entry, actor=person, source='telegram', request=request, done=action == 'crm-done')
         except EntryRefused:
             return Response(200, {'outcome': 'rejected'})
         return Response(200, {'outcome': 'accepted'})
@@ -2185,7 +2186,7 @@ class VerbAPI:
             return self._refused_command(chat, topic, key, f"/{body['command']} {args.strip()}: {response.body.get('reason') or 'refused'}")
         data = body.get('data')
         if isinstance(data, str) and data.startswith(('crm-done:', 'crm-undo:')):
-            return self._crm_tap(data, person[0])
+            return self._crm_tap(data, person[0], request.header('idempotency-key') or body.get('idempotency_key'))
         if isinstance(data, str) and data.startswith(DESTINATION_PREFIX):
             return handle_destination_tap(self, data, person[0], request.header('idempotency-key') or body.get('idempotency_key'))
         if isinstance(data, str) and data.startswith(MENU_PREFIX):

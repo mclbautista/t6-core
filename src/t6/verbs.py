@@ -557,16 +557,19 @@ class CrmUpdateInput(BaseModel):
     link: str | None = None
     by: str | None = None
     remind_on: str | None = None
+    idempotency_key: str | None = None
 
 
 class CrmDoneInput(BaseModel):
     entry: str
     undo: bool = False
+    idempotency_key: str | None = None
 
 
 class CrmCancelInput(BaseModel):
     entry: str
     revision: int
+    idempotency_key: str | None = None
 
 
 class CrmEntriesInput(BaseModel):
@@ -617,6 +620,19 @@ def _actor_name(open_notion: Callable[..., Any]) -> str | None:
         return None
 
 
+def _crm_request(verb: str, inputs: BaseModel) -> Any:
+    """The idempotency record of a write: its key, and the caller and inputs as sent."""
+    from t6.studios.entries import EntryRefused, Request
+
+    values = inputs.model_dump()
+    key = values.pop('idempotency_key')
+    if key is None:
+        return None
+    if not key.strip():
+        raise EntryRefused('idempotency_key', 'A nonblank idempotency key is required')
+    return Request(key, json.dumps({'verb': verb, 'actor': _actor.get(), **values}, sort_keys=True, separators=(',', ':')))
+
+
 def _crm_write(write: Callable[[Any], Any]) -> Outcome:
     """Run one write on the CRM log; a refusal carries its rule and the sentence to show."""
     from t6.studios.entries import EntryRefused, LogEntries
@@ -636,8 +652,7 @@ def crm_log(inputs: CrmLogInput, open_notion: Callable[..., Any]) -> Outcome:
                         inputs.kind.strip().lower(), _crm_text(inputs.note), _crm_text(inputs.link),
                         _crm_text(inputs.by) or _actor_name(open_notion),
                         None if _crm_text(inputs.remind_on) is None else _crm_day(str(inputs.remind_on), 'remind_on'), inputs.done)
-        key = None if inputs.idempotency_key is None else f'api:{_actor.get()}:{inputs.idempotency_key}'
-        return entries.add(values, actor=_actor.get(), source='api', row_key=key)
+        return entries.add(values, actor=_actor.get(), source='api', request=_crm_request('crm log', inputs))
 
     return _crm_write(write)
 
@@ -655,19 +670,22 @@ def crm_update(inputs: CrmUpdateInput, open_notion: Callable[..., Any]) -> Outco
             changes['day'] = _crm_day(inputs.date, 'date')
         if inputs.remind_on is not None:
             changes['remind_on'] = None if _crm_text(inputs.remind_on) is None else _crm_day(inputs.remind_on, 'remind_on')
-        return entries.change(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, **changes)
+        return entries.change(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision,
+                              request=_crm_request('crm update', inputs), **changes)
 
     return _crm_write(write)
 
 
 def crm_done(inputs: CrmDoneInput, open_notion: Callable[..., Any]) -> Outcome:
     """Finish a reminder, or undo that."""
-    return _crm_write(lambda entries: entries.change(inputs.entry, actor=_actor.get(), source='api', done=not inputs.undo))
+    return _crm_write(lambda entries: entries.change(inputs.entry, actor=_actor.get(), source='api', done=not inputs.undo,
+                                                     request=_crm_request('crm done', inputs)))
 
 
 def crm_cancel(inputs: CrmCancelInput, open_notion: Callable[..., Any]) -> Outcome:
     """Cancel an entry. It stays in the history and no longer counts."""
-    return _crm_write(lambda entries: entries.cancel(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision))
+    return _crm_write(lambda entries: entries.cancel(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision,
+                                                     request=_crm_request('crm cancel', inputs)))
 
 
 def crm_entries(inputs: CrmEntriesInput, open_notion: Callable[..., Any]) -> Outcome:

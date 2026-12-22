@@ -46,11 +46,11 @@ def _day(value: Any) -> date | None:
         return value.date()
     if isinstance(value, date):
         return value
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return _SERIAL_EPOCH + timedelta(days=int(value))
     try:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return _SERIAL_EPOCH + timedelta(days=int(value))
         return date.fromisoformat(str(value).strip())
-    except ValueError:
+    except (ValueError, OverflowError):  # a number such as 20261201 is past the last date
         return None
 
 
@@ -203,7 +203,7 @@ class CrmSheetLog:
                 result = 'Cancelled' if entry.cancelled else 'Updated'
             elif cells['Result'] == STALE:  # the person has seen the refusal: show the current version and keep what they typed in view
                 result = 'Current version shown. Your refused edit was: ' + '; '.join(
-                    f'{name}: {_day(cells[name]) if name in ("Date", "Remind on") and cells[name] is not None else cells[name]}'
+                    f'{name}: {(name in ("Date", "Remind on") and _day(cells[name])) or cells[name]}'
                     for name in _DATA if cells[name] not in (None, ''))
             else:
                 continue  # an edit not imported yet stays; Import judges it
