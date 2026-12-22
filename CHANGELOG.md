@@ -4,6 +4,17 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- CRM log in the t6 database (#925): every contact, quote, bill and reminder is a log entry with append-only versions (migration 85). New verbs `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` and `crm pipeline`, with Client methods; `crm entries` and `crm pipeline` are MCP read tools. An outdated `crm update` or `crm cancel` is refused with "Changed since your last refresh".
+- Import and Refresh buttons for the CRM Sheet's Log tab (`apps-script/crm-sheet/`), through the signed route `/webhook/sheets/crm` and job `sheets.crm_log`. Needs the route and `T6_CRM_SHEET_SUBMIT_SECRET` on the edge.
+- Staff pipeline page `GET /panel/pipeline`, view only, for Persons with the new `pipeline` permission.
+- Done and Undo buttons on the reminders of the 10:00 CRM DM.
+
+### Changed
+
+- Last contact, the CRM DM's reminders, the links card and `project crm-links` read the t6 database, no longer the `Log` tab. Press Import once after deploying, to record the rows already there. `project crm-links` no longer refuses with `config` or `crm_sheet`, and `links_unavailable` on the links card is always `false`.
+
 ## [0.7.1] - 2026-12-22
 
 ### Changed

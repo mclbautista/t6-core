@@ -82,3 +82,11 @@ Staff roles (spec #856 D14):
 | Assistant editors | `/vfxprep` in Telegram: the `vfxprep` reads (`reader`) and writes (`staff`). A write needs the owner or a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
 | Online editors, TOC and colorists | The read-only fleet status: `agent list` (`reader`). No record links a person to a Mac, so they see every agent Mac. |
 | The owner | Everything above, and `agent usage` (`admin`, which includes `agent_usage`). |
+| `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` (#925) | `staff` | Any active staff Person. |
+| `crm pipeline` (#925) | `pipeline` | Only the Persons on the pipeline page's access list; it shows billing. `admin` does not include it. |
+
+## Exception, 2026-12-23: the CRM log write verbs apply at once
+
+`crm log`, `crm update`, `crm done` and `crm cancel` (#925) apply without a preview, like `crm snooze`: they are typed in a chat or tapped on
+the DM. Nothing is lost by a wrong one: every change is an append-only version, `crm done` has an undo, and `crm update` and `crm cancel`
+refuse an outdated revision.

@@ -421,7 +421,7 @@ class VerbAPI:
             outcome = self.people.authorize(actor, entry.role) or self._jo_draft(inputs, seen)
         elif (entry.noun, entry.verb) == ('project', 'links'):
             outcome = self._project_links(entry, inputs, actor)
-        elif (entry.noun, entry.verb) in {('project', 'list'), ('project', 'get'), ('project', 'notes'), ('project', 'notes-history'), ('project', 'flags'), ('project', 'resolve'), ('lead', 'list'), ('concern', 'list'), ('concern', 'get'), ('jo', 'list'), ('jo', 'find'), ('jo', 'get'), ('person', 'get'), ('person', 'find'), ('person', 'list'), ('camera', 'get'), ('departments', ''), ('standing-cc', ''), ('external-link', 'find'), ('studio', 'notices'), ('deliverable', 'list'), ('deliverable', 'candidates'), ('deliverable', 'get'), ('meeting-notes', 'list'), ('version', 'find'), ('version', 'get')}:
+        elif (entry.noun, entry.verb) in {('project', 'list'), ('project', 'get'), ('project', 'notes'), ('project', 'notes-history'), ('project', 'flags'), ('project', 'resolve'), ('lead', 'list'), ('crm', 'pipeline'), ('concern', 'list'), ('concern', 'get'), ('jo', 'list'), ('jo', 'find'), ('jo', 'get'), ('person', 'get'), ('person', 'find'), ('person', 'list'), ('camera', 'get'), ('departments', ''), ('standing-cc', ''), ('external-link', 'find'), ('studio', 'notices'), ('deliverable', 'list'), ('deliverable', 'candidates'), ('deliverable', 'get'), ('meeting-notes', 'list'), ('version', 'find'), ('version', 'get')}:
             refusal = self.people.authorize(actor, entry.role)
             if not refusal and (entry.noun, entry.verb) == ('project', 'notes-history') and not self._master_brief(actor) and actor not in self._coordinators(inputs.project):
                 refusal = Refused(rule='coordinator', reason="Only Persons with the master brief and the Project's coordinators may read its PM Notes history")
@@ -1046,6 +1046,18 @@ class VerbAPI:
             return done(note_from_page(notion.retrieve_page(note.page_id, freshness='live')))
         except (ValueError, KeyError, OSError, NotionError) as error:
             return Refused(rule='input', reason=str(error))
+
+    def _crm_tap(self, data: str, person: str) -> Response:
+        """A Done or Undo button of the 10:00 CRM DM: set the reminder's done flag."""
+        from t6.studios.entries import EntryRefused, LogEntries
+        action, _, entry = data.partition(':')
+        if self.people.authorize(person, 'staff'):
+            return Response(200, {'outcome': 'rejected'})
+        try:
+            LogEntries(self.people.registry).change(entry, actor=person, source='telegram', done=action == 'crm-done')
+        except EntryRefused:
+            return Response(200, {'outcome': 'rejected'})
+        return Response(200, {'outcome': 'accepted'})
 
     def _project_links(self, entry: Any, inputs: Any, actor: str) -> Any:
         """`project links`: an operator reads any Project; a `project_links` grant reads only what is linked to the chat it names. Never masked here."""
@@ -1815,6 +1827,13 @@ class VerbAPI:
                                           studio=studio_names.get(normalize_page_id(original.studio_id or '')) or None,
                                           days_in_stage=None if at is None else int((now - at) // 86400)))
                 return Done(result=LeadListOutput(leads=leads).model_dump(mode='json'))
+            if noun == 'crm':
+                from t6.integrations.notion.reads import ContactReader
+                from t6.projects.registry.core import normalize_page_id
+                from t6.studios.pipeline import pipeline
+                every_project = ProjectReader(notion, self.data_sources['projects']).list()
+                names = {normalize_page_id(c.page_id): c.name for c in ContactReader(notion, self.data_sources['contacts']).list()}
+                return Done(result=pipeline(self.people.registry, every_project, names, inputs.lead_owner))
             if noun == 'project':
                 project_reader = ProjectReader(notion, self.data_sources['projects'])
                 projects = batch_project_results(project_reader.list())
@@ -2165,6 +2184,8 @@ class VerbAPI:
                 return Response(200, {'outcome': 'accepted'})
             return self._refused_command(chat, topic, key, f"/{body['command']} {args.strip()}: {response.body.get('reason') or 'refused'}")
         data = body.get('data')
+        if isinstance(data, str) and data.startswith(('crm-done:', 'crm-undo:')):
+            return self._crm_tap(data, person[0])
         if isinstance(data, str) and data.startswith(DESTINATION_PREFIX):
             return handle_destination_tap(self, data, person[0], request.header('idempotency-key') or body.get('idempotency_key'))
         if isinstance(data, str) and data.startswith(MENU_PREFIX):

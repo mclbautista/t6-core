@@ -1,0 +1,260 @@
+"""Import and Refresh of the CRM Sheet's Log tab (t6-core #925): the signed webhook, then the main worker's job, on a fake tab."""
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from collections.abc import Mapping
+from datetime import date
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+from crm_helper import ADA, STALE, CrmCase
+from t6.studios.entries import database_log
+from t6.studios.sheet_log import COLUMNS, KIND, CrmSheetLog
+from t6.apps.server import Request, ServerConfig, WebhookApp
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.routes import Route
+from t6.apps.server.signatures import SHEET_SIGNATURE_HEADER, SHEET_TIMESTAMP_HEADER, sheet_signature
+from t6.apps.worker.client import WorkerJob
+from t6.apps.worker.runner import Refused as JobRefused
+
+SECRET = 'example-crm-secret'
+EMAIL = 'producer@example.com'
+SERIAL_DEC_1 = (date(2026, 12, 1) - date(1899, 12, 30)).days
+
+
+class Tab:
+    """The Log tab: the Sheet the job reads and writes. Row numbers are 1-based, row 1 is the header."""
+    workbook = 'synthetic-crm'
+
+    def __init__(self) -> None:
+        self.rows: list[list[Any]] = [list(COLUMNS)]
+        self.projects: list[str] = []
+
+    def tabs(self) -> Mapping[str, tuple[tuple[Any, ...], ...]]:
+        return {'Log': tuple(tuple(None if v == '' else v for v in row) for row in self.rows), 'Projects': tuple((line,) for line in self.projects)}
+
+    def write_cells(self, tab: str, cells: Mapping[tuple[int, int], Any]) -> None:
+        assert tab == 'Log'
+        for (row, column), value in cells.items():
+            while len(self.rows) < row:
+                self.rows.append([''] * len(COLUMNS))
+            self.rows[row - 1][column - 1] = value
+
+    def type(self, **cells: Any) -> int:
+        """A person types a row; the script gives it its Row key."""
+        row = [''] * len(COLUMNS)
+        self.rows.append(row)
+        number = len(self.rows)
+        self.set(number, row_key=f'key-{number}', done=False, **cells)
+        return number
+
+    def set(self, number: int, **cells: Any) -> None:
+        for name, value in cells.items():
+            self.rows[number - 1][[c.lower().replace(' ', '_') for c in COLUMNS].index(name)] = value
+
+    def get(self, number: int, name: str) -> Any:
+        return self.rows[number - 1][[c.lower().replace(' ', '_') for c in COLUMNS].index(name)]
+
+
+class SheetCase(CrmCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.tab = Tab()
+        self.show = self.project()
+        self.label = f'Big Show · {self.show}'
+        self.tab.projects = [self.label]
+        self.queue = JobQueue(str(self.tmp / 'edge-queue'), clock=lambda: self.now)
+        self.app = WebhookApp(self.queue, ServerConfig(edge_routes=(Route('/webhook/sheets/crm', 'sheets_hmac', SECRET, KIND, 'main'),)), clock=lambda: self.now)
+        self.handler = CrmSheetLog(self.registry, lambda: self.tab, self.tab)
+        self.presses = 0
+
+    def press(self, action: str = 'import', email: str = EMAIL, secret: str = SECRET) -> Any:
+        """The button: a signed POST to the edge, then the queued job on the main worker."""
+        self.presses += 1
+        body = json.dumps({'id': f'click-{self.presses}', 'email': email, 'action': action}).encode()
+        stamp = str(int(self.now))
+        answer = self.app.public(Request('POST', '/webhook/sheets/crm', {SHEET_TIMESTAMP_HEADER: stamp, SHEET_SIGNATURE_HEADER: sheet_signature(secret, stamp, body)}, body))
+        if answer.status != 200:
+            return answer
+        job = self.queue.claim('main', 60)
+        assert job is not None
+        result = self.handler.handle(WorkerJob(job.job_id, 'main', job.kind, job.dedupe_key, job.payload, job.token, 1))
+        self.queue.ack(job.job_id, job.token, result)
+        return result
+
+    def entries(self) -> list[Any]:
+        return [row for rows in database_log(self.registry).by_project.values() for row in rows]
+
+
+class ImportTests(SheetCase):
+    def test_a_typed_row_goes_in_once_and_records_who_pressed(self) -> None:
+        row = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='Call', note='Synthetic', by='Casey')
+        self.press()
+        self.assertEqual((self.tab.get(row, 'result'), self.tab.get(row, 'revision')), ('Imported', 1))
+        entry = self.tab.get(row, 'entry_id')
+        self.assertEqual([(v[1], v[3]) for v in self.versions(entry)], [('sheet:' + EMAIL, 'sheet')])
+        self.press()
+        self.assertEqual((len(self.entries()), len(self.versions(entry)), self.tab.get(row, 'result')), (1, 1, 'Unchanged'))
+        self.assertEqual([(e.kind, e.day, e.by) for e in self.entries()], [('call', date(2026, 12, 1), 'Casey')])
+
+    def test_a_second_press_before_the_ids_were_written_makes_no_duplicate(self) -> None:
+        row = self.tab.type(date='2026-12-01', project=self.label, kind='call')
+        self.press()
+        self.tab.set(row, entry_id='', revision='', result='')  # as if the write back was lost
+        self.press()
+        self.assertEqual(len(self.entries()), 1)
+        self.assertEqual(self.tab.get(row, 'revision'), 1)
+
+    def test_a_bad_row_stays_with_its_reason_and_goes_in_once_fixed(self) -> None:
+        cases = {self.tab.type(date=SERIAL_DEC_1, project='No id', kind='call'): 'No project: pick one from the list',
+                 self.tab.type(date=SERIAL_DEC_1, project='t6p_' + 'c' * 24, kind='call'): 'Unknown project',
+                 self.tab.type(project=self.label, kind='call'): 'No date',
+                 self.tab.type(date='next week', project=self.label, kind='call'): 'The date must be a date',
+                 self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='lunch'): 'The kind must be call, message, meeting, proposal, quote, billing or other',
+                 self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='quote', remind_on='soon'): 'Remind on must be a date'}
+        good = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='meeting')
+        self.press()
+        self.assertEqual({row: self.tab.get(row, 'result') for row in cases}, cases)
+        self.assertEqual((self.tab.get(good, 'result'), len(self.entries())), ('Imported', 1))
+        first = next(iter(cases))
+        self.assertEqual(self.tab.get(first, 'project'), 'No id')  # the row is left as typed
+        self.tab.set(first, project=self.label)
+        self.press()
+        self.assertEqual((self.tab.get(first, 'result'), len(self.entries())), ('Imported', 2))
+
+    def test_empty_rows_and_rows_the_script_did_not_send_are_left_alone(self) -> None:
+        empty = self.tab.type()
+        late = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call')
+        self.tab.set(late, row_key='')  # typed after the button was pressed
+        self.press()
+        self.assertEqual((self.entries(), self.tab.get(empty, 'result'), self.tab.get(late, 'result')), ([], '', ''))
+
+    def test_several_reminders_ticked_done_are_cleared_together(self) -> None:
+        rows = [self.tab.type(date=SERIAL_DEC_1, project=self.label, kind=kind, remind_on=SERIAL_DEC_1) for kind in ('quote', 'billing')]
+        self.press()
+        for row in rows:
+            self.tab.set(row, done=True)
+        self.press()
+        self.assertEqual([self.tab.get(row, 'result') for row in rows], ['Updated', 'Updated'])
+        self.assertEqual([e.done for e in self.entries()], [True, True])
+
+    def test_an_edit_of_an_entry_changed_elsewhere_is_refused(self) -> None:
+        row = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press()
+        entry = self.tab.get(row, 'entry_id')
+        self.done('update', {'entry': entry, 'revision': 1, 'note': 'from Sixto'})
+        self.tab.set(row, note='from the tab')
+        self.press()
+        self.assertEqual((self.tab.get(row, 'result'), self.tab.get(row, 'note'), self.tab.get(row, 'revision')), (STALE, 'from the tab', 1))
+        self.assertEqual([e.note for e in self.entries()], ['from Sixto'])
+
+    def test_an_untouched_old_row_is_not_a_conflict(self) -> None:
+        row = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press()
+        self.done('update', {'entry': self.tab.get(row, 'entry_id'), 'revision': 1, 'note': 'from Sixto'})
+        self.press()
+        self.assertEqual(self.tab.get(row, 'result'), 'Unchanged')
+        self.assertEqual([e.note for e in self.entries()], ['from Sixto'])
+
+    def test_an_unsigned_press_queues_nothing(self) -> None:
+        self.assertEqual(self.press(secret='wrong').status, 401)
+        self.assertIsNone(self.queue.claim('main', 60))
+
+    def test_a_malformed_request_fails_the_job_for_good(self) -> None:
+        for payload in ({'action': 'import'}, {'email': EMAIL, 'action': 'wipe'}):
+            with self.subTest(payload=payload), self.assertRaises(JobRefused):
+                self.handler.handle(WorkerJob(1, 'main', KIND, 'k', payload, 't', 1))
+
+
+class RefreshTests(SheetCase):
+    def test_refresh_adds_what_was_logged_elsewhere_once(self) -> None:
+        entry = self.done('log', {'project': self.show, 'kind': 'message', 'note': 'from Sixto', 'remind_on': '2026-12-05'})['entry']['entry_id']
+        self.press('refresh')
+        self.press('refresh')
+        self.assertEqual(len(self.tab.rows), 2)
+        self.assertEqual([self.tab.get(2, name) for name in ('date', 'project', 'kind', 'note', 'by', 'remind_on', 'done', 'entry_id', 'revision')],
+                         [SERIAL_DEC_1, self.label, 'message', 'from Sixto', '', SERIAL_DEC_1 + 4, False, entry, 1])
+        self.assertTrue(self.tab.get(2, 'row_key'))
+        self.press()  # importing what Refresh wrote changes nothing
+        self.assertEqual(len(self.versions(entry)), 1)
+
+    def test_refresh_shows_the_current_version_of_an_unedited_row(self) -> None:
+        row = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press()
+        self.done('update', {'entry': self.tab.get(row, 'entry_id'), 'revision': 1, 'note': 'second'})
+        self.press('refresh')
+        self.assertEqual((self.tab.get(row, 'note'), self.tab.get(row, 'revision'), self.tab.get(row, 'result'), len(self.tab.rows)), ('second', 2, 'Updated', 2))
+
+    def test_refresh_keeps_an_unimported_edit_and_import_then_judges_it(self) -> None:
+        kept = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='one')
+        stale = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='two')
+        self.press()
+        self.done('update', {'entry': self.tab.get(stale, 'entry_id'), 'revision': 1, 'note': 'elsewhere'})
+        self.tab.set(kept, note='my edit')
+        self.tab.set(stale, note='my other edit')
+        self.press('refresh')
+        self.assertEqual((self.tab.get(kept, 'note'), self.tab.get(stale, 'note'), self.tab.get(stale, 'revision')), ('my edit', 'my other edit', 1))
+        self.press()
+        self.assertEqual((self.tab.get(kept, 'result'), self.tab.get(stale, 'result')), ('Updated', STALE))
+        self.press('refresh')  # after the refusal, Refresh shows the current version and says what it replaced
+        self.assertEqual((self.tab.get(stale, 'note'), self.tab.get(stale, 'revision')), ('elsewhere', 2))
+        self.assertIn('my other edit', self.tab.get(stale, 'result'))
+
+    def test_a_cancelled_entry_is_marked_and_cannot_be_edited_from_the_tab(self) -> None:
+        row = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call')
+        self.press()
+        self.done('cancel', {'entry': self.tab.get(row, 'entry_id'), 'revision': 1})
+        self.press('refresh')
+        self.assertEqual(self.tab.get(row, 'result'), 'Cancelled')
+        self.tab.set(row, note='again')
+        self.press()
+        self.assertEqual((self.tab.get(row, 'result'), self.entries()), ('This entry was cancelled', []))
+
+
+class WriterTests(SheetCase):
+    def test_cells_are_written_raw_in_one_call(self) -> None:
+        from test_crm_sheet import FakeSheets
+        from test_drive_sheets import account
+        from t6.studios.sheet_writer import GoogleSheetWriter
+        http = FakeSheets()
+        GoogleSheetWriter('synthetic-sheet', account(), http).write_cells('Log', {(2, 1): 46000, (3, 10): '=not a formula'})
+        method, url, body = http.calls[-1]
+        self.assertEqual((method, url.endswith('/values:batchUpdate')), ('POST', True))
+        self.assertEqual(body, {'valueInputOption': 'RAW', 'data': [{'range': "'Log'!A2", 'values': [[46000]]},
+                                                                  {'range': "'Log'!J3", 'values': [['=not a formula']]}]})
+
+
+class ScriptTests(unittest.TestCase):
+    FOLDER = Path(__file__).resolve().parent.parent / 'apps-script' / 'crm-sheet'
+
+    def test_the_script_speaks_the_columns_actions_and_headers_t6_reads(self) -> None:
+        script = (self.FOLDER / 'Code.gs').read_text(encoding='utf-8')
+        for text in (*COLUMNS, "send_('import')", "send_('refresh')", 'action: action'):
+            self.assertIn(text, script)
+        for header in (SHEET_TIMESTAMP_HEADER, SHEET_SIGNATURE_HEADER):
+            self.assertIn(header, script.lower())
+
+    def test_repo_holds_no_script_id_or_url(self) -> None:
+        for path in self.FOLDER.iterdir():
+            text = path.read_text(encoding='utf-8')
+            self.assertNotIn('docs.google.com', text, path.name)
+            self.assertNotIn('script.google.com/macros', text, path.name)
+        self.assertFalse((self.FOLDER / '.clasp.json').exists())
+
+
+class WorkerWiringTests(SheetCase):
+    def handlers(self, **extra: str) -> Any:
+        from t6.apps.worker.__main__ import WorkerSettings, configured_handlers
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        environ = {'T6_SERVER_URL': 'http://q', 'T6_WORKER_SECRET': 's', 'T6_WORKER_QUEUE': 'main', 'T6_API_URL': 'http://api', 'T6_DATABASE': tmp.name + '/t6.db', **extra}
+        with patch('t6.apps.worker.__main__.HttpTransport'), patch('t6.studios.config.crm_source', lambda _: self.tab if extra else None), \
+                patch('t6.studios.sheet_writer.configured_writer', lambda _: self.tab if extra else None), contextlib.redirect_stderr(io.StringIO()):
+            return configured_handlers(environ, WorkerSettings.from_env(environ), None).get('main', {})  # type: ignore[arg-type]
+
+    def test_the_main_worker_runs_the_job_only_with_the_crm_sheet(self) -> None:
+        self.assertIn(KIND, self.handlers(T6_CRM_SHEET_ID='synthetic-crm'))
+        self.assertNotIn(KIND, self.handlers())

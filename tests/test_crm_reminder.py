@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from t6.concerns.concern import _insert
 from t6.studios.config import CrmRoles, crm_roles
+from t6.studios.entries import LogEntries, Values
 from t6.studios.reminder import CrmReminder, LeadFacts, read_leads
 from t6.domain import CrmStage, Project
 from t6.domain.studio_time import MANILA
@@ -21,7 +22,7 @@ from t6.apps.worker import Worker, WorkerJob
 from t6.apps.worker.runner import Refused
 from t6.apps.worker.gateway import GatewayClient
 from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
-from test_crm_log import FakeSheet, row
+from test_crm_log import row
 from test_person import MemoryRegistry
 
 TODAY = date(2026, 12, 1)
@@ -40,6 +41,21 @@ class Gateway:
         return 202, {'message_ref': len(self.calls)}
 
 
+class Log:
+    """The CRM log of a test: a row appended here is an entry in the database."""
+
+    def __init__(self, registry: Any) -> None:
+        self.entries = LogEntries(registry)
+
+    def append(self, values: Values) -> None:
+        self.entries.add(values, actor='ada', source='api')
+
+    def __iadd__(self, rows: list[Values]) -> 'Log':
+        for values in rows:
+            self.append(values)
+        return self
+
+
 class CrmReminderTests(unittest.TestCase):
     def setUp(self) -> None:
         self.registry = MemoryRegistry()
@@ -50,22 +66,14 @@ class CrmReminderTests(unittest.TestCase):
         for person, telegram in (('ada', 700000001), ('ben', 700000002), ('cyril', 700000003)):
             self.person(person, telegram)
         self.projects: dict[str, LeadFacts] = {}
-        self.log: list[tuple[Any, ...]] = []
+        self.log = Log(self.registry)
         self.names = {'ada': 'Ada', 'cyril': 'Cyril'}
         self.queue = InternalJobQueue(self.registry, clock=lambda: self.now[0])
         self.gateway = Gateway()
         self.reminder = CrmReminder(
             People(self.registry, PreviewTokens('test')), self.queue, GatewayClient(self.gateway, 'synthetic-secret'),
-            self.sheet(), 'cyril', lambda: list(self.projects.values()), self.names.get, clock=lambda: self.now[0])
+            'cyril', lambda: list(self.projects.values()), self.names.get, clock=lambda: self.now[0])
         self.worker = Worker(InternalQueueClient(self.queue), 'main', {'crm.reminder': self.reminder.handle})
-
-    def sheet(self) -> Any:
-        outer = self
-
-        class Live(FakeSheet):
-            def tabs(self) -> Any:
-                return FakeSheet(outer.log).tabs()
-        return Live([])
 
     def person(self, person: str, telegram: int | None, active: int = 1) -> None:
         with self.registry._transaction() as db:
@@ -108,6 +116,17 @@ class CrmReminderTests(unittest.TestCase):
             700000001: 'Hi Ada,\nCold Leads\nAlpha — Negotiations, 11 days since last contact\n  Concern: Waiting on &lt;client&gt;',
             700000002: 'Hi,\nCold Leads\nBeta — Leads, 30 days since last contact\nGamma — Leads, 30 days since last contact'})
         self.assertEqual(sorted(call['idempotency_key'] for call in self.gateway.calls), ['crm-dm:ada:2026-12-01', 'crm-dm:ben:2026-12-01'])
+
+    def test_each_due_reminder_has_done_and_undo_buttons_for_its_entry(self) -> None:
+        project = self.lead('Past', CrmStage.LEADS, '2026-11-30')
+        self.log.append(row(datetime(2026, 11, 1), f'Past · {project}', 'quote', None, datetime(2026, 11, 20)))
+        self.reminder.roles = CrmRoles(post_producer=frozenset({700000001, 999}))
+        self.run_day()
+        entry = self.log.entries.current()[0].entry_id
+        buttons = {call['to']: call['buttons'] for call in self.gateway.calls}
+        self.assertEqual(buttons[700000001], [[{'text': 'Done: quote Past', 'payload': f'crm-done:{entry}'},
+                                               {'text': 'Undo: quote Past', 'payload': f'crm-undo:{entry}'}]])
+        self.assertEqual(buttons[999], [])  # no Person, so a tap could not be taken
 
     def test_thresholds_per_stage(self) -> None:
         for stage, days in ((CrmStage.LEADS, 28), (CrmStage.NEGOTIATIONS, 7), (CrmStage.PROPOSAL_MADE, 3), (CrmStage.ONBOARDING, 2)):
@@ -333,7 +352,7 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(main(base, {'main': {}}, stop=stop), 0)
         self.assertEqual(InternalJobQueue(registry).find('crm.reminder'), [])
         env = {**base, 'T6_CRM_SHEET_ID': 'synthetic-crm', 'T6_CRM_DEFAULT_OWNER_PERSON_ID': 'cyril'}
-        with patch('t6.studios.config.crm_source', lambda _: FakeSheet([])):
+        with patch('t6.studios.config.crm_source', lambda _: object()):
             for _ in range(2):
                 self.assertEqual(main(env, {'main': {}}, stop=stop), 0)
         self.assertEqual(len(InternalJobQueue(registry).find('crm.reminder')), 1)
@@ -360,7 +379,7 @@ class StartupTests(unittest.TestCase):
         for owner in ('nobody', 'mute'):
             env, _ = self.worker_env(owner)
             err = StringIO()
-            with patch('t6.studios.config.crm_source', lambda _: FakeSheet([])), redirect_stderr(err):
+            with patch('t6.studios.config.crm_source', lambda _: object()), redirect_stderr(err):
                 self.assertEqual(main(env, {'main': {}}, stop=stop), 2, owner)
             self.assertIn('T6_CRM_DEFAULT_OWNER_PERSON_ID', err.getvalue())
 

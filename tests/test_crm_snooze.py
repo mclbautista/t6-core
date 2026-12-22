@@ -17,7 +17,6 @@ from t6.apps.worker import Worker
 from t6.apps.worker.gateway import GatewayClient
 from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from test_crm_reminder import Gateway, at
-from test_crm_log import FakeSheet
 from test_person import MemoryRegistry
 
 
@@ -109,7 +108,7 @@ class RoutingTests(Base):
         self.queue = InternalJobQueue(self.registry, clock=lambda: self.now[0])
         self.gateway = Gateway()
         self.reminder = CrmReminder(
-            self.people, self.queue, GatewayClient(self.gateway, 'synthetic-secret'), FakeSheet([]), 'cyril',
+            self.people, self.queue, GatewayClient(self.gateway, 'synthetic-secret'), 'cyril',
             lambda: list(self.projects.values()), self.names.get, clock=lambda: self.now[0], roles=CrmRoles(post_producer=frozenset({700000004, 700000005})))
         self.worker = Worker(InternalQueueClient(self.queue), 'main', {'crm.reminder': self.reminder.handle})
 

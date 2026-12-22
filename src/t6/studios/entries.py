@@ -1,0 +1,169 @@
+"""CRM log entries in the t6 database (#925): every contact, quote, bill and reminder.
+
+`crm_log_versions` is append-only: every change adds a version with who, when and from where, and the newest version of an
+entry is the entry. An entry is cancelled, never deleted.
+"""
+from __future__ import annotations
+
+import sqlite3
+import uuid
+from dataclasses import dataclass, replace
+from datetime import date, datetime
+from typing import Any
+
+from t6.domain.studio_time import MANILA
+from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
+from t6.studios.log import CrmLog, LogRow
+
+KINDS = ('call', 'message', 'meeting', 'proposal', 'quote', 'billing', 'other')
+STALE = 'Changed since your last refresh'
+CANCELLED = 'This entry was cancelled'
+_COLUMNS = 'entry_id, revision, project_id, day, kind, note, link, by_name, remind_on, done, cancelled'
+
+
+@dataclass(frozen=True)
+class Values:
+    project_id: str
+    day: date
+    kind: str
+    note: str | None = None
+    link: str | None = None
+    by: str | None = None
+    remind_on: date | None = None
+    done: bool = False
+
+
+@dataclass(frozen=True)
+class Entry:
+    entry_id: str
+    revision: int
+    values: Values
+    cancelled: bool = False
+
+    def as_json(self) -> dict[str, Any]:
+        v = self.values
+        return {'entry_id': self.entry_id, 'revision': self.revision, 'project_id': v.project_id, 'date': v.day.isoformat(), 'kind': v.kind,
+                'note': v.note, 'link': v.link, 'by': v.by, 'remind_on': v.remind_on.isoformat() if v.remind_on else None,
+                'done': v.done, 'cancelled': self.cancelled}
+
+
+class EntryRefused(Exception):
+    def __init__(self, rule: str, reason: str) -> None:
+        super().__init__(reason)
+        self.rule, self.reason = rule, reason
+
+
+def _entry(row: tuple[Any, ...]) -> Entry:
+    entry_id, revision, project_id, day, kind, note, link, by, remind_on, done, cancelled = row
+    values = Values(project_id, date.fromisoformat(day), kind, note, link, by, date.fromisoformat(remind_on) if remind_on else None, bool(done))
+    return Entry(entry_id, revision, values, bool(cancelled))
+
+
+class LogEntries:
+    def __init__(self, registry: SqliteProjectRegistry) -> None:
+        self.registry = registry
+
+    def today(self) -> date:
+        return datetime.fromtimestamp(self.registry._clock(), MANILA).date()
+
+    def current(self, project_id: str | None = None) -> list[Entry]:
+        """The newest version of every entry, cancelled ones included, in the order the entries were made."""
+        with self.registry._transaction() as db:
+            rows = db.execute(f'SELECT {_COLUMNS} FROM crm_log_versions v '
+                              'WHERE revision = (SELECT MAX(revision) FROM crm_log_versions n WHERE n.entry_id = v.entry_id) '
+                              'AND (? IS NULL OR project_id = ?) '
+                              'ORDER BY (SELECT MIN(rowid) FROM crm_log_versions f WHERE f.entry_id = v.entry_id)', (project_id, project_id)).fetchall()
+        return [_entry(row) for row in rows]
+
+    def get(self, entry_id: str, revision: int | None = None) -> Entry | None:
+        with self.registry._transaction() as db:
+            return self._read(db, entry_id, revision)
+
+    def for_key(self, row_key: str) -> str | None:
+        """The entry a Sheet row (or a retried call) already made."""
+        with self.registry._transaction() as db:
+            found = db.execute('SELECT entry_id FROM crm_log_row_keys WHERE row_key = ?', (row_key,)).fetchone()
+        return None if found is None else str(found[0])
+
+    def add(self, values: Values, *, actor: str, source: str, row_key: str | None = None) -> Entry:
+        """A new entry. With a `row_key` already used, the entry it made is returned and nothing is written."""
+        self._check(values)
+        with self.registry._transaction() as db:
+            if row_key is not None:
+                found = db.execute('SELECT entry_id FROM crm_log_row_keys WHERE row_key = ?', (row_key,)).fetchone()
+                if found:
+                    first = self._read(db, str(found[0]), 1)
+                    assert first is not None
+                    if first.values != values:
+                        raise EntryRefused('idempotency_key', 'This key was already used for a different entry')
+                    return first
+            entry = Entry('crm_' + uuid.uuid4().hex, 1, values)
+            if row_key is not None:
+                db.execute('INSERT INTO crm_log_row_keys (row_key, entry_id) VALUES (?, ?)', (row_key, entry.entry_id))
+            self._write(db, entry, actor, source)
+        return entry
+
+    def change(self, entry_id: str, *, actor: str, source: str, seen: int | None = None, **changes: Any) -> Entry:
+        """Add a version with `changes`. `seen` is the revision the editor read; an outdated one is refused.
+
+        A change that leaves the entry as it is writes nothing, so a retry is harmless.
+        """
+        with self.registry._transaction() as db:
+            current = self._read(db, entry_id)
+            if current is None:
+                raise EntryRefused('entry', 'Entry not found')
+            if current.cancelled:
+                raise EntryRefused('cancelled', CANCELLED)
+            values = replace(current.values, **changes)
+            if values == current.values:
+                return current
+            if seen is not None and seen != current.revision:
+                raise EntryRefused('stale', STALE)
+            self._check(values)
+            entry = Entry(entry_id, current.revision + 1, values)
+            self._write(db, entry, actor, source)
+        return entry
+
+    def cancel(self, entry_id: str, *, actor: str, source: str, seen: int) -> Entry:
+        with self.registry._transaction() as db:
+            current = self._read(db, entry_id)
+            if current is None:
+                raise EntryRefused('entry', 'Entry not found')
+            if current.cancelled:
+                return current
+            if seen != current.revision:
+                raise EntryRefused('stale', STALE)
+            entry = Entry(entry_id, current.revision + 1, current.values, True)
+            self._write(db, entry, actor, source)
+        return entry
+
+    @staticmethod
+    def _check(values: Values) -> None:
+        if values.kind not in KINDS:
+            raise EntryRefused('kind', f'The kind must be {", ".join(KINDS[:-1])} or {KINDS[-1]}')
+
+    @staticmethod
+    def _read(db: sqlite3.Connection, entry_id: str, revision: int | None = None) -> Entry | None:
+        row = db.execute(f'SELECT {_COLUMNS} FROM crm_log_versions WHERE entry_id = ? AND (? IS NULL OR revision = ?) ORDER BY revision DESC LIMIT 1',
+                         (entry_id, revision, revision)).fetchone()
+        return None if row is None else _entry(row)
+
+    def _write(self, db: sqlite3.Connection, entry: Entry, actor: str, source: str) -> None:
+        v, now = entry.values, self.registry._clock()
+        db.execute(f'INSERT INTO crm_log_versions ({_COLUMNS}, actor, at, source) VALUES ({", ".join("?" * 14)})',
+                   (entry.entry_id, entry.revision, v.project_id, v.day.isoformat(), v.kind, v.note, v.link, v.by,
+                    v.remind_on.isoformat() if v.remind_on else None, v.done, entry.cancelled, actor, now, source))
+        what = 'cancelled' if entry.cancelled else 'added' if entry.revision == 1 else 'changed'
+        _audit(db, v.project_id, 'crm_log', actor, now, None, {'entry_id': entry.entry_id, 'revision': entry.revision},
+               summary=f'CRM log {v.kind} entry {what}')
+
+
+def database_log(registry: SqliteProjectRegistry) -> CrmLog:
+    """The entries that count (not cancelled), by Project: what last contact, links and reminders are read from."""
+    log = CrmLog()
+    for entry in LogEntries(registry).current():
+        v = entry.values
+        if not entry.cancelled:
+            log.by_project.setdefault(v.project_id, []).append(
+                LogRow(v.project_id, v.day, v.kind, v.note, v.link, v.by, v.remind_on, v.done, entry.entry_id))
+    return log

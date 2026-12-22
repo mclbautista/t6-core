@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from t6.integrations.notion.mirror import MirrorSyncer, MirrorWriter
     from t6.apps.worker.list_index import ListIndexSettings
 
+from t6.drives.sheets import SheetSource
 from t6.domain.events import JobKind, JsonValue
 from t6.integrations.frameio.readapi import ReadApi
 from t6.integrations.frameio.project_folders import FrameioProjectWriter, QueueFrameioWriter
@@ -408,6 +409,11 @@ def configured_handlers(
                 file=sys.stderr,
                 flush=True,
             )
+        if environ.get("T6_CRM_SHEET_ID"):
+            try:
+                handlers.update(crm_sheet_log_handlers(environ))
+            except (OSError, ValueError) as error:
+                raise ConfigError(str(error)) from error
         read_url, read_secret = (environ.get("T6_FRAMEIO_READ_URL") or "").strip(), environ.get("T6_FRAMEIO_READ_SECRET") or ""
         if read_url and read_secret:
             handlers[JobKind.FRAMEIO_FILE_VERSIONED.value] = file_versions_handler(environ)
@@ -569,6 +575,25 @@ def concerns_sheet_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
     registry = SqliteProjectRegistry(environ["T6_DATABASE"])
     names = notion_names(environ, registry, "the export carries Project and Person names") if environ.get("T6_NOTION_TOKEN") else None
     return ConcernsSheetSubmit(registry, PreviewTokens(environ["T6_PREVIEW_SIGNING_KEY"]), concerns_export_from_env(environ), names).handlers()
+
+
+def crm_sheet_log_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
+    """`sheets.crm_log` (Import and Refresh of the CRM Sheet's Log tab, #925); none without the service account key."""
+    from t6.projects.registry.sqlite import SqliteProjectRegistry
+    from t6.studios.config import crm_source
+    from t6.studios.sheet_log import CrmSheetLog
+    from t6.studios.sheet_writer import configured_writer
+
+    writer = configured_writer(environ)
+    if writer is None:
+        return {}
+
+    def source() -> SheetSource:
+        found = crm_source(environ)  # a new one per job: a source keeps the rows it first read
+        assert found is not None
+        return found
+
+    return CrmSheetLog(SqliteProjectRegistry(environ["T6_DATABASE"]), source, writer).handlers()
 
 
 def booking_calendar_handler(environ: Mapping[str, str]) -> Handler:
@@ -1122,7 +1147,7 @@ def main(
                 if crm_sheet is not None:
                     crm_reminder = CrmReminder(crm_people, InternalJobQueue(crm_registry),
                                                GatewayClient(HttpTransport(environ['T6_GATEWAY_URL']), environ['T6_GATEWAY_SECRET']),
-                                               crm_sheet, environ['T6_CRM_DEFAULT_OWNER_PERSON_ID'],
+                                               environ['T6_CRM_DEFAULT_OWNER_PERSON_ID'],
                                                lambda: read_leads(crm_registry, crm_projects.list()), crm_name,
                                                roles=crm_role_holders, project_name=crm_project_name)
                     crm_reminder.schedule()

@@ -6,6 +6,10 @@ Three paths on the public edge, all under `/panel` (netops #188 routes them):
 - `POST /panel/open` `{"init_data": "..."}` shows the item the link points to.
 - `POST /panel/act` `{"init_data": "...", "action": "tick" | "untick", "request_id": "..."}` ticks or unticks it.
 
+The staff pipeline page (#925) shares the sign-in: `GET /panel/pipeline` is the page, and `POST /panel/pipeline/open`
+`{"init_data": "...", "lead_owner": "<name or null>"}` runs the `crm pipeline` read as that Person. It changes nothing.
+The access list is the `pipeline` permission, checked on every call (403 without it).
+
 Both calls check the `initData` signature with Telegram's Ed25519 public key (`t6.apps.server.init_data`, no bot token), refuse an
 `auth_date` older than an hour, find the Person by Telegram user id and look the link token up. The token is Telegram's
 `start_param`, so it is inside the signed data. A tick or untick is the `list tick` / `list untick` verb a reply would run,
@@ -21,19 +25,24 @@ import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import cast
 from urllib.parse import urlsplit
 
 from t6.apps.server.init_data import MAX_AGE_SECONDS, InitData, InitDataError, parse_public_key, verify_init_data
 from t6.deliverables.lists.tokens import ListTokens, Target
 from t6.deliverables.lists.lists import Lists
+from t6.domain.events import JsonValue
 from t6.verbs import Done
 from t6.apps.server.app import PANEL_PATH, Request, Response
+from t6.apps.server.pipeline_page import PIPELINE_PAGE
 from t6.apps.server.verbs import VerbAPI
 
 __all__ = ["PANEL_BODY_BYTES", "EXPIRED_MESSAGE", "Panel", "PanelConfig"]
 
 PANEL_OPEN_PATH = PANEL_PATH + "/open"
 PANEL_ACT_PATH = PANEL_PATH + "/act"
+PIPELINE_PATH = PANEL_PATH + "/pipeline"
+PIPELINE_OPEN_PATH = PIPELINE_PATH + "/open"
 PANEL_BODY_BYTES = 8_000
 """initData is about 1 KB; the public listener lets these three paths carry no more than this (`t6.apps.server.http`)."""
 EXPIRED_MESSAGE = "This link expired, reply /up to the list"
@@ -69,9 +78,10 @@ class Panel:
 
     def __call__(self, request: Request) -> Response:
         path = urlsplit(request.path).path
-        if path == PANEL_PATH:
-            return Response(200, raw=PAGE.encode(), content_type="text/html; charset=utf-8") if request.method == "GET" else Response(405)
-        if path not in (PANEL_OPEN_PATH, PANEL_ACT_PATH):
+        page = {PANEL_PATH: PAGE, PIPELINE_PATH: PIPELINE_PAGE}.get(path)
+        if page is not None:
+            return Response(200, raw=page.encode(), content_type="text/html; charset=utf-8") if request.method == "GET" else Response(405)
+        if path not in (PANEL_OPEN_PATH, PANEL_ACT_PATH, PIPELINE_OPEN_PATH):
             return Response(404)
         if request.method != "POST":
             return Response(405)
@@ -89,6 +99,8 @@ class Panel:
         if isinstance(who, Response):
             return who
         person, data = who
+        if path == PIPELINE_OPEN_PATH:
+            return self._pipeline(body, person)
         target = self.tokens.resolve(data.start_param or "") if data.start_param else None
         if target is None:
             return Response(410, {"error": "expired", "message": EXPIRED_MESSAGE})
@@ -112,6 +124,17 @@ class Panel:
         if person is None:
             return Response(403, {"error": "unknown user", "message": "Sixto doesn't know you. Ask a coordinator to add you."})
         return str(person[0]), data
+
+    def _pipeline(self, body: dict[str, object], person: str) -> Response:
+        owner = body.get("lead_owner")
+        if owner is not None and not isinstance(owner, str):
+            return Response(400, {"error": "malformed"})
+        answer = self.api._dispatch(self.api.routes["/v1/crm/pipeline"], {"lead_owner": owner}, person)
+        if answer.status == 200 and answer.body.get("outcome") == "done":
+            return Response(200, cast(Mapping[str, JsonValue], answer.body["result"]))
+        if answer.body.get("rule") == "permission":
+            return Response(403, {"error": "not allowed", "message": "You are not on the access list for this page."})
+        return Response(409, {"error": "refused", "message": str(answer.body.get("reason") or "refused")})
 
     def _wake(self, body: dict[str, object], target: Target, person: str) -> Response:
         """A `/lists` line: opening it is the tap, so it wakes the list (the `/up` command) in the chat and topic the token holds,

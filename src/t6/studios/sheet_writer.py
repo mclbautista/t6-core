@@ -16,7 +16,7 @@ SHEET_VARIABLE = 'T6_CRM_SHEET_ID'
 
 
 class GoogleSheetWriter:
-    """Replace a whole column of a tab. The tabs themselves are set up once by hand."""
+    """Replace a column or rows of a tab, or set single cells. The tabs themselves are set up once by hand."""
 
     def __init__(self, spreadsheet: str, account: ServiceAccount, http: Http) -> None:
         self._base = 'https://sheets.googleapis.com/v4/spreadsheets/' + quote(spreadsheet, safe='') + '/values/'
@@ -46,6 +46,18 @@ class GoogleSheetWriter:
             self._send('PUT', f'{name}!A1:A{len(values)}', token, {'majorDimension': 'COLUMNS', 'values': [list(values)]},
                        '?valueInputOption=RAW')
         self._send('POST', f'{name}!A{len(values) + 1}:A:clear', token, {})
+
+    def write_cells(self, tab: str, cells: Mapping[tuple[int, int], object]) -> None:
+        """Set single cells, keyed by 1-based (row, column), in one call. Text is stored as typed, never as a formula."""
+        if not cells:
+            return
+        name = "'" + tab.replace("'", "''") + "'"
+        data = [{'range': f'{name}!{chr(ord("A") + column - 1)}{row}', 'values': [[value]]} for (row, column), value in sorted(cells.items())]
+        headers = {'Authorization': 'Bearer ' + self._token(), 'Content-Type': 'application/json'}
+        status, _ = self._http.send('POST', self._base.rstrip('/') + ':batchUpdate', headers,
+                                    json.dumps({'valueInputOption': 'RAW', 'data': data}).encode())
+        if status != 200:
+            raise ValueError(f'Google Sheets write failed ({status})')
 
     def replace_rows(self, tab: str, rows: Sequence[Sequence[str]]) -> None:
         """Put `rows` from A1, then clear the rows below, like `replace_column`. Every row has the same width."""

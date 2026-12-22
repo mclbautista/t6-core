@@ -15,13 +15,13 @@ from typing import Any
 
 from t6.concerns.concern import ConcernStore
 from t6.studios.config import CrmRoles
-from t6.studios.log import CrmLog, StageChange, due_reminders, read_log
+from t6.studios.entries import database_log
+from t6.studios.log import CrmLog, StageChange, due_reminders
 from t6.studios.snooze import Snoozes
 from t6.domain import CrmStage, Project
 from t6.domain.events import JsonValue
 from t6.domain.project_rules import crm_stage, is_lead
 from t6.domain.studio_time import MANILA
-from t6.drives.sheets import SheetSource
 from t6.persons.person import People
 from t6.projects.registry.sqlite import latest_stages
 from t6.apps.worker import WorkerJob
@@ -36,6 +36,8 @@ COLD_DAYS = {CrmStage.LEADS: 28, CrmStage.NEGOTIATIONS: 7, CrmStage.PROPOSAL_MAD
 HEADERS = {'cold': 'Cold Leads', 'reminders': 'Reminders'}
 """The DM's sections, in order. Each Item names its section."""
 CONCERNS_SHOWN = 3
+BUTTON_ROWS = 45
+"""Telegram refuses a message with more than 100 buttons; each reminder has two."""
 TELEGRAM_PREFIX = 'tg:'
 """A role holder who is no Person is addressed as `tg:<Telegram ID>`."""
 
@@ -54,6 +56,7 @@ class LeadFacts:
 class Item:
     section: str
     lines: tuple[str, ...]
+    buttons: tuple[tuple[str, str], ...] = ()  # one row of (text, payload) under the message
 
 
 Digest = dict[str, list[Item]]
@@ -92,11 +95,11 @@ def stage_changes(registry: Any) -> StageChange:
 
 
 class CrmReminder:
-    def __init__(self, people: People, queue: InternalJobQueue, gateway: GatewayClient, source: SheetSource, default_owner: str,
+    def __init__(self, people: People, queue: InternalJobQueue, gateway: GatewayClient, default_owner: str,
                  leads: Callable[[], Sequence[LeadFacts]], name_of: Callable[[str], str | None], *,
                  roles: CrmRoles = CrmRoles(), project_name: Callable[[str], str | None] = lambda _: None,
                  clock: Callable[[], float] = time.time) -> None:
-        self.people, self.queue, self.gateway, self.source, self.default_owner = people, queue, gateway, source, default_owner
+        self.people, self.queue, self.gateway, self.default_owner = people, queue, gateway, default_owner
         self.leads, self.name_of, self.clock = leads, name_of, clock
         self.roles, self.project_name = roles, project_name
         self.registry = people.registry
@@ -118,9 +121,7 @@ class CrmReminder:
     def digest(self, today: date) -> Digest:
         """Cold Leads by recipient. A blank owner, or one who cannot be messaged, is the default owner."""
         leads = self.leads()
-        with self.registry._transaction() as db:
-            known = {str(row[0]) for row in db.execute('SELECT id FROM projects')}
-        log: CrmLog = read_log(self.source, known)
+        log = database_log(self.registry)
         last_change = stage_changes(self.registry)
         digest: Digest = {}
         for lead in leads:
@@ -153,7 +154,7 @@ class CrmReminder:
                 for item in (i for i in items if target == person or not any(i is held for held in digest.get(target, ()))):
                     covering.setdefault((target, id(item)), (item, []))[1].append(note)
         for (target, _), (item, notes) in covering.items():
-            rerouted.setdefault(target, []).append(Item(item.section, (*item.lines, f'  Covering for {", ".join(notes)}')))
+            rerouted.setdefault(target, []).append(Item(item.section, (*item.lines, f'  Covering for {", ".join(notes)}'), item.buttons))
         return rerouted
 
     def _recipient(self, telegram: int) -> str:
@@ -167,7 +168,9 @@ class CrmReminder:
                 names[row.project_id] = self.project_name(row.project_id) or row.project_id
             holders = self.roles.quote if row.kind == 'quote' else self.roles.billing
             line = f'{row.kind.title()} due {row.remind_on}: {names[row.project_id]}, {row.note or "no note"}'
-            item = Item('reminders', (f'{line} {row.link}' if row.link else line,))
+            label = f'{row.kind} {names[row.project_id]}'
+            item = Item('reminders', (f'{line} {row.link}' if row.link else line,),
+                        ((f'Done: {label}'[:60], f'crm-done:{row.entry_id}'), (f'Undo: {label}'[:60], f'crm-undo:{row.entry_id}')))
             for recipient in dict.fromkeys(self._recipient(t) for t in sorted(holders)):
                 digest.setdefault(recipient, []).append(item)
 
@@ -205,7 +208,10 @@ class CrmReminder:
             if telegram is None:
                 skipped.append(person_id)  # the others still get theirs; a retry keeps the same keys
                 continue
-            self.gateway.notify(telegram, self.compose(person_id, items), [], f'crm-dm:{person_id}:{today.isoformat()}')
+            # A tap is taken only from a Person, so a `tg:` role holder gets the text alone.
+            buttons = [] if person_id.startswith(TELEGRAM_PREFIX) else [
+                [{'text': text, 'payload': payload} for text, payload in item.buttons] for item in items if item.buttons][:BUTTON_ROWS]
+            self.gateway.notify(telegram, self.compose(person_id, items), buttons, f'crm-dm:{person_id}:{today.isoformat()}')
         if skipped:
             raise Refused(f'CRM DM not sent to {", ".join(skipped)}: each recipient must be an active Person with a Telegram ID')
         return {'recipients': len(digest), 'items': sum(len(items) for items in digest.values())}

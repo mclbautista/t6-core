@@ -40,7 +40,7 @@ from t6.verbs import (
     JoAssignInput, JoFormatInput, JoGetInput, JoNoteInput, JoRaiseInput, JoReassignInput,
     LLMDecideInput, LLMFilterInput, LLMRunInput, PersonAddInput, PersonCreateInput, PersonFindInput,
     PersonGetInput, PersonProjectRoleInput, PersonPermissionInput, PersonRebindInput, PersonShiftInput, PersonClassifyInput,
-    CrmSnoozeInput, CrmUnsnoozeInput, ScheduleSnapshotInput, LeadListInput, PersonTelegramInput, ProjectChatInput, ProjectCrmLinksInput, ProjectHoldInput, ProjectLinksInput, ProjectResolveInput, ProjectResumeInput, ProjectStartInput,
+    CrmCancelInput, CrmDoneInput, CrmEntriesInput, CrmLogInput, CrmPipelineInput, CrmSnoozeInput, CrmUnsnoozeInput, CrmUpdateInput, ScheduleSnapshotInput, LeadListInput, PersonTelegramInput, ProjectChatInput, ProjectCrmLinksInput, ProjectHoldInput, ProjectLinksInput, ProjectResolveInput, ProjectResumeInput, ProjectStartInput,
 )
 
 
@@ -660,6 +660,24 @@ class Client:
 
     def project_links(self, inputs: ProjectLinksInput) -> Result:
         return self.call('project', 'links', inputs)
+
+    def crm_log(self, inputs: CrmLogInput) -> Result:
+        return self.call('crm', 'log', inputs)
+
+    def crm_update(self, inputs: CrmUpdateInput) -> Result:
+        return self.call('crm', 'update', inputs)
+
+    def crm_done(self, inputs: CrmDoneInput) -> Result:
+        return self.call('crm', 'done', inputs)
+
+    def crm_cancel(self, inputs: CrmCancelInput) -> Result:
+        return self.call('crm', 'cancel', inputs)
+
+    def crm_entries(self, inputs: CrmEntriesInput) -> Result:
+        return self.call('crm', 'entries', inputs)
+
+    def crm_pipeline(self, inputs: CrmPipelineInput) -> Result:
+        return self.call('crm', 'pipeline', inputs)
 
     def crm_snooze(self, inputs: CrmSnoozeInput) -> Result:
         return self.call('crm', 'snooze', inputs)

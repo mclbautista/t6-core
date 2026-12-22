@@ -588,6 +588,17 @@ _MIGRATIONS = (
         matched_by TEXT NOT NULL, host TEXT NOT NULL, resolve_version TEXT, observed_at REAL NOT NULL, received_at REAL NOT NULL,
         timelines TEXT NOT NULL, PRIMARY KEY (bay_id, copy_key)
     )"""),
+    # The CRM log (#925): one append-only row per version of an entry, the Sheet row (or call) each entry came from, and the
+    # rows the last Import could not take, for the staff pipeline page.
+    (85, False, """CREATE TABLE crm_log_versions (
+        entry_id TEXT NOT NULL, revision INTEGER NOT NULL, project_id TEXT NOT NULL REFERENCES projects(id), day TEXT NOT NULL,
+        kind TEXT NOT NULL, note TEXT, link TEXT, by_name TEXT, remind_on TEXT, done INTEGER NOT NULL, cancelled INTEGER NOT NULL,
+        actor TEXT NOT NULL, at REAL NOT NULL, source TEXT NOT NULL, PRIMARY KEY (entry_id, revision)
+    );
+    CREATE TABLE crm_log_row_keys (row_key TEXT PRIMARY KEY, entry_id TEXT NOT NULL);
+    CREATE TABLE crm_import_failures (
+        row INTEGER NOT NULL, day TEXT, project TEXT, kind TEXT, note TEXT, reason TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL
+    )"""),
 )
 
 
@@ -647,6 +658,10 @@ def _migrate(db: sqlite3.Connection) -> None:
                     items = json.loads(checklist)
                     if any("kind" not in item for item in items):
                         db.execute("UPDATE packages SET checklist = ? WHERE id = ?", (json.dumps([{"kind": "handoff", "evidence": None, "automated_by": None, **item} for item in items]), package))
+            if version == 85:
+                for operation in ("UPDATE", "DELETE"):
+                    db.execute(f"CREATE TRIGGER crm_log_versions_no_{operation.lower()} BEFORE {operation} ON crm_log_versions "
+                               "BEGIN SELECT RAISE(ABORT, 'CRM log versions are append-only'); END")
             if version == 63:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER crm_edit_history_no_{operation.lower()} BEFORE {operation} ON crm_edit_history "
