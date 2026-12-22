@@ -270,13 +270,14 @@ class LogEntryTests(CrmCase):
         again = {'entry': gone, 'revision': 2, 'idempotency_key': 'again'}
         self.assertEqual(self.done('cancel', again)['entry']['revision'], 2)
         turned = self.done('log', {'project': project, 'kind': 'billing'})['entry']['entry_id']
-        self.done('update', {'entry': turned, 'revision': 1, 'kind': 'quote'})
+        turn = {'entry': turned, 'revision': 1, 'kind': 'quote', 'idempotency_key': 'turn'}
+        self.assertEqual(self.done('update', turn), self.done('update', turn))
         with patch.dict(os.environ, {'T6_CRM_ACCOUNTANT_TELEGRAM_IDS': '702'}):
             self.assertEqual(self.tap(f'crm-undo:{bill}:1', 702, 'tap'), 'accepted')
         self.assertEqual(self.tap(f'crm-undo:{bill}:1', 702, 'tap'), 'rejected')  # no longer in the role
         with self.registry._transaction() as db:
             db.execute("DELETE FROM person_permissions WHERE person_id = ? AND permission = 'pipeline'", (ADA,))
-        for verb, body in (('update', same), ('done', undo), ('update', still), ('cancel', again)):
+        for verb, body in (('update', same), ('done', undo), ('update', still), ('cancel', again), ('update', turn)):
             with self.subTest(body['idempotency_key']):
                 self.assertEqual(self.call('/v1/crm/' + verb, body).get('reason'), 'Entry not found')
         quote = {'entry': turned, 'revision': 2, 'kind': 'quote', 'idempotency_key': 'quote'}  # a quote now, and unchanged

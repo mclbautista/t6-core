@@ -14,8 +14,9 @@ the results back with its service account.
   old one.
 - Move, copy or sort whole rows only. The hidden columns must stay with their row, or entries can be logged twice or swap contents. To get
   a cleared row back, press Refresh; do not type it again.
-- Paste a copy below its original, and press Import before you sort or move the two. Until then t6 takes the upper one as the original: if
-  the copy is above, both contacts are logged as typed, but the copy goes on with the original's entry and history.
+- Paste a copy below its original, and press Import before you sort or move the two. Until then t6 takes the upper one as the original. If
+  that is the copy, it goes on with the original's entry and history, and the original becomes a new entry. If the original was also changed
+  or cancelled in Sixto meanwhile, the copy is refused and the original is logged a second time.
 - A row removed from the tab is not removed from t6, and Refresh adds it back. Cancel an entry in Sixto.
 - The columns `Entry ID`, `Revision` and `Row key` are hidden. Do not type in them.
 
