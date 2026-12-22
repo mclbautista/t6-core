@@ -104,18 +104,18 @@ class LogEntries:
         """A new entry. With a `row_key` already used, the entry it made is returned and nothing is written."""
         self._check(values)
 
-        def write(db: sqlite3.Connection) -> Entry:
+        def write(db: sqlite3.Connection) -> tuple[Entry, bool]:
             if row_key is not None:
                 found = db.execute('SELECT entry_id FROM crm_log_row_keys WHERE row_key = ?', (row_key,)).fetchone()
                 if found:
                     first = self._read(db, str(found[0]), 1)
                     assert first is not None
-                    return first
+                    return first, False
             entry = Entry('crm_' + uuid.uuid4().hex, 1, values)
             if row_key is not None:
                 db.execute('INSERT INTO crm_log_row_keys (row_key, entry_id) VALUES (?, ?)', (row_key, entry.entry_id))
             self._write(db, entry, actor, source)
-            return entry
+            return entry, False
 
         return self._once(request, write)
 
@@ -126,7 +126,7 @@ class LogEntries:
         A `button` of the DM is not outdated by the actor's own earlier ticks, so the Undo button sent with a Done button still
         works after it, and a second tap is harmless. A change that leaves the entry as it is writes no version.
         """
-        def write(db: sqlite3.Connection) -> Entry:
+        def write(db: sqlite3.Connection) -> tuple[Entry, bool]:
             current = self._read(db, entry_id)
             if current is None or self._hidden(current):
                 raise EntryRefused('entry', 'Entry not found')
@@ -136,26 +136,26 @@ class LogEntries:
                 raise EntryRefused('stale', STALE)
             values = replace(current.values, **changes)
             if values == current.values:
-                return current
+                return current, current.values.kind == BILLING
             self._check(values)
             entry = Entry(entry_id, current.revision + 1, values)
             self._write(db, entry, actor, source)
-            return entry
+            return entry, current.values.kind == BILLING
 
         return self._once(request, write)
 
     def cancel(self, entry_id: str, *, actor: str, source: str, seen: int, request: Request | None = None) -> Entry:
-        def write(db: sqlite3.Connection) -> Entry:
+        def write(db: sqlite3.Connection) -> tuple[Entry, bool]:
             current = self._read(db, entry_id)
             if current is None or self._hidden(current):
                 raise EntryRefused('entry', 'Entry not found')
             if seen != current.revision:
                 raise EntryRefused('stale', STALE)
             if current.cancelled:
-                return current
+                return current, current.values.kind == BILLING
             entry = Entry(entry_id, current.revision + 1, current.values, True)
             self._write(db, entry, actor, source)
-            return entry
+            return entry, current.values.kind == BILLING
 
         return self._once(request, write)
 
@@ -167,25 +167,27 @@ class LogEntries:
         later = db.execute(f'SELECT {_COLUMNS}, actor FROM crm_log_versions WHERE entry_id = ? AND revision > ?', (current.entry_id, seen)).fetchall()
         return all(by == actor and replace(_entry(tuple(row)).values, done=base.values.done) == base.values for *row, by in later)
 
-    def _once(self, request: Request | None, write: Callable[[sqlite3.Connection], Entry]) -> Entry:
-        """Run `write` in one transaction. A repeated key returns what the first call returned and writes nothing."""
+    def _once(self, request: Request | None, write: Callable[[sqlite3.Connection], tuple[Entry, bool]]) -> Entry:
+        """Run `write` in one transaction. A repeated key returns what the first call returned and writes nothing.
+
+        `write` also says whether the entry was billing before it; the repeat is then refused to a reader without `billing`.
+        """
         with self.registry._transaction() as db:
             if request is None:
-                return write(db)
+                return write(db)[0]
             previous = db.execute('SELECT fingerprint, result FROM verb_requests WHERE idempotency_key = ?', (request.key,)).fetchone()
             if previous:
                 if previous[0] != request.fingerprint:
                     raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
                 made = json.loads(previous[1])
+                if made['billing'] and not self.billing:  # the write itself would be refused now
+                    raise EntryRefused('entry', 'Entry not found')
                 first = self._read(db, made['entry_id'], made['revision'])
                 assert first is not None
-                before = self._read(db, first.entry_id, first.revision - 1)
-                if before is not None and self._hidden(before):  # the write itself would be refused now
-                    raise EntryRefused('entry', 'Entry not found')
                 return first
-            entry = write(db)
+            entry, billing = write(db)
             db.execute('INSERT INTO verb_requests VALUES (?, ?, ?)',
-                       (request.key, request.fingerprint, json.dumps({'entry_id': entry.entry_id, 'revision': entry.revision})))
+                       (request.key, request.fingerprint, json.dumps({'entry_id': entry.entry_id, 'revision': entry.revision, 'billing': billing})))
             return entry
 
     @staticmethod

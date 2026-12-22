@@ -200,15 +200,22 @@ class LogEntryTests(CrmCase):
 
     def test_project_activity_shows_no_trace_of_a_billing_entry_without_the_permission(self) -> None:
         self.allow_billing(ADA)
-        project = self.project()
+        project, other = self.project(), self.project('page-2')
         self.done('log', {'project': project, 'kind': 'call'})
         self.done('log', {'project': project, 'kind': 'billing'})
         turned = self.done('log', {'project': project, 'kind': 'quote'})['entry']['entry_id']
         self.done('update', {'entry': turned, 'revision': 1, 'kind': 'billing'})
+        back = self.done('log', {'project': other, 'kind': 'billing'})['entry']['entry_id']
+        self.done('update', {'entry': back, 'revision': 1, 'kind': 'quote'})
+        self.done('cancel', {'entry': back, 'revision': 2})
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'admin')", (BEN,))
         def seen(secret: str, **inputs: Any) -> list[str]:
             answer = self.call('/v1/project/activity', {'project': project, **inputs}, secret)
             return [item['summary'] for item in answer['result']['entries'] if item['action'] == 'crm_log']
         self.assertEqual(seen('ben-secret'), ['CRM log call entry added'])
+        self.assertEqual(seen('ben-secret', project=other), [])  # nor of one that was billing
+        self.assertEqual(len(seen('ada-secret', project=other)), 3)
         self.assertEqual(seen('ben-secret', limit=1), ['CRM log call entry added'])  # nor by a short page
         self.assertEqual(seen('ada-secret'), ['CRM log billing entry changed', 'CRM log quote entry added', 'CRM log billing entry added', 'CRM log call entry added'])
 
@@ -233,12 +240,44 @@ class LogEntryTests(CrmCase):
                 self.assertEqual(self.call('/v1/crm/' + verb, body)['reason'], 'Entry not found')
         self.assertEqual(self.done('log', logged)['entry']['note'], 'own text')  # only what this caller sent
 
+    def test_a_retried_write_that_changed_nothing_follows_the_entry_it_was_made_on(self) -> None:
+        self.allow_billing(ADA)
+        project = self.project()
+        bill = self.done('log', {'project': project, 'kind': 'billing', 'note': 'hidden'})['entry']['entry_id']
+        same = {'entry': bill, 'revision': 1, 'note': 'hidden', 'idempotency_key': 'same'}
+        undo = {'entry': bill, 'revision': 1, 'undo': True, 'idempotency_key': 'undo'}
+        self.assertEqual(self.done('update', same)['entry']['revision'], 1)
+        self.assertEqual(self.done('done', undo)['entry']['revision'], 1)
+        was_quote = self.done('log', {'project': project, 'kind': 'quote'})['entry']['entry_id']
+        self.done('update', {'entry': was_quote, 'revision': 1, 'kind': 'billing'})
+        still = {'entry': was_quote, 'revision': 2, 'kind': 'billing', 'idempotency_key': 'still'}
+        self.assertEqual(self.done('update', still)['entry']['revision'], 2)
+        gone = self.done('log', {'project': project, 'kind': 'billing'})['entry']['entry_id']
+        self.done('cancel', {'entry': gone, 'revision': 1})
+        again = {'entry': gone, 'revision': 2, 'idempotency_key': 'again'}
+        self.assertEqual(self.done('cancel', again)['entry']['revision'], 2)
+        turned = self.done('log', {'project': project, 'kind': 'billing'})['entry']['entry_id']
+        self.done('update', {'entry': turned, 'revision': 1, 'kind': 'quote'})
+        with patch.dict(os.environ, {'T6_CRM_ACCOUNTANT_TELEGRAM_IDS': '702'}):
+            self.assertEqual(self.tap(f'crm-undo:{bill}:1', 702, 'tap'), 'accepted')
+        self.assertEqual(self.tap(f'crm-undo:{bill}:1', 702, 'tap'), 'rejected')  # no longer in the role
+        with self.registry._transaction() as db:
+            db.execute("DELETE FROM person_permissions WHERE person_id = ? AND permission = 'pipeline'", (ADA,))
+        for verb, body in (('update', same), ('done', undo), ('update', still), ('cancel', again)):
+            with self.subTest(body['idempotency_key']):
+                self.assertEqual(self.call('/v1/crm/' + verb, body).get('reason'), 'Entry not found')
+        quote = {'entry': turned, 'revision': 2, 'kind': 'quote', 'idempotency_key': 'quote'}  # a quote now, and unchanged
+        self.assertEqual(self.done('update', quote), self.done('update', quote))
+
     def test_billing_buttons_work_only_for_a_billing_role_or_the_permission(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'billing', 'remind_on': '2026-12-01'})['entry']['entry_id']
         for revision in (0, 1, 9):  # an outdated button must not say more than one of an entry that does not exist
             with self.subTest(revision=revision):
                 self.assertEqual(self.tap(f'crm-done:{entry}:{revision}', 702), 'rejected')
                 self.assertEqual(self.tap(f'crm-done:crm_missing:{revision}', 702), 'rejected')
+        with patch.object(self.api, '_refused_command') as told:
+            self.tap(f'crm-done:{entry}:9', 702, 'outdated')
+        told.assert_not_called()
         self.assertEqual(len(self.versions(entry)), 1)
         with patch.dict(os.environ, {'T6_CRM_ACCOUNTANT_TELEGRAM_IDS': '702'}):
             self.assertEqual(self.tap(f'crm-done:{entry}:1', 702), 'accepted')

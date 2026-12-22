@@ -584,7 +584,7 @@ not Persons; a holder who is also an active Person gets one DM with everything.
 An unset role gets no reminders, and a non-numeric ID stops the worker at
 startup. Set the three on the API too, with the same values: it accepts the
 buttons of a billing reminder only from these roles or a holder of the
-`pipeline` permission.
+`pipeline` permission. A non-numeric ID there makes every button of the DM fail.
 
 ### Snooze
 
