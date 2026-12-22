@@ -2,6 +2,9 @@
 import contextlib
 import io
 import json
+import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from collections.abc import Callable, Mapping
@@ -495,6 +498,65 @@ class ScriptTests(unittest.TestCase):
             self.assertNotIn('docs.google.com', text, path.name)
             self.assertNotIn('script.google.com/macros', text, path.name)
         self.assertFalse((self.FOLDER / '.clasp.json').exists())
+
+
+@unittest.skipUnless(shutil.which('node') or os.environ.get('CI'), 'needs node')
+class ScriptKeysTests(SheetCase):
+    """The sheet's own script gives out the Row keys, run by node on the rows of the fake tab, then the job runs."""
+    RUN = '''
+const rows = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const Utilities = { getUuid: () => require('crypto').randomUUID() };
+const sheet = {
+  getLastRow: () => rows.length,
+  getRange: (row, column, height, width) => ({
+    getValues: () => rows.slice(row - 1, row - 1 + height).map((cells) => cells.slice(column - 1, column - 1 + width)),
+    setValue: (value) => { rows[row - 1][column - 1] = value; }
+  })
+};
+assignKeys_(sheet, rows[0]);
+console.log(JSON.stringify(rows));
+'''
+
+    def press(self, *args: Any, **options: Any) -> Any:
+        script = (ScriptTests.FOLDER / 'Code.gs').read_text(encoding='utf-8')
+        ran = subprocess.run(['node', '-e', script + self.RUN], input=json.dumps(self.tab.rows), capture_output=True, text=True, timeout=60)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.tab.rows = json.loads(ran.stdout)
+        return super().press(*args, **options)
+
+    def clear(self, row: int) -> None:
+        self.tab.set(row, date='', project='', kind='', note='')
+
+    def test_a_filled_row_gets_a_key_and_keeps_it(self) -> None:
+        self.tab.set(self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first'), row_key='')
+        self.press()
+        key = self.tab.get(2, 'row_key')
+        self.press()
+        self.assertTrue(key)
+        self.assertEqual((self.tab.get(2, 'row_key'), self.tab.get(2, 'result'), len(self.entries())), (key, 'Unchanged', 1))
+
+    def test_a_new_contact_in_a_cleared_row_is_a_new_entry(self) -> None:
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press()
+        self.tab.rows.append(list(self.tab.rows[1]))
+        self.clear(2)
+        self.tab.set(3, note='edited')
+        self.press()
+        self.assertEqual((self.tab.get(3, 'result'), self.tab.get(3, 'revision')), ('Updated', 2))
+        self.tab.set(2, date=SERIAL_DEC_1, project=self.label, kind='call', note='new')
+        self.press()
+        self.assertEqual({note: result for note, (_, _, result) in self.notes().items()}, {'new': 'Imported', 'edited': 'Unchanged'})
+        self.assertEqual([e.note for e in self.entries()], ['edited', 'new'])
+
+    def test_refresh_brings_back_the_entry_of_a_cleared_row(self) -> None:
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='below')
+        self.press()
+        entry = self.tab.get(2, 'entry_id')
+        self.clear(2)
+        self.press('refresh')
+        self.assertEqual([self.tab.get(2, name) for name in ('result', 'entry_id', 'revision', 'row_key')], ['', '', '', ''])
+        self.assertEqual(self.notes()['first'], (entry, 1, 'Added by Refresh'))
 
 
 class WorkerWiringTests(SheetCase):

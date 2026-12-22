@@ -47,7 +47,10 @@ function header_(sheet) {
   return header;
 }
 
-/** Give every filled row a key of its own. A row copied with its key is a new row, so it loses the copied entry. */
+/**
+ * Give every filled row a key of its own. A row copied with its key is a new row, so it loses the copied entry.
+ * A blank row loses its hidden cells, so a contact typed there later is a new entry.
+ */
 function assignKeys_(sheet, header) {
   var last = sheet.getLastRow();
   if (last < 2) return;
@@ -55,7 +58,12 @@ function assignKeys_(sheet, header) {
   var seen = {};
   values.forEach(function (row, i) {
     var filled = TYPED_COLUMNS.some(function (name) { return row[header.indexOf(name)] !== ''; });
-    if (!filled) return;
+    if (!filled) {
+      [RESULT_COLUMN, ENTRY_COLUMN, REVISION_COLUMN, KEY_COLUMN].forEach(function (name) {
+        if (row[header.indexOf(name)] !== '') sheet.getRange(i + 2, header.indexOf(name) + 1).setValue('');
+      });
+      return;
+    }
     var key = String(row[header.indexOf(KEY_COLUMN)]);
     if (key !== '' && !seen[key]) { seen[key] = true; return; }
     if (key !== '') {

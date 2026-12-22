@@ -10,6 +10,8 @@ the results back with its service account.
 - You can keep working while t6 fills the tab. It finds a row that moved. If you typed in a row meanwhile, your text stays and `Result` says
   "This row changed while t6 was working": press Import. The one limit: Refresh can still overwrite text typed in the last moment before it
   writes, because Google Sheets cannot check and write in one step.
+- Use a new row for a new contact. If you clear a row and type another contact there before pressing a button, t6 takes it as an edit of the
+  old one.
 - A row removed from the tab is not removed from t6, and Refresh adds it back. Cancel an entry in Sixto.
 - The columns `Entry ID`, `Revision` and `Row key` are hidden. Do not type in them.
 
