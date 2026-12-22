@@ -51,7 +51,7 @@ SKIP_MARKERS = [
     (re.compile(r"(^|[(,])\s*\.disabled\b"), "skip marker"),
     (re.compile(r"\bunittest\.(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
     (re.compile(r"@(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
-    (re.compile(r"\b(it|test|describe)\.(skip|todo|fails)\b|\b(xit|xdescribe|xtest)\("), "skip marker"),
+    (re.compile(r"\b(it|test|describe)\.(skip|todo|fails|fixme)\b|\b(xit|xdescribe|xtest)\("), "skip marker"),
     (re.compile(r"\bt\.Skip(Now|f)?\("), "skip marker"),
     (re.compile(r"\bcontinue-on-error\s*:\s*(true|\$\{\{)", re.IGNORECASE), "fail-open setting"),
     (re.compile(r"\|\|\s*(true\b|:(?![\w])|exit\s+0\b)"), "fail-open command"),
@@ -76,7 +76,7 @@ CONFIG_NAMES = {
     "pytest.ini", "pytest.toml", ".pytest.ini", ".pytest.toml", "tox.ini", ".coveragerc", "conftest.py", "setup.cfg", "noxfile.py",
     "codecov.yml", ".codecov.yml", ".nycrc", ".nycrc.json",
 }
-CONFIG_PATTERNS = [re.compile(r"^(jest|vitest|karma)\.config\.[A-Za-z]+$")]
+CONFIG_PATTERNS = [re.compile(r"^(jest|vitest|karma|playwright(-ct)?)\.config\.[A-Za-z]+$")]
 CONFIG_PATHS = {".t6-consumer-allowlist.json"}
 CONFIG_PREFIXES = (".github/",)
 # Shared files count only when a changed line is about tests or coverage.

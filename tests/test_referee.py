@@ -80,6 +80,8 @@ class TestSkipMarkerCase(unittest.TestCase):
             ("tests/test_a.py", "@pytest.mark.xfail"),
             ("tests/test_a.py", "@pytest.mark.skipif(True, reason='x')"),
             ("tests/a.test.ts", "it.skip('works', () => {})"),
+            ("tests/a.spec.ts", "test.fixme('works', async () => {})"),
+            ("tests/a.spec.ts", "  test.fixme();"),
             (".github/workflows/ci.yml", "pytest -q || true"),
             (".github/workflows/ci.yml", "pytest || :"),
             (".github/workflows/ci.yml", "pytest || exit 0"),
@@ -179,7 +181,7 @@ class TestCiChangeCase(unittest.TestCase):
         self.assertEqual(rules(modify(".github/workflows/ci.yml", added=["      - run: echo hi"])), ["ci-change"])
 
     def test_config_files_fail(self) -> None:
-        for path in ["pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", ".coveragerc", "tests/conftest.py", "jest.config.js", "codecov.yml"]:
+        for path in ["pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", ".coveragerc", "tests/conftest.py", "jest.config.js", "codecov.yml", "playwright.config.ts", "playwright.config.js", "playwright-ct.config.ts"]:
             with self.subTest(path=path):
                 self.assertIn("ci-change", rules(modify(path, added=["x"])))
 
