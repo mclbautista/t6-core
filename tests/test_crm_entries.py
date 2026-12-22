@@ -11,7 +11,7 @@ from t6.client import Client
 from t6.verbs import CrmCancelInput, CrmDoneInput, CrmEntriesInput, CrmLogInput, CrmPipelineInput, CrmUpdateInput, Done, Refused
 from t6.apps.server.http import make_server
 from t6.projects.registry import Rotation
-from t6.studios.entries import database_log
+from t6.studios.entries import LogEntries, database_log
 
 
 class LogEntryTests(CrmCase):
@@ -292,11 +292,20 @@ class LogEntryTests(CrmCase):
             self.tap(f'crm-done:{entry}:9', 702, 'outdated')
         told.assert_not_called()
         self.assertEqual(len(self.versions(entry)), 1)
-        with patch.dict(os.environ, {'T6_CRM_ACCOUNTANT_TELEGRAM_IDS': '702'}):
-            self.assertEqual(self.tap(f'crm-done:{entry}:1', 702), 'accepted')
-            self.assertEqual(self.tap(f'crm-undo:{entry}:1', 702), 'accepted')
+        for role in ('POST_PRODUCER', 'ACCOUNTANT', 'FINANCE_HEAD'):
+            with self.subTest(role), patch.dict(os.environ, {f'T6_CRM_{role}_TELEGRAM_IDS': '702'}):
+                self.assertEqual(self.tap(f'crm-done:{entry}:1', 702, 'done ' + role), 'accepted')
+                self.assertEqual(self.tap(f'crm-undo:{entry}:1', 702, 'undo ' + role), 'accepted')
         self.allow_billing(ADA)
-        self.assertEqual(self.tap(f'crm-done:{entry}:3'), 'accepted')
+        self.assertEqual(self.tap(f'crm-done:{entry}:7'), 'accepted')
+
+    def test_a_restricted_reader_gets_no_billing_version_of_an_entry(self) -> None:
+        self.allow_billing(ADA)
+        entry = self.done('log', {'project': self.project(), 'kind': 'billing'})['entry']['entry_id']
+        self.done('update', {'entry': entry, 'revision': 1, 'kind': 'quote'})
+        everything, restricted = LogEntries(self.registry), LogEntries(self.registry, billing=False)
+        self.assertEqual([getattr(everything.get(entry, revision), 'revision', None) for revision in (1, 2)], [1, 2])
+        self.assertEqual([getattr(restricted.get(entry, revision), 'revision', None) for revision in (1, 2)], [None, 2])
 
     def tap(self, data: str, telegram: int = 701, key: str | None = None) -> str:
         body = {'data': data, 'from': {'id': telegram}}

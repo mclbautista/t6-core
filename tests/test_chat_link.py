@@ -823,6 +823,9 @@ class ProjectLinksVerbTests(unittest.TestCase):
         chat = Client(self.base_url, 'operator-secret').project_links(ProjectLinksInput(chat=-1, topic=1))
         assert isinstance(chat, Done)
         self.assertEqual([card['links'] for card in chat.result['projects']], [{'quote': ['https://example.invalid/q']}])
+        both = Client(self.base_url, 'operator-secret').project_links(ProjectLinksInput(project=self.project_id, chat=-1, topic=1))
+        assert isinstance(both, Done)
+        self.assertEqual(both.result['links'], {'quote': ['https://example.invalid/q']})
 
     # --- link states (#689) ---
 

@@ -284,8 +284,10 @@ class CrmReminderTests(unittest.TestCase):
         project = self.lead('Q', CrmStage.LEADS, '2026-11-30', ())
         self.reminders(CrmRoles(frozenset(), frozenset(), frozenset({700000012})))
         self.log.append(row(datetime(2026, 11, 1), f'Q \u00b7 {project}', 'billing', None, datetime(2026, 11, 20)))
+        self.lead('Cold', CrmStage.LEADS, '2026-10-01', ('fin',))
         Snoozes(self.registry).snooze('fin', '2026-12-05')
-        self.assertEqual(list(self.reminder.digest(TODAY)), ['fin'])  # nobody else may see it, and a snooze never drops an item
+        kept = self.reminder.digest(TODAY)  # nobody else may see the bill, and a snooze never drops an item
+        self.assertEqual({who: [item.billing for item in items] for who, items in kept.items()}, {'fin': [True], self.reminder.default_owner: [False]})
         with self.registry._transaction() as db:
             db.execute("INSERT INTO person_permissions VALUES (?, 'pipeline')", (self.reminder.default_owner,))
         self.assertEqual(list(self.reminder.digest(TODAY)), [self.reminder.default_owner])

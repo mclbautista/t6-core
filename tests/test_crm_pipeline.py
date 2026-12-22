@@ -132,6 +132,8 @@ class PipelineReadTests(PipelineCase):
         job.handle(WorkerJob(1, 'main', KIND, action, {'email': 'producer@example.com', 'action': action}, 't', 1))
 
     def test_only_the_access_list_reads_it_and_removal_works_at_once(self) -> None:
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'admin')", (BEN,))  # `admin` does not include it
         self.assertEqual(self.call('/v1/crm/pipeline', {}, 'ben-secret')['rule'], 'permission')
         with self.registry._transaction() as db:
             db.execute("INSERT INTO person_permissions VALUES (?, 'pipeline')", (BEN,))

@@ -426,11 +426,11 @@ def project_links(inputs: ProjectLinksInput, open_notion: Callable[..., Any]) ->
         return Refused(rule='input', reason='A Project or a chat is required, and a topic needs its chat')
     people = _people()
     links = ChatLinks(people.registry, people.tokens, _project_name_reader(open_notion))
+    # an answer for a chat is read by everyone in that chat, so it never shows billing
     if inputs.project is not None:
-        card = _links_card(links, inputs.project, _sees_billing())
+        card = _links_card(links, inputs.project, inputs.chat is None and _sees_billing())
         return Done(result={**card.result, 'projects': [card.result]}) if isinstance(card, Done) else card
     assert inputs.chat is not None
-    # the answer to a lookup by chat is read by everyone in that chat, so it never shows billing
     cards = [_links_card(links, project_id, False) for project_id in links.linked_project_ids(inputs.chat, inputs.topic)]
     result: dict[str, Any] = {'projects': [card.result for card in cards if isinstance(card, Done)], 'can_link': False, 'suggested_code': None}
     if not result['projects']:
