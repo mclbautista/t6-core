@@ -1048,15 +1048,20 @@ class VerbAPI:
             return Refused(rule='input', reason=str(error))
 
     def _crm_tap(self, data: str, person: str, telegram_id: int, key: object) -> Response:
-        """A Done or Undo button of the 10:00 CRM DM (`crm-done:<entry>:<revision>`): set the reminder's done flag."""
+        """A Done or Undo button of the 10:00 CRM DM (`crm-done:<entry>:<revision>`): set the reminder's done flag.
+
+        A billing entry can be ticked only by a billing role, which gets it in the DM, or with the `pipeline` permission.
+        """
+        from t6.studios.config import crm_roles
         from t6.studios.entries import STALE, EntryRefused, LogEntries, Request as EntryRequest
         action, _, rest = data.partition(':')
         entry, _, revision = rest.partition(':')
         if self.people.authorize(person, 'staff') or not revision.isdecimal() or not isinstance(key, str) or not key.strip():
             return Response(200, {'outcome': 'rejected'})
         request = EntryRequest(key, json.dumps({'verb': 'crm tap', 'actor': person, 'data': data}, sort_keys=True, separators=(',', ':')))
+        billing = telegram_id in crm_roles(os.environ).billing or self.people.authorize(person, 'pipeline') is None
         try:
-            LogEntries(self.people.registry).change(entry, actor=person, source='telegram', seen=int(revision), request=request, button=True,
+            LogEntries(self.people.registry, billing=billing).change(entry, actor=person, source='telegram', seen=int(revision), request=request, button=True,
                                                     done=action == 'crm-done')
         except EntryRefused as error:
             if error.reason == STALE:  # tell the person why nothing changed, in their own DM

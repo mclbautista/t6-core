@@ -1,7 +1,9 @@
 """CRM log entries through the API (t6-core #925): log, update, done, cancel, their history, and the DM buttons."""
+import os
 import sqlite3
 from datetime import date
 from typing import Any
+from unittest.mock import patch
 
 from crm_helper import ADA, BEN, STALE, CrmCase, manila
 from http_helper import start_test_server
@@ -215,10 +217,34 @@ class LogEntryTests(CrmCase):
         change = {'entry': entry, 'revision': 1, 'kind': 'billing', 'idempotency_key': 'to-billing'}
         self.assertEqual(self.done('update', change), self.done('update', change))
 
-    def test_a_billing_holder_without_the_permission_still_finishes_it_from_the_dm(self) -> None:
+    def test_a_retried_write_shows_no_billing_once_the_permission_is_gone(self) -> None:
+        self.allow_billing(ADA)
+        logged = {'project': self.project(), 'kind': 'billing', 'note': 'own text', 'idempotency_key': 'log'}
+        entry = self.done('log', logged)['entry']['entry_id']
+        writes = (('update', {'entry': entry, 'revision': 1, 'link': 'https://example.invalid/b', 'idempotency_key': 'update'}),
+                  ('done', {'entry': entry, 'revision': 2, 'idempotency_key': 'done'}),
+                  ('cancel', {'entry': entry, 'revision': 3, 'idempotency_key': 'cancel'}))
+        for verb, body in writes:
+            self.done(verb, body)
+        with self.registry._transaction() as db:
+            db.execute("DELETE FROM person_permissions WHERE person_id = ? AND permission = 'pipeline'", (ADA,))
+        for verb, body in writes:
+            with self.subTest(verb):
+                self.assertEqual(self.call('/v1/crm/' + verb, body)['reason'], 'Entry not found')
+        self.assertEqual(self.done('log', logged)['entry']['note'], 'own text')  # only what this caller sent
+
+    def test_billing_buttons_work_only_for_a_billing_role_or_the_permission(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'billing', 'remind_on': '2026-12-01'})['entry']['entry_id']
-        self.assertEqual(self.tap(f'crm-done:{entry}:1', 702), 'accepted')
-        self.assertEqual(self.tap(f'crm-undo:{entry}:1', 702, 'undo'), 'accepted')
+        for revision in (0, 1, 9):  # an outdated button must not say more than one of an entry that does not exist
+            with self.subTest(revision=revision):
+                self.assertEqual(self.tap(f'crm-done:{entry}:{revision}', 702), 'rejected')
+                self.assertEqual(self.tap(f'crm-done:crm_missing:{revision}', 702), 'rejected')
+        self.assertEqual(len(self.versions(entry)), 1)
+        with patch.dict(os.environ, {'T6_CRM_ACCOUNTANT_TELEGRAM_IDS': '702'}):
+            self.assertEqual(self.tap(f'crm-done:{entry}:1', 702), 'accepted')
+            self.assertEqual(self.tap(f'crm-undo:{entry}:1', 702), 'accepted')
+        self.allow_billing(ADA)
+        self.assertEqual(self.tap(f'crm-done:{entry}:3'), 'accepted')
 
     def tap(self, data: str, telegram: int = 701, key: str | None = None) -> str:
         body = {'data': data, 'from': {'id': telegram}}

@@ -179,6 +179,9 @@ class LogEntries:
                 made = json.loads(previous[1])
                 first = self._read(db, made['entry_id'], made['revision'])
                 assert first is not None
+                before = self._read(db, first.entry_id, first.revision - 1)
+                if before is not None and self._hidden(before):  # the write itself would be refused now
+                    raise EntryRefused('entry', 'Entry not found')
                 return first
             entry = write(db)
             db.execute('INSERT INTO verb_requests VALUES (?, ?, ?)',

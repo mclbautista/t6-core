@@ -1105,7 +1105,7 @@ class WebhookApp:
             if project is None:
                 return Response(404, {"error": "no such project"})
             if steps[2:]:
-                return Response(200, {"entries": [_audit_body(entry) for entry in registry.audit(project.id)]})
+                return Response(200, {"entries": [_audit_body(entry) for entry in registry.audit(project.id, billing=False)]})
             return Response(200, {"project": _project_body(project)})
 
         writer = next((g for g in grants if g.registry_write), None)

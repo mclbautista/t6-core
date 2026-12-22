@@ -295,8 +295,8 @@ class ProjectRegistry(Protocol):
         """The Project a page is bound to, through an active or a legacy binding."""
         ...
 
-    def audit(self, project_id: str) -> tuple[AuditEntry, ...]:
-        """The Project's audit entries, oldest first."""
+    def audit(self, project_id: str, *, billing: bool = True) -> tuple[AuditEntry, ...]:
+        """The Project's audit entries, oldest first. Without `billing`, nothing about a CRM log entry that is or was billing."""
         ...
 
     def activity(self, project_id: str, *, since: float | None = None, limit: int | None = None, billing: bool = True) -> tuple[ActivityEntry, ...]:

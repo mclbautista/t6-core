@@ -111,6 +111,10 @@ RESOLVE_WORKER_RETIRED_VERSION = 83
 
 # Each migration runs in the same transaction as its version record. Version 1
 # adopts the previous release's schema. bindings.project_id stores IDs of any entity kind.
+_CRM_BILLING = ("audit.action = 'crm_log' AND EXISTS (SELECT 1 FROM crm_log_versions v "
+                "WHERE v.entry_id = json_extract(audit.after, '$.entry_id') AND v.kind = 'billing')")
+"""An audit row about a CRM log entry that is or was billing."""
+
 _MIGRATIONS = (
     (1, False, _SCHEMA),
     (2, False, ""),
@@ -971,11 +975,11 @@ class SqliteProjectRegistry:
             holder = _page_holder(db, normalize_page_id(notion_page_id))
             return None if holder is None else _read(db, holder)
 
-    def audit(self, project_id: str) -> tuple[AuditEntry, ...]:
+    def audit(self, project_id: str, *, billing: bool = True) -> tuple[AuditEntry, ...]:
         with self._transaction() as db:
             rows = db.execute(
-                "SELECT project_id, action, actor, at, before, after FROM audit WHERE project_id = ? ORDER BY id",
-                (project_id,),
+                f"SELECT project_id, action, actor, at, before, after FROM audit WHERE project_id = ? AND (? OR NOT ({_CRM_BILLING})) ORDER BY id",
+                (project_id, billing),
             ).fetchall()
         return tuple(
             AuditEntry(row[0], row[1], row[2], row[3], None if row[4] is None else json.loads(row[4]), json.loads(row[5]))
@@ -990,9 +994,8 @@ class SqliteProjectRegistry:
             expire_due(db, self._clock(), project_id)  # a grant ends by the clock; its expiry is logged when the Package is read
             rows = db.execute(
                 "SELECT project_id, subject_id, at, actor, action, summary, audit_id FROM activity "
-                "WHERE project_id = ? AND (? IS NULL OR at >= ?) AND (? OR action <> 'crm_log' OR NOT EXISTS ("
-                "SELECT 1 FROM audit JOIN crm_log_versions v ON v.entry_id = json_extract(audit.after, '$.entry_id') "
-                "WHERE audit.id = activity.audit_id AND v.kind = 'billing')) ORDER BY at DESC, id DESC LIMIT ?",
+                "WHERE project_id = ? AND (? IS NULL OR at >= ?) AND (? OR NOT EXISTS ("
+                f"SELECT 1 FROM audit WHERE audit.id = activity.audit_id AND {_CRM_BILLING})) ORDER BY at DESC, id DESC LIMIT ?",
                 (project_id, since, since, billing, -1 if limit is None else limit),
             ).fetchall()
         return tuple(ActivityEntry(*row) for row in rows)

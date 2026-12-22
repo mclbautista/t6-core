@@ -547,7 +547,9 @@ behind it is `crm pipeline` (also `POST /v1/crm/pipeline` and
 The same permission shows billing entries everywhere else: `crm entries`,
 `crm update`, `crm done`, `crm cancel`, `project activity`, `project crm-links`
 and `project links`.
-Without it they are left out, also for `admin` and for services. A `project links`
+Without it they are left out, also for `admin` and for services. The registry's
+audit route (`GET /registry/projects/{id}/audit`), which only services read, never
+shows them. A `project links`
 lookup by chat never shows billing, because everyone in the chat reads the answer.
 Two places do not use the permission: the billing reminders in the daily DM go to
 the roles below, who can finish them with its buttons, and the `Log` tab shows all
@@ -580,7 +582,9 @@ taps do not count as a change. Quotes go to the Post Producers
 (`T6_CRM_FINANCE_HEAD_TELEGRAM_IDS`). Each is a comma list of Telegram user IDs,
 not Persons; a holder who is also an active Person gets one DM with everything.
 An unset role gets no reminders, and a non-numeric ID stops the worker at
-startup.
+startup. Set the three on the API too, with the same values: it accepts the
+buttons of a billing reminder only from these roles or a holder of the
+`pipeline` permission.
 
 ### Snooze
 
