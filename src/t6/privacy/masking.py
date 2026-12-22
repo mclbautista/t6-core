@@ -25,6 +25,7 @@ in the text, and hides ordinary words only when capitalised.
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 import functools
 import re
 from collections.abc import Callable, Iterable, Sequence
@@ -47,6 +48,33 @@ T = TypeVar("T")
 
 # Any token shaped like a placeholder, issued or not: "[person 1]", "PERSON 1", "[ person1 ]".
 _PLACEHOLDER = re.compile(r"(?<!\w)(?:\[\s*)?(person|project|id)\s*(\d+)\b(?:\s*\])?", re.I)
+
+# ISO 8601 calendar dates and datetimes (e.g. 2025-09-29, 2025-09-29T03:45:00Z, 2025-09-29T03:45:00.123+08:00).
+_ISO_DATE_OR_DATETIME = re.compile(
+    r"(?<![\w-])\d{4}-\d{2}-\d{2}"
+    r"(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:?\d{2})?)?(?![\w-])"
+)
+
+
+def _is_valid_iso(candidate: str) -> bool:
+    try:
+        if len(candidate) == 10:
+            dt.date.fromisoformat(candidate)
+        else:
+            dt.datetime.fromisoformat(candidate)
+    except ValueError:
+        return False
+    return True
+
+
+def _in_iso_timestamp(text: str, start: int, end: int) -> bool:
+    """True when ``text[start:end]`` sits inside a valid ISO 8601 date or datetime token."""
+    for match in _ISO_DATE_OR_DATETIME.finditer(text, max(0, start - 40)):
+        if match.start() > start:
+            return False
+        if match.end() >= end and _is_valid_iso(match.group(0)):
+            return True
+    return False
 
 
 # An ID or link found in the text, whether or not it was registered.
@@ -386,13 +414,23 @@ class Session:
         self._by_value: dict[tuple[Kind, str], str] = {}
         self._counts: dict[Kind, int] = {"person": 0, "project": 0, "id": 0}
 
+    def _is_exempt(self, text: str, match: re.Match[str], matcher: _Matcher) -> bool:
+        found = match.group(0)
+        if _key(found) in self._allowed:
+            return True
+        return (
+            found.isdigit()
+            and matcher.kind_of(match) == "project"
+            and _in_iso_timestamp(text, match.start(), match.end())
+        )
+
     def _mask(self, text: str) -> str:
         def replace(match: re.Match[str]) -> str:
             found = match.group(0)
-            key = _key(found)
-            if key in self._allowed:
+            if self._is_exempt(text, match, self._matcher):
                 return found
             kind = self._matcher.kind_of(match)
+            key = _key(found)
             value = (kind, key)
             if value not in self._by_value:
                 self._counts[kind] += 1
@@ -455,7 +493,7 @@ class Session:
             found.extend(
                 Leak(path, match.group(0))
                 for match in self._finder.finditer(text)
-                if _key(match.group(0)) not in self._allowed
+                if not self._is_exempt(text, match, self._finder)
             )
             return text
 

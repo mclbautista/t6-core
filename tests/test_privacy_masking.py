@@ -272,5 +272,107 @@ class TrieMatcherEquivalenceTests(unittest.TestCase):
         self.assertLess(elapsed, 0.5)
 
 
+class NumericProjectTimestampTests(unittest.TestCase):
+    """Regression tests for mclbautista/t6-core#927."""
+
+    def test_numeric_project_codes_and_names_preserve_iso_dates_and_timestamps(self) -> None:
+        from t6.privacy.masking import MaskOptions
+
+        reg = Registry(
+            people=[Person("Elena Vance", aliases=["Elena"])],
+            projects=[
+                Project("Alpha", code="45"),
+                Project("Beta", code="09"),
+                Project("Gamma", code="29"),
+                Project("Delta", code="08"),
+                Project("123", code="S3"),
+            ],
+        )
+        session = Session(reg, options=MaskOptions())
+        timestamps = (
+            "2025-09-29",
+            "2025-09-29T03:45:00Z",
+            "2025-09-29T03:45:00.123+00:00",
+            "2025-09-29T03:45:12.123456+08:00",
+            "2025-09-29 03:45:00Z",
+        )
+        for ts in timestamps:
+            with self.subTest(ts=ts):
+                self.assertEqual(session.mask(ts).text, ts)
+                self.assertEqual(session.leaks(ts), [])
+
+        mixed = "Elena updated 2025-09-29T03:45:00.123+08:00 for code 45, project 123, and Alpha"
+        masked = session.mask(mixed).text
+        self.assertEqual(
+            masked,
+            "[person 1] updated 2025-09-29T03:45:00.123+08:00 for code [project 1], project [project 2], and [project 3]",
+        )
+        self.assertEqual(session.leaks(masked), [])
+        self.assertEqual(
+            [leak.name for leak in session.leaks("code 45 and 123 on 2025-09-29")],
+            ["45", "123"],
+        )
+
+    def test_invalid_dates_and_slugs_with_numeric_project_codes_are_still_masked(self) -> None:
+        from t6.privacy.masking import MaskOptions
+
+        reg = Registry(
+            projects=[
+                Project("Alpha", code="45"),
+                Project("Beta", code="09"),
+                Project("Gamma", code="99"),
+            ]
+        )
+        session = Session(reg, options=MaskOptions())
+        self.assertEqual(session.mask("2025-99-99").text, "2025-[project 1]-[project 1]")
+        self.assertEqual(session.mask("2025-09-29-45").text, "2025-[project 2]-29-[project 3]")
+
+    def test_mask_reply_validates_person_list_output_with_numeric_project_codes(self) -> None:
+        import datetime as dt
+        from t6.privacy.masking import MaskOptions, mask_reply
+        from t6.verbs import PersonListOutput
+
+        reg = Registry(
+            people=[Person("Elena Vance", aliases=["Elena"])],
+            projects=[
+                Project("Alpha", code="45"),
+                Project("Beta", code="09"),
+                Project("123", code="S3"),
+            ],
+        )
+        payload = {
+            "people": [
+                {
+                    "page_id": "00000000-0000-0000-0000-000000000001",
+                    "name": "Elena Vance",
+                    "aliases": ["Elena", "Code 45 contact for 123"],
+                    "last_edited": "2025-09-29T03:45:00Z",
+                },
+                {
+                    "page_id": "00000000-0000-0000-0000-000000000002",
+                    "name": "Jordan Lee",
+                    "aliases": ["Project 123 lead"],
+                    "last_edited": "2025-09-29T03:45:00.123+00:00",
+                },
+            ]
+        }
+        masked = mask_reply(Session(reg, options=MaskOptions()), payload)
+        validated = PersonListOutput.model_validate(masked)
+        self.assertEqual(
+            validated.people[0].last_edited,
+            dt.datetime(2025, 9, 29, 3, 45, 0, tzinfo=dt.timezone.utc),
+        )
+        self.assertEqual(
+            validated.people[1].last_edited,
+            dt.datetime(2025, 9, 29, 3, 45, 0, 123000, tzinfo=dt.timezone.utc),
+        )
+        self.assertEqual(validated.people[0].name, "[person 1]")
+        self.assertEqual(
+            validated.people[0].aliases,
+            ("[person 2]", "Code [project 1] contact for [project 2]"),
+        )
+        self.assertEqual(validated.people[1].aliases, ("Project [project 2] lead",))
+
+
 if __name__ == "__main__":
     unittest.main()
