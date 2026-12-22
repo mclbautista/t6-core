@@ -8,7 +8,8 @@ the results back with its service account.
 - **Refresh** shows the current version of every row you have not edited, and adds entries logged elsewhere. An edit you have not imported
   stays. If Import refused it with "Changed since your last refresh", Refresh shows the current version and keeps your text in `Result`.
 - You can keep working while t6 fills the tab. It finds a row that moved. If you typed in a row meanwhile, your text stays and `Result` says
-  "This row changed while t6 was working": press the button again.
+  "This row changed while t6 was working": press Import. The one limit: Refresh can still overwrite text typed in the last moment before it
+  writes, because Google Sheets cannot check and write in one step.
 - A row removed from the tab is not removed from t6, and Refresh adds it back. Cancel an entry in Sixto.
 - The columns `Entry ID`, `Revision` and `Row key` are hidden. Do not type in them.
 

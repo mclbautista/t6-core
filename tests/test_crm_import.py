@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from crm_helper import ADA, STALE, CrmCase
 from t6.studios.entries import database_log
-from t6.studios.sheet_log import CHANGED, COLUMNS, KIND, CrmSheetLog
+from t6.studios.sheet_log import CHANGED, COLUMNS, KIND, REPEATED, CrmSheetLog
 from t6.apps.server import Request, ServerConfig, WebhookApp
 from t6.apps.server.queue import JobQueue
 from t6.apps.server.routes import load_routes
@@ -33,14 +33,21 @@ class Tab:
         self.rows: list[list[Any]] = [list(COLUMNS)]
         self.projects: list[str] = []
         self.reads: list[Callable[[], None] | None] = []  # what people do just before the next reads
+        self.calls: list[str] = []
 
     def tabs(self) -> Mapping[str, tuple[tuple[Any, ...], ...]]:
+        self.calls.append('read')
         if self.reads and (meanwhile := self.reads.pop(0)):
             meanwhile()
         return {'Log': tuple(tuple(None if v == '' else v for v in row) for row in self.rows), 'Projects': tuple((line,) for line in self.projects)}
 
-    def write_cells(self, tab: str, cells: Mapping[tuple[int, int], Any]) -> None:
-        assert tab == 'Log'
+    def sign_in(self) -> str:
+        self.calls.append('sign in')
+        return 'token'
+
+    def write_cells(self, tab: str, cells: Mapping[tuple[int, int], Any], token: str) -> None:
+        assert (tab, token) == ('Log', 'token')
+        self.calls.append('write')
         for (row, column), value in cells.items():
             while len(self.rows) < row:
                 self.rows.append([''] * len(COLUMNS))
@@ -373,16 +380,70 @@ class MeanwhileTests(SheetCase):
         self.assertEqual([self.tab.get(n, 'result') for n in (2, 3)], [CHANGED, CHANGED])
         self.assertEqual([e.note for e in self.entries()], ['first'])
 
+    def test_a_blank_row_left_from_a_copy_does_not_block_the_real_row(self) -> None:
+        for blank in (2, 3):  # the original or the copy is cleared; the hidden columns stay
+            with self.subTest(blank=blank):
+                self.setUp()
+                self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+                self.press()
+                self.tab.rows.append(list(self.tab.rows[1]))
+                self.tab.set(blank, date='', project='', kind='', note='')
+                real = 5 - blank
+                self.tab.set(real, note='second')
+                self.press()
+                self.assertEqual((self.tab.get(real, 'result'), self.tab.get(real, 'revision')), ('Updated', 2))
+                self.done('update', {'entry': self.tab.get(real, 'entry_id'), 'revision': 2, 'note': 'third'})
+                self.press('refresh')
+                self.assertEqual((self.tab.get(real, 'note'), self.tab.get(real, 'result'), self.tab.get(blank, 'note')), ('third', 'Updated', ''))
+                self.assertEqual((len(self.entries()), len(self.tab.rows)), (1, 3))
+
+    def test_the_sign_in_comes_before_the_last_read(self) -> None:
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call')
+        for action in ('import', 'refresh'):
+            with self.subTest(action):
+                self.tab.calls = []
+                self.press(action)
+                self.assertEqual(self.tab.calls, ['read', 'sign in', 'read', 'write'])
+
+    def shift_at_the_write(self, action: str) -> None:
+        """A press during which row 2 is deleted after the last read."""
+        write = self.tab.write_cells
+
+        def shifted(tab: str, cells: Mapping[tuple[int, int], Any], token: str) -> None:
+            del self.tab.rows[1]
+            write(tab, cells, token)
+        with patch.object(self.tab, 'write_cells', shifted):
+            self.press(action)
+
+    def test_an_entry_refresh_wrote_over_a_typed_row_is_not_logged_twice(self) -> None:
+        ids = self.three()
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='typed')
+        self.done('update', {'entry': ids['C'], 'revision': 1, 'note': 'C2'})
+        self.shift_at_the_write('refresh')
+        self.assertEqual(self.tab.get(4, 'note'), 'C2')  # the limit: the text typed here is lost
+        self.press()
+        self.assertEqual(self.tab.get(4, 'result'), REPEATED)
+        self.assertEqual({e.note: e.entry_id for e in self.entries()}, {'A': ids['A'], 'B': ids['B'], 'C2': ids['C']})
+
+    def test_a_new_row_that_got_another_rows_entry_id_still_goes_in(self) -> None:
+        ids = self.three()
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='new')
+        self.tab.set(5, entry_id=ids['C'], revision=1)
+        self.press()
+        self.assertEqual((self.tab.get(5, 'result'), len(self.entries())), ('Imported', 4))
+        self.assertNotEqual(self.tab.get(5, 'entry_id'), ids['C'])
+
+    def test_refresh_adds_an_entry_whose_id_stands_in_another_row(self) -> None:
+        ids = self.three()
+        self.shift_at_the_write('import')
+        self.assertEqual(self.notes()['B'][0], ids['A'])
+        self.press('refresh')
+        self.assertEqual(self.notes()['A'], (ids['A'], 1, 'Added by Refresh'))
+
     def test_a_row_deleted_in_the_last_moment_cannot_mix_up_entries(self) -> None:
         """Google has no write that checks first, so a shift can still slip in: the Row key then settles whose row it is."""
         ids = self.three()
-        write = self.tab.write_cells
-
-        def shifted(tab: str, cells: Mapping[tuple[int, int], Any]) -> None:
-            del self.tab.rows[1]
-            write(tab, cells)
-        with patch.object(self.tab, 'write_cells', shifted):
-            self.press()
+        self.shift_at_the_write('import')
         self.assertEqual(self.notes()['B'][0], ids['A'])  # the hidden columns are one row off
         self.press()
         self.assertEqual({note: self.notes()[note] for note in 'BC'}, {note: (ids[note], 1, 'Unchanged') for note in 'BC'})
@@ -410,7 +471,8 @@ class WriterTests(SheetCase):
         from test_drive_sheets import account
         from t6.studios.sheet_writer import GoogleSheetWriter
         http = FakeSheets()
-        GoogleSheetWriter('synthetic-sheet', account(), http).write_cells('Log', {(2, 1): 46000, (3, 10): '=not a formula'})
+        writer = GoogleSheetWriter('synthetic-sheet', account(), http)
+        writer.write_cells('Log', {(2, 1): 46000, (3, 10): '=not a formula'}, writer.sign_in())
         method, url, body = http.calls[-1]
         self.assertEqual((method, url.endswith('/values:batchUpdate')), ('POST', True))
         self.assertEqual(body, {'valueInputOption': 'RAW', 'data': [{'range': "'Log'!A2", 'values': [[46000]]},

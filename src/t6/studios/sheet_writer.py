@@ -22,7 +22,7 @@ class GoogleSheetWriter:
         self._base = 'https://sheets.googleapis.com/v4/spreadsheets/' + quote(spreadsheet, safe='') + '/values/'
         self._account, self._http = account, http
 
-    def _token(self) -> str:
+    def sign_in(self) -> str:
         from t6.integrations.google.http import GRANT
         form = urlencode({'grant_type': GRANT, 'assertion': self._account.assertion(time.time(), SCOPE)}).encode()
         status, raw = self._http.send('POST', self._account.token_uri, {'Content-Type': 'application/x-www-form-urlencoded'}, form)
@@ -40,20 +40,21 @@ class GoogleSheetWriter:
 
     def replace_column(self, tab: str, values: Sequence[str]) -> None:
         """Put `values` in column A from row 1, then clear the rows below, so the column is never empty in between."""
-        token = self._token()
+        token = self.sign_in()
         name = "'" + tab.replace("'", "''") + "'"
         if values:
             self._send('PUT', f'{name}!A1:A{len(values)}', token, {'majorDimension': 'COLUMNS', 'values': [list(values)]},
                        '?valueInputOption=RAW')
         self._send('POST', f'{name}!A{len(values) + 1}:A:clear', token, {})
 
-    def write_cells(self, tab: str, cells: Mapping[tuple[int, int], object]) -> None:
-        """Set single cells, keyed by 1-based (row, column), in one call. Text is stored as typed, never as a formula."""
+    def write_cells(self, tab: str, cells: Mapping[tuple[int, int], object], token: str) -> None:
+        """Set single cells, keyed by 1-based (row, column), in one call. Text is stored as typed, never as a formula.
+        The `token` is from `sign_in`, so a caller can sign in before it reads and write right after."""
         if not cells:
             return
         name = "'" + tab.replace("'", "''") + "'"
         data = [{'range': f'{name}!{chr(ord("A") + column - 1)}{row}', 'values': [[value]]} for (row, column), value in sorted(cells.items())]
-        headers = {'Authorization': 'Bearer ' + self._token(), 'Content-Type': 'application/json'}
+        headers = {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'}
         status, _ = self._http.send('POST', self._base.rstrip('/') + ':batchUpdate', headers,
                                     json.dumps({'valueInputOption': 'RAW', 'data': data}).encode())
         if status != 200:
@@ -63,7 +64,7 @@ class GoogleSheetWriter:
         """Put `rows` from A1, then clear the rows below, like `replace_column`. Every row has the same width."""
         if not rows:
             raise ValueError('replace_rows needs at least a header row')
-        token = self._token()
+        token = self.sign_in()
         name = "'" + tab.replace("'", "''") + "'"
         last = chr(ord('A') + len(rows[0]) - 1)
         self._send('PUT', f'{name}!A1:{last}{len(rows)}', token, {'majorDimension': 'ROWS', 'values': [list(row) for row in rows]},

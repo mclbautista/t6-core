@@ -521,7 +521,9 @@ Signing is as for the Concerns sheet above. The body is
 The main worker (`T6_DATABASE`, `T6_CRM_SHEET_ID` and the service account key)
 reads the tab, applies the rows as actor `sheet:<email>` and writes `Result`,
 `Entry ID` and `Revision` back. It reads the tab again right before writing: a
-row is found by its `Row key`, and text typed meanwhile is left as it is.
+row is found by its `Row key`, and text typed meanwhile is left as it is. A Refresh can still overwrite text typed
+in the moment between that read and the write, because Google Sheets cannot
+check and write in one step.
 
 After the first deploy of #925, press Import once. Until then the database holds
 none of the rows already typed in the tab, so last contact, links and reminders

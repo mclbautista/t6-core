@@ -10,6 +10,7 @@ Refresh shows the current version of every row the person has not edited, and ad
 
 People keep working in the tab while the job runs, and Sheets has no write that checks first. So the job reads the tab again right before
 its one write. A row that moved is found by its `Row key`; what someone typed since the first read is left alone, and the row says so.
+Text typed in the moment between that read and the write can still be overwritten by a Refresh.
 The `Row key` alone says which entry a row is. If the `Entry ID` beside it is another entry's, its `Revision` is not trusted either.
 The actor is `sheet:<email>`. A redelivered job writes nothing twice: a `Row key` makes one entry, and an unchanged row makes no version.
 """
@@ -34,7 +35,8 @@ KIND = 'sheets.crm_log'
 TAB = 'Log'
 ACTOR_PREFIX = 'sheet:'
 SOURCE = 'sheet'
-CHANGED = 'This row changed while t6 was working. Press the button again'
+CHANGED = 'This row changed while t6 was working. Press Import'
+REPEATED = 'This row repeats an entry that is already in the log. Delete the row'
 COLUMNS = ('Date', 'Project', 'Kind', 'Note', 'Link', 'By', 'Remind on', 'Done', 'Result', 'Entry ID', 'Revision', 'Row key')
 _DATA = COLUMNS[:8]
 _PROJECT_ID = re.compile(r't6p_[0-9a-f]{24}')
@@ -42,7 +44,9 @@ _SERIAL_EPOCH = date(1899, 12, 30)
 
 
 class CellWriter(Protocol):
-    def write_cells(self, tab: str, cells: Mapping[tuple[int, int], object]) -> None: ...
+    def sign_in(self) -> str: ...
+
+    def write_cells(self, tab: str, cells: Mapping[tuple[int, int], object], token: str) -> None: ...
 
 
 def _day(value: Any) -> date | None:
@@ -85,9 +89,11 @@ class _Tab:
         self.labels = {found.group(): str(line[0]) for line in tabs.get('Projects', ()) if line and line[0] is not None
                        and (found := _PROJECT_ID.search(str(line[0])))}
         self.places: dict[str, list[int]] = {}  # the rows that carry each Row key; more than one when a row was copied
+        blank: dict[str, list[int]] = {}
         for number, cells in self.rows.items():
             if key := _text(cells['Row key']):
-                self.places.setdefault(key, []).append(number)
+                (self.places if self.filled(number) else blank).setdefault(key, []).append(number)
+        self.places = {**blank, **self.places}  # a cleared row keeps its key, but does not count beside a filled one
         self.changes: dict[int, dict[str, object]] = {}  # what to write, by the row number of this read
 
     def set(self, number: int, name: str, value: object) -> None:
@@ -122,6 +128,7 @@ class CrmSheetLog:
 
     def _write(self, tab: _Tab, new: list[tuple[str, Entry]]) -> tuple[set[str], int]:
         """Write what `tab` collected, and the `new` rows by Row key. Returns the Row keys whose row was left as typed, and the rows added."""
+        token = self._writer.sign_in()
         now = _Tab(self._source())
         cells: dict[tuple[int, int], object] = {}
         left: set[str] = set()
@@ -136,12 +143,12 @@ class CrmSheetLog:
                 changes = {**learned, 'Result': CHANGED}
             for place in places:
                 cells.update({(place, now.columns[name] + 1): value for name, value in changes.items()})
-        present = {_text(row['Entry ID']) for row in now.rows.values()}
+        present = {self._entries.for_key(key) for key in now.places}
         new = [(key, entry) for key, entry in new if entry.entry_id not in present]
         for place, (key, entry) in enumerate(new, start=now.last_filled() + 1):
             shown = {**self._shown(tab, entry, 'Added by Refresh', None), 'Row key': key}
             cells.update({(place, now.columns[name] + 1): value for name, value in shown.items()})
-        self._writer.write_cells(TAB, cells)  # a failed write is raised, so the queue retries it
+        self._writer.write_cells(TAB, cells, token)  # a failed write is raised, so the queue retries it
         return left, len(new)
 
     def _values(self, cells: Mapping[str, Any], known: set[str]) -> Values:
@@ -174,6 +181,12 @@ class CrmSheetLog:
             seen = int(cells['Revision']) if written == entry_id and isinstance(cells['Revision'], (int, float)) else 0
         return self._entries.get(entry_id), seen
 
+    def _repeats(self, cells: Mapping[str, Any], values: Values) -> bool:
+        """Whether a row whose key made no entry shows the entry its Entry ID names: a Refresh wrote it one row off."""
+        entry_id, revision = _text(cells['Entry ID']), cells['Revision']
+        shown = self._entries.get(entry_id, int(revision)) if entry_id and isinstance(revision, (int, float)) else None
+        return shown is not None and shown.values == values
+
     def _known(self) -> set[str]:
         with self._registry._transaction() as db:
             return {str(row[0]) for row in db.execute('SELECT id FROM projects')}
@@ -189,7 +202,10 @@ class CrmSheetLog:
             try:
                 if tab.copied(number):  # the next press gives the copy a key of its own
                     raise ValueError(CHANGED)
-                entry, result = self._apply(entry, seen, self._values(cells, known), actor, key)
+                values = self._values(cells, known)
+                if entry is None and self._repeats(cells, values):
+                    raise ValueError(REPEATED)
+                entry, result = self._apply(entry, seen, values, actor, key)
             except (ValueError, EntryRefused) as error:
                 reason = str(error)
                 tab.set(number, 'Result', reason)
@@ -232,7 +248,7 @@ class CrmSheetLog:
             if entry is None:
                 continue
             shown.add(entry.entry_id)
-            if seen == entry.revision or tab.copied(number):
+            if seen == entry.revision or tab.copied(number) or number not in tab.places[_text(cells['Row key']) or '']:
                 continue
             base = self._entries.get(entry.entry_id, seen)
             try:
