@@ -12,8 +12,10 @@ the results back with its service account.
   writes, because Google Sheets cannot check and write in one step.
 - Use a new row for a new contact. If you clear a row and type another contact there before pressing a button, t6 takes it as an edit of the
   old one.
-- Move, copy or sort whole rows only, and paste a copy below its original. The hidden columns must stay with their row, or entries can be
-  logged twice or swap contents. To get a cleared row back, press Refresh; do not type it again.
+- Move, copy or sort whole rows only. The hidden columns must stay with their row, or entries can be logged twice or swap contents. To get
+  a cleared row back, press Refresh; do not type it again.
+- Paste a copy below its original, and press Import before you sort or move the two. Until then t6 takes the upper one as the original: if
+  the copy is above, both contacts are logged as typed, but the copy goes on with the original's entry and history.
 - A row removed from the tab is not removed from t6, and Refresh adds it back. Cancel an entry in Sixto.
 - The columns `Entry ID`, `Revision` and `Row key` are hidden. Do not type in them.
 
