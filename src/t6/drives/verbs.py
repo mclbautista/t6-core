@@ -238,12 +238,12 @@ class DriveVerbs:
     def _plan_catalog(self, store: DriveStore, values: dict[str, Any], key: str) -> Plan | Refused:
         """Plan a scan. The preview holds counts, not the manifest: confirm sends the manifest again and the token binds it."""
         drive_id, captured_on = values['drive'], parse_catalog_time(values['captured_on'])
-        if store.get_drive(drive_id) is None:
-            return Refused(rule='drive', reason=f'Drive {drive_id} not found')
         try:
             entries = catalog_entries(values['entries'])
         except (TypeError, ValueError) as error:
             return Refused(rule='input', reason=str(error))
+        if store.get_drive(drive_id) is None:
+            return Refused(rule='drive', reason=f'Drive {drive_id} not found')
         history = store.catalog_snapshots(drive_id)
         latest = history[-1] if history else None
         if latest is not None and captured_on <= latest.captured_on:

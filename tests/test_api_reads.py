@@ -486,6 +486,20 @@ class ReadTests(unittest.TestCase):
         assert isinstance(got, Done)
         self.assertEqual(got.result['drive']['label'], 'Example master')
 
+    def test_a_bad_catalog_manifest_is_refused_as_invalid_input_over_http_with_or_without_a_drive(self) -> None:
+        from t6.verbs import DriveCatalogSnapshotInput
+        drive = self.seed_drive('Example scanned')
+        keeper, _, _ = self._drives_clients()
+        signing = patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'synthetic-signing'})
+        signing.start()
+        self.addCleanup(signing.stop)
+        bad = [{'path': '../x.mov', 'kind': 'file', 'size_bytes': 1}]
+        for target in (drive, 't6d_no_such_drive'):
+            with self.subTest(target):
+                refused = keeper.drive_catalog_snapshot(DriveCatalogSnapshotInput(drive=target, captured_on='2026-03-01', entries=bad, idempotency_key='bad-' + target))
+                assert isinstance(refused, Refused)
+                self.assertEqual(refused.rule, 'input')
+
     def test_drive_reads_are_masked_for_the_mcp_service(self) -> None:
         import json
         from t6.apps.server.app import Request

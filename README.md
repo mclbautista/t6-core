@@ -182,6 +182,9 @@ the verbs; the rules run in the API, and an app holds no Notion token or LLM key
 `python -m t6.server`, `python -m t6.worker`, bay scanner lookup and registry
 class import (see
 [Check an app follows the consumer contract](#check-an-app-follows-the-consumer-contract)).
+`t6.verbs` also exports `DRIVE_ROLES` (the Drive role names, in order) and `DriveRole`
+(their type), so an app that lists or checks Drive roles imports them from there:
+`from t6.verbs import DRIVE_ROLES, DriveRole`.
 The sections below on the domain model, lookup, privacy, LLM, Notion and
 fleet modules describe what t6-core itself runs; an app does not import them. The rules are in
 [`docs/adr/0002-consumer-contract.md`](docs/adr/0002-consumer-contract.md).

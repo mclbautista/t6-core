@@ -4,6 +4,11 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- `drive catalog-snapshot` checks every manifest entry (relative forward-slash path with no `..` segment, kind `file` or `dir`, a size for a file, no path listed twice) before it looks for the Drive. A bad manifest is refused as invalid input (rule `input`) whether or not a Drive matches; before, a bad manifest with no matching Drive was refused as "Drive not found". A valid manifest behaves as before.
+- `DRIVE_ROLES` and `DriveRole` are a documented public part of `t6.verbs` for consumer apps (see the consumer contract in the README).
+
 ## [0.7.0] - 2026-12-21
 
 The src/t6 reorganization release (spec #899). Breaking for every repo that imports old `t6` module paths or runs `python -m t6.<module>`.

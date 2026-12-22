@@ -32,7 +32,7 @@ from t6.deliverables.lists.models import (
     ListTickInput, ListTimelineInput, ListUpInput,
 )
 from t6.schedule.contract import ScheduleResult
-from t6.vocabulary import DRIVE_ROLES, OVERDUE_DAYS, DriveRole, MediaKind, MediaRole, PersonKind
+from t6.vocabulary import DRIVE_ROLES as DRIVE_ROLES, OVERDUE_DAYS, DriveRole as DriveRole, MediaKind, MediaRole, PersonKind
 from t6.integrations.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
 
 if TYPE_CHECKING:

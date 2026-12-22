@@ -928,6 +928,25 @@ class DriveVerbTests(unittest.TestCase):
     def scan(self, on: str, entries: list[dict[str, Any]], drive: int = 0, key: str | None = None) -> Any:
         return self.write('catalog-snapshot', {'drive': self.drives[drive], 'captured_on': on, 'root_path': 'Volume', 'entries': entries}, key)
 
+    BAD_MANIFESTS = {
+        'dotdot': [{'path': 'Show A/../x.mov', 'kind': 'file', 'size_bytes': 1}],
+        'missing size': [{'path': 'a.mov', 'kind': 'file'}],
+        'unknown kind': [{'path': 'a.mov', 'kind': 'link', 'size_bytes': 1}],
+        'duplicate path': [{'path': 'a.mov', 'kind': 'file', 'size_bytes': 1}, {'path': 'a.mov', 'kind': 'file', 'size_bytes': 2}],
+    }
+
+    def test_a_bad_catalog_manifest_is_invalid_input_with_or_without_a_matching_drive(self) -> None:
+        for name, entries in self.BAD_MANIFESTS.items():
+            for drive in (self.drives[0], 't6d_no_such_drive'):
+                with self.subTest(name, drive=drive):
+                    refused = self.call('drive', 'catalog-snapshot', {'drive': drive, 'captured_on': '2026-03-01', 'entries': entries, 'idempotency_key': f'bad-{name}-{drive}'})
+                    self.assertEqual((refused.outcome, refused.rule), ('refused', 'input'))
+        self.assertEqual(self.read('catalog-snapshots', {'drive': self.drives[0]})['snapshots'], [])
+
+    def test_a_catalog_snapshot_for_an_unknown_drive_is_still_no_drive(self) -> None:
+        refused = self.call('drive', 'catalog-snapshot', {'drive': 't6d_no_such_drive', 'captured_on': '2026-03-01', 'entries': [], 'idempotency_key': 'nodrive'})
+        self.assertEqual(refused.rule, 'drive')
+
     def test_a_catalog_snapshot_previews_counts_and_keeps_only_the_changes(self) -> None:
         files = [{'path': f'Show A/clip{n}.mov', 'kind': 'file', 'size_bytes': 100} for n in range(3)]
         preview = self.call('drive', 'catalog-snapshot', {'drive': self.drives[0], 'captured_on': '2026-03-01', 'entries': files, 'idempotency_key': 'p1'})
