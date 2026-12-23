@@ -156,7 +156,9 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
             response = api._dispatch(api.routes[_SYNC_ROUTES[command]], {**context, 'list_id': list_id, 'topic': thread}, person)
             choices = response.body.get('choices')
             if response.body.get('outcome') == 'needs_person' and choices:  # more than one Mac has the Project open
-                lists.ask_sync_mac(**request, choices=cast(list[dict[str, str]], choices))
+                saved = lists.ask_sync_mac(**request, choices=cast(list[dict[str, str]], choices))
+                if saved is not None:
+                    return refuse(f'/{command}: {saved.reason}')
                 return Response(200, {'outcome': 'accepted'})
         return _answer(response, refuse, command)
     numbers = parse_numbers(text)
@@ -227,14 +229,16 @@ def handle_sync_host_tap(api: VerbAPI, data: str, person: str, key: object) -> R
         return Response(200, {'outcome': 'accepted' if picked else 'rejected'})
     if 'refused' in picked:
         return api._refused_command(picked['chat'], picked['topic'], key, f"/{picked['command']}: {picked['refused']}")
-    values = {'list_id': picked['list_id'], 'host': picked['host'], 'chat': picked['chat'], 'topic': picked['topic'], 'message': picked['message'], 'idempotency_key': key}
+    values = {'list_id': picked['list_id'], 'host': picked['host'], 'chat': picked['chat'], 'topic': picked['topic'], 'message': picked['message'],
+              'idempotency_key': f'{key}:mac'}  # the tap's own key is already reserved for the tap
     try:
         response = api._dispatch(api.routes[_SYNC_ROUTES[picked['command']]], values, person)
     except Exception:
-        lists.release_sync_mac(parts[0])
+        lists.release_sync_mac(parts[0], key)
         raise
-    lists.finish_sync_mac(parts[0], picked['label'])
-    if response.body.get('outcome') != 'done':
+    accepted = response.body.get('outcome') == 'done'
+    lists.finish_sync_mac(parts[0], key, picked['label'], accepted)
+    if not accepted:
         return api._refused_command(picked['chat'], picked['topic'], key, f"/{picked['command']}: {response.body.get('reason') or 'refused'}")
     return Response(200, {'outcome': 'accepted'})
 

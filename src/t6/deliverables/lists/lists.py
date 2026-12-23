@@ -106,17 +106,17 @@ class Lists:
         return self.timelines.sync_mac_asked(actor=actor, chat=chat, topic=topic, list_id=list_id, key=key, command=command, message=message)
 
     def ask_sync_mac(self, *, actor: str, chat: int, topic: int | None, list_id: str, key: str, command: str, message: int | None,
-                     choices: list[dict[str, str]]) -> None:
-        self.timelines.ask_sync_mac(actor=actor, chat=chat, topic=topic, list_id=list_id, key=key, command=command, message=message, choices=choices)
+                     choices: list[dict[str, str]]) -> Refused | None:
+        return self.timelines.ask_sync_mac(actor=actor, chat=chat, topic=topic, list_id=list_id, key=key, command=command, message=message, choices=choices)
 
     def claim_sync_mac(self, ask: str, option: int, actor: str, key: str) -> dict[str, Any] | bool | None:
         return self.timelines.claim_sync_mac(ask, option, actor, key)
 
-    def finish_sync_mac(self, ask: str, mac: str) -> None:
-        self.timelines.finish_sync_mac(ask, mac)
+    def finish_sync_mac(self, ask: str, key: str, mac: str, accepted: bool) -> None:
+        self.timelines.finish_sync_mac(ask, key, mac, accepted)
 
-    def release_sync_mac(self, ask: str) -> None:
-        self.timelines.release_sync_mac(ask)
+    def release_sync_mac(self, ask: str, key: str) -> None:
+        self.timelines.release_sync_mac(ask, key)
 
     def read_chat(self, read: str) -> tuple[int, int | None] | None:
         return self.timelines.read_chat(read)

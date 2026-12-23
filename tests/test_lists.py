@@ -1005,6 +1005,27 @@ class ListTests(ListCase):
                 self.assertEqual(len(self.jobs()), 2)
 
 
+    def test_a_command_key_that_asked_which_mac_cannot_write_to_the_list(self) -> None:
+        self.attached_on_two_macs()
+        copy, button = self.ask_which_mac()
+        before = (self.items(), self.history())
+        self.assertEqual(self.command(8, 'done', '1', reply_to=copy, key='ask').body['outcome'], 'rejected')
+        self.assertEqual(self.replies(), ['/done: Idempotency key was used for a different request'])
+        self.assertEqual((self.items(), self.history()), before)
+        self.assertEqual(self.tap(8, button, 'mac-a').body['outcome'], 'accepted')
+
+    def test_a_refused_tap_stays_refused_and_its_key_writes_nothing_else(self) -> None:
+        self.attached_on_two_macs()
+        copy, button = self.ask_which_mac()
+        self.beat(HOST, 'db1/Shows/another show')
+        self.assertEqual(self.tap(8, button, 'mac-a').body['outcome'], 'rejected')
+        before = (self.items(), self.history())
+        self.assertEqual(self.command(8, 'done', '1', reply_to=copy, key='mac-a').body['outcome'], 'rejected')
+        self.assertEqual((self.items(), self.history()), before)
+        self.beat(HOST, REF)
+        self.assertEqual(self.tap(8, button, 'mac-a').body['outcome'], 'rejected')
+        self.assertEqual(len(self.jobs()), 1)
+
     def test_only_sync_and_resync_take_a_host(self) -> None:
         fields = {v.verb: set(v.input_model.model_json_schema()['properties']) for v in VERBS if v.noun == 'list'}
         self.assertEqual({verb for verb, names in fields.items() if 'host' in names}, {'sync', 'resync'})
