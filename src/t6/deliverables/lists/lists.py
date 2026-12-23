@@ -26,7 +26,7 @@ from t6.ids import EntityKind, T6Id
 from t6.deliverables.lists.store import ACK_EMOJI, KIND, ack, bump, history, insert_items, insert_package, label, open_list, placeholders, revision, run
 from t6.deliverables.lists.timelines import ListTimelines
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.verbs import Ambiguous, Outcome, Refused
+from t6.verbs import Ambiguous, NeedsPerson, Outcome, Refused
 
 __all__ = ['ACK_EMOJI', 'KIND', 'Lists']
 
@@ -102,20 +102,40 @@ class Lists:
     def pick_mac(self, read: str, option: int, actor: str) -> bool:
         return self.timelines.pick_mac(read, option, actor)
 
+    def sync_mac_asked(self, *, actor: str, chat: int, topic: int | None, list_id: str, key: str, command: str, message: int | None) -> Refused | bool:
+        return self.timelines.sync_mac_asked(actor=actor, chat=chat, topic=topic, list_id=list_id, key=key, command=command, message=message)
+
+    def ask_sync_mac(self, *, actor: str, chat: int, topic: int | None, list_id: str, key: str, command: str, message: int | None,
+                     choices: list[dict[str, str]]) -> Refused | None:
+        return self.timelines.ask_sync_mac(actor=actor, chat=chat, topic=topic, list_id=list_id, key=key, command=command, message=message, choices=choices)
+
+    def claim_sync_mac(self, ask: str, option: int, actor: str, key: str) -> dict[str, Any] | bool | None:
+        return self.timelines.claim_sync_mac(ask, option, actor, key)
+
+    def finish_sync_mac(self, ask: str, key: str, mac: str, accepted: bool) -> None:
+        self.timelines.finish_sync_mac(ask, key, mac, accepted)
+
+    def release_sync_mac(self, ask: str, key: str) -> None:
+        self.timelines.release_sync_mac(ask, key)
+
     def read_chat(self, read: str) -> tuple[int, int | None] | None:
         return self.timelines.read_chat(read)
 
     def read_color(self, read: str, option: int, actor: str) -> tuple[str, str] | None:
         return self.timelines.read_color(read, option, actor)
 
-    def _resync(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
+    def _resync(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | NeedsPerson | dict[str, Any]:
         found = open_list(db, values['list_id'])
         if isinstance(found, Refused):
             return found
         list_id = values['list_id']
-        history(db, list_id, 'sync', actor, now)
         if self.timelines.attached(db, list_id):
-            self.timelines.read_start(db, actor, values, key)  # a Timeline that cannot be read any more does not undo the repair of the copies
+            read = self.timelines.read_start(db, actor, values, key)
+            # A Timeline that cannot be read any more does not undo the repair of the copies. A Mac still to choose, or one named
+            # that cannot read, changes nothing.
+            if isinstance(read, NeedsPerson) or (values.get('host') is not None and isinstance(read, Refused)):
+                return read
+        history(db, list_id, 'sync', actor, now)
         ack(db, key, values)
         return {'list_id': list_id, 'revision': bump(db, list_id), 'changed': [], 'deliverable_id': found[0]}  # a new revision: every live copy is edited again
 

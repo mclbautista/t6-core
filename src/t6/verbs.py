@@ -29,7 +29,7 @@ from t6.domain import Project, JobOrder, Deliverable, MeetingNote, Contact, Came
 from t6.bays.scan import BayScanReport
 from t6.deliverables.lists.models import (
     ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListHistoryOutput, ListImportInput, ListListsInput, ListListsOutput, ListMakeInput, ListOutput, ListOwnerInput,
-    ListTickInput, ListTimelineInput, ListUpInput,
+    ListTickInput, ListTimelineInput, ListSyncInput, ListUpInput,
 )
 from t6.schedule.contract import ScheduleResult
 from t6.vocabulary import DRIVE_ROLES as DRIVE_ROLES, OVERDUE_DAYS, DriveRole as DriveRole, MediaKind, MediaRole, PersonKind
@@ -4036,6 +4036,8 @@ def abang_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
 def _lists_write(inputs: BaseModel, verb: str) -> Outcome:
     from t6.deliverables.lists.lists import Lists
     lists, values = Lists(_registry.get()), inputs.model_dump(exclude={'idempotency_key'})
+    if values.get('host') is None:
+        values.pop('host', None)  # an unset host stays out of the fingerprint, so a request recorded before the input existed still retries
     key = getattr(inputs, 'idempotency_key')
     if verb == 'make':
         return lists.make(values, actor=_actor.get(), idempotency_key=key)
@@ -4104,12 +4106,12 @@ def list_import(inputs: ListImportInput, open_notion: Callable[..., Any]) -> Out
     return _lists_write(inputs, 'import')
 
 
-def list_sync(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
+def list_sync(inputs: ListSyncInput, open_notion: Callable[..., Any]) -> Outcome:
     """Ask for a new read of the Timelines attached to a list (`/tlsync`). The items change when the T6 agent has answered."""
     return _lists_write(inputs, 'sync')
 
 
-def list_resync(inputs: ListTimelineInput, open_notion: Callable[..., Any]) -> Outcome:
+def list_resync(inputs: ListSyncInput, open_notion: Callable[..., Any]) -> Outcome:
     """Edit every live copy of a list again now (`/sync`) and, with a Timeline attached, read it like `/tlsync`."""
     return _lists_write(inputs, 'resync')
 
@@ -4147,8 +4149,8 @@ VERBS: tuple[Verb, ...] = (
     Verb('list', 'close', 'Close a list for good', (), ListCloseInput, ListOutput, 'person', 'Owner only. Final: every copy is edited to "Closed · see Notion" and unpinned. No reopen.', list_close),
     Verb('list', 'copy', 'Make a new open list from the unticked items of a closed list', (), ListCopyInput, ListOutput, 'person', 'Owner only. The new list is linked back to the closed one.', list_copy),
     Verb('list', 'import', 'Import the markers of one color of a Timeline as items', (), ListImportInput, ListOutput, 'person', 'Only the Person who ran /tl, once per read. Each marker becomes an item named by the marker name (or its note) with its timecode; a marker already on the list is skipped.', list_import),
-    Verb('list', 'sync', 'Re-read the Timelines attached to a list', (), ListTimelineInput, ListOutput, 'person', 'Reads only when asked; writes nothing to Resolve. New markers are added, removed markers are struck through and keep their ticks, a moved marker with the same name stays the same item. The list changes when the T6 agent on the Mac with the Project open in Resolve has answered; with no such Mac it is refused (project_not_open), with several NeedsPerson.', list_sync),
-    Verb('list', 'resync', 'Edit every copy of a list again now', (), ListTimelineInput, ListOutput, 'person', 'Repairs a copy whose edit was missed: the list gets a new revision and every live copy is edited. With a Timeline attached it is read again like sync. History row sync.', list_resync),
+    Verb('list', 'sync', 'Re-read the Timelines attached to a list', (), ListSyncInput, ListOutput, 'person', 'Reads only when asked; writes nothing to Resolve. New markers are added, removed markers are struck through and keep their ticks, a moved marker with the same name stays the same item. The list changes when the T6 agent on the Mac with the Project open in Resolve has answered; with no such Mac it is refused (project_not_open), with several NeedsPerson. host names the Mac to read on, one of those choices; a host that never reported, is unobserved or does not have the Project open is refused, and no other Mac is asked.', list_sync),
+    Verb('list', 'resync', 'Edit every copy of a list again now', (), ListSyncInput, ListOutput, 'person', 'Repairs a copy whose edit was missed: the list gets a new revision and every live copy is edited. With a Timeline attached it is read again like sync and host means the same: with several Macs and no host it answers NeedsPerson, and a host that cannot read is refused; either way nothing changes. History row sync.', list_resync),
     Verb('list', 'history', 'Read the history of a list', (), ListHistoryInput, ListHistoryOutput, 'reader', 'Every action on the list, oldest first, with the item text where the action names an item.', list_history, read_only=True),
     Verb('list', 'lists', 'Read the open lists of a Project', (), ListListsInput, ListListsOutput, 'reader', 'Most recently touched first, with ticked and total counts; word filters by list name or Deliverable.', list_lists, read_only=True),
     Verb('list', 'detach', 'Detach the Timelines of a list and keep the items', (), ListTimelineInput, ListOutput, 'person', 'The items stay as they are and are no longer synced.', list_detach),

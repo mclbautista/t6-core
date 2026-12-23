@@ -24,12 +24,15 @@ the results back with its service account.
 
 Run as Cyril, under his Google account, in a normal terminal. Never in a Sixto container.
 
-1. `npm install -g @google/clasp`, then `clasp login`, as for the Concerns sheet.
-2. In the CRM Sheet: `Extensions > Apps Script`. Copy the script id from Project Settings.
-3. In this folder: `cp .clasp.json.example .clasp.json`, paste the script id, then `clasp push`.
+1. `npm install -g @google/clasp`. Turn on the Apps Script API at https://script.google.com/home/usersettings for the account that owns the
+   CRM Sheet, then sign in with `clasp --user crm login`. The name keeps this login beside the default one, which the Concerns sheet uses.
+2. Copy `Code.gs`, `appsscript.json` and `.claspignore` to a private folder outside any repo and go there.
+3. The first time, make the script inside the Sheet: `clasp --user crm create-script --title "T6 CRM Sheet" --parentId SHEET_ID`. This can
+   replace `appsscript.json` with a blank one, so copy it from this folder again. Then `clasp --user crm push`. If the Sheet already has the
+   script, put its id in `.clasp.json` (see `.clasp.json.example`) instead of making a second one.
 4. In the editor, Project Settings > Script Properties, add `WEBHOOK_URL` (the edge URL `/webhook/sheets/crm`) and `SUBMIT_SECRET`
    (the value of `T6_CRM_SHEET_SUBMIT_SECRET`). These stay in private config and Script Properties, never in this repo.
-5. Reload the sheet, accept the permissions, then press `CRM > Import` once. This records the rows already in the tab.
+5. Reload the sheet, press `CRM > Import` and accept the permissions, then press Import again. This records the rows already in the tab.
 
 Anyone who can edit the sheet can press both buttons, and the entry records who did. The signature is the same as the Concerns sheet's
 (see `../concerns-sheet/README.md` for the hand check), with its own secret.

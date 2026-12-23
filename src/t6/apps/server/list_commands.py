@@ -10,6 +10,7 @@ nothing else from the message is kept. To add a command, add it to `LIST_COMMAND
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
@@ -39,6 +40,17 @@ COLOR_PREFIX = 'list-tc:'
 
 HOST_PREFIX = 'list-th:'
 """Callback data of a `/tl` Mac button, when more than one Mac has the Project open (#870): `list-th:<read>:<n>`."""
+
+SYNC_HOST_PREFIX = 'list-sh:'
+"""Callback data of a `/tlsync` or `/sync` Mac button, when more than one Mac has the Project open (#876): `list-sh:<ask>:<n>`."""
+
+_SYNC_ROUTES = {'tlsync': '/v1/list/sync', 'sync': '/v1/list/resync'}
+
+_SYNC_COMMAND = threading.Lock()
+"""One `/tlsync` or `/sync` at a time, so a retry that overlaps the first push finds the question it saved (ADR 0005)."""
+
+_SYNC_TAP = threading.Lock()
+"""One Mac button tap at a time, from claim to kept answer, so a retry that overlaps the first push gets its answer (ADR 0005)."""
 
 _USAGE = {
     'list': 'Usage: /list CODE name, then one item per line',
@@ -133,9 +145,25 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
         started = lists.start_tl(actor=person, chat=chat, topic=topic if type(topic) is int else None, list_id=list_id, key=key,
                                            message=context['message'])
         return refuse(f'/tl: {started.reason}') if isinstance(started, Refused) else Response(200, {'outcome': 'accepted'})
-    if command in ('tlsync', 'tloff', 'sync'):
-        route = api.routes[{'tlsync': '/v1/list/sync', 'tloff': '/v1/list/detach', 'sync': '/v1/list/resync'}[command]]
-        return _answer(api._dispatch(route, {**context, 'list_id': list_id, 'topic': topic if type(topic) is int else None}, person), refuse, command)
+    if command == 'tloff':
+        return _answer(api._dispatch(api.routes['/v1/list/detach'], {**context, 'list_id': list_id}, person), refuse, command)
+    if command in _SYNC_ROUTES:
+        thread = topic if type(topic) is int else None
+        request: dict[str, Any] = {'actor': person, 'chat': chat, 'topic': thread, 'list_id': list_id, 'key': key, 'command': command, 'message': context['message']}
+        with _SYNC_COMMAND:
+            asked = lists.sync_mac_asked(**request)
+            if isinstance(asked, Refused):
+                return refuse(f'/{command}: {asked.reason}')
+            if asked:  # the buttons answer it, however many Macs are open now
+                return Response(200, {'outcome': 'accepted'})
+            response = api._dispatch(api.routes[_SYNC_ROUTES[command]], {**context, 'list_id': list_id, 'topic': thread}, person)
+            choices = response.body.get('choices')
+            if response.body.get('outcome') == 'needs_person' and choices:  # more than one Mac has the Project open
+                saved = lists.ask_sync_mac(**request, choices=cast(list[dict[str, str]], choices))
+                if saved is not None:
+                    return refuse(f'/{command}: {saved.reason}')
+                return Response(200, {'outcome': 'accepted'})
+        return _answer(response, refuse, command)
     numbers = parse_numbers(text)
     if numbers is None:
         return refuse(_USAGE[command])
@@ -191,6 +219,32 @@ def handle_timeline_tap(api: VerbAPI, data: str, person: str, key: object) -> Re
         return Response(200, {'outcome': 'rejected'})
     response = api._dispatch(api.routes['/v1/list/import'], {'list_id': picked[0], 'read': parts[0], 'color': picked[1], 'idempotency_key': key}, person)
     return Response(200, {'outcome': 'accepted' if response.body.get('outcome') == 'done' else 'rejected'})
+
+
+def handle_sync_host_tap(api: VerbAPI, data: str, person: str, key: object) -> Response:
+    """A Mac button of `/tlsync` or `/sync`: call the verb again with that `host`, once. Only the Person who typed the command may tap."""
+    parts = data.removeprefix(SYNC_HOST_PREFIX).split(':')
+    if len(parts) != 2 or not parts[1].isdigit() or not isinstance(key, str) or not key:
+        return Response(200, {'outcome': 'rejected'})
+    with _SYNC_TAP:
+        lists = Lists(api.people.registry)
+        picked = lists.claim_sync_mac(parts[0], int(parts[1]), person, key)
+        if picked is None or isinstance(picked, bool):
+            return Response(200, {'outcome': 'accepted' if picked else 'rejected'})
+        if 'refused' in picked:
+            return api._refused_command(picked['chat'], picked['topic'], key, f"/{picked['command']}: {picked['refused']}")
+        values = {'list_id': picked['list_id'], 'host': picked['host'], 'chat': picked['chat'], 'topic': picked['topic'], 'message': picked['message'],
+                  'idempotency_key': f'{key}:mac'}  # the tap's own key is already reserved for the tap
+        try:
+            response = api._dispatch(api.routes[_SYNC_ROUTES[picked['command']]], values, person)
+        except Exception:
+            lists.release_sync_mac(parts[0], key)
+            raise
+        accepted = response.body.get('outcome') == 'done'
+        lists.finish_sync_mac(parts[0], key, picked['label'], accepted)
+        if not accepted:
+            return api._refused_command(picked['chat'], picked['topic'], key, f"/{picked['command']}: {response.body.get('reason') or 'refused'}")
+        return Response(200, {'outcome': 'accepted'})
 
 
 def _answer(response: Response, refuse: Callable[[str], Response], command: str) -> Response:
