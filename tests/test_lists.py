@@ -1,7 +1,9 @@
 """Ad-hoc lists (spec #739, tracer #741), driven from outside: the gateway's pushed commands, the verbs, the worker tick and a fake gateway."""
 import json
 import os
+import sqlite3
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from typing import Any
@@ -987,6 +989,42 @@ class ListTests(ListCase):
         self.worker.tick()
         self.assertEqual(self.tap(8, button, 'mac-a').body['outcome'], 'accepted')
         self.assertEqual((len(self.jobs()), self.replies()), (2, []))
+
+
+    def test_a_retry_that_overlaps_the_tap_waits_and_gets_the_first_answer(self) -> None:
+        self.attached_on_two_macs()
+        _, button = self.ask_which_mac()
+        shared = sqlite3.connect(':memory:', check_same_thread=False)  # the server answers each push on its own thread
+        self.addCleanup(shared.close)
+        self.registry.db.backup(shared)
+        self.registry.db = shared
+        self.beat(HOST, 'db1/Shows/another show')  # the first push of the tap is refused
+        dispatch, dispatched, finish = VerbAPI._dispatch, threading.Event(), threading.Event()
+        answers: list[str] = []
+
+        def slow(*args: Any) -> Any:
+            response = dispatch(*args)
+            if not dispatched.is_set():
+                dispatched.set()
+                finish.wait(5)
+            return response
+
+        def tap() -> None:
+            answers.append(self.tap(8, button, 'mac-a').body['outcome'])
+
+        with patch.object(VerbAPI, '_dispatch', autospec=True, side_effect=slow):
+            first, retry = threading.Thread(target=tap), threading.Thread(target=tap)
+            first.start()
+            self.assertTrue(dispatched.wait(5))
+            self.beat(HOST, REF)  # the Mac has the Project open again before the retry arrives
+            retry.start()
+            retry.join(0.5)  # time to overtake the first push, if nothing holds it back
+            finish.set()
+            first.join(5)
+            retry.join(5)
+        self.assertEqual(answers, ['rejected', 'rejected'])
+        self.assertEqual(self.tap(8, button, 'mac-a').body['outcome'], 'rejected')
+        self.assertEqual(len(self.jobs()), 1)
 
 
     def test_a_tap_whose_read_could_not_be_queued_can_be_tapped_again(self) -> None:

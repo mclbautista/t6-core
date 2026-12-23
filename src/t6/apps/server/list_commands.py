@@ -49,6 +49,9 @@ _SYNC_ROUTES = {'tlsync': '/v1/list/sync', 'sync': '/v1/list/resync'}
 _SYNC_COMMAND = threading.Lock()
 """One `/tlsync` or `/sync` at a time, so a retry that overlaps the first push finds the question it saved (ADR 0005)."""
 
+_SYNC_TAP = threading.Lock()
+"""One Mac button tap at a time, from claim to kept answer, so a retry that overlaps the first push gets its answer (ADR 0005)."""
+
 _USAGE = {
     'list': 'Usage: /list CODE name, then one item per line',
     'add': 'Usage: reply /add to a list, with one item per line',
@@ -223,24 +226,25 @@ def handle_sync_host_tap(api: VerbAPI, data: str, person: str, key: object) -> R
     parts = data.removeprefix(SYNC_HOST_PREFIX).split(':')
     if len(parts) != 2 or not parts[1].isdigit() or not isinstance(key, str) or not key:
         return Response(200, {'outcome': 'rejected'})
-    lists = Lists(api.people.registry)
-    picked = lists.claim_sync_mac(parts[0], int(parts[1]), person, key)
-    if picked is None or isinstance(picked, bool):
-        return Response(200, {'outcome': 'accepted' if picked else 'rejected'})
-    if 'refused' in picked:
-        return api._refused_command(picked['chat'], picked['topic'], key, f"/{picked['command']}: {picked['refused']}")
-    values = {'list_id': picked['list_id'], 'host': picked['host'], 'chat': picked['chat'], 'topic': picked['topic'], 'message': picked['message'],
-              'idempotency_key': f'{key}:mac'}  # the tap's own key is already reserved for the tap
-    try:
-        response = api._dispatch(api.routes[_SYNC_ROUTES[picked['command']]], values, person)
-    except Exception:
-        lists.release_sync_mac(parts[0], key)
-        raise
-    accepted = response.body.get('outcome') == 'done'
-    lists.finish_sync_mac(parts[0], key, picked['label'], accepted)
-    if not accepted:
-        return api._refused_command(picked['chat'], picked['topic'], key, f"/{picked['command']}: {response.body.get('reason') or 'refused'}")
-    return Response(200, {'outcome': 'accepted'})
+    with _SYNC_TAP:
+        lists = Lists(api.people.registry)
+        picked = lists.claim_sync_mac(parts[0], int(parts[1]), person, key)
+        if picked is None or isinstance(picked, bool):
+            return Response(200, {'outcome': 'accepted' if picked else 'rejected'})
+        if 'refused' in picked:
+            return api._refused_command(picked['chat'], picked['topic'], key, f"/{picked['command']}: {picked['refused']}")
+        values = {'list_id': picked['list_id'], 'host': picked['host'], 'chat': picked['chat'], 'topic': picked['topic'], 'message': picked['message'],
+                  'idempotency_key': f'{key}:mac'}  # the tap's own key is already reserved for the tap
+        try:
+            response = api._dispatch(api.routes[_SYNC_ROUTES[picked['command']]], values, person)
+        except Exception:
+            lists.release_sync_mac(parts[0], key)
+            raise
+        accepted = response.body.get('outcome') == 'done'
+        lists.finish_sync_mac(parts[0], key, picked['label'], accepted)
+        if not accepted:
+            return api._refused_command(picked['chat'], picked['topic'], key, f"/{picked['command']}: {response.body.get('reason') or 'refused'}")
+        return Response(200, {'outcome': 'accepted'})
 
 
 def _answer(response: Response, refuse: Callable[[str], Response], command: str) -> Response:
