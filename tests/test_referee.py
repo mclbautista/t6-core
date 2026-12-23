@@ -1,11 +1,17 @@
 """Exercise the referee diff checker with synthetic diffs."""
 
+import base64
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+
+import yaml
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 SCRIPT = SCRIPTS / "referee.py"
@@ -417,6 +423,36 @@ class TestWorkflowCase(unittest.TestCase):
     def test_fetches_pull_request_head_without_checking_it_out(self) -> None:
         self.assertIn("refs/pull/", self.WORKFLOW)
         self.assertNotRegex(self.WORKFLOW, r"\n\s+ref:")
+
+    def test_fetch_signs_in_with_the_job_token_and_stores_nothing(self) -> None:
+        # A private repo refuses an anonymous fetch. Run the step against a local server and read the sign-in it gets.
+        workflow = yaml.safe_load(self.WORKFLOW)
+        checkout, fetch = workflow["jobs"]["referee"]["steps"][:2]
+        self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.assertEqual(fetch["env"]["TOKEN"], "${{ github.token }}")
+        seen: list[str | None] = []
+
+        class Refuse(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(404)
+                self.end_headers()
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Refuse) as server, tempfile.TemporaryDirectory() as folder:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            url = f"http://127.0.0.1:{server.server_port}"
+            subprocess.run(["git", "init", "-q", folder], check=True)
+            subprocess.run(["git", "-C", folder, "remote", "add", "origin", f"{url}/owner/repo"], check=True)
+            env = {**os.environ, "PR": "7", "TOKEN": "synthetic-token", "SERVER": url, "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
+            subprocess.run(["bash", "-e", "-c", fetch["run"]], cwd=folder, env=env, capture_output=True)
+            server.shutdown()
+            config = (Path(folder) / ".git" / "config").read_text()
+        expected = "basic " + base64.b64encode(b"x-access-token:synthetic-token").decode()
+        self.assertEqual(seen[:1], [expected])
+        self.assertNotIn("extraheader", config)
 
     def test_never_runs_pull_request_code(self) -> None:
         self.assertNotIn("setup-python", self.WORKFLOW)
