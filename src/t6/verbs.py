@@ -786,6 +786,13 @@ class PersonClassifyInput(BaseModel):
     confirm: str | None = None
 
 
+class PersonMasterBriefInput(BaseModel):
+    person_id: str
+    master_brief: bool
+    idempotency_key: str | None = None
+    confirm: str | None = None
+
+
 class PersonPermissionInput(BaseModel):
     person_id: str
     permission: str
@@ -811,12 +818,12 @@ def _people() -> People:
     return People(registry, PreviewTokens(os.environ.get("T6_PREVIEW_SIGNING_KEY") or secrets.token_urlsafe(32)))
 
 
-def person_write(inputs: PersonAddInput | PersonTelegramInput | PersonRebindInput | PersonShiftInput | PersonClassifyInput | PersonPermissionInput, open_notion: Callable[..., Any]) -> Outcome:
+def person_write(inputs: PersonAddInput | PersonTelegramInput | PersonRebindInput | PersonShiftInput | PersonClassifyInput | PersonMasterBriefInput | PersonPermissionInput, open_notion: Callable[..., Any]) -> Outcome:
     if not os.environ.get("T6_PREVIEW_SIGNING_KEY"):
         return Refused(rule="config", reason="Set T6_PREVIEW_SIGNING_KEY")
     try:
         values = inputs.model_dump(exclude={"confirm", "idempotency_key"})
-        return _people().write("add" if isinstance(inputs, PersonAddInput) else "rebind" if isinstance(inputs, PersonRebindInput) else "shift" if isinstance(inputs, PersonShiftInput) else "classify" if isinstance(inputs, PersonClassifyInput) else "set-telegram", values,
+        return _people().write("add" if isinstance(inputs, PersonAddInput) else "rebind" if isinstance(inputs, PersonRebindInput) else "shift" if isinstance(inputs, PersonShiftInput) else "classify" if isinstance(inputs, PersonClassifyInput) else "master-brief" if isinstance(inputs, PersonMasterBriefInput) else "set-telegram", values,
                                actor=_actor.get(),
                                idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
     except (ValueError, OSError) as error:
@@ -4246,6 +4253,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("person", "set-telegram", "Set a Person Telegram ID", (), PersonTelegramInput, PersonWriteOutput, "operator", "An active Person uniquely holds a Telegram ID.", person_write),
     Verb("person", "shift", "Set a Person shift", (), PersonShiftInput, PersonWriteOutput, "operator", "Set a day or night shift.", person_write),
     Verb("person", "classify", "Classify a Person", (), PersonClassifyInput, PersonWriteOutput, "operator", "Set the reviewed Person kind.", person_write),
+    Verb("person", "master-brief", "Turn the Master brief on or off for a Person", (), PersonMasterBriefInput, PersonWriteOutput, "operator", "Only an active Person can be turned on. Changes nothing else on the Person.", person_write),
     Verb("person", "grant", "Grant a permission", (), PersonPermissionInput, PersonWriteOutput, "operator", "Only an operator or admin may grant permissions; vfxprep_write (one Package, until a time) is the admin's alone.", person_write),
     Verb("person", "revoke", "Revoke a permission", (), PersonPermissionInput, PersonWriteOutput, "operator", "Only an operator or admin may revoke permissions; vfxprep_write is the admin's alone.", person_write),
     Verb("person", "assign", "Assign a Project role", (), PersonProjectRoleInput, PersonWriteOutput, "coordinator", "Assign a Person to a Project role.", person_assign),

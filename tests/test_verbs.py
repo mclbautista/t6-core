@@ -69,7 +69,7 @@ class VerbTests(unittest.TestCase):
     def test_write_and_formatter_catalogue_outputs_are_described(self) -> None:
         from t6.verbs import VERBS
         for entry in VERBS:
-            if entry.noun == 'person' and entry.verb in ('add', 'rebind', 'set-telegram', 'shift', 'classify', 'grant', 'revoke') or (entry.noun, entry.verb) in (('jo', 'format'), ('camera', 'enrich')):
+            if entry.noun == 'person' and entry.verb in ('add', 'rebind', 'set-telegram', 'shift', 'classify', 'master-brief', 'grant', 'revoke') or (entry.noun, entry.verb) in (('jo', 'format'), ('camera', 'enrich')):
                 with self.subTest(verb=(entry.noun, entry.verb)):
                     schema = entry.output_model.model_json_schema()
                     self.assertEqual(schema.get('type'), 'object')

@@ -1534,6 +1534,10 @@ A Person's kind is one of `staff`, `freelancer`, `client` or `vendor`; `person c
 and `person classify` take any of the four, and `person list` and `person get` return it.
 Only staff have the staff role.
 
+`person master-brief --person-id ID --master-brief true` (or `false`) turns the Master brief
+on or off for a Person who already exists. Like the other Person writes it needs the `operator`
+permission, prints a preview first and writes on `--confirm`. It changes nothing else on the Person.
+
 `t6 departments` lists the live Departments (the `job_orders` source) in display
 order with their option IDs. MISC is left out unless `--include-misc` is given.
 `t6 departments` and `t6 person get` still accept `--data-sources FILE`, but

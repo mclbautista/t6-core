@@ -39,7 +39,7 @@ from t6.verbs import (
     JoSubmitInput, JoCloseInput, JoBlockInput, JoUnblockInput, JoDelayInput, JoCancelInput,
     JoAssignInput, JoFormatInput, JoGetInput, JoNoteInput, JoRaiseInput, JoReassignInput,
     LLMDecideInput, LLMFilterInput, LLMRunInput, PersonAddInput, PersonCreateInput, PersonFindInput,
-    PersonGetInput, PersonProjectRoleInput, PersonPermissionInput, PersonRebindInput, PersonShiftInput, PersonClassifyInput,
+    PersonGetInput, PersonProjectRoleInput, PersonPermissionInput, PersonRebindInput, PersonShiftInput, PersonClassifyInput, PersonMasterBriefInput,
     CrmCancelInput, CrmDoneInput, CrmEntriesInput, CrmLogInput, CrmPipelineInput, CrmSnoozeInput, CrmUnsnoozeInput, CrmUpdateInput, ScheduleSnapshotInput, LeadListInput, PersonTelegramInput, ProjectChatInput, ProjectCrmLinksInput, ProjectHoldInput, ProjectLinksInput, ProjectResolveInput, ProjectResumeInput, ProjectStartInput,
 )
 
@@ -462,6 +462,9 @@ class Client:
 
     def person_classify(self, inputs: PersonClassifyInput) -> Result:
         return self.call('person', 'classify', inputs)
+
+    def person_master_brief(self, inputs: PersonMasterBriefInput) -> Result:
+        return self.call('person', 'master-brief', inputs)
 
     def person_grant(self, inputs: PersonPermissionInput) -> Result:
         return self.call('person', 'grant', inputs)
