@@ -25,7 +25,7 @@
 - **Runners & `.venv`**: Invoke tools via `uv run --locked`, not `.venv/bin` directly. Linux CI uses `TMPDIR=/dev/shm/ci-tmp` and `--basetemp=/dev/shm/ci-tmp`; macOS omits `/dev/shm`.
 - **Schema codegen**: Run `uv run --locked python scripts/generate_models.py` after editing `src/t6/integrations/notion/schema_snapshot.json` (`tests/test_notion_schema.py` verifies `--check`).
 - **Domain invariants**: Never alias `Drive` to Google Drive; never store linked chat text (`docs/adr/0007-no-chat-text.md`).
-- **Offline tests**: `tests/offline.py` blocks non-loopback sockets in every test; use a fake or a `127.0.0.1` server. Child processes are not guarded, so keep them offline too (`tests/test_install.py` installs from a local package index).
+- **Offline tests**: `tests/offline.py` blocks non-loopback sockets in every test under pytest, the only supported runner (`unittest discover` does not load `tests/conftest.py`); use a fake or a `127.0.0.1` server. Child processes are not guarded, so keep them offline too (`tests/test_install.py` installs from a local package index).
 
 ## Agent Skills & Deeper Docs
 - `CONTEXT.md` — Read before domain changes for canonical glossary (`Drive`, `Bay`, `Package`, `Concern`, `vfxprep`).

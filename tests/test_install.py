@@ -24,9 +24,9 @@ NOTION_PACKAGES = {
 }
 
 
-def build_package_index(house: Path) -> None:
+def build_package_index(wheelhouse: Path) -> None:
     """Stand in for PyPI: repack the locked dependencies installed here as wheels."""
-    house.mkdir()
+    wheelhouse.mkdir()
     pending = [(Requirement(line), {"notion"}) for line in requires("t6") or []]
     built: set[str] = set()
     while pending:
@@ -37,11 +37,11 @@ def build_package_index(house: Path) -> None:
             continue
         built.add(name)
         dependency = distribution(name)
-        repack(dependency, house)
+        repack(dependency, wheelhouse)
         pending += [(Requirement(line), requirement.extras) for line in dependency.requires or []]
 
 
-def repack(dependency: Distribution, house: Path) -> None:
+def repack(dependency: Distribution, wheelhouse: Path) -> None:
     supported = set(sys_tags())
     wheel_file = dependency.read_text("WHEEL") or ""
     tag = next(
@@ -52,7 +52,7 @@ def repack(dependency: Distribution, house: Path) -> None:
         if tag in supported
     )
     filename = f"{dependency.metadata['Name'].replace('-', '_')}-{dependency.version}-{tag}.whl"
-    with zipfile.ZipFile(house / filename, "w") as archive:
+    with zipfile.ZipFile(wheelhouse / filename, "w") as archive:
         for file in dependency.files or []:
             # Console scripts live outside site-packages; pip recreates them.
             if ".." not in file.parts and "__pycache__" not in file.parts:
@@ -70,14 +70,14 @@ class InstallationTests(unittest.TestCase):
                 text=True,
             )
             wheel = next(root.glob("*.whl"))
-            house = root / "index"
-            build_package_index(house)
+            wheelhouse = root / "index"
+            build_package_index(wheelhouse)
             for extra in ("", "[notion]", "[client]"):
                 with self.subTest(extra=extra):
                     environment = root / (extra.strip("[]") if extra else "base")
                     venv.create(environment, with_pip=True)
                     python = environment / "bin" / "python"
-                    self.run_command(python, "-m", "pip", "install", "--no-index", "--find-links", str(house), f"{wheel}{extra}")
+                    self.run_command(python, "-m", "pip", "install", "--no-index", "--find-links", str(wheelhouse), f"{wheel}{extra}")
                     self.run_command(python, "-c", "import t6.domain; import t6.lookup; import t6.drives, t6.drives.testing")
                     if not extra:
                         self.run_command(python, "-c", "import t6.integrations.transcribe; from t6.integrations.transcribe import render_srt")
