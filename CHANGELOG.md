@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Added
 
+- `drive approve undo` (`Client.drive_approve_undo`, needs `drives`): takes back one `drive`, `new` or `not_a_drive` Approval at once (#829). The Item returns to the Inbox with its Guesses, Movements get an appended correction, custody and office location go back, a Drive that `new` created is removed (audit `drive_remove`), the Short name and Reference photo go back, and `drive matches` leaves the Approval out. Refused once anything newer is recorded on a Drive it touched, after `drive capture undo`, and for Approvals made before this. The Telegram Item message shows an Undo button after an Approval. `drive approve` takes an `idempotency_key`, so a retry writes nothing. Migration 86.
 - The shared referee runs on every PR of this repository (#914), from `.github/workflows/referee-caller.yml` pinned to the commit the trial repo uses.
 - `vfxprep plan` queues the read of a Resolve project that a vfxprep write needs, and `vfxprep job` says whether a plan or apply job is queued, running, done, failed or refused, why, and how many things an apply changed (#936). `t6.client` has `vfxprep_plan` and `vfxprep_job`.
 - `person master-brief`: turns the Master brief on or off for a Person who already exists (#932), with preview and confirm and an audit row. Before, only `person add` could set it. Operators only; an inactive Person can't be turned on. `t6.client` has `person_master_brief`.

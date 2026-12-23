@@ -66,6 +66,22 @@ Reads of lists (`list history`, `list lists`) are ordinary read verbs. No other 
 no Preview and no token, because it writes nothing in Resolve: the person previews and confirms the write made from that read. The grant, the
 gate and the idempotency key are those of the writes.
 
+## Exception, 2026-12-23: `drive approve` applies at once and has a one-tap undo
+
+`drive approve` (#724) settles one Inbox Item from a single choice, with no preview. A verb may skip its preview only if the action
+can be undone in one tap and nothing leaves the studio (decision on #178, 2026-12-01), so `drive approve undo` (#829) takes one
+Approval back, also with no preview. It takes the Item (capture and item number) and needs `drives`, like `drive approve`.
+
+- It undoes the last `drive`, `new` or `not_a_drive` Approval of the Item. `none` settles nothing and has no undo.
+- History stays: a Movement gets an appended correction, never a delete, and custody goes back to what it was. A Drive that `new`
+  created is removed, and the audit log records it. The Short name confirmation and the Reference photo go back.
+- There is no time limit. It is refused once anything newer was recorded on a Drive the Approval touched (a Movement, custody
+  event, Assignment, edit, scan or later Approval, undone or not), when the Capture was undone, and for an Approval made before
+  the undo existed, whose earlier state was not kept.
+- The guard for retries is the idempotency key: a repeat under the same key returns the first result and writes nothing, so a late
+  retry of an undone Approval does not approve the Item again. Telegram buttons shown after an undo carry a new count, so a late
+  tap on an older button is rejected.
+
 ## Role-to-verb table
 
 Each verb declares one role in `t6.verbs` (`Verb.role`); `t6 commands` lists every verb with its role. A role is `reader` (any active

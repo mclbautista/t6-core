@@ -2143,7 +2143,8 @@ class VerbAPI:
             if body['data'].endswith(':type'):
                 return Response(200, {'outcome': 'needs_person', 'reason': 'Type a Drive label or serial',
                                       'verb': 'drive approve', 'inputs': drive_values})
-            return self._dispatch(self.routes['/v1/drive/approve'], drive_values, keeper[0])
+            undo = body['data'].rsplit(':', 1)[1].startswith('u')
+            return self._dispatch(self.routes['/v1/drive/approve' + ('/undo' if undo else '')], drive_values, keeper[0])
         if self.tap_app is None:
             return Response(503, {'error': 'tap service not configured'})
         from t6.apps.server.list_commands import COLOR_PREFIX, DESTINATION_PREFIX, HOST_PREFIX, LIST_COMMANDS, MENU_PREFIX, TIMELINE_PREFIX, handle_command, handle_destination_tap, handle_menu_tap, handle_timeline_tap

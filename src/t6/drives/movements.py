@@ -174,6 +174,12 @@ def _append_event(db: sqlite3.Connection, store: SqliteDriveStore, drive_id: str
     db.execute('INSERT INTO drive_movement_events VALUES (last_insert_rowid(), ?)', (movement_id,))
 
 
+def reset_custody(db: sqlite3.Connection, store: SqliteDriveStore, drive_id: str, movement_id: str, logged_by: Ref) -> None:
+    """Put a Drive back to having no custody: append a placeholder event and mark it as the reset."""
+    _append_event(db, store, drive_id, CustodyEvent(kind=CustodyKind.RECEIVED, on=None, party=None, project=None, logged_by=logged_by), movement_id)
+    db.execute('INSERT INTO drive_status_resets VALUES (last_insert_rowid())')
+
+
 def active_movements(db: sqlite3.Connection) -> list[Movement]:
     undone = {row[0] for row in db.execute("SELECT id FROM drive_captures WHERE json_extract(data, '$.state')='undone'")}
     corrected = {row[0] for row in db.execute('SELECT corrects FROM drive_movements WHERE corrects IS NOT NULL')}

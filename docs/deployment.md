@@ -420,13 +420,18 @@ and captions still needing a fix send no custodian message. The worker sends
 `/notify` with the post link, caption, optional `photo` (base64 file bytes), and
 buttons, using `drive-item:<capture>:<item>` as the idempotency key. The Item
 keeps the returned `dm_message_ref`. Approval queues an edit through `/edit`
-using that reference, showing the outcome and removing buttons. For photo
+using that reference, showing the outcome, with only an Undo button after a
+settling Approval. For photo
 messages the gateway must edit the caption. No new database migration is
-needed: the reference and edit digest live on the Item in Capture JSON.
+needed for the message: the reference and edit digest live on the Item in Capture
+JSON. Migration 86 keeps what `drive approve undo` needs on the accuracy log.
 
 Each button uses the gateway's existing `text` and `payload` envelope.
 The compact payload is `drive:<capture UUID hex>:<zero-based item>:<choice>`;
-choices are `g1`, `g2`, `g3`, `new`, `skip`, `type` and `none`. The gateway forwards
+choices are `g1`, `g2`, `g3`, `new`, `skip`, `type` and `none`. After a settling
+Approval the message has one Undo button, `drive:<hex>:<item>:u<approval number>`,
+which dispatches `drive approve undo`; the message then shows the choices again,
+each payload ending in `:<number of undos>` so that older buttons are rejected. The gateway forwards
 these to the API's existing authenticated `POST /tap`, with its matching
 `X-Telegram-User-Id` and `from.id`. Only the configured active custodian with
 `drives` permission is accepted. Picks dispatch the existing `drive approve`

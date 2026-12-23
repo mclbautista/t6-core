@@ -100,7 +100,7 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
         self.drain()
         self.assertEqual([path for path, _ in self.gateway.calls], ['/notify', '/edit'])
         edit = self.gateway.calls[-1][1]
-        self.assertEqual((edit['message_ref'], edit['buttons']), (1, []))
+        self.assertEqual((edit['message_ref'], [[b['text'] for b in row] for row in edit['buttons']]), (1, [['Undo']]))
         self.assertIn('Approved: SYN D02', edit['text'])
         self.assertTrue(edit['text'].startswith('Practice\n'))
         self.assertEqual(self.inbox(), [])
@@ -163,6 +163,71 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
                 if label != 'Type it':
                     self.assertIn(wording, self.gateway.calls[-1][1]['text'])
                 self.assertEqual(sum(path == '/notify' for path, _ in self.gateway.calls), self.sequence)
+
+    def custodian(self) -> None:
+        self.enterContext(patch.dict(os.environ, {'T6_DRIVE_CUSTODIAN_PERSON_ID': 't6n_synthetickeeper'}))
+        with self.registry._transaction() as db:
+            db.execute("UPDATE persons SET telegram_id=900010 WHERE id='t6n_synthetickeeper'")
+
+    def buttons(self) -> dict[str, str]:
+        return {b['text']: b['payload'] for row in self.gateway.calls[-1][1]['buttons'] for b in row}
+
+    def test_undo_button_brings_the_choices_back_and_old_taps_are_rejected(self) -> None:
+        self.custodian()
+        self.workbook({'SYNTHETIC SHOW': [HEADER, ['SYN D01', 'SAMPLE-01']]})
+        self.reload()
+        result = self.capture('OUT SYN D01\nR: Synthetic recipient')
+        sent = self.gateway.calls[-1][1]
+        choices = self.buttons()
+        for pick in (next(iter(choices)), 'Not a drive', 'New drive'):
+            with self.subTest(pick=pick):
+                approve = self.buttons()[pick]
+                self.assertEqual(self.tap(approve)['outcome'], 'done')
+                self.drain()
+                self.assertEqual((self.gateway.calls[-1][0], list(self.buttons())), ('/edit', ['Undo']))
+                undo = self.buttons()['Undo']
+                self.assertLessEqual(len(('mod:t6core:' + undo).encode()), 64)
+                self.assertEqual(self.tap(undo, telegram=900011)['outcome'], 'rejected')
+                self.assertEqual(self.tap(undo)['outcome'], 'done')
+                self.drain()
+                path, edit = self.gateway.calls[-1]
+                self.assertEqual((path, edit['message_ref'], edit['text']), ('/edit', 1, sent['text']))
+                self.assertEqual(list(self.buttons()), list(choices))
+                self.assertEqual([i['capture'] for i in self.inbox()], [result['capture']])
+                calls = len(self.gateway.calls)
+                self.assertEqual(self.tap(undo)['outcome'], 'done')  # a redelivered Undo tap changes nothing
+                self.assertEqual(self.tap(approve)['outcome'], 'rejected')  # nor does a late one of the undone Approval
+                self.drain()
+                self.assertEqual(len(self.gateway.calls), calls)
+        self.assertEqual(sum(path == '/notify' for path, _ in self.gateway.calls), 1)
+        first_undo = undo
+        self.tap(self.buttons()['Not a drive'])
+        self.drain()
+        self.assertEqual(self.tap(first_undo)['outcome'], 'rejected')  # an earlier Undo does not undo the newer Approval
+        self.assertEqual(self.inbox(), [])
+
+    def test_undo_tap_refuses_a_caller_without_the_drives_permission(self) -> None:
+        self.custodian()
+        self.capture('OUT Synthetic box\nR: Synthetic recipient', photo='')
+        self.tap(self.buttons()['Not a drive'])
+        self.drain()
+        with self.registry._transaction() as db:
+            db.execute("DELETE FROM person_permissions WHERE person_id='t6n_synthetickeeper'")
+        self.assertEqual(self.tap(self.buttons()['Undo'])['outcome'], 'rejected')
+
+    def test_approval_and_undo_during_gateway_send_leave_the_sent_dm_with_working_choices(self) -> None:
+        self.custodian()
+
+        def settle_and_undo(message: dict[str, Any]) -> None:
+            self.gateway.on_notify = None
+            data = message['buttons'][0][0]['payload'].split(':')
+            values = dict(capture='capture_' + data[1], item=int(data[2]))
+            self.http('drive/approve', **values, choice='not_a_drive')
+            self.http('drive/approve/undo', **values)
+        self.gateway.on_notify = settle_and_undo
+        self.capture('OUT Synthetic box\nR: Synthetic recipient', photo='')
+        self.assertEqual(self.gateway.calls[-1][0], '/edit')
+        self.assertEqual(self.tap(self.buttons()['Not a drive'])['outcome'], 'done')
 
     def test_cutover_routes_to_private_chat_even_if_practice_target_remains_configured(self) -> None:
         import threading

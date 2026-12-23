@@ -2967,6 +2967,13 @@ class DriveApproveInput(BaseModel):
     typed: str | None = None  # a label or serial the custodian typed
     label: str | None = None  # for `new`: the Drive's label; the Item's text when not given
     serial: str | None = None  # for `new`
+    idempotency_key: str | None = None  # a retry under this key writes nothing, even after an undo
+
+
+class DriveApproveUndoInput(BaseModel):
+    capture: str
+    item: int
+    idempotency_key: str | None = None
 
 
 class DriveApproveOutput(DrivePracticeOutput):
@@ -2988,6 +2995,12 @@ def drive_approve(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome
     token = os.environ.get('T6_NOTION_TOKEN')
     source = _verb_notion_source(open_notion, token or '') if _notion_source.get() is not None or token else None
     return approve(_registry.get(), inputs, source, _actor.get())
+
+
+def drive_approve_undo(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
+    from t6.drives.approval_undo import undo
+    assert isinstance(inputs, DriveApproveUndoInput)
+    return undo(_registry.get(), inputs, _actor.get())
 
 
 class DriveMatchesInput(BaseModel):
@@ -4141,7 +4154,8 @@ VERBS: tuple[Verb, ...] = (
     Verb('drive', 'matches', 'Summarize Drive matching accuracy', (), DriveMatchesInput, DriveMatchesOutput, 'drives', 'Counts per approval outcome and guess-1 rate (guess1 / all approvals), with who and when. Optional start and end are inclusive Manila dates.', drive_matches, read_only=True),
     Verb('drive', 'reference-photo', 'Read a Drive Reference photo', (), DriveGetInput, DriveReferencePhotoOutput, 'drives', 'Newest approved Capture photo, base64-encoded, from the movement photo folder. Survives Reload when the Drive ID is preserved.', drive_reference_photo),
     Verb('drive', 'inbox', 'List the Items waiting on approval', (), DriveInboxInput, DriveInboxOutput, 'drives', 'Newest Capture first, each Item in caption order, with its caption, direction, recipient, photo reference and guesses (none yet). Count lines never appear. A Capture whose caption needs IN or OUT, or R: on an OUT, waits for its poster and is left out.', drive_inbox, read_only=True),
-    Verb('drive', 'approve', 'Settle one Inbox Item', (), DriveApproveInput, DriveApproveOutput, 'drives', 'Give the Item (capture and item number) and one choice. drive appends the Movement for the Drive given or typed; new creates the Drive and its Movement; not_a_drive closes the Item with no Movement; none leaves it waiting. A repeat of the settling call returns the same result; another choice for a settled Item is refused.', drive_approve),
+    Verb('drive', 'approve', 'Settle one Inbox Item', (), DriveApproveInput, DriveApproveOutput, 'drives', 'Give the Item (capture and item number) and one choice. drive appends the Movement for the Drive given or typed; new creates the Drive and its Movement; not_a_drive closes the Item with no Movement; none leaves it waiting. A repeat of the settling call returns the same result; another choice for a settled Item is refused. It applies at once, with no preview; `drive approve undo` takes it back.', drive_approve),
+    Verb('drive', 'approve undo', 'Undo one Approval', (), DriveApproveUndoInput, DriveApproveOutput, 'drives', 'Give the Item (capture and item number). Takes back its last drive, new or not_a_drive Approval at once: the Item returns to the Inbox with its Guesses, Movements get an appended correction, a Drive that new created is removed, and the Short name and Reference photo go back. Refused when anything newer was recorded on a Drive it touched, when the Capture was undone, or for an Approval made before this verb. none has no undo.', drive_approve_undo),
     Verb('movement', 'correct', 'Append a Movement correction', (), MovementCorrectInput, MovementCorrectOutput, 'drives', 'Preview and confirm a correction; the original Movement and custody events remain.', movement_correct),
     Verb('movement', 'list', 'Search the Movement log', (), MovementListInput, MovementListOutput, 'reader', 'Filters combine with AND; drives keeps the movements of any of those Drive IDs. Includes unresolved rows and corrections.', movement_list, read_only=True),
     Verb('movement', 'photo-add', 'Add or replace the photo of a movement', (), MovementPhotoAddInput, MovementPhotoOutput, 'drives', 'One photo per movement: JPEG, PNG or WebP, at most 10 MB, stored in its own folder, never sent to an LLM. Replaces an earlier photo.', movement_photo_add),
