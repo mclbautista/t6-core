@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Added
 
+- `vfxprep plan` queues the read of a Resolve project that a vfxprep write needs, and `vfxprep job` says whether a plan or apply job is queued, running, done, failed or refused, why, and how many things an apply changed (#936). `t6.client` has `vfxprep_plan` and `vfxprep_job`.
 - `person master-brief`: turns the Master brief on or off for a Person who already exists (#932), with preview and confirm and an audit row. Before, only `person add` could set it. Operators only; an inactive Person can't be turned on. `t6.client` has `person_master_brief`.
 
 ## [0.8.1] - 2026-12-23

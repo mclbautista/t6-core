@@ -60,6 +60,12 @@ The guard that replaces the preview:
 
 Reads of lists (`list history`, `list lists`) are ordinary read verbs. No other noun may skip the preview without a new note here.
 
+## Exception, 2026-12-23: `vfxprep plan` applies at once
+
+`vfxprep plan` (#936) queues the read of a Resolve project that the vfxprep writes are planned from. It returns Done with the job number, with
+no Preview and no token, because it writes nothing in Resolve: the person previews and confirms the write made from that read. The grant, the
+gate and the idempotency key are those of the writes.
+
 ## Role-to-verb table
 
 Each verb declares one role in `t6.verbs` (`Verb.role`); `t6 commands` lists every verb with its role. A role is `reader` (any active
@@ -71,6 +77,8 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | `agent list` | `reader` | Every Mac's T6 agent from its last heartbeat. Also a `t6 mcp` tool. Read by the fleet page and the Ansible inventory through a service identity. |
 | `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
 | `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` (#925) | `staff` | Any active staff Person. A billing entry exists only for a Person with `pipeline`: for anyone else it is not listed, and changing it answers "Entry not found". Anyone may log one. `project crm-links` and `project links` leave out billing links, and `project activity` leaves out the history of billing entries, in the same way. A `project links` lookup by chat never shows billing links. Without `pipeline` a note is left out of every `crm` answer and `note_hidden` says there is one, except a note the caller sent in that request. |
+| `vfxprep plan` (#936) | `staff` | The owner, or a staff Person with a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
+| `vfxprep job` (#936) | `staff` | A staff Person, for the plan and apply jobs they started; the owner for all. Anyone else is told there is no such job. |
 | `crm pipeline` (#925) | `pipeline` | Only the Persons on the pipeline page's access list; it shows billing. `admin` does not include it. |
 
 `agent_usage` (#872) is a read permission that allows `agent usage` and nothing else; `admin` includes it. The fleet page's service
