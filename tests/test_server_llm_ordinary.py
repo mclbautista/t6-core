@@ -327,7 +327,10 @@ class TechnicalWordTests(unittest.TestCase):
 
 # The fixed texts t6-notion-reports sends through `llm run` (its SYSTEM prompts and reply-model schemas, commit faf1e3d
 # of its main). When a prompt or reply model changes there, copy it here.
+# REVIEWED_WORDS are the words of those texts that are not ordinary, so a registered name equal to one would refuse the
+# task. A new word fails the tests below: add it here if no name is likely to match it, else treat it as #933 did.
 REPORTS_PROMPTS = json.loads((Path(__file__).parent / 'fixtures' / 'notion_reports_prompts.json').read_text(encoding='utf-8'))
+REVIEWED_WORDS = (Path(__file__).parent / 'fixtures' / 'notion_reports_reviewed_words.txt').read_text(encoding='utf-8').split()
 
 
 def _words(task: dict[str, Any]) -> list[str]:
@@ -350,21 +353,31 @@ class ReportsPromptTests(unittest.TestCase):
         request = Request('POST', '/v1/llm/run', {'Authorization': 'Bearer secret'}, json.dumps(body).encode())
         return api(request).body, fake
 
-    def test_every_word_of_every_prompt_passes_as_a_project_name_code_and_alias(self) -> None:
+    def test_the_words_of_the_prompts_that_a_name_would_refuse_are_the_reviewed_ones(self) -> None:
+        texts = [t['prompt_template'] + json.dumps(t['output_schema'], ensure_ascii=False).replace('\\n', ' ')
+                 for t in REPORTS_PROMPTS.values()]
+        words = {w for task in REPORTS_PROMPTS.values() for w in _words(task)}
+        _, name_check = pseudonymize('', Registry(projects=[Project(w, code=w) for w in sorted(words)]), options=FIXED_TEXT)
+        refused = {leak.name.casefold() for leak in name_check.leaks(texts)}
+        self.assertEqual(sorted(refused), REVIEWED_WORDS)
+
+    def test_every_other_word_of_every_prompt_passes_as_a_project_name_code_and_alias(self) -> None:
         for task_name, task in REPORTS_PROMPTS.items():
-            words = _words(task)
+            words = [w for w in _words(task) if w not in REVIEWED_WORDS]
             registry = Registry(people=[Person('Zqxa Vor', aliases=tuple(words))],
                                 projects=[Project(word, code=word) for word in words])
             with self.subTest(task=task_name):
                 body, _ = self.run_llm(registry, {'task_name': task_name, **task, 'input_text': 'zzz',  # matches no name
                                                   'masking_preset': 'strict', 'dry_run': True})
-                self.assertEqual(body['outcome'], 'done', (body, self.refused_words(task, words)))
+                self.assertEqual(body['outcome'], 'done', body)
 
-    def refused_words(self, task: dict[str, Any], words: list[str]) -> list[str]:
-        """The words to blame in a failure message."""
-        text = task['prompt_template'] + json.dumps(task['output_schema'])
-        return [w for w in words
-                if pseudonymize('', Registry(projects=[Project('Zqxa', code=w)]), options=FIXED_TEXT)[1].leaks(text)]
+    def test_the_leaves_prompt_passes_with_its_kind_words_as_registered_names(self) -> None:
+        for word in ('leave', 'Leave', 'holiday', 'Holiday'):
+            registry = Registry(people=[Person('Zqxa Vor', aliases=(word,))], projects=[Project(word, code=word)])
+            with self.subTest(word=word):
+                body, _ = self.run_llm(registry, {'task_name': 'brief_leaves', **REPORTS_PROMPTS['brief_leaves'],
+                                                  'input_text': 'zzz', 'masking_preset': 'strict', 'dry_run': True})
+                self.assertEqual(body['outcome'], 'done', body)
 
     def test_leaves_run_with_a_project_named_leave_masks_people_and_accepts_the_kind(self) -> None:
         registry = Registry(people=[Person('Dario Quill'), Person('Billie Holiday')], projects=[Project('Leave'), Project('Holiday')])

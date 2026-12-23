@@ -2253,7 +2253,7 @@ from the input: a registered Project name or code that is an ordinary word, or a
 trivial term (a Project name under four letters or a plain Project word, a code
 or alias of one character), is not a name there, in any case, so a field titled
 `Status` passes when a Project is called "status". A registered name that is no
-ordinary word is refused with rule `masking`; the property names of the schema are checked too. A person's name or alias that is an ordinary word is still refused: only Project names, Project codes and name words are exempted. The reason names the part and
+ordinary word is refused with rule `masking`; the property names of the schema are checked too. A person's name, alias or name word that is an ordinary word is not a name there either; a handle or ID is still refused. The reason names the part and
 never the word: `Unresolved registered names in the prompt template`, `... in the
 output schema` or `... in the masked input`. For `llm decide` the parts are `the
 question`, `the criteria`, `a state key`, `a state value` and `a candidate`. The

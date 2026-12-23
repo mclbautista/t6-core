@@ -6,7 +6,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Fixed
 
-- `llm run` no longer refuses the leave-parsing task of t6-notion-reports before the model call (#933). `leave` and `holiday` are now ordinary words, so a Project or code with that name stays readable in the input and in the reply's `kind`, and the other words of the reports app's prompts and reply schemas are words in the fixed-text check only. People's names in the leave lines are still masked.
+- `llm run` no longer refuses the leave-parsing task of t6-notion-reports before the model call (#933). `leave` and `holiday` are now ordinary words, so a Project or code with that name stays readable in the input and in the reply's `kind`. People's names in the leave lines are still masked.
 
 ### Added
 

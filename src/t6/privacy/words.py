@@ -60,27 +60,6 @@ id ids iso yyyy yy mm dd hh ss utc json url uri api llm csv xml html null none b
 """.split())
 """Technical, schema and date-format tokens common in app prompts and JSON schemas."""
 
-PROMPT_WORDS = frozenset("""
-act action after_psr anyof appear applies array as_of_date asides blank_date_properties block blocker blocks
-boolean borrow brief bullets cannot changed changes character citation citations cite cited closure code
-company comparisons concern concerns condense condensedbullets consolidation contradicts coordinator copied
-critical d23 dated datefromnotes dates_from_notes dcp default defs deliverable description disagree double
-drop dropped empty entries entry ep ep1 ep2 everyone evidence exact exactly example explain explicitly export
-fact facts false festival field fluent free ftr full fuzzy fuzzy_text given gives guess header headers
-health_vs_evidence help holidays imf include incoming infer integer invent iso_date job key kind kinds label
-language last_edited last_update lastupdate latest leaveentry leaveparse leaves left line line_id lines list
-lists log makes malformed marks mentions merge metadata milestone minutes mom monday name names nearest never
-new_blocks newer newest nickname nothing number numbers object office older open_item otherwise parsed past
-payload people person phrases pick plain pm pm_notes precise prefer prepare primary production project_health
-properties property psr public pull q2 quote raise raw read readable real ref reorder reply report required
-rest restructure return say seep sense sensibly sentence several short since_psr single skip snapshot source
-source_conflict sources stale_milestone state states string studio style summary summaryreply supported
-supporting supporting_citations taglish task text things timestamp title tlr true tsr type typos uncited use
-voiding weekly window word words write writes written year
-""".split())
-"""The other words of the t6-notion-reports prompts and reply schemas. Only the check of fixed texts reads them as
-words; masking of input does not. ``tests/test_server_llm_ordinary.py`` fails when a copied prompt has a new word."""
-
 
 def is_ordinary(word: str) -> bool:
     """True if ``word`` is an ordinary English word, a month name, or a technical/date-format token."""
