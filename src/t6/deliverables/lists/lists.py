@@ -103,8 +103,8 @@ class Lists:
         return self.timelines.pick_mac(read, option, actor)
 
     def ask_sync_mac(self, *, actor: str, chat: int, topic: int | None, list_id: str, key: str, command: str, message: int | None,
-                     choices: list[dict[str, str]]) -> None:
-        self.timelines.ask_sync_mac(actor=actor, chat=chat, topic=topic, list_id=list_id, key=key, command=command, message=message, choices=choices)
+                     choices: list[dict[str, str]]) -> Refused | None:
+        return self.timelines.ask_sync_mac(actor=actor, chat=chat, topic=topic, list_id=list_id, key=key, command=command, message=message, choices=choices)
 
     def pick_sync_mac(self, ask: str, option: int, actor: str) -> dict[str, Any] | None:
         return self.timelines.pick_sync_mac(ask, option, actor)

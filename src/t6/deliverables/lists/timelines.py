@@ -22,6 +22,7 @@ from t6.integrations.resolve.agent_hosts import pick_host
 from t6.integrations.resolve.agent_jobs import ResolveAgentJobs
 from t6.bays.timeline import NO_HOST
 from t6.verbs import Ambiguous, NeedsPerson, Outcome, Refused
+from t6.verbflow import KEY_REUSED
 
 NOT_OPEN = 'project_not_open'
 NO_MAC = 'No observed Mac has this Project open in Resolve. Open it in Resolve, then try again.'
@@ -280,13 +281,21 @@ class ListTimelines:
     # `/tlsync` and `/sync` with more than one Mac (#876): the Mac is asked in the chat before the verb is called again with it.
 
     def ask_sync_mac(self, *, actor: str, chat: int, topic: int | None, list_id: str, key: str, command: str, message: int | None,
-                     choices: list[dict[str, str]]) -> None:
-        """Keep the Macs `list sync` answered with, for the worker to ask which. The same command key asks once."""
+                     choices: list[dict[str, str]]) -> Refused | None:
+        """Keep the Macs `list sync` answered with, for the worker to ask which. The same command key asks once, and is refused when
+        it comes back for another request. The Macs open now are not part of the request."""
         ask = 'sm' + hashlib.sha256(key.encode()).hexdigest()[:12]
         options = [{**choice, 'command': command, 'message': message} for choice in choices]
         with self.registry._transaction() as db:
-            db.execute("INSERT OR IGNORE INTO list_tl_reads (id, list_id, actor, chat_id, topic_id, state, options) VALUES (?, ?, ?, ?, ?, 'sync-pick-host', ?)",
-                       (ask, list_id, actor, chat, topic, json.dumps(options)))
+            previous = db.execute('SELECT list_id, actor, chat_id, topic_id, options FROM list_tl_reads WHERE id = ?', (ask,)).fetchone()
+            if previous is None:
+                db.execute("INSERT INTO list_tl_reads (id, list_id, actor, chat_id, topic_id, state, options) VALUES (?, ?, ?, ?, ?, 'sync-pick-host', ?)",
+                           (ask, list_id, actor, chat, topic, json.dumps(options)))
+                return None
+        first = json.loads(previous[4])[0]
+        if (*previous[:4], first['command'], first['message']) != (list_id, actor, chat, topic, command, message):
+            return Refused(rule='idempotency_key', reason=KEY_REUSED)
+        return None
 
     def pick_sync_mac(self, ask: str, option: int, actor: str) -> dict[str, Any] | None:
         """The Person who typed `/tlsync` or `/sync` tapped a Mac. Takes the question once and returns that button with the list, chat

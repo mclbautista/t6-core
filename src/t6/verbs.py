@@ -4008,6 +4008,8 @@ def abang_write(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
 def _lists_write(inputs: BaseModel, verb: str) -> Outcome:
     from t6.deliverables.lists.lists import Lists
     lists, values = Lists(_registry.get()), inputs.model_dump(exclude={'idempotency_key'})
+    if values.get('host') is None:
+        values.pop('host', None)  # an unset host stays out of the fingerprint, so a request recorded before the input existed still retries
     key = getattr(inputs, 'idempotency_key')
     if verb == 'make':
         return lists.make(values, actor=_actor.get(), idempotency_key=key)

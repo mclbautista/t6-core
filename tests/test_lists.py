@@ -865,6 +865,32 @@ class ListTests(ListCase):
         self.assertIn((5, '01:00:12:12 · New shot', 0, 0, 300), self.items())
 
 
+    def test_a_sync_or_resync_recorded_before_the_host_input_is_still_answered_on_a_retry(self) -> None:
+        self.make()
+        for name in ('sync', 'resync'):
+            with self.subTest(verb=name):
+                # The fingerprint as written before `host` existed.
+                fingerprint = json.dumps({'verb': f'list {name}', 'actor': OTHER, 'list_id': self.list_id(), 'chat': None, 'message': None,
+                                          'idempotency_key': f'old-{name}'}, sort_keys=True, separators=(',', ':'))
+                with self.registry._transaction() as db:
+                    db.execute('INSERT INTO verb_requests VALUES (?, ?, ?)', (f'old-{name}', fingerprint, json.dumps({'revision': 41})))
+                self.assertEqual(self.verb(name, idempotency_key=f'old-{name}'), {'outcome': 'done', 'result': {'revision': 41}})
+
+
+    def test_a_command_key_that_asked_which_mac_is_refused_for_a_different_request(self) -> None:
+        self.attached_on_two_macs()
+        with self.registry._transaction() as db:
+            copy = int(db.execute('SELECT message_id FROM list_copies').fetchone()[0])
+        self.command(8, 'tlsync', '', reply_to=copy, message=580, key='ask')
+        for who, command, message in ((8, 'sync', 580), (8, 'tlsync', 581), (7, 'tlsync', 580)):
+            with self.subTest(who=who, command=command, message=message):
+                self.assertEqual(self.command(who, command, '', reply_to=copy, message=message, key='ask').body['outcome'], 'rejected')
+        self.assertEqual(self.command(8, 'tlsync', '', reply_to=copy, message=580, key='ask').body['outcome'], 'accepted')  # the same push
+        self.assertEqual(self.replies(), ['/sync: Idempotency key was used for a different request'])  # one reply per key
+        self.worker.tick()
+        self.assertEqual(len([m for m in self.gateway.sent('/notify') if 'Which Mac?' in m['text']]), 1)
+
+
     def test_tlsync_with_two_macs_asks_which_mac_and_one_tap_sends_the_read_there(self) -> None:
         for command in ('tlsync', 'sync'):
             with self.subTest(command=command):

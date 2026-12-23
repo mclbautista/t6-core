@@ -145,9 +145,9 @@ def handle_command(api: VerbAPI, body: dict[str, Any], key: object) -> Response:
         response = api._dispatch(api.routes[_SYNC_ROUTES[command]], {**context, 'list_id': list_id, 'topic': thread}, person)
         choices = response.body.get('choices')
         if response.body.get('outcome') == 'needs_person' and choices:  # more than one Mac has the Project open
-            lists.ask_sync_mac(actor=person, chat=chat, topic=thread, list_id=list_id, key=key, command=command, message=context['message'],
-                               choices=cast(list[dict[str, str]], choices))
-            return Response(200, {'outcome': 'accepted'})
+            reused = lists.ask_sync_mac(actor=person, chat=chat, topic=thread, list_id=list_id, key=key, command=command, message=context['message'],
+                                        choices=cast(list[dict[str, str]], choices))
+            return refuse(f'/{command}: {reused.reason}') if reused else Response(200, {'outcome': 'accepted'})
         return _answer(response, refuse, command)
     numbers = parse_numbers(text)
     if numbers is None:
