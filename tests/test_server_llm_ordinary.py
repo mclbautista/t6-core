@@ -1,13 +1,15 @@
 import json
+import re
 import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
 
 from t6.integrations.llm.decisions import OpenRouterDecisions
 from t6.integrations.llm.testing import FakeProvider
 from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.privacy import Person, Project, Registry
+from t6.privacy import FIXED_TEXT, Person, Project, Registry, pseudonymize
 from t6.projects.registry import SqliteProjectRegistry
 from t6.apps.server.app import Request
 from t6.apps.server.llm import LLMService
@@ -321,3 +323,68 @@ class TechnicalWordTests(unittest.TestCase):
                 })
                 self.assertEqual((res['outcome'], res['rule']), ('refused', 'masking'))
         self.assertEqual(self.fake.calls, [])
+
+
+# The fixed texts t6-notion-reports sends through `llm run` (its SYSTEM prompts and reply-model schemas, commit faf1e3d
+# of its main). When a prompt or reply model changes there, copy it here.
+REPORTS_PROMPTS = json.loads((Path(__file__).parent / 'fixtures' / 'notion_reports_prompts.json').read_text(encoding='utf-8'))
+
+
+def _words(task: dict[str, Any]) -> list[str]:
+    """Every word of one task's fixed texts that a registered name could match."""
+    text = task['prompt_template'].replace('{input}', '') + json.dumps(task['output_schema'], ensure_ascii=False).replace('\\n', ' ')
+    return sorted({w.casefold() for w in re.findall(r'\w+', text) if len(w) > 1 and not w.isdigit()})
+
+
+class ReportsPromptTests(unittest.TestCase):
+    """A registered name that matches a word of a t6-notion-reports prompt does not refuse the task (#933)."""
+
+    def run_llm(self, registry: Registry, body: dict[str, Any], reply: str = '{}') -> tuple[Any, FakeProvider]:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        fake = FakeProvider()
+        fake.reply(reply)
+        service = LLMService({'fake': fake}, 'fake', registry)
+        people = People(SqliteProjectRegistry(tmp.name + '/registry'), PreviewTokens('test'), {'reports': frozenset({'llm'})})
+        api = VerbAPI(people, None, {'secret': 'reports'}, lambda *args: None, llm_service=service)
+        request = Request('POST', '/v1/llm/run', {'Authorization': 'Bearer secret'}, json.dumps(body).encode())
+        return api(request).body, fake
+
+    def test_every_word_of_every_prompt_passes_as_a_project_name_code_and_alias(self) -> None:
+        for task_name, task in REPORTS_PROMPTS.items():
+            words = _words(task)
+            registry = Registry(people=[Person('Zqxa Vor', aliases=tuple(words))],
+                                projects=[Project(word, code=word) for word in words])
+            with self.subTest(task=task_name):
+                body, _ = self.run_llm(registry, {'task_name': task_name, **task, 'input_text': 'zzz',  # matches no name
+                                                  'masking_preset': 'strict', 'dry_run': True})
+                self.assertEqual(body['outcome'], 'done', (body, self.refused_words(task, words)))
+
+    def refused_words(self, task: dict[str, Any], words: list[str]) -> list[str]:
+        """The words to blame in a failure message."""
+        text = task['prompt_template'] + json.dumps(task['output_schema'])
+        return [w for w in words
+                if pseudonymize('', Registry(projects=[Project('Zqxa', code=w)]), options=FIXED_TEXT)[1].leaks(text)]
+
+    def test_leaves_run_with_a_project_named_leave_masks_people_and_accepts_the_kind(self) -> None:
+        registry = Registry(people=[Person('Dario Quill'), Person('Billie Holiday')], projects=[Project('Leave'), Project('Holiday')])
+        line = 'Dario Quill on leave Jan 5; Billie out Jan 6'
+        reply = json.dumps({'entries': [
+            {'who': '[person 1]', 'kind': 'leave', 'start': '2027-01-05', 'end': '2027-01-05', 'quote': 'x'},
+            {'who': 'ALL', 'kind': 'holiday', 'start': '2027-01-06', 'end': '2027-01-06', 'quote': 'x'}]})
+        body, fake = self.run_llm(registry, {'task_name': 'brief_leaves', **REPORTS_PROMPTS['brief_leaves'],
+                                             'input_text': line, 'masking_preset': 'strict'}, reply)
+        self.assertEqual(body['outcome'], 'done', body)
+        self.assertEqual([(e['who'], e['kind']) for e in body['result']['output']['entries']],
+                         [('Dario Quill', 'leave'), ('ALL', 'holiday')])
+        sent = fake.calls[0].messages[-1]['content']
+        self.assertIn('[person 1] on leave Jan 5; [person 2] out Jan 6', sent)
+
+    def test_a_real_name_in_a_reports_prompt_is_still_refused(self) -> None:
+        registry = Registry(people=[Person('Dario Quill')], projects=[Project('Leave')])
+        task = REPORTS_PROMPTS['brief_leaves']
+        body, fake = self.run_llm(registry, {'task_name': 'brief_leaves', 'output_schema': task['output_schema'],
+                                             'prompt_template': 'Ask Dario Quill. ' + task['prompt_template'],
+                                             'input_text': 'plain', 'masking_preset': 'strict'})
+        self.assertEqual((body['rule'], body['reason']), ('masking', 'Unresolved registered names in the prompt template'))
+        self.assertEqual(fake.calls, [])

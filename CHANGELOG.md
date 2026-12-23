@@ -4,6 +4,10 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- `llm run` no longer refuses the leave-parsing task of t6-notion-reports before the model call (#933). `leave` and `holiday` are now ordinary words, so a Project or code with that name stays readable in the input and in the reply's `kind`, and the other words of the reports app's prompts and reply schemas are words in the fixed-text check only. People's names in the leave lines are still masked.
+
 ### Added
 
 - `agent usage` takes `include_outcomes` (#910): the result then also has `by_outcome`, the weekly counts split by outcome (`done`, `preview`, `refused:<rule>`, `error:<status>`). Without it the result is unchanged; `t6.client.agent_usage` has the same argument; a client sends it only when true, so calls without it still work against an API that does not have it yet. The stewardship service `hermes` is documented to hold `agent_usage` (`{"hermes":["agent_usage"]}` in `T6_API_SERVICE_PERMISSIONS`), never `admin` or `fleet`.

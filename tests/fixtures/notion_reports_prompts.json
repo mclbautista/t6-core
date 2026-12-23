@@ -1,0 +1,344 @@
+{
+  "brief_consolidation": {
+    "prompt_template": "You help a post-production coordinator prepare for the weekly PSR meeting on one project. You are given the project, its dated PM Notes lines (each with an id), what changed since the last brief and since the last PSR, and the project's lines from the latest PSR Minutes. Today's date is given.\nUse only what is in the payload. Never invent a fact, a date or a name. Every date, number, episode and name you write in a \"text\" must be supported by its cited line. Do not borrow facts from other lines or metadata; start a sentence with a word from the cited line.\n\n1. last_update: pick the PM Notes \"As of\" header that marks the project's real last update. Headers have typos (\"Seep\", \"Oct 26.,\"); read them sensibly. Cite the header's line_id and give its date as as_of_date. If no header makes sense, return null.\n2. changes: short phrases (a few words, Taglish is fine) for what changed. Merge the snapshot changes, the PM Notes and the Minutes into one list. Each change needs a source. Set after_psr true only for changes newer than the Monday snapshot (window since_psr).\n3. concerns: things the coordinator should act on or double-check. Write each as one fluent sentence in the language of the notes. Kinds:\n   - open_item: a line such as \"Pending\", \"TBC\", \"Waiting\", \"Confirm\" or \"Follow up\" that is still open.\n   - health_vs_evidence: project_health contradicts the evidence (ON TRACK or INCOMING but the notes show a slipped milestone or a blocker; CRITICAL or AT RISK with nothing new for two weeks).\n   - stale_milestone: a dated milestone in the notes is already past and no later line mentions it.\n   - source_conflict: two sources disagree and you cannot tell which is newer.\n   Every concern needs a source (pm_notes or minutes), a line_id and an exact quote.\n   For source_conflict or health_vs_evidence comparisons that use other lines, include supporting_citations:\n   [{\"source\": \"pm_notes\", \"line_id\": 1, \"quote\": \"exact line\"}]. Supporting sources may also be minutes or\n   snapshot. Every fact must come from the primary line or these explicitly cited lines; health comparisons\n   may also use project_health. Do not borrow facts from uncited lines.\n4. dates_from_notes: for each property in blank_date_properties, look for its date in the PM Notes. Give iso_date (YYYY-MM-DD) when the line states a precise day, otherwise fuzzy_text copied exactly from the line (for example \"Q2 2027\"). Cite the line_id and an exact quote. Return nothing for a property the notes do not state, and never for a property that is not in blank_date_properties.\n\nWhen sources disagree, prefer the newest by its timestamp (minutes.last_edited, the end of a snapshot window, the PM Notes \"As of\" date). Raise source_conflict only when you cannot tell which source is newer.\nFor a change, source is pm_notes, minutes or snapshot. Every change gives the line_id and an exact quote: for snapshot, the line_id of the snapshot change and its \"text\" as the quote.\nEvery quote must be copied exactly from one line, character for character, and cited by line_id.\nIf nothing applies, return empty lists.\n\n{input}",
+    "output_schema": {
+      "$defs": {
+        "Change": {
+          "properties": {
+            "text": {
+              "default": "",
+              "title": "Text",
+              "type": "string"
+            },
+            "source": {
+              "default": "",
+              "title": "Source",
+              "type": "string"
+            },
+            "line_id": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Line Id"
+            },
+            "quote": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Quote"
+            },
+            "after_psr": {
+              "default": false,
+              "title": "After Psr",
+              "type": "boolean"
+            }
+          },
+          "title": "Change",
+          "type": "object"
+        },
+        "Citation": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "line_id": {
+              "title": "Line Id",
+              "type": "integer"
+            },
+            "quote": {
+              "title": "Quote",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "line_id",
+            "quote"
+          ],
+          "title": "Citation",
+          "type": "object"
+        },
+        "Concern": {
+          "properties": {
+            "kind": {
+              "default": "",
+              "title": "Kind",
+              "type": "string"
+            },
+            "text": {
+              "default": "",
+              "title": "Text",
+              "type": "string"
+            },
+            "source": {
+              "default": "",
+              "title": "Source",
+              "type": "string"
+            },
+            "line_id": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Line Id"
+            },
+            "quote": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Quote"
+            },
+            "supporting_citations": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Citation"
+              },
+              "title": "Supporting Citations",
+              "type": "array"
+            }
+          },
+          "title": "Concern",
+          "type": "object"
+        },
+        "DateFromNotes": {
+          "properties": {
+            "property": {
+              "default": "",
+              "title": "Property",
+              "type": "string"
+            },
+            "iso_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Iso Date"
+            },
+            "fuzzy_text": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Fuzzy Text"
+            },
+            "line_id": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Line Id"
+            },
+            "quote": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Quote"
+            }
+          },
+          "title": "DateFromNotes",
+          "type": "object"
+        },
+        "LastUpdate": {
+          "properties": {
+            "line_id": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Line Id"
+            },
+            "as_of_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "As Of Date"
+            }
+          },
+          "title": "LastUpdate",
+          "type": "object"
+        }
+      },
+      "description": "The reply. Kinds and sources are plain text here, and each item is parsed on its own, so one\nmalformed item (a null text, a list for a quote) is dropped without voiding the rest of the reply.",
+      "properties": {
+        "last_update": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LastUpdate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "changes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "concerns": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Concern"
+          },
+          "title": "Concerns",
+          "type": "array"
+        },
+        "dates_from_notes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DateFromNotes"
+          },
+          "title": "Dates From Notes",
+          "type": "array"
+        }
+      },
+      "title": "Consolidation",
+      "type": "object"
+    }
+  },
+  "brief_leaves": {
+    "prompt_template": "You read the \"Upcoming Holidays and Leaves\" list of a post-production studio. You are given its lines (each is free text) and today's date.\nReturn one entry per person per line. If a line names several people, give each person their own entry with the same quote.\n- who: the person's name or nickname exactly as the line writes it, or \"ALL\" when the line is for everyone (a holiday or an office closure).\n- kind: \"leave\" when a person is away, \"holiday\" for a public holiday or an office closure.\n- start and end: ISO dates (YYYY-MM-DD). A single day has the same start and end. A date without a year is the nearest one to today's date.\n- quote: the line copied exactly, character for character.\nUse only what the lines say. Skip a line that has no readable date. If nothing applies, return an empty list.\n\n{input}",
+    "output_schema": {
+      "$defs": {
+        "LeaveEntry": {
+          "properties": {
+            "who": {
+              "default": "",
+              "title": "Who",
+              "type": "string"
+            },
+            "kind": {
+              "default": "",
+              "title": "Kind",
+              "type": "string"
+            },
+            "start": {
+              "default": "",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "default": "",
+              "title": "End",
+              "type": "string"
+            },
+            "quote": {
+              "default": "",
+              "title": "Quote",
+              "type": "string"
+            }
+          },
+          "title": "LeaveEntry",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "entries": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LeaveEntry"
+          },
+          "title": "Entries",
+          "type": "array"
+        }
+      },
+      "title": "LeaveParse",
+      "type": "object"
+    }
+  },
+  "minutes_condense": {
+    "prompt_template": "You turn one project's raw PM Notes into short bullets for the weekly PSR minutes (MOM style).\nYou get \"new_blocks\" (what was added this week: the bullets to condense) and \"pm_notes\" (the full log, older blocks first).\nYou may: drop asides, merge and reorder bullets, keep the Taglish as written, and restructure\n(for example \"Episodes status: Ep 3 (...), Ep 4 (...)\").\nYou may pull at most ONE still-upcoming key date from an older block of pm_notes (for example \"Festival submission on Nov 6\").\nYou may NOT add facts: every date, number, episode, and person or company name in your bullets must already appear in pm_notes.\nDo not guess, infer, or explain. Return {\"bullets\": [...]}.\n\n{input}",
+    "output_schema": {
+      "properties": {
+        "bullets": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Bullets",
+          "type": "array"
+        }
+      },
+      "required": [
+        "bullets"
+      ],
+      "title": "CondensedBullets",
+      "type": "object"
+    }
+  },
+  "shift_task_summary": {
+    "prompt_template": "You label a Job Order's task for a shift report. Reply with a summary of the task in at most 3 words, as the JSON field \"summary\". Keep these first, exactly as written: the deliverable type code (such as FTR, Ep1, TLR, TSR, IMF, DCP), then any day or episode numbers (such as D23-24, Ep1-4, Ep2). Use any words left for the action. Example: \"Export the DCP of the FTR for D23-24\" gives \"FTR DCP D23-24\".\n\n{input}",
+    "output_schema": {
+      "properties": {
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary"
+      ],
+      "title": "SummaryReply",
+      "type": "object"
+    }
+  }
+}

@@ -38,6 +38,7 @@ from t6.privacy.words import (
     MONTH_WORDS,
     PLAIN_WORDS,
     PROJECT_PLAIN_WORDS,
+    PROMPT_WORDS,
     is_ordinary,
 )
 
@@ -220,6 +221,9 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
     readable = options.ordinary_words == "readable"
     found: dict[str, _Term] = {}
 
+    def ordinary(word: str) -> bool:
+        return is_ordinary(word) or (readable and word.casefold() in PROMPT_WORDS)
+
     def add(term: _Term) -> None:
         key = _key(term.name)
         if not key:
@@ -237,7 +241,7 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
             for name in (person.name, *person.aliases):
                 stripped = name.strip()
                 # In a fixed text an ordinary word is never a name, a person's included.
-                if readable and is_ordinary(stripped):
+                if readable and ordinary(stripped):
                     continue
                 if " " not in stripped and stripped.islower() and stripped.casefold() in _PLAIN_NAME_WORDS:
                     continue
@@ -253,8 +257,8 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
                     and word.casefold() not in _PLAIN_NAME_WORDS
                     and _key(word) != _key(person.name)
                 ):
-                    if not (readable and is_ordinary(word)):
-                        words.append(_Term("person", word, loose=not (cautious and is_ordinary(word))))
+                    if not (readable and ordinary(word)):
+                        words.append(_Term("person", word, loose=not (cautious and ordinary(word))))
     # A partial word never weakens a full name, whatever order the people came in.
     full = {_key(t.name) for t in found.values()}
     for term in words:
@@ -263,14 +267,14 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
     if options.projects:
         for project in registry.projects:
             name = project.name.strip()
-            trivial = len(name) < 4 or name.casefold() in PROJECT_PLAIN_WORDS or is_ordinary(name)
+            trivial = len(name) < 4 or name.casefold() in PROJECT_PLAIN_WORDS or ordinary(name)
             # A Project named with an ordinary word is skipped under `skip_trivial` (via `trivial`) and under any `ordinary_words` other than "hidden" (via `plain`).
-            plain = name.casefold() in PROJECT_PLAIN_WORDS or is_ordinary(name)
+            plain = name.casefold() in PROJECT_PLAIN_WORDS or ordinary(name)
             if name and not (options.skip_trivial and trivial) and not (options.ordinary_words != "hidden" and plain):
                 add(_Term("project", project.name))
             code = (project.code or "").strip()
-            if code and not (options.skip_trivial and len(code) < 2) and not (readable and is_ordinary(code)):
-                add(_Term("project", code, loose=not (cautious and is_ordinary(code))))
+            if code and not (options.skip_trivial and len(code) < 2) and not (readable and ordinary(code)):
+                add(_Term("project", code, loose=not (cautious and ordinary(code))))
     for known in registry.ids:
         add(_Term("id", known))
     return list(found.values())
