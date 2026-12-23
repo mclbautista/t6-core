@@ -2980,6 +2980,15 @@ class DriveApproveInput(BaseModel):
     typed: str | None = None  # a label or serial the custodian typed
     label: str | None = None  # for `new`: the Drive's label; the Item's text when not given
     serial: str | None = None  # for `new`
+    idempotency_key: str | None = None  # a retry under this key writes nothing, even after an undo
+    undos: int | None = None  # the Item's undo count when the choice was offered; refused once it is outdated
+
+
+class DriveApproveUndoInput(BaseModel):
+    capture: str
+    item: int
+    approval: int | None = None  # the Approval to undo; refused when a newer one is the Item's last
+    idempotency_key: str | None = None
 
 
 class DriveApproveOutput(DrivePracticeOutput):
@@ -3001,6 +3010,12 @@ def drive_approve(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome
     token = os.environ.get('T6_NOTION_TOKEN')
     source = _verb_notion_source(open_notion, token or '') if _notion_source.get() is not None or token else None
     return approve(_registry.get(), inputs, source, _actor.get())
+
+
+def drive_approve_undo(inputs: BaseModel, open_notion: Callable[..., Any]) -> Outcome:
+    from t6.drives.approval_undo import undo
+    assert isinstance(inputs, DriveApproveUndoInput)
+    return undo(_registry.get(), inputs, _actor.get())
 
 
 class DriveMatchesInput(BaseModel):
@@ -4156,7 +4171,8 @@ VERBS: tuple[Verb, ...] = (
     Verb('drive', 'matches', 'Summarize Drive matching accuracy', (), DriveMatchesInput, DriveMatchesOutput, 'drives', 'Counts per approval outcome and guess-1 rate (guess1 / all approvals), with who and when. Optional start and end are inclusive Manila dates.', drive_matches, read_only=True),
     Verb('drive', 'reference-photo', 'Read a Drive Reference photo', (), DriveGetInput, DriveReferencePhotoOutput, 'drives', 'Newest approved Capture photo, base64-encoded, from the movement photo folder. Survives Reload when the Drive ID is preserved.', drive_reference_photo),
     Verb('drive', 'inbox', 'List the Items waiting on approval', (), DriveInboxInput, DriveInboxOutput, 'drives', 'Newest Capture first, each Item in caption order, with its caption, direction, recipient, photo reference and guesses (none yet). Count lines never appear. A Capture whose caption needs IN or OUT, or R: on an OUT, waits for its poster and is left out.', drive_inbox, read_only=True),
-    Verb('drive', 'approve', 'Settle one Inbox Item', (), DriveApproveInput, DriveApproveOutput, 'drives', 'Give the Item (capture and item number) and one choice. drive appends the Movement for the Drive given or typed; new creates the Drive and its Movement; not_a_drive closes the Item with no Movement; none leaves it waiting. A repeat of the settling call returns the same result; another choice for a settled Item is refused.', drive_approve),
+    Verb('drive', 'approve', 'Settle one Inbox Item', (), DriveApproveInput, DriveApproveOutput, 'drives', 'Give the Item (capture and item number) and one choice. drive appends the Movement for the Drive given or typed; new creates the Drive and its Movement; not_a_drive closes the Item with no Movement; none leaves it waiting. A repeat of the settling call returns the same result; another choice for a settled Item is refused. It applies at once, with no preview; `drive approve undo` takes it back.', drive_approve),
+    Verb('drive', 'approve undo', 'Undo one Approval', (), DriveApproveUndoInput, DriveApproveOutput, 'drives', 'Give the Item (capture and item number). Takes back its last drive, new or not_a_drive Approval at once: the Item returns to the Inbox with its Guesses, Movements get an appended correction, a Drive that new created is removed, and the Short name and Reference photo go back. Refused when anything newer was recorded on a Drive it touched, when the Capture was undone, or for an Approval made before this verb. none has no undo.', drive_approve_undo),
     Verb('movement', 'correct', 'Append a Movement correction', (), MovementCorrectInput, MovementCorrectOutput, 'drives', 'Preview and confirm a correction; the original Movement and custody events remain.', movement_correct),
     Verb('movement', 'list', 'Search the Movement log', (), MovementListInput, MovementListOutput, 'reader', 'Filters combine with AND; drives keeps the movements of any of those Drive IDs. Includes unresolved rows and corrections.', movement_list, read_only=True),
     Verb('movement', 'photo-add', 'Add or replace the photo of a movement', (), MovementPhotoAddInput, MovementPhotoOutput, 'drives', 'One photo per movement: JPEG, PNG or WebP, at most 10 MB, stored in its own folder, never sent to an LLM. Replaces an earlier photo.', movement_photo_add),
@@ -4652,10 +4668,14 @@ def add_parsers(commands: Any) -> None:
                 parser = nouns['drive capture'].add_parser(entry.verb.split()[1], help=entry.description)
             elif entry.handler is drive_read and entry.verb == 'reload report':
                 parser = nouns['drive reload'].add_parser('report', help=entry.description)
+            elif entry.handler is drive_approve_undo:
+                parser = nouns['drive approve'].add_parser('undo', help=entry.description)
             else:
                 parser = parser.add_parser(entry.verb, aliases=aliases, help="[verb] " + entry.description)
                 if entry.handler is drive_reload and entry.verb == 'reload':
                     nouns['drive reload'] = parser.add_subparsers(dest='drive_reload_verb')
+                elif entry.handler is drive_approve:
+                    nouns['drive approve'] = parser.add_subparsers(dest='drive_approve_verb')
         if entry.handler is abang_write:
             parser.add_argument('person' if entry.verb == 'request' else 'candidate' if entry.verb == 'accept' else 'request')
             if entry.verb == 'accept':
@@ -4922,7 +4942,8 @@ def add_parsers(commands: Any) -> None:
                                     help="Path of a JSON file holding the list of objects")
                 continue
             arg_type, is_list = _argument_type(field.annotation)
-            options: dict[str, Any] = {"type": arg_type, "required": field.is_required(),
+            # argparse would also ask `drive approve undo` for what only `drive approve` needs; `run` checks those.
+            options: dict[str, Any] = {"type": arg_type, "required": field.is_required() and entry.handler is not drive_approve,
                                        "default": None if field.is_required() else field.get_default(call_default_factory=True)}
             if is_list:
                 options["nargs"] = "+"
@@ -4942,6 +4963,12 @@ def run(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
         args.project = args.target[-1]
         if refresh:
             entry = next(verb for verb in VERBS if (verb.noun, verb.verb) == ('bay', 'stamps refresh'))
+    if entry.handler is drive_approve:
+        missing = ['--' + name for name, field in entry.input_model.model_fields.items()
+                   if field.is_required() and getattr(args, name) is None]
+        if missing:
+            print(f"t6 drive approve: error: the following arguments are required: {', '.join(missing)}", file=sys.stderr)
+            return 2
     if entry.noun == 'transcript' and entry.verb == 'speakers':
         from pathlib import Path
         args.csv = Path(args.csv).read_text(encoding='utf-8-sig')

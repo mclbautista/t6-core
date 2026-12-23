@@ -55,15 +55,28 @@ class ItemNotifier:
             item = data['items'][number]
             ref = item.get('dm_message_ref')
             store = SqliteDriveStore(self.registry, within=db)
-            outcome = item.get('last_approval') or ('undone' if data['state'] == 'undone' else None)
-            if ref is not None:
+            # an Item whose Approval was undone offers its choices again, until the Capture itself is undone
+            reopened = bool(item.get('undone')) and data['state'] == 'resolved'
+            outcome = None if reopened else item.get('last_approval') or ('undone' if data['state'] == 'undone' else None)
+            rendered = item.get('undos', 0)
+            buttons: list[list[dict[str, str]]] = []
+            if ref is not None and reopened:
+                text, buttons = self._message(data, number, store, db, practice)
+                digest = _digest(text, buttons)
+                if item.get('dm_digest') == digest:
+                    return {'message_ref': ref}
+            elif ref is not None:
                 if outcome is None:
                     return {'message_ref': ref}
                 drive = store.get_drive(item['drive']) if item.get('drive') else None
                 label = (drive.label or drive.serial or drive.id) if drive else ''
                 decision = {'none': 'None — waiting in Inbox', 'not_a_drive': 'Not a drive', 'undone': 'Undone'}.get(outcome, 'Approved: ' + label)
                 text = html.escape(('Practice\n' if practice else '') + item['text'] + '\n' + decision, quote=False)
-                digest = hashlib.sha256(text.encode()).hexdigest()[:16]
+                approval = db.execute('SELECT id FROM drive_match_approvals WHERE capture=? AND item=? AND earlier IS NOT NULL '
+                                      'AND undone_at IS NULL ORDER BY id DESC LIMIT 1', (capture, number)).fetchone()
+                if approval and data['state'] == 'resolved' and item['state'] != 'open':
+                    buttons = [[{'text': 'Undo', 'payload': f"drive:{capture.removeprefix('capture_')}:{number}:u{approval[0]}"}]]
+                digest = _digest(text, buttons)
                 if item.get('dm_digest') == digest:
                     return {'message_ref': ref}
             else:
@@ -78,7 +91,7 @@ class ItemNotifier:
         if ref is None:
             ref = self.gateway.notify(target[0], text, buttons, f'drive-item:{capture}:{number}', target[1], photo=photo)
         else:
-            self.gateway.edit(ref, text, [], f'drive-item-edit:{capture}:{number}:{digest}')
+            self.gateway.edit(ref, text, buttons, f'drive-item-edit:{capture}:{number}:{digest}')
         with self.registry._transaction() as db:
             row = db.execute('SELECT data FROM drive_captures WHERE id=?', (capture,)).fetchone()
             if row:
@@ -86,7 +99,9 @@ class ItemNotifier:
                 data['items'][number]['dm_message_ref'] = ref
                 data['items'][number]['dm_digest'] = digest
                 db.execute('UPDATE drive_captures SET data=? WHERE id=?', (json.dumps(data), capture))
-                if digest is None and (data['items'][number].get('last_approval') or data['state'] == 'undone'):
+                current = data['items'][number]
+                settled = data['state'] == 'undone' or current.get('last_approval') and not current.get('undone')
+                if digest is None and (settled or current.get('undos', 0) != rendered):
                     queue_item(self.registry, capture, number, 'settled-during-send', db=db)
         return {'message_ref': ref}
 
@@ -96,10 +111,15 @@ class ItemNotifier:
             f"Item: {item['text']}", message_link(data['chat_id'], data.get('topic_id'), data['message_id']), data['text']]
         buttons: list[list[dict[str, str]]] = []
         prefix = f"drive:{data['capture'].removeprefix('capture_')}:{number}:"
+        # after an undo the buttons carry the count, so a late tap on an older button is rejected. It goes before the
+        # choice: the gateway asks for a typed label only on a payload that ends in `:type`
+        if item.get('undos'):
+            prefix += f"{item['undos']}:"
         codes = dict(db.execute('SELECT id, code FROM projects WHERE code IS NOT NULL'))
         for rank, guess in enumerate(item.get('guesses', [])[:3], 1):
             drive = store.get_drive(guess['drive'])
-            assert drive is not None
+            if drive is None:  # removed by the undo of the Approval that created it
+                continue
             projects = [a.project.text or codes.get(a.project.page_id) or a.project.page_id or 'Unknown Project' for a in store.list_assignments(drive.id) if a.end is None and a.project]
             label = ('✓ ' if guess.get('exact') else '') + (drive.label or drive.serial or drive.id)
             project = ', '.join(dict.fromkeys(projects)) or 'Unknown Project'
@@ -114,21 +134,32 @@ class ItemNotifier:
         return html.escape('\n'.join(lines), quote=False), buttons
 
 
+def _digest(text: str, buttons: list[list[dict[str, str]]]) -> str:
+    return hashlib.sha256((text + json.dumps(buttons)).encode()).hexdigest()[:16]
+
+
 def tap_inputs(registry: SqliteProjectRegistry, data: str) -> dict[str, Any] | None:
-    """Decode a compact gateway button into the existing `drive approve` input."""
+    """Decode a compact gateway button into the `drive approve` input, or `drive approve undo` for `u<approval>`."""
     import re
-    matched = re.fullmatch(r'drive:([0-9a-f]{32}):(\d+):(g[123]|new|skip|none|type)', data)
+    matched = re.fullmatch(r'drive:([0-9a-f]{32}):(\d+):(?:(?:(\d+):)?(g[123]|new|skip|none|type)|u(\d+))', data)
     if matched is None:
         return None
-    capture, number, choice = 'capture_' + matched[1], int(matched[2]), matched[3]
+    capture, number, choice, undos, approval = 'capture_' + matched[1], int(matched[2]), matched[4], int(matched[3] or 0), matched[5]
     with registry._transaction() as db:
         row = db.execute('SELECT data FROM drive_captures WHERE id=?', (capture,)).fetchone()
+        latest = db.execute('SELECT MAX(id) FROM drive_match_approvals WHERE capture=? AND item=?', (capture, number)).fetchone()[0]
     if row is None:
         return None
     items = json.loads(row[0]).get('items', [])
     if number >= len(items):
         return None
-    values: dict[str, Any] = {'capture': capture, 'item': number}
+    # the button is its own retry key; the write re-checks what it was offered for, in its own transaction
+    values: dict[str, Any] = {'capture': capture, 'item': number, 'idempotency_key': 'drive-tap:' + data}
+    if approval:  # an Undo button undoes only its own Approval, not a newer one
+        return {**values, 'approval': latest} if int(approval) == latest else None
+    values['undos'] = undos
+    if undos != items[number].get('undos', 0):
+        return None
     if choice == 'type':
         if items[number]['state'] != 'open':
             return None

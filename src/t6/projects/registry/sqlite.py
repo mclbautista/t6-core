@@ -603,6 +603,10 @@ _MIGRATIONS = (
     CREATE TABLE crm_import_failures (
         row INTEGER NOT NULL, row_key TEXT NOT NULL, day TEXT, project TEXT, kind TEXT, note TEXT, reason TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL
     )"""),
+    # What `drive approve undo` needs: the state an Approval found, and when and by whom it was undone (#829).
+    (86, False, """ALTER TABLE drive_match_approvals ADD COLUMN earlier TEXT;
+    ALTER TABLE drive_match_approvals ADD COLUMN undone_at REAL;
+    ALTER TABLE drive_match_approvals ADD COLUMN undone_by TEXT"""),
 )
 
 

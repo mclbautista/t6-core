@@ -25,7 +25,7 @@ from t6.verbs import (
     VersionAddInput, VersionLockInput, VersionFindInput, VersionGetInput,
     MediaLinkInput, MediaUnlinkInput, TimelineLinkInput, TimelineRestampInput, TimelineListInput, FrameioProjectInput, MediaListInput, MediaMigrateInput,
     TranscriptCreateInput, TranscriptGetInput, TranscriptSpeakersInput, TranscriptTranslateInput,
-    DriveApproveInput, DriveMatchesInput, DriveCaptureInput, DriveCaptureListInput, DriveInboxInput, DriveCaptureReadInput, DriveReloadReportInput,
+    DriveApproveInput, DriveApproveUndoInput, DriveMatchesInput, DriveCaptureInput, DriveCaptureListInput, DriveInboxInput, DriveCaptureReadInput, DriveReloadReportInput,
     DriveMappingProposeInput, DriveMappingApplyInput, DriveProjectsInput, DriveProjectMovementsInput, DriveProjectWeeklyInput, DriveOverdueInput, MovementListInput, MovementCorrectInput,
     ContactCreateInput, ContactFindInput, MovementPhotoAddInput, MovementPhotoRefInput, DriveRecycleInput, DriveReloadInput, DriveReceiveInput, DriveReleaseInput, DriveReturnInput, DriveRetireInput, DriveAssignInput, DriveUnassignInput,
     DriveAddInput, DriveEditInput, DrivePromoteSerialInput, DriveListInput, DriveGetInput, DriveFindInput, DriveCatalogSnapshotInput, DriveCatalogSnapshotsInput, DriveCatalogDiffInput, DriveCatalogAtInput, DriveShipmentsInput, DriveShipmentInput, DriveExceptionsInput,
@@ -234,6 +234,9 @@ class Client:
 
     def drive_approve(self, inputs: DriveApproveInput) -> Result:
         return self.call('drive', 'approve', inputs)
+
+    def drive_approve_undo(self, inputs: DriveApproveUndoInput) -> Result:
+        return self.call('drive', 'approve undo', inputs)
 
     def drive_projects(self, inputs: DriveProjectsInput) -> Result:
         return self.call('drive', 'projects', inputs)

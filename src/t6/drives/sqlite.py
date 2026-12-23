@@ -370,7 +370,8 @@ class SqliteDriveStore:
 
     def list_shipments(self) -> tuple[str, ...]:
         with self._tx() as db:
-            return tuple(row[0] for row in db.execute('SELECT shipment_id FROM drive_events WHERE shipment_id IS NOT NULL GROUP BY shipment_id ORDER BY MIN(id)'))
+            return tuple(row[0] for row in db.execute('SELECT shipment_id FROM drive_events WHERE shipment_id IS NOT NULL AND drive_id IN (SELECT id FROM drives) '
+                                                  'GROUP BY shipment_id ORDER BY MIN(id)'))
 
     def check_project(self, project: Ref) -> None:
         with self._tx() as db:

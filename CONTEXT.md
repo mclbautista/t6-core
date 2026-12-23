@@ -114,6 +114,10 @@ Modelled in `t6.drives`.
   waiting). Approving guess 1 clears **to review** on its existing Movement;
   picking another Drive appends a correction. A Movement keeps the Project's T6
   Post Coordinator Person IDs as they were at the move, apart from the recipient.
+  A settling Approval (not `none`) can be undone (`drive approve undo`, or Undo on
+  the Telegram Item message) while nothing newer is recorded on the Drives it
+  touched. The Item is back in the Inbox with its Guesses; history stays as appended
+  corrections, and the accuracy log does not count the undone Approval.
 - **Recording channel**: TRANSMITTAL, configured by Telegram chat ID plus topic ID
   (the whole chat when no topic is configured),
   whose drive posts are recording input under [ADR 0009](docs/adr/0009-recording-channel.md).
