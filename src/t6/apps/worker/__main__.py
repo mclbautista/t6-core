@@ -1123,6 +1123,11 @@ def main(
                 if crm_sheet is not None and (owner is None or not owner['active'] or not owner['telegram_id'] or int(owner['telegram_id']) <= 0):
                     print('t6.worker: T6_CRM_DEFAULT_OWNER_PERSON_ID must name an active Person with a Telegram ID', file=sys.stderr)
                     return 2
+                crm_trial = (environ.get('T6_CRM_DM_TRIAL_PERSON_ID') or '').strip() or None
+                tester = crm_people.get(crm_trial) if crm_sheet is not None and crm_trial is not None else None
+                if crm_sheet is not None and crm_trial is not None and (tester is None or not tester['active'] or not tester['telegram_id'] or int(tester['telegram_id']) <= 0):
+                    print('t6.worker: T6_CRM_DM_TRIAL_PERSON_ID must name an active Person with a Telegram ID', file=sys.stderr)
+                    return 2
                 crm_notion = NotionSource(lambda: NotionClient(environ['T6_NOTION_TOKEN']))
                 crm_projects = ProjectReader(crm_notion, environ['T6_NOTION_PROJECTS_DATA_SOURCE'])
                 crm_contact_name = linked_chat_person_name(environ)
@@ -1149,7 +1154,7 @@ def main(
                                                GatewayClient(HttpTransport(environ['T6_GATEWAY_URL']), environ['T6_GATEWAY_SECRET']),
                                                environ['T6_CRM_DEFAULT_OWNER_PERSON_ID'],
                                                lambda: read_leads(crm_registry, crm_projects.list()), crm_name,
-                                               roles=crm_role_holders, project_name=crm_project_name)
+                                               roles=crm_role_holders, project_name=crm_project_name, trial_person=crm_trial)
                     crm_reminder.schedule()
                     queue_handlers = {**queue_handlers, CRM_REMINDER: crm_reminder.handle}
             from t6.apps.worker.list_history import ListHistoryDMs

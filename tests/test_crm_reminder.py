@@ -246,6 +246,39 @@ class CrmReminderTests(unittest.TestCase):
         self.assertTrue(self.worker.run_once())
         self.assertEqual(self.sent(), {700000002: 'Hi,\nReminders\nQuote due 2026-11-20: ' + past + ', note'})
 
+    def test_in_a_trial_run_one_person_gets_every_item_once_and_nobody_else_gets_a_dm(self) -> None:
+        shared = self.lead('Shared', CrmStage.LEADS, '2026-10-01', ('ada', 'ben'))
+        self.lead('Blank', CrmStage.LEADS, '2026-10-01', ())
+        self.reminders(CrmRoles(frozenset({700000002}), frozenset({800000001}), frozenset()))
+        self.log.append(row(datetime(2026, 11, 30), f'Shared \u00b7 {shared}', 'quote', None, datetime(2026, 12, 1)))
+        self.now[0] = at('2026-12-31', 10)
+        self.reminder.trial_person = 'cyril'
+        self.run_day()
+        [call] = self.gateway.calls
+        self.assertEqual(call['to'], 700000003)
+        self.assertEqual(call['text'].count('Shared — Leads'), 1)
+        self.assertIn('Trial run, for: Ada, ben', call['text'])
+        self.assertIn('Blank — Leads', call['text'])
+        self.assertIn('Quote due 2026-12-01: Shared, note', call['text'])
+        self.assertEqual(len(call['buttons']), 1)
+
+    def test_a_long_dm_goes_out_in_parts_that_fit_and_lose_nothing(self) -> None:
+        names = [f'Lead {n:03d} & {"x" * 60}' for n in range(60)]
+        for name in names:
+            self.lead(name, CrmStage.LEADS, '2026-10-01', ())
+        self.run_day()
+        texts = [call['text'] for call in self.gateway.calls]
+        self.assertGreater(len(texts), 1)
+        self.assertTrue(all(len(text) <= 4096 and text.startswith('Hi Cyril,\nCold Leads\n') for text in texts))
+        self.assertEqual([sum(text.count(f'Lead {n:03d} ') for text in texts) for n in range(60)], [1] * 60)
+        keys = [call['idempotency_key'] for call in self.gateway.calls]
+        self.assertEqual(keys[:2], ['crm-dm:cyril:2026-12-01', 'crm-dm:cyril:2026-12-01:2'])
+
+    def test_a_trial_run_with_nothing_due_sends_nothing(self) -> None:
+        self.reminder.trial_person = 'cyril'
+        self.run_day()
+        self.assertEqual(self.gateway.calls, [])
+
     def test_no_role_settings_means_no_reminders(self) -> None:
         project = self.lead('Q', CrmStage.LEADS, '2026-11-30')
         self.log.append(row(datetime(2026, 11, 1), f'Q · {project}', 'billing', None, datetime(2026, 11, 20)))
@@ -396,6 +429,19 @@ class StartupTests(unittest.TestCase):
             with patch('t6.studios.config.crm_source', lambda _: object()), redirect_stderr(err):
                 self.assertEqual(main(env, {'main': {}}, stop=stop), 2, owner)
             self.assertIn('T6_CRM_DEFAULT_OWNER_PERSON_ID', err.getvalue())
+
+    def test_a_trial_person_who_cannot_be_messaged_stops_the_worker_and_never_falls_back_to_everyone(self) -> None:
+        from t6.apps.worker.__main__ import main
+        stop = threading.Event()
+        stop.set()
+        env, registry = self.worker_env('cyril')
+        with registry._transaction() as db:
+            db.execute("INSERT INTO persons VALUES ('cyril', 'staff', '[]', '[]', 700000003, 0, 1)")
+        for trial, code in (('nobody', 2), ('mute', 2), ('cyril', 0)):
+            err = StringIO()
+            with patch('t6.studios.config.crm_source', lambda _: object()), redirect_stderr(err):
+                self.assertEqual(main({**env, 'T6_CRM_DM_TRIAL_PERSON_ID': trial}, {'main': {}}, stop=stop), code, trial)
+            self.assertEqual('T6_CRM_DM_TRIAL_PERSON_ID' in err.getvalue(), code == 2)
 
     def test_a_sheet_without_a_key_turns_the_features_off_with_a_warning(self) -> None:
         from t6.apps.worker.__main__ import main

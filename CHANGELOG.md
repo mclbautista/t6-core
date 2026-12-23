@@ -4,6 +4,16 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-23
+
+### Added
+
+- `T6_CRM_DM_TRIAL_PERSON_ID`: a trial run of the daily CRM DM (#925). While it is set, that Person gets every item, each with who it is for, and nobody else gets a DM.
+
+### Fixed
+
+- A daily CRM DM longer than Telegram's 4,096 characters goes out as several messages. The gateway refused it before, so that person got none.
+
 ## [0.8.0] - 2026-12-23
 
 The CRM log release (spec #925).
