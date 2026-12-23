@@ -4,6 +4,10 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- `llm run` no longer refuses the leave-parsing task of t6-notion-reports before the model call (#933). `leave` and `holiday` are now ordinary words, so a Project or code with that name stays readable in the input and in the reply's `kind`. People's names in the leave lines are still masked.
+
 ### Added
 
 - `drive approve undo` (`Client.drive_approve_undo`, needs `drives`): takes back one `drive`, `new` or `not_a_drive` Approval at once (#829). The Item returns to the Inbox with its Guesses, Movements get an appended correction, custody and office location go back, a Drive that `new` created is removed (audit `drive_remove`), the Short name and Reference photo go back, and `drive matches` leaves the Approval out. Refused once anything newer is recorded on a Drive it touched, after `drive capture undo`, and for Approvals made before this. The Telegram Item message shows an Undo button after an Approval. `drive approve` takes an `idempotency_key`, so a retry writes nothing. Migration 86.

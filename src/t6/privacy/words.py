@@ -39,7 +39,7 @@ upcoming wait waiting want week weeks work working yesterday
 
 EXTRA_ORDINARY = frozenset("""
 one two three four five six seven eight nine ten zero joy grace hope faith mark rose art bill dawn june
-april may will wade dean earl frank grant hunter lane max miles pat peace rich sky summer victor
+april may will wade dean earl frank grant hunter lane max miles pat peace rich sky summer victor leave holiday
 """.split())
 """Ordinary words that are also given names or codes."""
 
