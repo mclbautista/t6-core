@@ -551,7 +551,10 @@ Without it they are left out, also for `admin` and for services. The registry's
 audit route (`GET /registry/projects/{id}/audit`), which only services read, never
 shows them. A `project links`
 lookup by chat never shows billing, because everyone in the chat reads the answer.
-Two places do not use the permission: the billing reminders in the daily DM go to
+The notes of all other entries need the permission too, because they can hold client
+names: without it the `crm` verbs answer `note: null`, with `note_hidden: true` where
+there is one. A writer still gets back a note they sent in the same request.
+Two places do not use the permission: the reminders in the daily DM, notes included, go to
 the roles below, who can finish them with its buttons, and the `Log` tab shows all
 entries to whoever can open the Sheet.
 

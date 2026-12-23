@@ -391,7 +391,7 @@ class ProjectLinksOutput(BaseModel):
 
 
 def _sees_billing() -> bool:
-    """Whether the caller may see the CRM log's billing entries (#925): only a Person with the `pipeline` permission."""
+    """Whether the caller may see the CRM log's billing entries and notes (#925): only a Person with the `pipeline` permission."""
     return _people().authorize(_actor.get(), 'pipeline') is None
 
 
@@ -529,6 +529,7 @@ class CrmEntry(BaseModel):
     date: str
     kind: str
     note: str | None
+    note_hidden: bool = False  # there is a note, and it shows only to the `pipeline` permission: it can hold client names
     link: str | None
     by: str | None
     remind_on: str | None
@@ -646,8 +647,10 @@ def _crm_write(verb: str, inputs: BaseModel, write: Callable[[Any, Any], Any]) -
     from t6.studios.entries import EntryRefused, LogEntries
 
     try:
-        entries, request = LogEntries(_people().registry, billing=_sees_billing()), _crm_request(verb, inputs)
-        return Done(result={'entry': (entries.repeated(request) or write(entries, request)).as_json()})
+        allowed = _sees_billing()
+        entries, request = LogEntries(_people().registry, billing=allowed), _crm_request(verb, inputs)
+        notes = allowed or getattr(inputs, 'note', None) is not None  # a note the caller sent is no news to them
+        return Done(result={'entry': (entries.repeated(request) or write(entries, request)).as_json(notes=notes)})
     except EntryRefused as error:
         return Refused(rule=error.rule, reason=error.reason)
 
@@ -697,14 +700,15 @@ def crm_cancel(inputs: CrmCancelInput, open_notion: Callable[..., Any]) -> Outco
 
 
 def crm_entries(inputs: CrmEntriesInput, open_notion: Callable[..., Any]) -> Outcome:
-    """A Project's log entries at their current revisions, cancelled ones included. Billing shows only to the `pipeline` permission."""
+    """A Project's log entries at their current revisions, cancelled ones included. Billing and notes show only to the `pipeline` permission."""
     from t6.studios.entries import EntryRefused, LogEntries
 
     try:
         project = _crm_project(inputs.project)
     except EntryRefused as error:
         return Refused(rule=error.rule, reason=error.reason)
-    return Done(result={'entries': [entry.as_json() for entry in LogEntries(_people().registry, billing=_sees_billing()).current(project)]})
+    allowed = _sees_billing()
+    return Done(result={'entries': [entry.as_json(notes=allowed) for entry in LogEntries(_people().registry, billing=allowed).current(project)]})
 
 
 class PersonAddInput(BaseModel):
@@ -4254,7 +4258,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("crm", "update", "Change a CRM log entry", (), CrmUpdateInput, CrmEntryOutput, "staff", "Applies at once and adds a version. An outdated revision is refused: Changed since your last refresh.", crm_update),
     Verb("crm", "done", "Finish a CRM reminder, or undo that", (), CrmDoneInput, CrmEntryOutput, "staff", "Applies at once; undo reopens the reminder. An outdated revision is refused: Changed since your last refresh.", crm_done),
     Verb("crm", "cancel", "Cancel a CRM log entry", (), CrmCancelInput, CrmEntryOutput, "staff", "An entry is cancelled, never deleted.", crm_cancel),
-    Verb("crm", "entries", "Read a Project's CRM log entries", (), CrmEntriesInput, CrmEntriesOutput, "staff", "Current revisions, cancelled entries included. Billing entries need the pipeline permission.", crm_entries, read_only=True),
+    Verb("crm", "entries", "Read a Project's CRM log entries", (), CrmEntriesInput, CrmEntriesOutput, "staff", "Current revisions, cancelled entries included. Billing entries and notes need the pipeline permission; `note_hidden` marks a note left out.", crm_entries, read_only=True),
     Verb("crm", "pipeline", "Read the open Leads, what is due, and Log rows that need fixing", (), CrmPipelineInput, CrmPipelineOutput, "pipeline", "Real names, no IDs. Needs the pipeline permission: it shows billing.", api_read, read_only=True),
     Verb("project", "links", "Read a Project's links card, or the cards of the Projects linked to a chat", (), ProjectLinksInput, ProjectLinksOutput, "operator", "Read a Project's links card (project) or the cards of the Projects linked to a chat and topic (chat, topic): Notion and Frame.io links, every chat link with its state (active, inactive, waiting, denied, dead) and CRM links. An operator may read any Project; the `project_links` grant reads only what is linked to the chat it names. For a topic with no Project, `can_link` and `suggested_code` (from `topic_name` and `asker_telegram_id`) say whether the asker may /link it and to which code.", project_links, read_only=True),
     Verb("project", "crm-links", "Read a Project's CRM links by kind", (), ProjectCrmLinksInput, ProjectCrmLinksOutput, "operator", "Read the CRM log; links grouped by kind. Billing links need the pipeline permission.", project_crm_links, read_only=True),
