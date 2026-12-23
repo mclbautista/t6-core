@@ -5,6 +5,7 @@ import hashlib
 import json
 import secrets
 import re
+from contextlib import nullcontext
 from datetime import time
 from typing import Any, Iterable, Mapping
 
@@ -116,10 +117,10 @@ class People:
             return Refused(rule='permission', reason=f'needs {role}')
         return None
 
-    def vfxprep_write_refusal(self, actor: str, package: str) -> Refused | None:
+    def vfxprep_write_refusal(self, actor: str, package: str, db: Any = None) -> Refused | None:
         """The `no_grant` rule: a vfxprep write needs the owner (`admin`) or a live `vfxprep_write` grant on this Package.
-        Every vfxprep write verb calls this before it previews or applies."""
-        with self.registry._transaction() as db:
+        Every vfxprep write verb calls this before it previews or applies. `db` asks inside the caller's transaction."""
+        with nullcontext(db) if db is not None else self.registry._transaction() as db:
             now = self.registry._clock()
             vfxprep_grant.expire_due(db, now, package)
             if not is_not_a_person(actor):

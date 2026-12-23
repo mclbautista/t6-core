@@ -32,6 +32,8 @@ VERBS = ('mark', 'nest', 'rename', 'undo', 'restore')
 RECOVERY = ('undo', 'restore')
 """Recovery verbs: not stopped by the ADR 0011 gates (a blocked pipeline must still be undoable); `restore` is the owner's alone."""
 UNDOABLE = ('vfxprep_mark', 'vfxprep_nest', 'vfxprep_rename')
+REFUSALS = ('fingerprint', 'project_open_elsewhere')
+"""The rules of a dead job that wrote nothing in Resolve; any other rule (`resolve`, `validation`) may have changed it, so it failed."""
 
 
 class VfxprepWrites:
@@ -94,7 +96,7 @@ class VfxprepWrites:
             try:
                 job = self.jobs.enqueue_apply(db, host=host, resolve_project=values['resolve_project'], plan_job=values['plan_job'],
                                               fingerprint=planned['fingerprint'], operations=operations, turnover=values['turnover'],
-                                              key=request.key, verb='vfxprep_' + verb, package=package, started_by=actor)
+                                              key=_job_key(request.key), verb='vfxprep_' + verb, package=package, started_by=actor)
             except ProjectOpenElsewhere as error:
                 return Refused(rule=error.rule, reason=str(error))
             except FingerprintMismatch as error:
@@ -121,15 +123,17 @@ class VfxprepWrites:
         bad_key = verbflow.check_key(idempotency_key, None)
         if bad_key:
             return bad_key
-        refusal = self.people.vfxprep_write_refusal(actor, package)
-        if refusal:
-            return refusal
         key = idempotency_key or secrets.token_hex(16)
         print_ = verbflow.fingerprint('vfxprep plan', actor, values)
+
+        def settled(db: Any) -> Outcome | None:
+            """A refused grant or a retry, asked in every transaction: the grant can end while the Mac is picked."""
+            return self.people.vfxprep_write_refusal(actor, package, db) or verbflow.retry_of(db, key, print_)
+
         with self.registry._transaction() as db:
-            previous = verbflow.retry_of(db, key, print_)
-            if previous:
-                return previous
+            answer = settled(db)
+            if answer:
+                return answer
             row = vfx_prep_package(db, package, 'checklist')
             if row is None:
                 return Refused(rule='package', reason='No vfx_prep Package with that ID')
@@ -142,10 +146,10 @@ class VfxprepWrites:
                 return picked
             host = picked
         with self.registry._transaction() as db:
-            previous = verbflow.retry_of(db, key, print_)
-            if previous:
-                return previous
-            job = self.jobs.enqueue_plan(db, host=host, resolve_project=resolve_project, key='vfxprep-plan:' + key, verb='vfxprep_plan',
+            answer = settled(db)
+            if answer:
+                return answer
+            job = self.jobs.enqueue_plan(db, host=host, resolve_project=resolve_project, key='vfxprep-plan:' + _job_key(key), verb='vfxprep_plan',
                                          started_by=actor)
             result = {'plan_job': job, 'host': host, 'resolve_project': resolve_project}
             _audit(db, package, 'vfxprep_plan', actor, self.registry._clock(), None, {'host': host, 'plan_job': job},
@@ -169,10 +173,10 @@ class VfxprepWrites:
         elif found.state == 'done':
             state = 'done'
             changed = _changed(found.payload) if found.kind == APPLY else None
-        else:  # dead or dismissed: the server or the agent refused it, or the queue buried it when its lease ran out
+        else:  # dead or dismissed: refused before anything was written, the agent or its validation failed, or the queue buried it
             outcome = found.result.get('value') if isinstance(found.result, dict) else None
             if isinstance(outcome, dict):
-                state, reason = 'refused', str(outcome.get('reason'))
+                state, reason = 'refused' if outcome.get('rule') in REFUSALS else 'failed', str(outcome.get('reason'))
             else:
                 state, reason = 'failed', LEASE_EXPIRED
         return Done(result={'job': number, 'kind': found.kind.removeprefix('resolve.'), 'state': state, 'reason': reason, 'changed': changed})
@@ -233,6 +237,11 @@ class VfxprepWrites:
             operations = marker_operations(state, shots, rules) if verb == 'mark' else nest_operations(state, shots, rules)
         validate_operations(operations)
         return operations
+
+
+def _job_key(key: str) -> str:
+    """The queue key of an idempotency key. The queue strips outer whitespace, so the key is quoted: two keys never share a job."""
+    return json.dumps(key)
 
 
 def _changed(payload: dict[str, Any]) -> int:

@@ -16,7 +16,8 @@ from test_vfxprep_plans import state
 from t6.apps.cli import main
 from t6.apps.mcp import MCPServer
 from t6.client import Client
-from t6.integrations.resolve.agent_jobs import LEASE_EXPIRED, LEASE_SECONDS, STATE_CHANGED, FingerprintMismatch, agent_identity
+from t6.integrations.resolve.agent_hosts import pick_host
+from t6.integrations.resolve.agent_jobs import LEASE_EXPIRED, LEASE_SECONDS, STATE_CHANGED, FingerprintMismatch, ResolveAgentJobs, agent_identity
 from t6.verbs import VERBS, Done, NeedsPerson, Preview, Refused
 from t6.deliverables.vfxprep.verbs import VfxPrepJobInput, VfxPrepMarkInput, VfxPrepPlanInput
 
@@ -64,10 +65,10 @@ class PlanAndJobTests(unittest.TestCase):
         claim = self.agent_claims()
         self.jobs.report(claim.job_id, claim.token, {'resolve_version': '20.2', 'state': state()}, AGENT)
 
-    def mark(self, plan_job: int) -> int:
+    def mark(self, plan_job: int, key: str = 'k-mark') -> int:
         """`mark` previewed and confirmed by the grantee; the queued apply job."""
         inputs = VfxPrepMarkInput(package=base.PACKAGE, host=base.HOST, resolve_project=base.REF, plan_job=plan_job,
-                                  turnover='/Turnover/Ep1', idempotency_key='k-mark')
+                                  turnover='/Turnover/Ep1', idempotency_key=key)
         preview = call(self.registry, 'editor', 'mark', inputs)
         assert isinstance(preview, Preview), preview
         done = call(self.registry, 'editor', 'mark', inputs.model_copy(update={'confirm': preview.token}))
@@ -114,6 +115,29 @@ class PlanAndJobTests(unittest.TestCase):
         self.assertEqual(self.plan(idempotency_key=' ').rule, 'idempotency_key')
         self.assertEqual(self.jobs_of('resolve.plan'), 1)
 
+    def test_keys_that_differ_only_in_outer_whitespace_queue_their_own_jobs(self) -> None:
+        self.grant()
+        first = self.plan(idempotency_key='k').result['plan_job']
+        second = self.plan('owner', idempotency_key='k ', resolve_project='Local/Show/Ep2')
+        self.assertNotEqual(second.result['plan_job'], first)
+        self.assertEqual(self.jobs_of('resolve.plan'), 2)
+        stored = self.jobs.job(second.result['plan_job'])
+        assert stored is not None
+        self.assertEqual(stored.payload['resolve_project'], 'Local/Show/Ep2')
+
+    def test_apply_keys_that_differ_only_in_outer_whitespace_queue_their_own_jobs(self) -> None:
+        self.grant()
+        number = self.plan().result['plan_job']
+        self.agent_reads()
+        first = self.mark(number, 'k')
+        claim = self.agent_claims()
+        self.jobs.check(first, claim.token, state(), AGENT)
+        self.jobs.report(first, claim.token, {'resolve_version': '20.2', 'restore_point': POINT, 'validation': {'ok': True}}, AGENT)
+        again = self.plan().result['plan_job']
+        self.agent_reads()
+        self.assertNotEqual(self.mark(again, 'k '), first)
+        self.assertEqual(self.jobs_of('resolve.apply'), 2)
+
     def test_open_mise_items_stop_the_plan(self) -> None:
         with self.registry._transaction() as db:
             db.execute('UPDATE packages SET checklist = ?', (json.dumps([{**self.checklist[0], 'checked_at': None}]),))
@@ -136,15 +160,36 @@ class PlanAndJobTests(unittest.TestCase):
             self.jobs.check(apply, claim.token, {**state(), 'project': 'changed'}, AGENT)
         self.assertEqual(self.job('editor', apply).result, {'job': apply, 'kind': 'apply', 'state': 'refused', 'reason': STATE_CHANGED, 'changed': None})
 
-    def test_a_job_the_agent_could_not_do_is_refused_with_the_agents_reason_also_once_dismissed(self) -> None:
+    def test_a_job_the_agent_could_not_do_is_failed_with_the_agents_reason_also_once_dismissed(self) -> None:
         self.grant()
         number = self.plan().result['plan_job']
         claim = self.agent_claims()
         self.jobs.fail(number, claim.token, 'Resolve is not running', AGENT)
-        expected = {'job': number, 'kind': 'plan', 'state': 'refused', 'reason': 'Resolve is not running', 'changed': None}
+        expected = {'job': number, 'kind': 'plan', 'state': 'failed', 'reason': 'Resolve is not running', 'changed': None}
         self.assertEqual(self.job('editor', number).result, expected)
         self.assertTrue(self.jobs.queue.dismiss(number))
         self.assertEqual(self.job('editor', number).result, expected)
+
+    def test_an_apply_that_fails_validation_after_writing_is_failed(self) -> None:
+        self.grant()
+        number = self.plan().result['plan_job']
+        self.agent_reads()
+        apply = self.mark(number)
+        claim = self.agent_claims()
+        self.jobs.check(apply, claim.token, state(), AGENT)
+        self.jobs.report(apply, claim.token, {'resolve_version': '20.2', 'restore_point': POINT, 'validation': {'ok': False}}, AGENT)
+        self.assertEqual(self.job('editor', apply).result,
+                         {'job': apply, 'kind': 'apply', 'state': 'failed', 'reason': 'Validation failed after the apply', 'changed': None})
+
+    def test_an_apply_whose_project_another_mac_holds_at_the_claim_is_refused(self) -> None:
+        self.grant()
+        number = self.plan().result['plan_job']
+        self.agent_reads()
+        apply = self.mark(number)
+        with patch.object(ResolveAgentJobs, 'lease_holder', return_value='edit-b'):
+            self.assertIsNone(self.jobs.claim(AGENT))
+        answer = self.job('editor', apply).result
+        self.assertEqual((answer['state'], answer['reason']), ('refused', 'The Resolve project is open for writing on edit-b'))
 
     def test_an_expired_lease_is_failed_before_and_after_the_job_is_buried(self) -> None:
         self.grant()
@@ -209,8 +254,26 @@ class PlanHostPickTests(unittest.TestCase):
         self.addCleanup(fixture.doCleanups)
         self.registry, self.beat = fixture.registry, fixture.beat
 
-    def plan(self, **extra: Any) -> Any:
-        return call(self.registry, 'owner', 'plan', VfxPrepPlanInput(package=base.PACKAGE, resolve_project=base.REF, **extra))
+    def plan(self, actor: str = 'owner', **extra: Any) -> Any:
+        return call(self.registry, actor, 'plan', VfxPrepPlanInput(package=base.PACKAGE, resolve_project=base.REF, **extra))
+
+    def test_a_grant_revoked_while_the_mac_is_picked_queues_nothing(self) -> None:
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO vfxprep_grants VALUES ('editor', ?, 'owner', 0, 9e12, NULL, 0)", (base.PACKAGE,))
+        self.beat(base.HOST, base.REF)
+
+        def pick_then_revoke(*args: Any) -> Any:
+            picked = pick_host(*args)
+            with self.registry._transaction() as db:
+                db.execute('UPDATE vfxprep_grants SET revoked_at = 1')
+            return picked
+
+        with patch('t6.deliverables.vfxprep.writes.pick_host', pick_then_revoke):
+            refused = self.plan('editor')
+        assert isinstance(refused, Refused), refused
+        self.assertEqual(refused.rule, 'no_grant')
+        with self.registry._transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM internal_jobs WHERE kind = 'resolve.plan'").fetchone()[0], 0)
 
     def test_the_mac_with_the_project_open_gets_the_job_and_a_retry_keeps_it(self) -> None:
         self.beat(base.HOST, base.REF)
