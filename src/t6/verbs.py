@@ -2968,11 +2968,13 @@ class DriveApproveInput(BaseModel):
     label: str | None = None  # for `new`: the Drive's label; the Item's text when not given
     serial: str | None = None  # for `new`
     idempotency_key: str | None = None  # a retry under this key writes nothing, even after an undo
+    undos: int | None = None  # the Item's undo count when the choice was offered; refused once it is outdated
 
 
 class DriveApproveUndoInput(BaseModel):
     capture: str
     item: int
+    approval: int | None = None  # the Approval to undo; refused when a newer one is the Item's last
     idempotency_key: str | None = None
 
 

@@ -431,7 +431,10 @@ The compact payload is `drive:<capture UUID hex>:<zero-based item>:<choice>`;
 choices are `g1`, `g2`, `g3`, `new`, `skip`, `type` and `none`. After a settling
 Approval the message has one Undo button, `drive:<hex>:<item>:u<approval number>`,
 which dispatches `drive approve undo`; the message then shows the choices again,
-each payload ending in `:<number of undos>` so that older buttons are rejected. The gateway forwards
+each payload then carrying the number of undos before the choice
+(`drive:<hex>:<item>:<undos>:<choice>`, so `Type it` still ends in `:type`) so that older buttons are rejected. A tap
+passes the payload as the idempotency key (`drive-tap:<payload>`), with the undo count or the Approval number, which the
+write checks again; the `inputs` of a `needs_person` answer carry both, and the gateway must replay them unchanged. The gateway forwards
 these to the API's existing authenticated `POST /tap`, with its matching
 `X-Telegram-User-Id` and `from.id`. Only the configured active custodian with
 `drives` permission is accepted. Picks dispatch the existing `drive approve`

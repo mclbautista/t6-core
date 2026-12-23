@@ -173,6 +173,8 @@ def undo(registry: SqliteProjectRegistry, inputs: DriveApproveUndoInput, actor: 
         if approval is None:
             return Refused(rule='approval', reason='This Item has no Approval to undo')
         number, outcome, earlier_json, undone_at = approval
+        if inputs.approval is not None and inputs.approval != number:
+            return Refused(rule='stale', reason='This Item has a newer Approval than the one to undo')
         if outcome == 'none':
             return Refused(rule='approval', reason='None settles nothing, so it has no undo')
         if undone_at is None:

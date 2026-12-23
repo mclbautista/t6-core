@@ -261,12 +261,14 @@ class DriveApproveUndoTests(guess_tests.DriveGuessFixture):
         self.assertEqual((self.log(), self.inbox()), (log, []))
 
     def test_capture_undo_after_an_undone_approval_ends_the_separate_undo(self) -> None:
+        original = self.state()[self.first]
         capture = self.capture('OUT SYN D01\nR: Synthetic recipient')['capture']
         before = self.state()[self.second]
         self.http('drive/approve', capture=capture, item=0, choice='drive', drive=self.second)
         self.undo(capture)
         self.assertEqual(self.http('drive/capture/undo', capture=capture)['state'], 'undone')
         self.assertEqual(self.state()[self.second], before)
+        self.assertEqual(self.state()[self.first], original)  # guess 1 is back as before the Capture
         self.assertEqual(self.inbox(), [])
         self.refused(capture, 'capture_undone', 'Capture was undone')
 

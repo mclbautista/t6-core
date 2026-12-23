@@ -111,8 +111,10 @@ class ItemNotifier:
             f"Item: {item['text']}", message_link(data['chat_id'], data.get('topic_id'), data['message_id']), data['text']]
         buttons: list[list[dict[str, str]]] = []
         prefix = f"drive:{data['capture'].removeprefix('capture_')}:{number}:"
-        # after an undo the buttons carry the count, so a late tap on an older button is rejected
-        suffix = f":{item['undos']}" if item.get('undos') else ''
+        # after an undo the buttons carry the count, so a late tap on an older button is rejected. It goes before the
+        # choice: the gateway asks for a typed label only on a payload that ends in `:type`
+        if item.get('undos'):
+            prefix += f"{item['undos']}:"
         codes = dict(db.execute('SELECT id, code FROM projects WHERE code IS NOT NULL'))
         for rank, guess in enumerate(item.get('guesses', [])[:3], 1):
             drive = store.get_drive(guess['drive'])
@@ -126,8 +128,8 @@ class ItemNotifier:
             if last and last.party:
                 last_seen += ' — ' + (last.party.ref.text or last.party.ref.page_id or 'Unknown person')
             lines += [f'{rank}. {label} — {project}', f'Last seen: {last_seen}']
-            buttons.append([{'text': f'{label} — {project}', 'payload': prefix + f'g{rank}' + suffix}])
-        buttons.extend([[{'text': label, 'payload': prefix + choice + suffix}] for label, choice in (
+            buttons.append([{'text': f'{label} — {project}', 'payload': prefix + f'g{rank}'}])
+        buttons.extend([[{'text': label, 'payload': prefix + choice}] for label, choice in (
             ('New drive', 'new'), ('Not a drive', 'skip'), ('Type it', 'type'), ('None', 'none'))])
         return html.escape('\n'.join(lines), quote=False), buttons
 
@@ -139,10 +141,10 @@ def _digest(text: str, buttons: list[list[dict[str, str]]]) -> str:
 def tap_inputs(registry: SqliteProjectRegistry, data: str) -> dict[str, Any] | None:
     """Decode a compact gateway button into the `drive approve` input, or `drive approve undo` for `u<approval>`."""
     import re
-    matched = re.fullmatch(r'drive:([0-9a-f]{32}):(\d+):(?:(g[123]|new|skip|none|type)(?::(\d+))?|u(\d+))', data)
+    matched = re.fullmatch(r'drive:([0-9a-f]{32}):(\d+):(?:(?:(\d+):)?(g[123]|new|skip|none|type)|u(\d+))', data)
     if matched is None:
         return None
-    capture, number, choice, undos, approval = 'capture_' + matched[1], int(matched[2]), matched[3], int(matched[4] or 0), matched[5]
+    capture, number, choice, undos, approval = 'capture_' + matched[1], int(matched[2]), matched[4], int(matched[3] or 0), matched[5]
     with registry._transaction() as db:
         row = db.execute('SELECT data FROM drive_captures WHERE id=?', (capture,)).fetchone()
         latest = db.execute('SELECT MAX(id) FROM drive_match_approvals WHERE capture=? AND item=?', (capture, number)).fetchone()[0]
@@ -151,9 +153,11 @@ def tap_inputs(registry: SqliteProjectRegistry, data: str) -> dict[str, Any] | N
     items = json.loads(row[0]).get('items', [])
     if number >= len(items):
         return None
-    values: dict[str, Any] = {'capture': capture, 'item': number}
+    # the button is its own retry key; the write re-checks what it was offered for, in its own transaction
+    values: dict[str, Any] = {'capture': capture, 'item': number, 'idempotency_key': 'drive-tap:' + data}
     if approval:  # an Undo button undoes only its own Approval, not a newer one
-        return values if int(approval) == latest else None
+        return {**values, 'approval': latest} if int(approval) == latest else None
+    values['undos'] = undos
     if undos != items[number].get('undos', 0):
         return None
     if choice == 'type':

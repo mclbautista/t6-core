@@ -62,6 +62,8 @@ def approve(registry: SqliteProjectRegistry, inputs: DriveApproveInput, source: 
         if not 0 <= inputs.item < len(data.get('items', [])):
             return Refused(rule='item', reason='Capture has no such Item')
         item = data['items'][inputs.item]
+        if inputs.undos is not None and inputs.undos != item.get('undos', 0):
+            return Refused(rule='stale', reason='An Approval of this Item was undone since this choice was offered')
         store = SqliteDriveStore(registry, within=db)
         drive: Drive | None = None
         if inputs.choice == 'drive':
@@ -75,7 +77,7 @@ def approve(registry: SqliteProjectRegistry, inputs: DriveApproveInput, source: 
                     item['state'] == 'approved' and drive is not None and item.get('drive') == drive.id):
                 return done(item)
             return Refused(rule='item_settled', reason='Item is already settled')
-        if inputs.choice == 'none' and item.get('last_approval') == 'none':
+        if inputs.choice == 'none' and item.get('last_approval') == 'none' and not item.get('undone'):
             return done(item)
         rank = next((n for n, guess in enumerate(item.get('guesses', []), 1) if drive and guess['drive'] == drive.id), None)
         outcome = f'guess{rank}' if inputs.choice == 'drive' and not inputs.typed and rank else 'typed' if inputs.choice == 'drive' else inputs.choice

@@ -149,7 +149,8 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
                 if label == 'Type it':
                     self.assertEqual(answer['outcome'], 'needs_person')
                     self.assertIn(wording, answer['reason'])
-                    self.assertEqual(answer['inputs'], {'capture': result['capture'], 'item': 0, 'choice': 'drive'})
+                    self.assertEqual(answer['inputs'], {'capture': result['capture'], 'item': 0, 'choice': 'drive', 'undos': 0,
+                                                        'idempotency_key': 'drive-tap:' + buttons[label]})
                     self.assertEqual(answer['verb'], 'drive approve')
                     self.assertEqual(self.http('drive/capture/result', capture=result['capture'])['items'][0]['state'], 'open')
                     # The gateway submits the typed answer through the same HTTP verb.
@@ -163,6 +164,19 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
                 if label != 'Type it':
                     self.assertIn(wording, self.gateway.calls[-1][1]['text'])
                 self.assertEqual(sum(path == '/notify' for path, _ in self.gateway.calls), self.sequence)
+
+    def http_answer(self, path: str, **values: Any) -> dict[str, Any]:
+        """The outcome as it comes, refusals included."""
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+        request = Request(f'http://127.0.0.1:{self.server.server_port}/v1/{path}', data=json.dumps(values).encode(),
+                          headers={'Authorization': 'Bearer synthetic-keeper'})
+        try:
+            response = urlopen(request)
+        except HTTPError as error:
+            response = error
+        with response:
+            return dict(json.load(response))
 
     def custodian(self) -> None:
         self.enterContext(patch.dict(os.environ, {'T6_DRIVE_CUSTODIAN_PERSON_ID': 't6n_synthetickeeper'}))
@@ -194,6 +208,11 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
                 self.assertEqual((path, edit['message_ref'], edit['text']), ('/edit', 1, sent['text']))
                 self.assertEqual(list(self.buttons()), list(choices))
                 self.assertEqual([i['capture'] for i in self.inbox()], [result['capture']])
+                typed = self.buttons()['Type it']
+                self.assertTrue(typed.endswith(':type'), typed)  # the gateway asks for the label only on this ending
+                self.assertLessEqual(len(('mod:t6core:' + typed).encode()), 64)
+                answer = self.tap(typed)
+                self.assertEqual((answer['outcome'], answer.get('verb')), ('needs_person', 'drive approve'), answer)
                 calls = len(self.gateway.calls)
                 self.assertEqual(self.tap(undo)['outcome'], 'done')  # a redelivered Undo tap changes nothing
                 self.assertEqual(self.tap(approve)['outcome'], 'rejected')  # nor does a late one of the undone Approval
@@ -205,6 +224,70 @@ class DriveNotificationTests(guess_tests.DriveGuessFixture):
         self.drain()
         self.assertEqual(self.tap(first_undo)['outcome'], 'rejected')  # an earlier Undo does not undo the newer Approval
         self.assertEqual(self.inbox(), [])
+
+    def test_a_queued_typed_answer_does_not_approve_an_item_undone_since(self) -> None:
+        self.custodian()
+        self.workbook({'SYNTHETIC SHOW': [HEADER, ['SYN D01', 'SAMPLE-01']]})
+        self.reload()
+        self.capture('OUT Unmatched zebra\nR: Synthetic recipient', photo='')
+        first = self.tap(self.buttons()['Type it'])['inputs']
+        answer = dict(first, typed='SAMPLE-01')  # as the gateway replays core's inputs
+        approved = self.http('drive/approve', **answer)
+        self.drain()
+        self.tap(self.buttons()['Undo'])
+        self.drain()
+        self.assertEqual(self.http('drive/approve', **answer), approved)  # the late retry writes nothing
+        self.assertEqual(len(self.inbox()), 1)
+        second = self.tap(self.buttons()['Type it'])['inputs']
+        self.assertNotEqual(second['idempotency_key'], first['idempotency_key'])
+        self.assertEqual(self.http('drive/approve', **second, typed='SAMPLE-01')['state'], 'approved')
+
+    def test_a_typed_answer_that_never_arrived_is_refused_after_an_undo(self) -> None:
+        self.custodian()
+        self.workbook({'SYNTHETIC SHOW': [HEADER, ['SYN D01', 'SAMPLE-01']]})
+        self.reload()
+        self.capture('OUT Unmatched zebra\nR: Synthetic recipient', photo='')
+        queued = self.tap(self.buttons()['Type it'])['inputs']
+        self.tap(self.buttons()['Not a drive'])
+        self.drain()
+        self.tap(self.buttons()['Undo'])
+        self.drain()
+        answer = self.http_answer('drive/approve', **queued, typed='SAMPLE-01')
+        self.assertEqual((answer['outcome'], answer.get('rule')), ('refused', 'stale'), answer)
+        self.assertEqual(len(self.inbox()), 1)
+
+    def test_a_tap_that_races_a_newer_approval_or_undo_writes_nothing(self) -> None:
+        from t6.drives.notifications import tap_inputs
+        self.custodian()
+        self.capture('OUT Synthetic box\nR: Synthetic recipient', photo='')
+        choice = tap_inputs(self.registry, self.buttons()['Not a drive'])
+        self.tap(self.buttons()['Not a drive'])
+        self.drain()
+        undo = tap_inputs(self.registry, self.buttons()['Undo'])
+        assert choice is not None and undo is not None
+        self.tap(self.buttons()['Undo'])
+        self.drain()
+        # decoded before the undo, written after it
+        answer = self.http_answer('drive/approve', **dict(choice, idempotency_key='synthetic-raced'))
+        self.assertEqual((answer['outcome'], answer.get('rule')), ('refused', 'stale'), answer)
+        self.tap(self.buttons()['New drive'])
+        answer = self.http_answer('drive/approve/undo', **dict(undo, idempotency_key='synthetic-raced-undo'))
+        self.assertEqual((answer['outcome'], answer.get('rule')), ('refused', 'stale'), answer)
+        self.assertEqual(self.inbox(), [])
+
+    def test_none_tapped_again_after_an_undo_edits_the_message(self) -> None:
+        self.custodian()
+        self.capture('OUT Synthetic box\nR: Synthetic recipient', photo='')
+        self.tap(self.buttons()['None'])
+        self.drain()
+        data = 'capture_' + self.gateway.calls[0][1]['buttons'][0][0]['payload'].split(':')[1]
+        self.http('drive/approve', capture=data, item=0, choice='not_a_drive')
+        self.drain()
+        self.tap(self.buttons()['Undo'])
+        self.drain()
+        self.tap(self.buttons()['None'])
+        self.drain()
+        self.assertIn('waiting in Inbox', self.gateway.calls[-1][1]['text'])
 
     def test_undo_tap_refuses_a_caller_without_the_drives_permission(self) -> None:
         self.custodian()

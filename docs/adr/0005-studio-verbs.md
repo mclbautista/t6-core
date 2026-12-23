@@ -80,7 +80,9 @@ Approval back, also with no preview. It takes the Item (capture and item number)
   the undo existed, whose earlier state was not kept.
 - The guard for retries is the idempotency key: a repeat under the same key returns the first result and writes nothing, so a late
   retry of an undone Approval does not approve the Item again. Telegram buttons shown after an undo carry a new count, so a late
-  tap on an older button is rejected.
+  tap on an older button is rejected. A tap, and the `inputs` it hands back for a typed answer, carry a key made from the
+  button and the undo count (`undos`) or Approval number (`approval`) it was offered for; the write refuses an outdated one
+  (`stale`) inside its transaction, also when that answer never arrived before.
 
 ## Role-to-verb table
 
