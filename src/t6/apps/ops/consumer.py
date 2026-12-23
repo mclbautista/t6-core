@@ -30,6 +30,7 @@ _HOST = re.compile(
 )
 _ALLOWED_T6 = ("t6.client", "t6.verbs")
 _ALLOWLIST = ".t6-consumer-allowlist.json"
+_NEVER = "never"
 _CREDENTIAL = re.compile(
     r"(?<![A-Za-z0-9_])(?:(?:T6_)?NOTION_(?:API_KEY|TOKEN)|(?:OPENAI|ANTHROPIC|OPENROUTER|DEEPSEEK|GEMINI|GOOGLE|MISTRAL|GROQ|COHERE|XAI|AZURE_OPENAI)_(?:API_KEY|TOKEN|SECRET|CREDENTIALS|APPLICATION_CREDENTIALS|CLIENT_SECRET)|GOOGLE_APPLICATION_CREDENTIALS|GOOGLE_CLOUD_(?:API_KEY|CREDENTIALS))(?![A-Za-z0-9_])",
     re.IGNORECASE,
@@ -106,6 +107,11 @@ def _config_files(root: Path) -> list[Path]:
                   and not SKIPPED_DIRECTORIES.intersection(p.relative_to(root).parts))
 
 
+def _in_tests(relative: Path) -> bool:
+    """True for a file under the app's top-level ``tests/`` directory."""
+    return len(relative.parts) > 1 and relative.parts[0] == "tests"
+
+
 def apply_allowlist(root: Path, findings: list[Finding]) -> tuple[list[Finding], list[dict[str, str]]]:
     """Apply exact file/rule exceptions; report every entry, including expired ones."""
     base = root if root.is_dir() else root.parent
@@ -121,22 +127,30 @@ def apply_allowlist(root: Path, findings: list[Finding]) -> tuple[list[Finding],
                 raise ValueError("each exception needs name, file, rule and expires")
             if not all(isinstance(value, str) and value.strip() for value in entry.values()):
                 raise ValueError("exception fields must be non-empty strings")
-            if entry["rule"] not in {"adapter-import", "credential", "direct-http", "t6-module"}:
+            if entry["rule"] not in {"adapter-import", "credential", "direct-http", "t6-import", "t6-module"}:
                 raise ValueError("unknown exception rule")
             if Path(entry["file"]).is_absolute() or ".." in Path(entry["file"]).parts:
                 raise ValueError("exception file must be relative to the app")
-            if date.fromisoformat(entry["expires"]).isoformat() != entry["expires"]:
+            if entry["rule"] == "t6-import" and not _in_tests(Path(entry["file"])):
+                raise ValueError("unknown exception rule: t6-import is only for a file under tests/")
+            if entry["expires"] == _NEVER:
+                if not _in_tests(Path(entry["file"])):
+                    raise ValueError('expires "never" is only for a file under tests/')
+            elif date.fromisoformat(entry["expires"]).isoformat() != entry["expires"]:
                 raise ValueError("expiry must be YYYY-MM-DD")
     except (OSError, UnicodeDecodeError, ValueError, TypeError) as error:
         return findings + [Finding(str(path), 1, "allowlist", f"invalid allow-list: {error}")], []
     active = []
     for entry in entries:
-        if date.fromisoformat(entry["expires"]) < date.today():
+        if entry["expires"] != _NEVER and date.fromisoformat(entry["expires"]) < date.today():
             findings.append(Finding(str(path), 1, "allowlist", f"expired exception {entry['name']} ({entry['expires']})"))
         else:
             active.append(entry)
     findings = [f for f in findings if not any(
         f.rule == entry["rule"] and Path(f.file).resolve() == (base / entry["file"]).resolve()
+        # A link must not carry a test-only exception over to app code.
+        and (_in_tests(Path(f.file).relative_to(base))
+             or (entry["rule"] != "t6-import" and entry["expires"] != _NEVER))
         for entry in active
     )]
     return findings, entries
