@@ -1,4 +1,5 @@
 """The verb-call table and the `agent list` / `agent usage` read verbs (#859, spec #856 D18, D20, D14)."""
+import io
 import json
 import os
 import re
@@ -6,11 +7,13 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from unittest.mock import patch
 
 from t6.domain.studio_time import MANILA
 from t6.apps.mcp import MCPServer
+from t6.client import Client
+from t6.verbs import AgentUsageInput
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Registry
@@ -248,6 +251,17 @@ class AgentUsageTests(unittest.TestCase):
             with self.subTest(body=body):
                 result = self.h.call('/v1/agent/usage', body, secret='fleet-page').body['result']
                 self.assertEqual(sorted(result), ['usage', 'weeks'])
+
+    def test_the_client_sends_include_outcomes_only_when_asked(self) -> None:
+        """#910: an API from before the field forbids extra inputs, so a call that does not ask for it sends the old body."""
+        client = Client('http://t6.test', 'secret')
+        calls: list[tuple[Callable[[], object], dict[str, bool]]] = [
+            (client.agent_usage, {}), (lambda: client.call('agent', 'usage', AgentUsageInput()), {}),
+            (lambda: client.agent_usage(include_outcomes=True), {'include_outcomes': True})]
+        for call, expected in calls:
+            with self.subTest(expected=expected), patch('t6.client.urlopen', return_value=io.BytesIO(b'{"outcome": "done", "result": {}}')) as sent:
+                call()
+                self.assertEqual(json.loads(sent.call_args.args[0].data), expected)
 
     def test_hermes_granted_agent_usage_reads_it_and_nothing_restricted(self) -> None:
         """#910: the stewardship service holds `agent_usage`, not `admin` or `fleet`."""

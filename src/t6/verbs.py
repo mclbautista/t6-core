@@ -2312,7 +2312,15 @@ class AgentListOutput(BaseModel):
 
 
 class AgentUsageInput(ReadInput):
-    include_outcomes: bool = Field(False, description="Also return `by_outcome`: the counts split by outcome.")
+    include_outcomes: bool = Field(default=False, description="Also return `by_outcome`: the counts split by outcome.")
+
+    @model_serializer(mode="wrap")
+    def _omit_unasked_outcomes(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """An API from before the field forbids extra inputs (#910), so it is sent only when asked for."""
+        data: dict[str, Any] = handler(self)
+        if not data.get("include_outcomes"):
+            data.pop("include_outcomes", None)
+        return data
 
 
 class VerbUsage(BaseModel):
