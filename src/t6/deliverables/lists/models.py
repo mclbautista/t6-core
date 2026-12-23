@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 __all__ = [
     "ListAddInput", "ListCloseInput", "ListCopyInput", "ListHistoryInput", "ListHistoryOutput", "ListHistoryRow", "ListImportInput", "ListIndexRow", "ListListsInput", "ListListsOutput",
-    "ListMakeInput", "ListOutput", "ListOwnerInput", "ListTickInput", "ListTimelineInput", "ListUpInput",
+    "ListMakeInput", "ListOutput", "ListOwnerInput", "ListTickInput", "ListTimelineInput", "ListSyncInput", "ListUpInput",
 ]
 
 
@@ -84,12 +84,19 @@ class ListImportInput(BaseModel):
 
 
 class ListTimelineInput(BaseModel):
-    """`list sync` and `list detach`: the list whose attached Timelines are re-read, or let go."""
+    """`list detach`: the list whose attached Timelines are let go."""
 
     list_id: str
     chat: int | None = None
     message: int | None = None
     idempotency_key: str | None = None
+
+
+class ListSyncInput(ListTimelineInput):
+    """`list sync` and `list resync`: the list whose attached Timelines are re-read."""
+
+    host: str | None = None
+    """The Mac to read on, one of the `choices` of a `NeedsPerson`; unset picks the one Mac with the Project open."""
 
 
 class ListOutput(BaseModel):
