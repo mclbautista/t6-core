@@ -40,16 +40,19 @@ class VerbCalls:
         with self.registry._transaction() as db:
             _prune(db, self._today())
 
-    def weekly(self) -> list[dict[str, str | int]]:
-        """Calls per week (its Monday), verb and identity for this week and the 11 before it, newest week first."""
+    def weekly(self, *, by_outcome: bool = False) -> list[dict[str, str | int]]:
+        """Calls per week (its Monday), verb and identity, and per outcome with `by_outcome`, for this week and the 11 before it,
+        newest week first."""
         today = self._today()
         first = today - timedelta(days=today.weekday(), weeks=USAGE_WEEKS - 1)
+        names = ('verb', 'identity', 'outcome') if by_outcome else ('verb', 'identity')
+        columns = ', '.join(names)  # fixed column names, never caller input
         with self.registry._transaction() as db:
-            rows = db.execute('SELECT day, verb, identity, COUNT(*) FROM verb_calls WHERE day >= ? GROUP BY day, verb, identity',
+            rows = db.execute(f'SELECT day, {columns}, COUNT(*) FROM verb_calls WHERE day >= ? GROUP BY day, {columns}',
                               (first.isoformat(),)).fetchall()
-        counts: Counter[tuple[str, str, str]] = Counter()
-        for day, verb, identity, count in rows:
+        counts: Counter[tuple[str, ...]] = Counter()
+        for day, *key, count in rows:
             monday = date.fromisoformat(day) - timedelta(days=date.fromisoformat(day).weekday())
-            counts[(monday.isoformat(), verb, identity)] += count
-        ordered = sorted(sorted(counts.items()), key=lambda item: item[0][0], reverse=True)  # newest week first, then verb and identity
-        return [{'week': week, 'verb': verb, 'identity': identity, 'count': count} for (week, verb, identity), count in ordered]
+            counts[(monday.isoformat(), *key)] += count
+        ordered = sorted(sorted(counts.items()), key=lambda item: item[0][0], reverse=True)  # newest week first, then the rest of the key
+        return [{**dict(zip(('week', *names), key)), 'count': count} for key, count in ordered]

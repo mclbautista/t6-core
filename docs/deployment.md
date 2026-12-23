@@ -74,6 +74,20 @@ An example client entry (made-up values):
 }
 ```
 
+## Service grants: `agent usage`
+
+A named service reads only. `T6_API_SERVICE_PERMISSIONS` on the API host grants it more, as a JSON object of service names to
+permissions. The operations stewardship service `hermes` (bound to its secret in `T6_API_SECRETS`) follows verb adoption, refusals,
+errors and previews never confirmed through `agent usage`. Grant it `agent_usage`, as `fleet-page` has (ADR 0005), never `admin` or
+`fleet`:
+
+```json
+{"fleet-page": ["agent_usage"], "hermes": ["agent_usage"]}
+```
+
+Add the entry to the existing object and keep the other grants. `agent_usage` allows `agent usage` and nothing else.
+`t6 agent usage --include-outcomes true` run with that service's secret returns the counts per outcome.
+
 ## Order of rollout
 
 1. **Prerequisites** (record each in the log): persistent volume for `/data`;

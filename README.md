@@ -1757,7 +1757,8 @@ every string constant, so a provider URL in test data (a message body that holds
 a Frame.io share link) is a finding too; record it in the allow-list as a
 `direct-http` exception for that file. An app may import only `t6.client` and
 `t6.verbs` (and their submodules; `from t6 import client` is fine). Any other
-import from the `t6` package, in any `.py` file including tests, is a
+import from the `t6` package, in any `.py` file including tests (see the test-file
+exception below), is a
 `t6-import` finding that names the file, the line and the module, for example
 `imports t6.domain.deadlines`; the rules run in the API, so the app calls it
 instead. A `python -m t6.<module>` run (in a `.py` string or list such as
@@ -1769,7 +1770,8 @@ virtualenv or cache directories are skipped. The command prints JSON and exits
 
 A temporary exception can be recorded in `.t6-consumer-allowlist.json` at the
 app root. Each entry names one file and rule, and expires at the end of the
-specified local date. All entries are printed on every run; expired or invalid
+specified local date; an entry for a file under the app's top-level `tests/`
+directory may instead have `"expires": "never"`. All entries are printed on every run; expired or invalid
 entries fail the check. For example:
 
 ```json
@@ -1779,9 +1781,11 @@ entries fail the check. For example:
 ```
 
 Exceptions match an exact path relative to the app root and a finding rule
-(`adapter-import`, `credential`, or `direct-http`); keep them narrow and remove
-them after migration. A `t6-import` entry is refused as invalid: that rule has
-no exception. This is a static check and cannot detect dynamically
+(`adapter-import`, `credential`, `direct-http`, `t6-import` or `t6-module`); keep
+them narrow and remove temporary ones after migration. A `t6-import` entry is
+allowed only for a file under the app's top-level `tests/` directory, and only in
+a repo the owner has approved (ADR 0002, rule 1; so far t6-drives); for any other
+file it makes the allow-list invalid. This is a static check and cannot detect dynamically
 constructed names or calls.
 
 To add it to an app's CI, install t6 at the pinned release tag and run it on the
@@ -2149,7 +2153,7 @@ Valid additional roles are `operator`, `coordinator`, `bookings`, `drives`,
 caller read real client names (read replies are otherwise masked) and grants
 nothing else; the `mcp` service stays masked. `fleet` allows `machine sync` and
 nothing else (`machine list` needs only `reader`; for example
-`{"munki":["fleet"]}`). `bays_edit` allows `machine edit` and nothing else. `bay_scan` allows `bay scan report` and nothing else; only the `bay-scanner` service (the Mac mini's nightly bay scan, ADR 0008) carries it, for example `{"bay-scanner":["bay_scan"]}`, and that service may run no other verb, not even a read (see `docs/bay-scan.md`). `project_links` allows `project links` by chat and nothing else (`{"gateway":["project_links"]}`): the call must name a `chat`, and a `project` only when it is linked to that chat. `agent_usage` allows `agent usage` and nothing else; the fleet page's service `fleet-page` holds it (#872, t6-fleet#1), for example `{"fleet-page":["agent_usage"]}`, not `admin` or `fleet`. Grants apply to every secret bound to
+`{"munki":["fleet"]}`). `bays_edit` allows `machine edit` and nothing else. `bay_scan` allows `bay scan report` and nothing else; only the `bay-scanner` service (the Mac mini's nightly bay scan, ADR 0008) carries it, for example `{"bay-scanner":["bay_scan"]}`, and that service may run no other verb, not even a read (see `docs/bay-scan.md`). `project_links` allows `project links` by chat and nothing else (`{"gateway":["project_links"]}`): the call must name a `chat`, and a `project` only when it is linked to that chat. `agent_usage` allows `agent usage` and nothing else; the fleet page's service `fleet-page` (#872, t6-fleet#1) and the stewardship service `hermes` (#910) hold it, for example `{"fleet-page":["agent_usage"],"hermes":["agent_usage"]}`, not `admin` or `fleet`. Grants apply to every secret bound to
 that service. Gateway requests carrying `X-Telegram-User-Id` use the resolved
 Person's permissions instead of the gateway's grants. `GET /health` reports the
 package version, database schema version and job counts by state.
@@ -2163,8 +2167,8 @@ outcome=<done|preview|refused:<rule>|error:<status>> ms=<duration>`. It holds no
 input, result, secret or name. See [deployment](docs/deployment.md#request-log).
 Each call of a verb (a `/v1/<noun>/<verb>` route, not `/v1/agent/*` agent routes, `/v1/commands` or `/tap`) also adds one row to
 `verb_calls` with the same verb and outcome, refusals included: `(day, verb, identity, outcome)`, the day in Manila. Each insert deletes
-the rows older than 90 days (#859). `agent usage` (permission `admin`, the owner, or `agent_usage`, the fleet page's service) reads it as weekly counts per verb and identity for the
-last 12 weeks. It is also a `t6 mcp` tool, but the API refuses it to the `mcp` service unless `T6_API_SERVICE_PERMISSIONS` grants it `admin` or `agent_usage`.
+the rows older than 90 days (#859). `agent usage` (permission `admin`, the owner, or `agent_usage`, the fleet page's service and `hermes`) reads it as weekly counts per verb and identity for the
+last 12 weeks; `include_outcomes` (`t6 agent usage --include-outcomes true`) adds `by_outcome`, the counts split by outcome (#910). It is also a `t6 mcp` tool, but the API refuses it to the `mcp` service unless `T6_API_SERVICE_PERMISSIONS` grants it `admin` or `agent_usage`.
 
 For gateway tap delivery, bind its secret to `gateway` in `T6_API_SECRETS` and
 set the gateway's `t6core.push_url` to `http://<t6-api-lan-address>:8081/tap`.

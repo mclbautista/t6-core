@@ -132,6 +132,67 @@ class CheckConsumerTests(unittest.TestCase):
         self.assertEqual(sorted(f["rule"] for f in report["findings"]), ["allowlist", "t6-import"])
         self.assertIn("unknown exception rule", str(report["findings"]))
 
+    def test_a_t6_import_entry_for_a_test_file_removes_its_findings(self) -> None:
+        entry = {"name": "real api in tests", "file": "tests/support.py", "rule": "t6-import", "expires": "9999-12-31"}
+        files = {
+            "tests/support.py": "from t6.domain import Contact\nimport t6.apps.server\n",
+            "tests/other.py": "import t6.domain\n",
+            ".t6-consumer-allowlist.json": json.dumps([entry]),
+        }
+        code, report = run_check(files)
+        self.assertEqual((code, report["exceptions"]), (1, [entry]))
+        ((finding,),) = [report["findings"]]
+        self.assertTrue(str(finding["file"]).endswith("tests/other.py"))
+        del files["tests/other.py"]
+        self.assertEqual(run_check(files), (0, {"findings": [], "exceptions": [entry]}))
+        self.assertEqual(run_check_cli(files), (0, {"findings": [], "exceptions": [entry]}))
+
+    def test_a_t6_import_entry_outside_the_top_level_tests_directory_is_invalid(self) -> None:
+        for file in ("a.py", "src/tests/x.py", "tests/../a.py", "../tests/x.py", "tests", "tests.py"):
+            for expires in ("9999-12-31", "never"):
+                with self.subTest(file=file, expires=expires):
+                    entry = {"name": "n", "file": file, "rule": "t6-import", "expires": expires}
+                    code, report = run_check({"a.py": "import t6.domain\n", ".t6-consumer-allowlist.json": json.dumps([entry])})
+                    self.assertEqual(code, 1)
+                    self.assertEqual(sorted(f["rule"] for f in report["findings"]), ["allowlist", "t6-import"])
+                    self.assertNotIn("exceptions", report)
+
+    def test_a_test_file_exception_may_never_expire(self) -> None:
+        for rule, source in (("t6-import", "import t6.domain\n"), ("direct-http", "u = 'https://api.notion.com'\n")):
+            with self.subTest(rule=rule):
+                entry = {"name": "standing", "file": "tests/support.py", "rule": rule, "expires": "never"}
+                files = {"tests/support.py": source, ".t6-consumer-allowlist.json": json.dumps([entry])}
+                self.assertEqual(run_check(files), (0, {"findings": [], "exceptions": [entry]}))
+
+    def test_never_is_refused_outside_the_tests_directory(self) -> None:
+        for file in ("app.py", "src/tests/x.py"):
+            with self.subTest(file=file):
+                entry = {"name": "n", "file": file, "rule": "adapter-import", "expires": "never"}
+                code, report = run_check({file: "import t6.llm\n", ".t6-consumer-allowlist.json": json.dumps([entry])})
+                self.assertEqual(code, 1)
+                self.assertEqual(sorted(f["rule"] for f in report["findings"]), ["adapter-import", "allowlist"])
+
+    def test_an_expired_test_file_exception_fails(self) -> None:
+        entry = {"name": "old", "file": "tests/support.py", "rule": "t6-import", "expires": "2000-01-01"}
+        code, report = run_check({"tests/support.py": "import t6.domain\n", ".t6-consumer-allowlist.json": json.dumps([entry])})
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(f["rule"] for f in report["findings"]), ["allowlist", "t6-import"])
+        self.assertIn("expired", str(report["findings"]))
+
+    def test_a_linked_test_file_does_not_excuse_app_code(self) -> None:
+        for link, target in (("tests/link.py", "app.py"), ("app.py", "tests/link.py")):
+            with self.subTest(link=link), tempfile.TemporaryDirectory() as tmp:
+                from t6.apps.ops.consumer import apply_allowlist, check
+
+                root = Path(tmp)
+                (root / "tests").mkdir()
+                (root / target).write_text("import t6.domain\n", encoding="utf-8")
+                (root / link).symlink_to(root / target)
+                entry = {"name": "n", "file": "tests/link.py", "rule": "t6-import", "expires": "never"}
+                (root / ".t6-consumer-allowlist.json").write_text(json.dumps([entry]), encoding="utf-8")
+                findings, _ = apply_allowlist(root, check(root))
+                self.assertEqual([Path(f.file).relative_to(root).as_posix() for f in findings], ["app.py"])
+
     def test_python_dash_m_t6_module_runs_fail_in_code_and_config(self) -> None:
         for name, text in (
             ("run.py", "import subprocess\nsubprocess.run('python -m t6.server')\n"),
