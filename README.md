@@ -1884,7 +1884,8 @@ gains, or touches CI workflows or test or coverage configuration. It never runs
 the PR's code. Each hit prints as `file:line - rule: detail`. The `referee-ok`
 label makes it pass while it still lists the hits. Other repositories call the
 reusable workflow `.github/workflows/referee.yml` pinned to a commit SHA; see its
-header. Locally:
+header. This repository calls it on its own PRs from
+`.github/workflows/referee-caller.yml`; the check is `referee / referee`. Locally:
 
 ```sh
 python3 scripts/referee.py --base origin/main --head HEAD --labels '[]'

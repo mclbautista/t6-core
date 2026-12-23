@@ -1,0 +1,17 @@
+# Calls the shared referee (referee.yml in this repository) on every PR (#914).
+# pull_request_target runs this file from main, so a PR cannot switch off its own referee.
+# Add no steps or checkout here. Keep both pins on the same full commit SHA.
+name: Referee
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  referee:
+    uses: mclbautista/t6-core/.github/workflows/referee.yml@41e1785b224b8f2d06029e1c977545901af4c44d
+    with:
+      t6-core-ref: 41e1785b224b8f2d06029e1c977545901af4c44d

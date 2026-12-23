@@ -459,5 +459,23 @@ class TestWorkflowCase(unittest.TestCase):
         self.assertNotIn("pip install", self.WORKFLOW)
 
 
+class TestCallerCase(unittest.TestCase):
+    """This repository calls the shared referee on its own pull requests."""
+
+    PIN = "41e1785b224b8f2d06029e1c977545901af4c44d"  # the trial repo's pin (#914)
+
+    def test_calls_the_pinned_referee_from_the_base_branch_and_nothing_else(self) -> None:
+        path = SCRIPTS.parent / ".github" / "workflows" / "referee-caller.yml"
+        workflow = yaml.safe_load(path.read_text())
+        # YAML 1.1 reads the key `on` as the boolean True.
+        self.assertEqual(workflow[True], {"pull_request_target": {
+            "types": ["opened", "synchronize", "reopened", "labeled", "unlabeled"]}})
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        # The job id `referee` gives the check name `referee / referee`.
+        self.assertEqual(workflow["jobs"], {"referee": {
+            "uses": f"mclbautista/t6-core/.github/workflows/referee.yml@{self.PIN}",
+            "with": {"t6-core-ref": self.PIN}}})
+
+
 if __name__ == "__main__":
     unittest.main()
