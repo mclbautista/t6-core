@@ -3,9 +3,10 @@
 A Timeline is attached to a list while some item has its stamp in `source_timeline` and has not been detached. `/tl` reads the
 markers of a stamped Timeline of the Project (a `resolve.markers` job that only reads) and imports one color of them as items.
 The read is queued to the T6 agent on the Mac with the Project open in Resolve, picked from the agents' heartbeats (#870, #862): with
-none the read refuses at once (rule `project_not_open`); with several `/tl` asks which Mac and `/tlsync` answers `NeedsPerson`.
+none the read refuses at once (rule `project_not_open`); with several `/tl` asks which Mac and `list sync` answers `NeedsPerson`, which
+its `host` input answers (#876). `/tlsync` asks which Mac and calls it again with the one tapped.
 `/tlsync` reads again on demand only; it matches by marker name, then frame, never by the item text. `/tloff` lets go.
-`Lists` hands its `import_markers`, `sync`, `detach`, `finish_sync`, `start_tl`, `pick_timeline` and `read_color` to this class.
+`Lists` hands its `import_markers`, `sync`, `detach`, `finish_sync`, `start_tl`, `pick_timeline`, `read_color` and the `/tlsync` Mac question to this class.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from typing import Any
 from t6.domain.list_rules import MarkerOrigin, marker_item, match_markers
 from t6.deliverables.lists.store import ack, bump, history, insert_items, open_list, revision, run
 from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.integrations.resolve.agent_heartbeats import UNOBSERVED_SECONDS, AgentHeartbeats
 from t6.integrations.resolve.agent_hosts import pick_host
 from t6.integrations.resolve.agent_jobs import ResolveAgentJobs
 from t6.bays.timeline import NO_HOST
@@ -77,7 +79,8 @@ class ListTimelines:
 
     def read_start(self, db: Any, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | NeedsPerson | dict[str, Any]:
         """Queue a read of every attached Timeline to the Mac with the Project open (one Mac for every Timeline of the Project). No Mac
-        with it open refuses at once; several are `NeedsPerson` with the Macs as `choices`. Nothing is left reading either way."""
+        with it open refuses at once; several are `NeedsPerson` with the Macs as `choices`. A `host` in `values` is the only Mac asked,
+        and is refused when it cannot read. Nothing is left reading, and nothing is written, unless the read is queued."""
         found = open_list(db, values['list_id'])
         if isinstance(found, Refused):
             return found
@@ -99,6 +102,12 @@ class ListTimelines:
         if not refs:
             return Refused(rule='timeline', reason='The attached Timeline is not stamped any more, so it cannot be read.')
         host = pick_host(self.registry, project, None, open_only=True, db=db)
+        named = values.get('host')
+        if named is not None:
+            refused = self._cannot_read(db, named, [host] if isinstance(host, str) else [choice['host'] for choice in host])
+            if refused is not None:
+                return refused
+            host = named
         if not host:
             return Refused(rule=NOT_OPEN, reason=NO_MAC)
         if isinstance(host, list):
@@ -110,6 +119,17 @@ class ListTimelines:
                    (sync, values['list_id'], actor, chat, values.get('topic') if type(values.get('topic')) is int else None, json.dumps(jobs), json.dumps(labels)))
         ack(db, key, values)
         return {'list_id': values['list_id'], 'revision': revision(db, values['list_id']), 'changed': [], 'deliverable_id': found[0]}
+
+    def _cannot_read(self, db: Any, host: str, open_here: list[str]) -> Refused | None:
+        """Why the Mac `host` a person named cannot read, or None when it is one of the Macs with the Project open."""
+        if host in open_here:
+            return None
+        beat = next((row for row in AgentHeartbeats(self.registry).latest(db) if row['host'] == host), None)
+        if beat is None:
+            return Refused(rule='host', reason=f'No T6 agent has reported from a Mac named {host!r}.')
+        if not beat['observed']:
+            return Refused(rule='host', reason=f'{host} is unobserved: its T6 agent has sent no heartbeat for more than {UNOBSERVED_SECONDS} s.')
+        return Refused(rule=NOT_OPEN, reason=f'{host} does not have this Project open in Resolve. Open it there, then try again.')
 
     def _detach(self, db: Any, now: float, actor: str, values: dict[str, Any], key: str) -> Refused | Ambiguous | dict[str, Any]:
         found = open_list(db, values['list_id'])
@@ -256,6 +276,29 @@ class ListTimelines:
         with self.registry._transaction() as db:
             row = db.execute('SELECT chat_id, topic_id FROM list_tl_reads WHERE id = ?', (read,)).fetchone()
         return None if row is None else (int(row[0]), row[1])
+
+    # `/tlsync` and `/sync` with more than one Mac (#876): the Mac is asked in the chat before the verb is called again with it.
+
+    def ask_sync_mac(self, *, actor: str, chat: int, topic: int | None, list_id: str, key: str, command: str, message: int | None,
+                     choices: list[dict[str, str]]) -> None:
+        """Keep the Macs `list sync` answered with, for the worker to ask which. The same command key asks once."""
+        ask = 'sm' + hashlib.sha256(key.encode()).hexdigest()[:12]
+        options = [{**choice, 'command': command, 'message': message} for choice in choices]
+        with self.registry._transaction() as db:
+            db.execute("INSERT OR IGNORE INTO list_tl_reads (id, list_id, actor, chat_id, topic_id, state, options) VALUES (?, ?, ?, ?, ?, 'sync-pick-host', ?)",
+                       (ask, list_id, actor, chat, topic, json.dumps(options)))
+
+    def pick_sync_mac(self, ask: str, option: int, actor: str) -> dict[str, Any] | None:
+        """The Person who typed `/tlsync` or `/sync` tapped a Mac. Takes the question once and returns that button with the list, chat
+        and topic it was asked for, or None when the tap is not theirs, the list is closed, or there is no such button."""
+        with self.registry._transaction() as db:
+            row = self._waiting(db, ask, actor, 'sync-which-host')
+            macs = json.loads(row[0]) if row else []
+            if not 0 <= option < len(macs):
+                return None
+            list_id, chat, topic = db.execute('SELECT list_id, chat_id, topic_id FROM list_tl_reads WHERE id = ?', (ask,)).fetchone()
+            db.execute("UPDATE list_tl_reads SET state = 'sync-picked', summary = ? WHERE id = ?", (f"Mac: {macs[option]['label']}", ask))
+        return {**macs[option], 'list_id': list_id, 'chat': chat, 'topic': topic}
 
     @staticmethod
     def _waiting(db: Any, read: str, actor: str, state: str) -> Any:

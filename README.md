@@ -2000,6 +2000,11 @@ with `T6_API_URL` and `T6_API_SECRET` (the Mac's `agent:<host>` secret). It move
   read-only session, writes the restore point first (into `restore/` in the agent's folder: a stamp has no Package turnover), reads the
   stamp back both through `GetMarkers()` and `GetMarkerCustomData`, and saves. It never deletes or changes a first-frame marker without a
   stamp.
+- **Which Mac reads a list's Timeline** (#876). `list sync` queues the read on the one observed Mac with the Project open. With several
+  it answers `needs_person` with `choices` (`{host, label}`); call it again with the input `host` set to one of them. A `host` that never
+  reported, is unobserved (no heartbeat for more than 90 s) or does not have the Project open is refused with that reason, and no other Mac
+  is asked. `list resync` takes `host` the same way when a Timeline is attached, and until a Mac is chosen it changes nothing.
+  `list detach` reads nothing and has no `host`. In Telegram, `/tlsync` and `/sync` ask "Which Mac?" with one button per Mac.
 - **Each scripting call has a time limit** (120 s, #579 rule 2). A Resolve call that does not answer in time (a modal prompt, a read-only
   `SaveProject`) fails the job with the reason `resolve_blocked: ...`; nothing retries it, and the job's child process is ended.
 

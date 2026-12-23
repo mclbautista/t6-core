@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Added
 
+- `list sync` and `list resync` take `host`, the Mac to read a list's Timeline on (#876), so the `needs_person` answer with several Macs can be answered. A Mac that cannot read is refused with the reason. `/tlsync` and `/sync` ask "Which Mac?" with buttons. `list resync` (`/sync`) with a Timeline attached and several Macs now asks first instead of only editing the copies. `t6.client` takes `ListSyncInput` for both.
 - The shared referee runs on every PR of this repository (#914), from `.github/workflows/referee-caller.yml` pinned to the commit the trial repo uses.
 - `vfxprep plan` queues the read of a Resolve project that a vfxprep write needs, and `vfxprep job` says whether a plan or apply job is queued, running, done, failed or refused, why, and how many things an apply changed (#936). `t6.client` has `vfxprep_plan` and `vfxprep_job`.
 - `person master-brief`: turns the Master brief on or off for a Person who already exists (#932), with preview and confirm and an audit row. Before, only `person add` could set it. Operators only; an inactive Person can't be turned on. `t6.client` has `person_master_brief`.

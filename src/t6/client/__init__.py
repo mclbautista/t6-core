@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, TypeAdapter
 from t6.deliverables.lists.models import (
-    ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListImportInput, ListListsInput, ListMakeInput, ListOwnerInput, ListTickInput, ListTimelineInput, ListUpInput,
+    ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListImportInput, ListListsInput, ListMakeInput, ListOwnerInput, ListTickInput, ListTimelineInput, ListSyncInput, ListUpInput,
 )
 from t6.deliverables.vfxprep.verbs import (VfxPrepActivityInput, VfxPrepCheckInput, VfxPrepExportInput, VfxPrepJobInput, VfxPrepListInput, VfxPrepMarkInput, VfxPrepNestInput,
                               VfxPrepPackageInput, VfxPrepPlanInput, VfxPrepPrepareInput, VfxPrepReadInput, VfxPrepRecoveryInput, VfxPrepRenameInput)
@@ -574,10 +574,10 @@ class Client:
     def list_import(self, inputs: ListImportInput) -> Result:
         return self.call('list', 'import', inputs)
 
-    def list_sync(self, inputs: ListTimelineInput) -> Result:
+    def list_sync(self, inputs: ListSyncInput) -> Result:
         return self.call('list', 'sync', inputs)
 
-    def list_resync(self, inputs: ListTimelineInput) -> Result:
+    def list_resync(self, inputs: ListSyncInput) -> Result:
         return self.call('list', 'resync', inputs)
 
     def list_history(self, inputs: ListHistoryInput) -> Result:

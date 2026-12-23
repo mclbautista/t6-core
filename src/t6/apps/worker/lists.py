@@ -8,7 +8,7 @@ A closed list (#744) is edited once to "Closed · see Notion" by `_edit` (its re
 `_unpin`; its copies stay `live` so a reply to one still finds the list and is refused. `/up` (#747) leaves the old copy `moved`;
 `_moved` edits it to "Moved ↓" once the new copy has a Telegram id. `/tl` (#751) has three steps below: ask which Timeline, ask
 which marker color once the T6 agent's read is done (#870), and close the conversation with what was imported. When more than one Mac
-has the Project open, `_tl_hosts` asks which Mac in between. Each step reads
+has the Project open, `_tl_hosts` asks which Mac in between; `_sync_hosts` asks the same for `/tlsync` and `/sync` (#876). Each step reads
 the same `list_copies` rows, and every text comes from `render_copy`.
 """
 from __future__ import annotations
@@ -30,6 +30,7 @@ from t6.apps.worker.linked_chats import LinkedChats
 
 
 UNSYNCED = 'No longer synced: this chat is no longer linked to the Project.'
+WHICH_MAC = 'More than one Mac has this Project open in Resolve. Which Mac?'
 # The states of a markers read that will never run again: read, failed, or dismissed (by `queue dismiss`, or the Resolve worker's retirement).
 ENDED = ('done', 'dead', 'dismissed')
 
@@ -66,7 +67,7 @@ class ListCopies:
         return render_copy(replace(view, items=tuple(replace(item, link=panel_url(self.bot, links[item.number])) if item.number in links else item for item in view.items)), self.limit)
 
     def tick(self) -> None:
-        for step in (self._drafts, self._spread, self._unsync, self._post, self._message_ids, self._pin, self._edit, self._moved, self._unpin, self._acks, self._tl_timelines, self._tl_hosts, self._tl_colors, self._tl_done, self._sync, self._sync_told):
+        for step in (self._drafts, self._spread, self._unsync, self._post, self._message_ids, self._pin, self._edit, self._moved, self._unpin, self._acks, self._tl_timelines, self._tl_hosts, self._sync_hosts, self._sync_picked, self._tl_colors, self._tl_done, self._sync, self._sync_told):
             step()
 
     def _drafts(self) -> None:
@@ -243,11 +244,37 @@ class ListCopies:
         for read, label, options, ref in reads:
             buttons = [[{'text': option['label'][:60], 'payload': f'list-th:{read}:{n}'}] for n, option in enumerate(json.loads(options))]
             try:
-                self.gateway.edit(ref, f'Timeline: {escape(str(label), quote=False)}\nMore than one Mac has this Project open in Resolve. Which Mac?', buttons, f'list:th:{read}')
+                self.gateway.edit(ref, f'Timeline: {escape(str(label), quote=False)}\n{WHICH_MAC}', buttons, f'list:th:{read}')
             except GatewayRejected:
                 continue
             with self.registry._transaction() as db:
                 db.execute("UPDATE list_tl_reads SET state = 'which-host' WHERE id = ? AND state = 'pick-host'", (read,))
+
+    def _sync_hosts(self) -> None:
+        """When `/tlsync` or `/sync` found more than one Mac with the Project open, ask which one, one button each."""
+        with self.registry._transaction() as db:
+            asks = db.execute("SELECT id, chat_id, topic_id, options FROM list_tl_reads WHERE state = 'sync-pick-host'").fetchall()
+        for ask, chat, topic, options in asks:
+            buttons = [[{'text': option['label'][:60], 'payload': f'list-sh:{ask}:{n}'}] for n, option in enumerate(json.loads(options))]
+            try:
+                ref = self.gateway.notify(chat, WHICH_MAC, buttons, f'list:sh:{ask}', topic)
+            except GatewayRejected:
+                continue
+            with self.registry._transaction() as db:
+                db.execute("UPDATE list_tl_reads SET state = 'sync-which-host', notify_ref = ? WHERE id = ?", (ref, ask))
+                LinkedChats._track(db, ref, chat, topic)
+
+    def _sync_picked(self) -> None:
+        """Replace the Mac buttons of a `/tlsync` or `/sync` question with the Mac tapped."""
+        with self.registry._transaction() as db:
+            asks = db.execute("SELECT id, notify_ref, summary FROM list_tl_reads WHERE state = 'sync-picked'").fetchall()
+        for ask, ref, summary in asks:
+            try:
+                self.gateway.edit(ref, escape(str(summary), quote=False), [], f'list:sh-picked:{ask}')
+            except GatewayRejected:
+                continue
+            with self.registry._transaction() as db:
+                db.execute("UPDATE list_tl_reads SET state = 'closed' WHERE id = ?", (ask,))
 
     def _tl_colors(self) -> None:
         """When the T6 agent has read the markers of the picked Timeline, ask which color to import ("Cyan 22"). A read that
