@@ -48,7 +48,17 @@ jobs:
       - name: Fetch the pull request head (objects only, no checkout)
         env:
           PR: ${{ github.event.pull_request.number }}
-        run: git fetch --no-tags origin "+refs/pull/${PR}/head:refs/referee/head"
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+        # Private repos refuse an anonymous fetch. The read-only job token goes to this one git
+        # process through its environment: nothing is stored in the clone or shown in the command.
+        run: |
+          basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$basic"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.${SERVER}/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic" \
+            git fetch --no-tags origin "+refs/pull/${PR}/head:refs/referee/head"
 
       - name: Load the check script
         env:
