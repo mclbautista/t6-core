@@ -5,10 +5,10 @@ before its first commit. The distribution and import namespace are `t6`.
 
 Requires Python 3.11 or newer. `t6` is not on PyPI: install it from this
 repository, pinned to a release tag, with
-`pip install 't6 @ git+https://github.com/mclbautista/t6-core.git@v0.8.0'`.
+`pip install 't6 @ git+https://github.com/mclbautista/t6-core.git@v0.8.1'`.
 Where this README says `pip install 't6[extra]'`, use the same form with the
 extra, for example
-`pip install 't6[notion] @ git+https://github.com/mclbautista/t6-core.git@v0.8.0'`.
+`pip install 't6[notion] @ git+https://github.com/mclbautista/t6-core.git@v0.8.1'`.
 The base package has no third-party runtime dependencies and includes
 `t6.domain`, `t6.lookup`, `t6.drives`, `t6.projects.registry`, and the `t6` command.
 
@@ -150,6 +150,7 @@ that the edge route file and the API need.
 | `T6_SHEET_SUBMIT_SECRET` | VPS server (edge mode): the secret of the Concerns sheet's Submit route, named by `secret_env` in the routes file (see `docs/edge-routes.example.yaml`). The route `/webhook/sheets/concerns` is refused with 401 unless `X-T6-Sheet-Signature` is the HMAC-SHA256 of `{X-T6-Sheet-Timestamp}:{body}` and the timestamp is within five minutes (signing format in `docs/deployment.md`). Also needs `T6_CONCERNS_EXPORT_URL` and `T6_CONCERNS_EXPORT_PUSH_SECRET` on the main worker to push the fresh export after a Submit (empty turns it off), with `T6_DATABASE` and `T6_PREVIEW_SIGNING_KEY` (without the key the worker does not run the job) and `T6_NOTION_TOKEN` for the Project and Person names in the export (without it they are blank). Private config only |
 | `T6_CRM_SHEET_ID` | The CRM Google Sheet ID, read by the API and the main worker with `GOOGLE_APPLICATION_CREDENTIALS` (the Sheet is shared with the service account; the main worker runs the `Log` tab's Import and Refresh and needs `T6_DATABASE`). Unset turns the CRM DM and the Sheet features off; the `crm` verbs and the CRM log in the t6 database work without it |
 | `T6_CRM_SHEET_SUBMIT_SECRET` | VPS server (edge mode): the secret of the CRM Sheet's Import and Refresh route `/webhook/sheets/crm`, named by `secret_env` in the routes file (see `docs/edge-routes.example.yaml`). Signed like the Concerns sheet, with its own secret. Private config only |
+| `T6_CRM_DM_TRIAL_PERSON_ID` | Trial run of the daily CRM DM: this Person gets every item, each with who it is for, and nobody else gets a DM. An active Person with a Telegram ID, else the main worker stops at startup. Unset for the normal DM |
 | `T6_CRM_DEFAULT_OWNER_PERSON_ID` | The Person who gets Leads with a blank Lead Owner in the daily CRM DM (10:00 Manila, main worker; needs `T6_CRM_SHEET_ID`, the gateway settings, `T6_NOTION_TOKEN` and `T6_NOTION_PROJECTS_DATA_SOURCE`). Must be an active Person with a Telegram ID, like `T6_DRIVE_CUSTODIAN_PERSON_ID`. Unset turns the DM off |
 | `T6_CRM_POST_PRODUCER_TELEGRAM_IDS`, `T6_CRM_ACCOUNTANT_TELEGRAM_IDS`, `T6_CRM_FINANCE_HEAD_TELEGRAM_IDS` | Telegram user IDs (comma separated, like `T6_CLOSER_TELEGRAM_IDS`; they need not be Persons) who get due `quote` and `billing` Log reminders in the daily CRM DM: quotes go to the Post Producers, billing to the Post Producers, Accountants and Finance Heads. A bad ID stops the worker at startup. Unset means nobody gets that role's reminders. Set them on the API too: it accepts the buttons of a billing reminder only from these IDs or a holder of `pipeline`. The Post Producers also take a snoozed person's items (`crm snooze`) |
 | `T6_OPERATOR_IDS` | Telegram user IDs allowed to tap operator cards and send `/project`, comma separated; the first receives the cards core starts, and a `/project` card goes to whoever sent it. Unset turns operator actions off |
@@ -1510,7 +1511,7 @@ malformed body fails with `schema_violation`.
 
 ```console
 $ t6 version
-{"version": "0.8.0"}
+{"version": "0.8.1"}
 ```
 
 `python -m t6 version` provides the same output. `t6 admin schema-check` is
@@ -1783,7 +1784,7 @@ To add it to an app's CI, install t6 at the pinned release tag and run it on the
 app's source:
 
 ```yaml
-- run: pip install 't6 @ git+https://github.com/mclbautista/t6-core.git@v0.8.0'
+- run: pip install 't6 @ git+https://github.com/mclbautista/t6-core.git@v0.8.1'
 - run: t6 admin consumer-check .
 ```
 
@@ -1807,7 +1808,7 @@ Pull requests build the image and run the smoke test; nothing is pushed.
 the matching tag:
 
 ```sh
-git tag v0.8.0 && git push origin v0.8.0
+git tag v0.8.1 && git push origin v0.8.1
 ```
 
 The `Image` workflow fails unless the tag equals the pyproject version. It

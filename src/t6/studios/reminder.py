@@ -38,6 +38,8 @@ HEADERS = {'cold': 'Cold Leads', 'reminders': 'Reminders'}
 CONCERNS_SHOWN = 3
 BUTTON_ROWS = 45
 """Telegram refuses a message with more than 100 buttons; each reminder has two."""
+TEXT_LIMIT = 4096
+"""The gateway refuses a longer text."""
 TELEGRAM_PREFIX = 'tg:'
 """A role holder who is no Person is addressed as `tg:<Telegram ID>`."""
 
@@ -103,8 +105,9 @@ class CrmReminder:
     def __init__(self, people: People, queue: InternalJobQueue, gateway: GatewayClient, default_owner: str,
                  leads: Callable[[], Sequence[LeadFacts]], name_of: Callable[[str], str | None], *,
                  roles: CrmRoles = CrmRoles(), project_name: Callable[[str], str | None] = lambda _: None,
-                 clock: Callable[[], float] = time.time) -> None:
+                 trial_person: str | None = None, clock: Callable[[], float] = time.time) -> None:
         self.people, self.queue, self.gateway, self.default_owner = people, queue, gateway, default_owner
+        self.trial_person = trial_person  # while set, this Person gets every item and nobody else gets a DM
         self.leads, self.name_of, self.clock = leads, name_of, clock
         self.roles, self.project_name = roles, project_name
         self.registry = people.registry
@@ -138,7 +141,7 @@ class CrmReminder:
             for owner in dict.fromkeys(owners):
                 digest.setdefault(owner, []).append(item)
         self._add_reminders(digest, log, today, {lead.project_id: lead.name for lead in leads})
-        return self._rerouted(digest, today)
+        return self._trial(self._rerouted(digest, today))
 
     def _rerouted(self, digest: Digest, today: date) -> Digest:
         """Move a snoozed person's items to the Post Producers who are not snoozed, else to the default owner.
@@ -164,6 +167,17 @@ class CrmReminder:
         for (target, _), (item, notes) in covering.items():
             rerouted.setdefault(target, []).append(Item(item.section, (*item.lines, f'  Covering for {", ".join(notes)}'), item.buttons, item.billing))
         return rerouted
+
+    def _trial(self, digest: Digest) -> Digest:
+        """In a trial run, one copy of every item goes to the trial Person, each saying who would have got it."""
+        if self.trial_person is None:
+            return digest
+        found: dict[int, tuple[Item, list[str]]] = {}
+        for person, items in digest.items():
+            for item in items:
+                found.setdefault(id(item), (item, []))[1].append(self.name_of(person) or person)
+        return {self.trial_person: [Item(item.section, (*item.lines, f'  Trial run, for: {", ".join(names)}'), item.buttons, item.billing)
+                                    for item, names in found.values()]} if found else {}
 
     def _sees_billing(self, person: str) -> bool:
         return person in map(self._recipient, self.roles.billing) or self.people.authorize(person, 'pipeline') is None
@@ -206,6 +220,17 @@ class CrmReminder:
                 lines.extend(line for item in chosen for line in item.lines)
         return html.escape('\n'.join(lines), quote=False)
 
+    def _messages(self, person_id: str, items: Sequence[Item]) -> list[list[Item]]:
+        """The items in DM order, in as few messages as fit Telegram's limit. An item is never split."""
+        ordered = [item for section in HEADERS for item in items if item.section == section]
+        messages: list[list[Item]] = []
+        for item in ordered:
+            if messages and len(self.compose(person_id, [*messages[-1], item]).encode('utf-16-le')) // 2 <= TEXT_LIMIT:
+                messages[-1].append(item)
+            else:
+                messages.append([item])
+        return messages
+
     def handle(self, job: WorkerJob) -> JsonValue:
         today = datetime.fromtimestamp(self.clock(), MANILA).date()
         self.schedule(today + timedelta(days=1))
@@ -220,9 +245,11 @@ class CrmReminder:
                 skipped.append(person_id)  # the others still get theirs; a retry keeps the same keys
                 continue
             # A tap is taken only from a Person, so a `tg:` role holder gets the text alone.
-            buttons = [] if person_id.startswith(TELEGRAM_PREFIX) else [
-                [{'text': text, 'payload': payload} for text, payload in item.buttons] for item in items if item.buttons][:BUTTON_ROWS]
-            self.gateway.notify(telegram, self.compose(person_id, items), buttons, f'crm-dm:{person_id}:{today.isoformat()}')
+            for part, batch in enumerate(self._messages(person_id, items), 1):
+                buttons = [] if person_id.startswith(TELEGRAM_PREFIX) else [
+                    [{'text': text, 'payload': payload} for text, payload in item.buttons] for item in batch if item.buttons][:BUTTON_ROWS]
+                key = f'crm-dm:{person_id}:{today.isoformat()}' + (f':{part}' if part > 1 else '')
+                self.gateway.notify(telegram, self.compose(person_id, batch), buttons, key)
         if skipped:
             raise Refused(f'CRM DM not sent to {", ".join(skipped)}: each recipient must be an active Person with a Telegram ID')
         return {'recipients': len(digest), 'items': sum(len(items) for items in digest.values())}

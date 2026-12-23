@@ -14,7 +14,7 @@ class VersionCommandTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        self.assertEqual(json.loads(result.stdout), {"version": "0.8.0"})
+        self.assertEqual(json.loads(result.stdout), {"version": "0.8.1"})
         self.assertEqual(result.stderr, "")
 
 

@@ -572,6 +572,10 @@ change, restarts the count; a Lead with neither counts from when it was
 registered. A Lead Owner who is not a Person with a Telegram ID is treated as
 blank. Nobody with nothing due gets a message.
 
+For a trial run, set `T6_CRM_DM_TRIAL_PERSON_ID` on the main worker: that Person
+gets every item, each with who it is for, and nobody else gets a DM. Quotes and
+billing still need a role below to appear.
+
 A log entry of kind `quote` or `billing` with a Remind on date is a reminder from
 that date (Manila) until it is done, whatever the Project's stage, and joins
 the same DM under "Reminders". Each reminder has Done and Undo buttons for a
