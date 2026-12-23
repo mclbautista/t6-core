@@ -1,8 +1,11 @@
 """`drive approve undo` through the HTTP verbs; all records and photos are synthetic (#829)."""
 import base64
+import contextlib
+import io
 import json
 import os
 import struct
+import unittest
 import zlib
 from typing import Any
 from unittest.mock import patch
@@ -12,6 +15,8 @@ from urllib.request import Request, urlopen
 import test_drive_guesses as guess_tests
 from test_drive_reload import HEADER
 from test_llm_drive_photo import photo
+
+from t6.apps.cli import _build_parser, main
 
 POSTS = {'picked': 'OUT SYN D01\nR: Synthetic recipient', 'typed': 'OUT Unmatched zebra\nR: Synthetic recipient',
          'new': 'OUT Unmatched unicorn\nR: Synthetic recipient', 'not_a_drive': 'OUT Unmatched kettle\nR: Synthetic recipient'}
@@ -278,3 +283,21 @@ class DriveApproveUndoTests(guess_tests.DriveGuessFixture):
         answer = self.send('drive/approve/undo', 'synthetic-gateway', capture=capture, item=0)
         self.assertEqual(answer['outcome'], 'refused', answer)
         self.assertEqual(self.inbox(), [])
+
+
+class DriveApproveUndoCLITests(unittest.TestCase):
+    def test_the_undo_is_typed_as_drive_approve_undo(self) -> None:
+        parser = _build_parser()
+        args = parser.parse_args(['drive', 'approve', 'undo', '--capture', 'capture_synthetic', '--item', '0'])
+        self.assertEqual((args.registered_verb.noun, args.registered_verb.verb), ('drive', 'approve undo'))
+        self.assertEqual((args.capture, args.item), ('capture_synthetic', 0))
+        approve = parser.parse_args(['drive', 'approve', '--capture', 'capture_synthetic', '--item', '0', '--choice', 'none'])
+        self.assertEqual(approve.registered_verb.verb, 'approve')
+
+    def test_approve_still_requires_its_arguments(self) -> None:
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            status = main(['drive', 'approve', '--capture', 'capture_synthetic', '--item', '0'])
+        self.assertEqual(status, 2)
+        self.assertIn('--choice', errors.getvalue())
+

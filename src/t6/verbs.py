@@ -4666,10 +4666,14 @@ def add_parsers(commands: Any) -> None:
                 parser = nouns['drive capture'].add_parser(entry.verb.split()[1], help=entry.description)
             elif entry.handler is drive_read and entry.verb == 'reload report':
                 parser = nouns['drive reload'].add_parser('report', help=entry.description)
+            elif entry.handler is drive_approve_undo:
+                parser = nouns['drive approve'].add_parser('undo', help=entry.description)
             else:
                 parser = parser.add_parser(entry.verb, aliases=aliases, help="[verb] " + entry.description)
                 if entry.handler is drive_reload and entry.verb == 'reload':
                     nouns['drive reload'] = parser.add_subparsers(dest='drive_reload_verb')
+                elif entry.handler is drive_approve:
+                    nouns['drive approve'] = parser.add_subparsers(dest='drive_approve_verb')
         if entry.handler is abang_write:
             parser.add_argument('person' if entry.verb == 'request' else 'candidate' if entry.verb == 'accept' else 'request')
             if entry.verb == 'accept':
@@ -4936,7 +4940,8 @@ def add_parsers(commands: Any) -> None:
                                     help="Path of a JSON file holding the list of objects")
                 continue
             arg_type, is_list = _argument_type(field.annotation)
-            options: dict[str, Any] = {"type": arg_type, "required": field.is_required(),
+            # argparse would also ask `drive approve undo` for what only `drive approve` needs; `run` checks those.
+            options: dict[str, Any] = {"type": arg_type, "required": field.is_required() and entry.handler is not drive_approve,
                                        "default": None if field.is_required() else field.get_default(call_default_factory=True)}
             if is_list:
                 options["nargs"] = "+"
@@ -4956,6 +4961,12 @@ def run(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
         args.project = args.target[-1]
         if refresh:
             entry = next(verb for verb in VERBS if (verb.noun, verb.verb) == ('bay', 'stamps refresh'))
+    if entry.handler is drive_approve:
+        missing = ['--' + name for name, field in entry.input_model.model_fields.items()
+                   if field.is_required() and getattr(args, name) is None]
+        if missing:
+            print(f"t6 drive approve: error: the following arguments are required: {', '.join(missing)}", file=sys.stderr)
+            return 2
     if entry.noun == 'transcript' and entry.verb == 'speakers':
         from pathlib import Path
         args.csv = Path(args.csv).read_text(encoding='utf-8-sig')
