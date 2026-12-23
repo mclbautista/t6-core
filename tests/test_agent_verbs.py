@@ -1,11 +1,13 @@
 """The verb-call table and the `agent list` / `agent usage` read verbs (#859, spec #856 D18, D20, D14)."""
 import json
+import os
 import re
 import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from t6.domain.studio_time import MANILA
 from t6.apps.mcp import MCPServer
@@ -48,8 +50,8 @@ class Harness:
             db.execute("INSERT INTO person_permissions VALUES (?, 'admin')", (OWNER,))
         directory = tempfile.TemporaryDirectory()
         test.addCleanup(directory.cleanup)
-        self.api = VerbAPI(People(self.registry, PreviewTokens('test'), {'munki': frozenset({'fleet'}), 'reports': frozenset({'agent_usage'}), 'fleet-page': frozenset({'agent_usage'})}), None,
-                           {'staff': STAFF, 'owner': OWNER, 'munki': 'munki', 'gateway': 'gateway', 'mcp': 'mcp', 'reports': 'reports', 'fleet-page': 'fleet-page', 'agent-a': agent_identity('edit-a')},
+        self.api = VerbAPI(People(self.registry, PreviewTokens('test'), {'munki': frozenset({'fleet'}), 'reports': frozenset({'agent_usage'}), 'fleet-page': frozenset({'agent_usage'}), 'hermes': frozenset({'agent_usage'})}), None,
+                           {'staff': STAFF, 'owner': OWNER, 'munki': 'munki', 'gateway': 'gateway', 'mcp': 'mcp', 'reports': 'reports', 'fleet-page': 'fleet-page', 'hermes': 'hermes', 'agent-a': agent_identity('edit-a')},
                            lambda *args: None, request_log=request_log, privacy_registry=Registry(people=[]))
 
     def call(self, path: str, body: Any = None, secret: str = 'staff', **headers: str) -> Any:
@@ -214,6 +216,52 @@ class AgentUsageTests(unittest.TestCase):
         self.assertGreater(checked, 50)
         body = self.h.call('/v1/person/grant', {'person_id': STAFF, 'permission': 'admin'}, secret='reports').body
         self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))
+
+    def test_include_outcomes_counts_each_outcome_per_week_verb_and_identity(self) -> None:
+        """#910: done, preview, refused:<rule> and error:<status> are counted apart, beside the unchanged `usage` totals."""
+        self.h.now = at('2026-11-25T09:00:00')  # the week before
+        self.h.call('/v1/agent/list', secret='munki')
+        self.h.now = at('2026-12-03T10:00:00')
+        self.h.call('/v1/agent/list')
+        self.h.call('/v1/agent/list')
+        grant = {'person_id': STAFF, 'permission': 'drives'}
+        with patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'test'}):
+            self.h.call('/v1/person/grant', grant, secret='owner')
+        self.h.call('/v1/agent/usage')
+        self.h.call('/v1/agent/list', b'["zzz-leak-marker"]')
+        result = self.h.call('/v1/agent/usage', {'include_outcomes': True}, secret='hermes').body['result']
+        self.assertEqual(result['by_outcome'], [
+            {'week': '2026-11-30', 'verb': 'agent.list', 'identity': STAFF, 'outcome': 'done', 'count': 2},
+            {'week': '2026-11-30', 'verb': 'agent.list', 'identity': STAFF, 'outcome': 'error:422', 'count': 1},
+            {'week': '2026-11-30', 'verb': 'agent.usage', 'identity': STAFF, 'outcome': 'refused:permission', 'count': 1},
+            {'week': '2026-11-30', 'verb': 'person.grant', 'identity': OWNER, 'outcome': 'preview', 'count': 1},
+            {'week': '2026-11-23', 'verb': 'agent.list', 'identity': 'munki', 'outcome': 'done', 'count': 1},
+        ])
+        self.assertIn({'week': '2026-11-30', 'verb': 'agent.list', 'identity': STAFF, 'count': 3}, result['usage'])
+        for leaked in ('zzz-leak-marker', 'drives'):
+            self.assertNotIn(leaked, json.dumps(result))
+
+    def test_without_include_outcomes_the_result_has_no_breakdown(self) -> None:
+        """#910: existing callers (`fleet-page`) get the same keys as before."""
+        VerbCalls(self.h.registry).record('agent.list', 'done', identity=STAFF)
+        for body in ({}, {'include_outcomes': False}):
+            with self.subTest(body=body):
+                result = self.h.call('/v1/agent/usage', body, secret='fleet-page').body['result']
+                self.assertEqual(sorted(result), ['usage', 'weeks'])
+
+    def test_hermes_granted_agent_usage_reads_it_and_nothing_restricted(self) -> None:
+        """#910: the stewardship service holds `agent_usage`, not `admin` or `fleet`."""
+        self.assertEqual(self.h.call('/v1/agent/usage', {'include_outcomes': True}, secret='hermes').body['outcome'], 'done')
+        for path, body in (('/v1/person/grant', {'person_id': STAFF, 'permission': 'admin'}), ('/v1/machine/sync', {'machines': []})):
+            with self.subTest(path=path):
+                refused = self.h.call(path, body, secret='hermes').body
+                self.assertEqual((refused['outcome'], refused['rule']), ('refused', 'permission'))
+
+    def test_include_outcomes_does_not_let_an_unprivileged_caller_in(self) -> None:
+        for secret, headers in (('staff', {}), ('munki', {}), ('mcp', {'X-T6-MCP': '1'})):
+            with self.subTest(secret=secret):
+                body = self.h.call('/v1/agent/usage', {'include_outcomes': True}, secret=secret, **headers).body
+                self.assertEqual((body['outcome'], body['rule']), ('refused', 'permission'))
 
     def test_a_fleet_only_service_is_still_refused(self) -> None:
         body = self.h.call('/v1/agent/usage', secret='munki').body
