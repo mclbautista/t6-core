@@ -75,7 +75,7 @@ tickets are sub-issues. Labels: `needs-triage`, `needs-info`, `ready-for-agent`,
 
 Checks before a pull request in this repository: `uv sync --locked`, `uv run --locked mypy`,
 `uv run --locked lint-imports`, `uv run --locked deptry src`,
-`uv run --locked python -m unittest discover -s tests`.
+`uv run --locked pytest -n auto -q`.
 
 ## Open work
 

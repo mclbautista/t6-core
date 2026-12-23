@@ -1899,7 +1899,7 @@ uv sync --locked
 uv run --locked mypy
 uv run --locked lint-imports
 uv run --locked deptry src
-uv run --locked python -m unittest discover -s tests -v
+uv run --locked pytest -n auto -q
 uv build
 ```
 
