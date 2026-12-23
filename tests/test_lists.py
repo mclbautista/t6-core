@@ -26,7 +26,7 @@ from t6.apps.agent.fake_resolve import FakeResolve
 from t6.apps.agent.home import AgentHome
 from t6.apps.agent.resolve_adapter import ResolveAdapter
 from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
-from t6.integrations.resolve.agent_jobs import agent_identity
+from t6.integrations.resolve.agent_jobs import ResolveAgentJobs, agent_identity
 from t6.integrations.resolve.markers import ResolveMarker
 from t6.apps.worker.lists import ListCopies
 from test_resolve_agent import HEARTBEAT, InProcessClient
@@ -931,6 +931,78 @@ class ListTests(ListCase):
         self.assertEqual(self.tap(8, ask['buttons'][0][0]['payload'], 'mac-a').body['outcome'], 'rejected')
         self.assertEqual(self.replies(), ['/tlsync: edit-a does not have this Project open in Resolve. Open it there, then try again.'])
         self.assertEqual(len(self.jobs()), 1)
+
+
+    def ask_which_mac(self, command: str = 'tlsync', key: str = 'ask') -> tuple[int, str]:
+        """Type `/tlsync` or `/sync` with two Macs open; return the list copy and the first Mac button."""
+        with self.registry._transaction() as db:
+            copy = int(db.execute('SELECT message_id FROM list_copies').fetchone()[0])
+        self.assertEqual(self.command(8, command, '', reply_to=copy, message=580, key=key).body['outcome'], 'accepted')
+        self.worker.tick()
+        return copy, str(self.gateway.sent('/notify')[-1]['buttons'][0][0]['payload'])
+
+
+    def test_a_retry_of_a_command_that_asked_which_mac_reads_nothing_after_a_mac_closed(self) -> None:
+        for command in ('tlsync', 'sync'):
+            with self.subTest(command=command):
+                self.setUp()
+                self.attached_on_two_macs()
+                copy, button = self.ask_which_mac(command)
+                before = self.history()
+                self.beat('edit-b', 'db1/Shows/another show')  # one Mac is left, so a new command would read on it at once
+                self.assertEqual(self.command(8, command, '', reply_to=copy, message=580, key='ask').body['outcome'], 'accepted')
+                self.assertEqual((len(self.jobs()), self.history()), (1, before))
+                self.assertEqual(self.tap(8, button, 'mac-a').body['outcome'], 'accepted')
+                self.assertEqual(len(self.jobs()), 2)  # one read per command
+
+
+    def test_a_tap_with_a_key_used_for_a_different_request_leaves_the_question_open(self) -> None:
+        self.attached_on_two_macs()
+        copy, button = self.ask_which_mac()
+        self.assertEqual(self.command(8, 'done', '1', reply_to=copy, key='used').body['outcome'], 'accepted')
+        self.assertEqual(self.tap(8, button, 'used').body['outcome'], 'rejected')
+        self.assertEqual(self.replies(), ['/tlsync: Idempotency key was used for a different request'])
+        self.assertEqual(len(self.jobs()), 1)
+        self.assertEqual(self.tap(8, button, 'mac-a').body['outcome'], 'accepted')
+        self.assertEqual(len(self.jobs()), 2)
+
+
+    def test_a_tap_key_that_answered_one_question_is_refused_on_another(self) -> None:
+        self.attached_on_two_macs()
+        _, first = self.ask_which_mac(key='ask-1')
+        _, second = self.ask_which_mac(key='ask-2')
+        self.beat(HOST, 'db1/Shows/another show')
+        self.assertEqual(self.tap(8, first, 'mac').body['outcome'], 'rejected')  # refused, so no verb request records the key
+        self.beat(HOST, REF)
+        self.assertEqual(self.tap(8, second, 'mac').body['outcome'], 'rejected')
+        self.assertEqual(len(self.jobs()), 1)
+        self.assertEqual(self.tap(8, second, 'mac-again').body['outcome'], 'accepted')
+
+
+    def test_the_same_tap_pushed_twice_gets_the_same_answer_and_one_read(self) -> None:
+        self.attached_on_two_macs()
+        _, button = self.ask_which_mac()
+        self.assertEqual(self.tap(8, button, 'mac-a').body['outcome'], 'accepted')
+        self.assertEqual(self.tap(8, button, 'mac-a').body['outcome'], 'accepted')
+        self.worker.tick()
+        self.assertEqual(self.tap(8, button, 'mac-a').body['outcome'], 'accepted')
+        self.assertEqual((len(self.jobs()), self.replies()), (2, []))
+
+
+    def test_a_tap_whose_read_could_not_be_queued_can_be_tapped_again(self) -> None:
+        for error, key in ((RuntimeError, 'same'), (RuntimeError, 'new'), (KeyboardInterrupt, 'same')):  # KeyboardInterrupt: the server died
+            with self.subTest(error=error.__name__, key=key):
+                self.setUp()
+                self.attached_on_two_macs()
+                _, button = self.ask_which_mac()
+                with patch.object(ResolveAgentJobs, 'enqueue_markers', side_effect=error):
+                    try:
+                        self.tap(8, button, 'same')
+                    except error:
+                        pass
+                self.assertEqual(len(self.jobs()), 1)
+                self.assertEqual(self.tap(8, button, key).body['outcome'], 'accepted')
+                self.assertEqual(len(self.jobs()), 2)
 
 
     def test_only_sync_and_resync_take_a_host(self) -> None:

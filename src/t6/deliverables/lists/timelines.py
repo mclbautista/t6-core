@@ -280,34 +280,70 @@ class ListTimelines:
 
     # `/tlsync` and `/sync` with more than one Mac (#876): the Mac is asked in the chat before the verb is called again with it.
 
+    def sync_mac_asked(self, *, actor: str, chat: int, topic: int | None, list_id: str, key: str, command: str, message: int | None) -> Refused | bool:
+        """Whether this command key already asked which Mac, so a retry must not call the verb again whatever Macs are open now.
+        Refused when the key asked for another request."""
+        with self.registry._transaction() as db:
+            saved = db.execute('SELECT list_id, actor, chat_id, topic_id, options FROM list_tl_reads WHERE id = ?', (self._sync_ask(key),)).fetchone()
+        if saved is None:
+            return False
+        first = json.loads(saved[4])[0]
+        if (*saved[:4], first['command'], first['message']) != (list_id, actor, chat, topic, command, message):
+            return Refused(rule='idempotency_key', reason=KEY_REUSED)
+        return True
+
     def ask_sync_mac(self, *, actor: str, chat: int, topic: int | None, list_id: str, key: str, command: str, message: int | None,
-                     choices: list[dict[str, str]]) -> Refused | None:
-        """Keep the Macs `list sync` answered with, for the worker to ask which. The same command key asks once, and is refused when
-        it comes back for another request. The Macs open now are not part of the request."""
-        ask = 'sm' + hashlib.sha256(key.encode()).hexdigest()[:12]
+                     choices: list[dict[str, str]]) -> None:
+        """Keep the Macs `list sync` answered with, for the worker to ask which."""
         options = [{**choice, 'command': command, 'message': message} for choice in choices]
         with self.registry._transaction() as db:
-            previous = db.execute('SELECT list_id, actor, chat_id, topic_id, options FROM list_tl_reads WHERE id = ?', (ask,)).fetchone()
-            if previous is None:
-                db.execute("INSERT INTO list_tl_reads (id, list_id, actor, chat_id, topic_id, state, options) VALUES (?, ?, ?, ?, ?, 'sync-pick-host', ?)",
-                           (ask, list_id, actor, chat, topic, json.dumps(options)))
-                return None
-        first = json.loads(previous[4])[0]
-        if (*previous[:4], first['command'], first['message']) != (list_id, actor, chat, topic, command, message):
-            return Refused(rule='idempotency_key', reason=KEY_REUSED)
-        return None
+            db.execute("INSERT INTO list_tl_reads (id, list_id, actor, chat_id, topic_id, state, options) VALUES (?, ?, ?, ?, ?, 'sync-pick-host', ?)",
+                       (self._sync_ask(key), list_id, actor, chat, topic, json.dumps(options)))
 
-    def pick_sync_mac(self, ask: str, option: int, actor: str) -> dict[str, Any] | None:
-        """The Person who typed `/tlsync` or `/sync` tapped a Mac. Takes the question once and returns that button with the list, chat
-        and topic it was asked for, or None when the tap is not theirs, the list is closed, or there is no such button."""
+    @staticmethod
+    def _sync_ask(key: str) -> str:
+        return 'sm' + hashlib.sha256(key.encode()).hexdigest()[:12]
+
+    def claim_sync_mac(self, ask: str, option: int, actor: str, key: str) -> dict[str, Any] | bool | None:
+        """The Person who typed `/tlsync` or `/sync` tapped a Mac. Claims the question for the tap `key` (kept in `timeline`, the
+        button in `label`) and returns that button with the list, chat and topic. The same tap may claim again until
+        `finish_sync_mac`; after it, a retry gets only whether a read was queued. For a key used for another request the answer
+        has the reason in `refused` and nothing is claimed. None when the tap is not theirs, another tap has the question, the list is closed, or there is no such button."""
         with self.registry._transaction() as db:
-            row = self._waiting(db, ask, actor, 'sync-which-host')
-            macs = json.loads(row[0]) if row else []
+            row = db.execute("SELECT r.state, r.options, r.list_id, r.chat_id, r.topic_id, r.timeline, r.label, p.state FROM list_tl_reads r "
+                             "JOIN packages p ON p.id = r.list_id WHERE r.id = ? AND r.actor = ? AND r.state IN ('sync-which-host', 'sync-picking', 'sync-picked', 'closed')",
+                             (ask, actor)).fetchone()
+            if row is None or not ask.startswith('sm'):
+                return None
+            state, options, list_id, chat, topic, tapped, button, list_state = row
+            macs = json.loads(options)
             if not 0 <= option < len(macs):
                 return None
-            list_id, chat, topic = db.execute('SELECT list_id, chat_id, topic_id FROM list_tl_reads WHERE id = ?', (ask,)).fetchone()
-            db.execute("UPDATE list_tl_reads SET state = 'sync-picked', summary = ? WHERE id = ?", (f"Mac: {macs[option]['label']}", ask))
-        return {**macs[option], 'list_id': list_id, 'chat': chat, 'topic': topic}
+            picked = {**macs[option], 'list_id': list_id, 'chat': chat, 'topic': topic}
+            used = db.execute('SELECT 1 FROM verb_requests WHERE idempotency_key = ?', (key,)).fetchone() is not None
+            if state == 'sync-which-host':
+                if list_state != 'open':
+                    return None
+                if used or db.execute("SELECT 1 FROM list_tl_reads WHERE id LIKE 'sm%' AND timeline = ?", (key,)).fetchone():
+                    return {**picked, 'refused': KEY_REUSED}
+                db.execute("UPDATE list_tl_reads SET state = 'sync-picking', timeline = ?, label = ? WHERE id = ?", (key, str(option), ask))
+            elif tapped != key:
+                return None
+            elif button != str(option):
+                return {**picked, 'refused': KEY_REUSED}
+            elif state != 'sync-picking':
+                return used
+        return picked
+
+    def finish_sync_mac(self, ask: str, mac: str) -> None:
+        """The verb answered the claimed tap: the question is over, and the worker shows the Mac tapped."""
+        with self.registry._transaction() as db:
+            db.execute("UPDATE list_tl_reads SET state = 'sync-picked', summary = ? WHERE id = ? AND state = 'sync-picking'", (f'Mac: {mac}', ask))
+
+    def release_sync_mac(self, ask: str) -> None:
+        """The verb did not answer the claimed tap: any button may be tapped again."""
+        with self.registry._transaction() as db:
+            db.execute("UPDATE list_tl_reads SET state = 'sync-which-host', timeline = NULL, label = NULL WHERE id = ? AND state = 'sync-picking'", (ask,))
 
     @staticmethod
     def _waiting(db: Any, read: str, actor: str, state: str) -> Any:
