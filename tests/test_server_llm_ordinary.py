@@ -380,8 +380,8 @@ class ReportsPromptTests(unittest.TestCase):
                 self.assertEqual(body['outcome'], 'done', body)
 
     def test_leaves_run_with_a_project_named_leave_masks_people_and_accepts_the_kind(self) -> None:
-        registry = Registry(people=[Person('Dario Quill'), Person('Billie Holiday')], projects=[Project('Leave'), Project('Holiday')])
-        line = 'Dario Quill on leave Jan 5; Billie out Jan 6'
+        registry = Registry(people=[Person('Dario Quill'), Person('Quenby Holiday')], projects=[Project('Leave'), Project('Holiday')])
+        line = 'Dario Quill on leave Jan 5; Quenby out Jan 6'
         reply = json.dumps({'entries': [
             {'who': '[person 1]', 'kind': 'leave', 'start': '2027-01-05', 'end': '2027-01-05', 'quote': 'x'},
             {'who': 'ALL', 'kind': 'holiday', 'start': '2027-01-06', 'end': '2027-01-06', 'quote': 'x'}]})
