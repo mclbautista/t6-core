@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Added
 
+- `.t6-consumer-allowlist.json` accepts the rule `t6-import` for a file under the app's top-level `tests/` directory, and any entry for a file there may have `"expires": "never"` (#941). ADR 0002 records this exception for the test files of repos the owner has approved, so far t6-drives only. App code has no exception.
 - `agent usage` takes `include_outcomes` (#910): the result then also has `by_outcome`, the weekly counts split by outcome (`done`, `preview`, `refused:<rule>`, `error:<status>`). Without it the result is unchanged; `t6.client.agent_usage` has the same argument; a client sends it only when true, so calls without it still work against an API that does not have it yet. The stewardship service `hermes` is documented to hold `agent_usage` (`{"hermes":["agent_usage"]}` in `T6_API_SERVICE_PERMISSIONS`), never `admin` or `fleet`.
 - The shared referee runs on every PR of this repository (#914), from `.github/workflows/referee-caller.yml` pinned to the commit the trial repo uses.
 - `vfxprep plan` queues the read of a Resolve project that a vfxprep write needs, and `vfxprep job` says whether a plan or apply job is queued, running, done, failed or refused, why, and how many things an apply changed (#936). `t6.client` has `vfxprep_plan` and `vfxprep_job`.

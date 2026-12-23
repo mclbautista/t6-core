@@ -3,6 +3,7 @@
 Date: 2026-11-13. Status: accepted; amended 2026-11-14, 2026-11-16, 2026-11-22 and 2026-12-21. Source: specs #115, #178 and #577.
 Amendment of rule 10 (many agents, hand writes through Resolve's MCP; #777, #857, spec #856): accepted 2026-12-03 by the owner in a comment on #857.
 Amendment of rule 1 and rule 6 (outside repos reach t6-core only through `t6.client`, `t6.verbs` or a `t6 ...` command; #900, spec #899): accepted 2026-12-21 by the owner in a grilling session.
+Amendment of rule 1 and rule 6 (an app's test files may import t6 internals where the owner has approved it for that repo; #941): accepted 2026-12-23 by the owner on mclbautista/t6-drives#96.
 Amendment of rule 10 (hand-work tools write through the scripting API; #890, spec #889): accepted 2026-12-06 by the owner in the spec #889 request.
 
 ## Context
@@ -33,6 +34,14 @@ Every app follows these ten rules. Each has its reason.
    `t6` CLI. Read-only exploration
    by Claude through the Notion connector is exempt; any write goes through
    t6. *Why:* one service owns the credentials and outside-system changes.
+
+   Exception, 2026-12-23 (#941, mclbautista/t6-drives#96): where the owner
+   has approved it for a repo, the test files of that repo, under its
+   top-level `tests/` directory, may import t6 internals. t6-drives is the
+   only repo approved so far. App code has no exception. Owner, 2026-12-23:
+   keep testing t6-drives against the real t6 code. *Why:* the app mostly
+   shows what t6 decides, so only the real t6 reveals disagreements between
+   them, and a hand-kept fake can drift while tests stay green.
 2. **Boundary.** t6-core owns studio facts and rules. Each app keeps its
    workflow: prompts, ledgers, outboxes, pacing, report layout, schedules,
    allow-lists and retention. *Why:* the same rule behaves the same in every
@@ -52,7 +61,10 @@ Every app follows these ten rules. Each has its reason.
    *Why:* app retry and retention choices stay local, while t6 tracks its jobs.
 6. **Enforced in CI.** `t6 admin consumer-check` runs in every app and fails on
    direct calls to Notion, LLM providers or Frame.io, on any `t6` import other
-   than `t6.client` and `t6.verbs` (rule `t6-import`, no exception allowed), on
+   than `t6.client` and `t6.verbs` (rule `t6-import`; an allow-list entry may
+   cover it only for a file under the app's top-level `tests/` directory, in a
+   repo the owner has approved under rule 1, and that entry, like any entry for
+   a file there, may have `"expires": "never"`), on
    `python -m t6.<module>` in code or configuration files (rule `t6-module`; an
    allow-list entry with an expiry may cover it while an app switches) and
    follows the API boundary; a bare mention of Frame.io in a string is not a call.
