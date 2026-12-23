@@ -16,8 +16,8 @@ from pydantic import BaseModel, TypeAdapter
 from t6.deliverables.lists.models import (
     ListAddInput, ListCloseInput, ListCopyInput, ListHistoryInput, ListImportInput, ListListsInput, ListMakeInput, ListOwnerInput, ListTickInput, ListTimelineInput, ListUpInput,
 )
-from t6.deliverables.vfxprep.verbs import (VfxPrepActivityInput, VfxPrepCheckInput, VfxPrepExportInput, VfxPrepListInput, VfxPrepMarkInput, VfxPrepNestInput, VfxPrepPackageInput,
-                              VfxPrepPrepareInput, VfxPrepReadInput, VfxPrepRecoveryInput, VfxPrepRenameInput)
+from t6.deliverables.vfxprep.verbs import (VfxPrepActivityInput, VfxPrepCheckInput, VfxPrepExportInput, VfxPrepJobInput, VfxPrepListInput, VfxPrepMarkInput, VfxPrepNestInput,
+                              VfxPrepPackageInput, VfxPrepPlanInput, VfxPrepPrepareInput, VfxPrepReadInput, VfxPrepRecoveryInput, VfxPrepRenameInput)
 from t6.verbs import (
     null_fields_of,
     Ambiguous, Done, NeedsPerson, Outcome, Preview, Refused,
@@ -836,6 +836,13 @@ class Client:
 
     def vfxprep_sheet(self, inputs: VfxPrepPackageInput) -> Result:
         return self.call('vfxprep', 'sheet', inputs)
+
+    def vfxprep_plan(self, inputs: VfxPrepPlanInput) -> Result:
+        return self.call('vfxprep', 'plan', inputs)
+
+    def vfxprep_job(self, inputs: VfxPrepJobInput) -> Result:
+        return self.call('vfxprep', 'job', inputs)
+
     def vfxprep_mark(self, inputs: VfxPrepMarkInput) -> Result:
         return self.call('vfxprep', 'mark', inputs)
 

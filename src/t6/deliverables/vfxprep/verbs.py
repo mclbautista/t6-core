@@ -235,6 +235,32 @@ class VfxPrepCheckOutput(BaseModel):
     package_id: str
 
 
+class VfxPrepPlanInput(BaseModel):
+    """Without `host`, the Mac is picked as for the writes."""
+    package: str
+    resolve_project: str
+    host: str | None = None
+    idempotency_key: str | None = None
+
+
+class VfxPrepPlanOutput(BaseModel):
+    plan_job: int
+    host: str
+    resolve_project: str
+
+
+class VfxPrepJobInput(BaseModel):
+    job: int
+
+
+class VfxPrepJobOutput(BaseModel):
+    job: int
+    kind: Literal['plan', 'apply']
+    state: Literal['queued', 'running', 'done', 'failed', 'refused']
+    reason: str | None  # why it did not finish
+    changed: int | None  # a finished apply job: how many things it changed
+
+
 # -- handlers ----------------------------------------------------------------------------------------------------------------
 
 
@@ -414,6 +440,16 @@ def _write(verb: str, inputs: VfxPrepResolveWriteInput) -> 'Outcome':
                            idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
 
 
+def vfxprep_plan(inputs: VfxPrepPlanInput, open_notion: Callable[..., Any]) -> 'Outcome':
+    from t6.verbs import _actor
+    return _writes().plan(inputs.model_dump(exclude={'idempotency_key'}), actor=_actor.get(), idempotency_key=inputs.idempotency_key)
+
+
+def vfxprep_job(inputs: VfxPrepJobInput, open_notion: Callable[..., Any]) -> 'Outcome':
+    from t6.verbs import _actor
+    return _writes().job(inputs.job, actor=_actor.get())
+
+
 def vfxprep_mark(inputs: VfxPrepMarkInput, open_notion: Callable[..., Any]) -> 'Outcome':
     return _write('mark', inputs)
 
@@ -498,6 +534,11 @@ def entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
         verb('vfxprep', 'activity', 'Read the activity of a vfx_prep Package', (), VfxPrepActivityInput, VfxPrepActivityOutput, 'reader',
              'Newest first; includes grants, revokes and expiries.', vfxprep_activity, read_only=True),
         *export_entries(verb),
+        # `plan` and `job` (#936) serve the writes below, so neither is an MCP tool: `job` writes nothing but is not marked read_only.
+        verb('vfxprep', 'plan', 'Queue the read of a Resolve project that a vfxprep write needs', (), VfxPrepPlanInput, VfxPrepPlanOutput, 'staff',
+             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. Applies at once; writes nothing in Resolve. Queues one plan job.', vfxprep_plan),
+        verb('vfxprep', 'job', 'Show how a vfxprep plan or apply job ended', (), VfxPrepJobInput, VfxPrepJobOutput, 'staff',
+             'Writes nothing. A person sees the jobs they started, the owner all; anyone else is told there is no such job.', vfxprep_job),
         # The writes (#788, #790) stay together. Preview, then confirm; never MCP tools. Role `staff`: the store decides the grant (`no_grant`) and,
         # for restore, the owner (`owner_only`).
         verb('vfxprep', 'mark', 'Add the shot markers to a Resolve timeline', (), VfxPrepMarkInput, VfxPrepWriteOutput, 'staff',
