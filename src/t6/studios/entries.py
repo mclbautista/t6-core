@@ -43,10 +43,12 @@ class Entry:
     values: Values
     cancelled: bool = False
 
-    def as_json(self) -> dict[str, Any]:
+    def as_json(self, *, notes: bool = True) -> dict[str, Any]:
+        """Without `notes` the note is left out, and `note_hidden` says whether there is one."""
         v = self.values
         return {'entry_id': self.entry_id, 'revision': self.revision, 'project_id': v.project_id, 'date': v.day.isoformat(), 'kind': v.kind,
-                'note': v.note, 'link': v.link, 'by': v.by, 'remind_on': v.remind_on.isoformat() if v.remind_on else None,
+                'note': v.note if notes else None, 'note_hidden': not notes and v.note is not None,
+                'link': v.link, 'by': v.by, 'remind_on': v.remind_on.isoformat() if v.remind_on else None,
                 'done': v.done, 'cancelled': self.cancelled}
 
 

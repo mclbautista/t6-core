@@ -604,7 +604,8 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   quote, billing, other), note, link, by, remind-on date and done flag. Every
   change adds a version with who, when and from where; versions are append-only.
   An entry is **cancelled**, never deleted. An edit made against an outdated
-  version is refused with "Changed since your last refresh".
+  version is refused with "Changed since your last refresh". Its note shows only
+  to the `pipeline` permission, because it can hold client names.
 - **Import**: the CRM Sheet button that records the new and changed rows of the
   Log tab. A row that cannot go in stays in the tab with a reason.
 - **Refresh**: the CRM Sheet button that shows the current version of each row

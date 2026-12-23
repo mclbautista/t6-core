@@ -60,12 +60,12 @@ class LogEntryTests(CrmCase):
                          [(1, ADA, manila('2026-12-01T10:00'), 'first'), (2, BEN, manila('2026-12-01T11:00'), 'second')])
 
     def test_an_update_changes_only_what_is_sent_and_an_empty_text_clears(self) -> None:
+        self.allow_billing(ADA)
         entry = self.done('log', {'project': self.project(), 'kind': 'quote', 'note': 'n', 'link': 'https://example.invalid/q',
                                   'remind_on': '2026-12-05'})['entry']['entry_id']
         changed = self.done('update', {'entry': entry, 'revision': 1, 'link': ''})['entry']
         self.assertEqual((changed['note'], changed['link'], changed['remind_on']), ('n', None, '2026-12-05'))
         other = self.project('page-2')
-        self.allow_billing(ADA)
         changed = self.done('update', {'entry': entry, 'revision': 2, 'project': other, 'kind': 'Billing', 'date': '2026-11-30', 'by': 'Casey'})['entry']
         self.assertEqual([changed[key] for key in ('project_id', 'kind', 'date', 'by', 'note')], [other, 'billing', '2026-11-30', 'Casey', 'n'])
         cleared = self.done('update', {'entry': entry, 'revision': 3, 'note': '', 'by': '', 'remind_on': ''})['entry']
@@ -202,6 +202,33 @@ class LogEntryTests(CrmCase):
                         answer = self.call('/v1/crm/' + verb, {'entry': entry, 'revision': revision, **body}, 'ben-secret')
                         self.assertEqual(answer, self.call('/v1/crm/' + verb, {'entry': 'crm_missing', 'revision': revision, **body}, 'ben-secret'))
         self.assertEqual((len(self.versions(bill)), len(self.versions(gone))), (1, 2))
+
+    def test_a_note_shows_only_to_the_permission(self) -> None:
+        self.allow_billing(ADA)
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'operator')", (BEN,))  # `operator` does not include it
+        project = self.project()
+        entry = self.done('log', {'project': project, 'kind': 'quote', 'note': 'Client Corp asked'})['entry']['entry_id']
+        self.done('log', {'project': project, 'kind': 'call'})
+
+        def notes(secret: str) -> list[tuple[object, object]]:
+            return [(e['note'], e['note_hidden']) for e in self.done('entries', {'project': project}, secret)['entries']]
+        self.assertEqual(notes('ada-secret'), [('Client Corp asked', False), (None, False)])
+        self.assertEqual(notes('ben-secret'), [(None, True), (None, False)])
+        # nor does a write by someone else show it, one that changes nothing included
+        for verb, body in (('update', {'revision': 1, 'kind': 'quote'}), ('done', {'revision': 1}), ('update', {'revision': 2, 'by': 'Casey'}), ('cancel', {'revision': 3})):
+            with self.subTest(verb, **body):
+                answer = self.done(verb, {'entry': entry, **body}, 'ben-secret')['entry']
+                self.assertEqual((answer['note'], answer['note_hidden']), (None, True))
+        self.assertEqual(notes('ada-secret')[0], ('Client Corp asked', False))  # the writes kept it
+
+    def test_a_writer_still_gets_back_the_note_they_sent(self) -> None:
+        project = self.project()
+        logged = self.done('log', {'project': project, 'kind': 'call', 'note': 'own text'})['entry']
+        self.assertEqual((logged['note'], logged['note_hidden']), ('own text', False))
+        changed = self.done('update', {'entry': logged['entry_id'], 'revision': 1, 'note': 'new text'})['entry']
+        self.assertEqual((changed['note'], changed['note_hidden']), ('new text', False))
+        self.assertEqual([e['note'] for e in self.done('entries', {'project': project})['entries']], [None])
 
     def test_the_permission_shows_billing_from_the_next_request_on(self) -> None:
         project = self.project()
