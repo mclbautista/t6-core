@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 from t6.domain.events import JobKind, JsonValue
 from urllib.parse import urlsplit
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from t6.integrations.frameio.project_folders import LocalFrameioQueue, QueueFrameioWriter
 from t6.persons.person import AUTO_ACTOR, BAY_SCANNER, SERVICE_PERMISSIONS, SERVICES, People
@@ -31,7 +31,7 @@ from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_r
 from t6.apps.server.app import Request, Response, WebhookApp
 from t6.apps.server.queue import MAIN_QUEUE
 from t6.projects.registry.sqlite import _audit
-from t6.verbs import VERBS, Done, Preview, Refused, catalogue, invoke
+from t6.verbs import VERBS, AgentUsageInput, Done, Preview, Refused, catalogue, invoke
 from t6.vocabulary import PERSON_KINDS
 
 AGENT_ACTIONS = ('claim', 'extend', 'check', 'report', 'fail', 'heartbeat')  # `/v1/agent/<action>`, for `agent:<host>` identities only (#858)
@@ -548,7 +548,7 @@ class VerbAPI:
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._machine_edit(inputs, actor)
         elif entry.noun == 'agent':
-            outcome = self.people.authorize(actor, entry.role) or self._agent_read(entry.verb)
+            outcome = self.people.authorize(actor, entry.role) or self._agent_read(entry.verb, inputs)
         elif entry.noun == 'machine':
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._machine(entry.verb, inputs, actor)
@@ -1169,11 +1169,16 @@ class VerbAPI:
         assert isinstance(listed, Done)
         return Done(result=drift(listed.result['bays'], inventory, {link.ref: link.project_id for link in links}, only))
 
-    def _agent_read(self, verb: str) -> Any:
+    def _agent_read(self, verb: str, inputs: BaseModel) -> Any:
         """`agent list`: every host from its last heartbeat (#858). `agent usage`: the verb-call table's weekly counts (#859)."""
         if verb == 'usage':
             from t6.apps.ops.verb_calls import USAGE_WEEKS, VerbCalls
-            return Done(result={'weeks': USAGE_WEEKS, 'usage': cast(JsonValue, VerbCalls(self.people.registry).weekly())})
+            assert isinstance(inputs, AgentUsageInput)
+            calls = VerbCalls(self.people.registry)
+            result: dict[str, JsonValue] = {'weeks': USAGE_WEEKS, 'usage': cast(JsonValue, calls.weekly())}
+            if inputs.include_outcomes:
+                result['by_outcome'] = cast(JsonValue, calls.weekly(by_outcome=True))
+            return Done(result=result)
         from t6.domain.studio_time import MANILA
         from t6.integrations.resolve.agent_heartbeats import AgentHeartbeats
         agents = [{**row, 'last_seen': datetime.fromtimestamp(row['last_seen'], MANILA).isoformat()} for row in AgentHeartbeats(self.people.registry).latest()]

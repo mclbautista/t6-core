@@ -430,8 +430,8 @@ class Client:
     def agent_list(self) -> Result:
         return self.call('agent', 'list', AgentListInput())
 
-    def agent_usage(self) -> Result:
-        return self.call('agent', 'usage', AgentUsageInput())
+    def agent_usage(self, *, include_outcomes: bool = False) -> Result:
+        return self.call('agent', 'usage', AgentUsageInput(include_outcomes=include_outcomes))
 
     def machine_list(self, inputs: MachineListInput) -> Result:
         return self.call('machine', 'list', inputs)

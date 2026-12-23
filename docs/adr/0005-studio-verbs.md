@@ -75,15 +75,19 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | Verb | Role | Who |
 | --- | --- | --- |
 | `agent list` | `reader` | Every Mac's T6 agent from its last heartbeat. Also a `t6 mcp` tool. Read by the fleet page and the Ansible inventory through a service identity. |
-| `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
+| `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity for the last 12 weeks, from the verb-call table (kept 90 days); `include_outcomes` adds `by_outcome`, split by outcome (#910). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
 | `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` (#925) | `staff` | Any active staff Person. A billing entry exists only for a Person with `pipeline`: for anyone else it is not listed, and changing it answers "Entry not found". Anyone may log one. `project crm-links` and `project links` leave out billing links, and `project activity` leaves out the history of billing entries, in the same way. A `project links` lookup by chat never shows billing links. Without `pipeline` a note is left out of every `crm` answer and `note_hidden` says there is one, except a note the caller sent in that request. |
 | `vfxprep plan` (#936) | `staff` | The owner, or a staff Person with a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
 | `vfxprep job` (#936) | `staff` | A staff Person, for the plan and apply jobs they started; the owner for all. Anyone else is told there is no such job. |
 | `crm pipeline` (#925) | `pipeline` | Only the Persons on the pipeline page's access list; it shows billing. `admin` does not include it. |
 
 `agent_usage` (#872) is a read permission that allows `agent usage` and nothing else; `admin` includes it. The fleet page's service
-`fleet-page` (mclbautista/t6-fleet#1) is the one service meant to hold it, through `T6_API_SERVICE_PERMISSIONS`. Not `admin`, which is far
+`fleet-page` (mclbautista/t6-fleet#1) and the operations stewardship service `hermes` (#910, to follow verb adoption, refusals, errors
+and previews never confirmed) are the services meant to hold it, through `T6_API_SERVICE_PERMISSIONS`. Not `admin`, which is far
 broader, and not `fleet`, which also allows `machine sync`, a write.
+
+`agent usage` with `include_outcomes: true` also returns `by_outcome`: counts per week, verb, identity and outcome (`done`, `preview`,
+`refused:<rule>`, `error:<status>`), with no input or result. Without it the result is unchanged.
 
 Staff roles (spec #856 D14):
 

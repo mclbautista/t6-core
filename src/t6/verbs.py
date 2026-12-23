@@ -2312,7 +2312,15 @@ class AgentListOutput(BaseModel):
 
 
 class AgentUsageInput(ReadInput):
-    pass
+    include_outcomes: bool = Field(default=False, description="Also return `by_outcome`: the counts split by outcome.")
+
+    @model_serializer(mode="wrap")
+    def _omit_unasked_outcomes(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """An API from before the field forbids extra inputs (#910), so it is sent only when asked for."""
+        data: dict[str, Any] = handler(self)
+        if not data.get("include_outcomes"):
+            data.pop("include_outcomes", None)
+        return data
 
 
 class VerbUsage(BaseModel):
@@ -2322,9 +2330,14 @@ class VerbUsage(BaseModel):
     count: int
 
 
+class VerbOutcomeUsage(VerbUsage):
+    outcome: str
+
+
 class AgentUsageOutput(BaseModel):
     weeks: int
     usage: list[VerbUsage]
+    by_outcome: list[VerbOutcomeUsage] | None = None
 
 
 class MachineSyncInput(BaseModel):
@@ -4246,7 +4259,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("llm", "filter", "Ask the Decisions provider whether one message passes a named filter rule", (), LLMFilterInput, LLMFilterOutput, "llm", "Server policy and masking apply. The verdict is advice; a refusal means go on.", llm_filter_api_only),
     Verb("person", "add", "Register a Person", (), PersonAddInput, PersonWriteOutput, "operator", "A page belongs to one Person.", person_write),
     Verb("agent", "list", "List each Mac's T6 agent from its last heartbeat", (), AgentListInput, AgentListOutput, "reader", "Every host with agent version, adapters ready or not and why, each app's MCP, open projects, pause, current job, last seen and observed (false after 90 s without a heartbeat). Reads only.", api_read, read_only=True),
-    Verb("agent", "usage", "Count the API verb calls per week", (), AgentUsageInput, AgentUsageOutput, "agent_usage", "The owner (`admin`) or a service granted `agent_usage` (the fleet page). Calls per week (its Monday), verb and identity for the last 12 weeks, from the verb-call table (kept 90 days). Also a `t6 mcp` tool; the API refuses any caller without `admin` or `agent_usage`, the `mcp` service included unless it is granted one of them.", api_read, read_only=True),
+    Verb("agent", "usage", "Count the API verb calls per week", (), AgentUsageInput, AgentUsageOutput, "agent_usage", "The owner (`admin`) or a service granted `agent_usage` (the fleet page). Calls per week (its Monday), verb and identity for the last 12 weeks, from the verb-call table (kept 90 days); `include_outcomes` adds `by_outcome`, the same counts split by outcome (`done`, `preview`, `refused:<rule>`, `error:<status>`). Also a `t6 mcp` tool; the API refuses any caller without `admin` or `agent_usage`, the `mcp` service included unless it is granted one of them.", api_read, read_only=True),
     Verb("machine", "list", "List the Machines and their fleet facts", (), MachineListInput, MachineListOutput, "reader", "Read the Bays rows as Machines.", api_read, read_only=True),
     Verb("machine", "sync", "Write fleet facts to the Machines' Bays rows", (), MachineSyncInput, MachineSyncOutput, "fleet", "Preview each Machine's row and old and new facts, then confirm. Never creates a row.", api_write),
     Verb("machine", "edit", "Edit other Bays properties on the Machines' rows", (), MachineEditInput, MachineEditOutput, "bays_edit", "Preview each Machine's row and old and new values for the editable properties, then confirm. Never creates a row; nothing is cleared.", api_write),
