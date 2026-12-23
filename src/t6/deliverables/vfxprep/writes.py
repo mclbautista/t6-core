@@ -96,7 +96,8 @@ class VfxprepWrites:
             try:
                 job = self.jobs.enqueue_apply(db, host=host, resolve_project=values['resolve_project'], plan_job=values['plan_job'],
                                               fingerprint=planned['fingerprint'], operations=operations, turnover=values['turnover'],
-                                              key=_job_key(request.key), verb='vfxprep_' + verb, package=package, started_by=actor)
+                                              key=_job_key(request.key), exact_key=True, verb='vfxprep_' + verb, package=package,
+                                              started_by=actor)
             except ProjectOpenElsewhere as error:
                 return Refused(rule=error.rule, reason=str(error))
             except FingerprintMismatch as error:
@@ -149,8 +150,8 @@ class VfxprepWrites:
             answer = settled(db)
             if answer:
                 return answer
-            job = self.jobs.enqueue_plan(db, host=host, resolve_project=resolve_project, key='vfxprep-plan:' + _job_key(key), verb='vfxprep_plan',
-                                         started_by=actor)
+            job = self.jobs.enqueue_plan(db, host=host, resolve_project=resolve_project, key=_job_key(key), exact_key=True,
+                                         verb='vfxprep_plan', started_by=actor)
             result = {'plan_job': job, 'host': host, 'resolve_project': resolve_project}
             _audit(db, package, 'vfxprep_plan', actor, self.registry._clock(), None, {'host': host, 'plan_job': job},
                    summary=f'vfxprep plan: a read of Resolve queued on {host}')
@@ -240,8 +241,9 @@ class VfxprepWrites:
 
 
 def _job_key(key: str) -> str:
-    """The queue key of an idempotency key. The queue strips outer whitespace, so the key is quoted: two keys never share a job."""
-    return json.dumps(key)
+    """The queue key of an idempotency key, to queue with `exact_key`: two keys never share a job. Earlier releases queued the key stripped,
+    so none of their queue keys starts with a newline and none can be taken for this one."""
+    return '\nvfxprep:' + key
 
 
 def _changed(payload: dict[str, Any]) -> int:

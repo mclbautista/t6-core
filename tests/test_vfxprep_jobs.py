@@ -17,7 +17,7 @@ from t6.apps.cli import main
 from t6.apps.mcp import MCPServer
 from t6.client import Client
 from t6.integrations.resolve.agent_hosts import pick_host
-from t6.integrations.resolve.agent_jobs import LEASE_EXPIRED, LEASE_SECONDS, STATE_CHANGED, FingerprintMismatch, ResolveAgentJobs, agent_identity
+from t6.integrations.resolve.agent_jobs import LEASE_EXPIRED, LEASE_SECONDS, STATE_CHANGED, FingerprintMismatch, ResolveAgentJobs, _done, agent_identity
 from t6.verbs import VERBS, Done, NeedsPerson, Preview, Refused
 from t6.deliverables.vfxprep.verbs import VfxPrepJobInput, VfxPrepMarkInput, VfxPrepPlanInput
 
@@ -137,6 +137,25 @@ class PlanAndJobTests(unittest.TestCase):
         self.agent_reads()
         self.assertNotEqual(self.mark(again, 'k '), first)
         self.assertEqual(self.jobs_of('resolve.apply'), 2)
+
+    def test_a_new_apply_never_takes_a_job_queued_under_a_key_of_the_previous_release(self) -> None:
+        self.grant()
+        number = self.plan().result['plan_job']
+        self.agent_reads()
+        planned = self.jobs.job(number)
+        fingerprint = (_done(planned) or {})['fingerprint']
+        for index, (legacy, key) in enumerate((('"k"', 'k'), ('j ', 'j'), ('vfxprep:v', 'v'))):
+            with self.subTest(legacy=legacy, key=key):
+                with self.registry._transaction() as db:  # as the previous release queued it: the request key as it is, stripped
+                    old = self.jobs.enqueue_apply(db, host=base.HOST, resolve_project=base.REF, plan_job=number,
+                                                  fingerprint=fingerprint, operations=[{'op': 'old', 'n': index}],
+                                                  turnover='/Turnover/Ep1', key=legacy, verb='vfxprep_mark', package=base.PACKAGE)
+                claim = self.agent_claims()
+                self.jobs.fail(old, claim.token, 'Resolve is not running', AGENT)
+                new = self.mark(number, key)
+                self.assertNotEqual(new, old)
+                claim = self.agent_claims()
+                self.jobs.fail(new, claim.token, 'Resolve is not running', AGENT)
 
     def test_open_mise_items_stop_the_plan(self) -> None:
         with self.registry._transaction() as db:
