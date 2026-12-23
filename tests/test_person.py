@@ -19,7 +19,7 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.core import normalize_page_id
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _migrate
-from t6.verbs import Refused
+from t6.verbs import Done, Preview, Refused
 
 
 class MemoryRegistry(SqliteProjectRegistry):
@@ -175,6 +175,44 @@ class PersonTests(unittest.TestCase):
         refused = people.write('classify', {'person_id': person_id, 'kind': 'contractor'}, actor='test-actor', idempotency_key='bad-kind')
         assert isinstance(refused, Refused)
         self.assertEqual((refused.rule, refused.reason), ('input', 'A valid kind is required'))
+
+    def test_master_brief_turns_on_and_off_and_changes_nothing_else(self) -> None:
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO persons VALUES ('briefed', 'staff', '[\"TOC\"]', '[\"lead\"]', 77, 0, 1)")
+            db.execute("INSERT INTO person_permissions VALUES ('briefed', 'bookings')")
+            db.execute("INSERT INTO person_shifts VALUES ('briefed', 'day', '09:00', '18:00')")
+        people = People(self.registry, PreviewTokens('test'))
+        original = people.get('briefed')
+        assert original is not None
+        for wanted in (True, False):
+            preview = self.command('person', 'master-brief', '--person-id', 'briefed', '--master-brief', str(wanted).lower())
+            self.assertEqual(preview['outcome'], 'preview')
+            unchanged = people.get('briefed')
+            assert unchanged is not None
+            self.assertEqual(bool(unchanged['master_brief']), not wanted)  # a preview writes nothing
+            self.assertEqual(self.confirmed('master-brief', '--person-id', 'briefed', '--master-brief', str(wanted).lower())['outcome'], 'done')
+            self.assertEqual(people.get('briefed'), {**original, 'master_brief': wanted})
+        audits = [entry for entry in self.registry.activity('briefed') if entry.action == 'person_master_brief']
+        self.assertEqual(len(audits), 2)
+
+    def test_master_brief_repeat_with_the_same_key_writes_once(self) -> None:
+        people = People(self.registry, PreviewTokens('test'))
+        values = {'person_id': 'test-actor', 'master_brief': True}
+        for _ in range(2):
+            preview = people.write('master-brief', values, actor='test-actor', idempotency_key='mb-1')
+            assert isinstance(preview, Preview)
+            done = people.write('master-brief', values, actor='test-actor', idempotency_key='mb-1', confirm=preview.token)
+            self.assertIsInstance(done, Done)
+        self.assertEqual(len([e for e in self.registry.activity('test-actor') if e.action == 'person_master_brief']), 1)
+
+    def test_master_brief_refuses_unknown_and_inactive_persons(self) -> None:
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO persons VALUES ('gone', 'staff', '[]', '[]', NULL, 1, 0)")
+        unknown = self.command('person', 'master-brief', '--person-id', 'nobody', '--master-brief', 'true')
+        self.assertEqual((unknown['outcome'], unknown['rule']), ('refused', 'person'))
+        inactive = self.command('person', 'master-brief', '--person-id', 'gone', '--master-brief', 'true')
+        self.assertEqual((inactive['outcome'], inactive['rule']), ('refused', 'person'))
+        self.assertEqual(self.confirmed('master-brief', '--person-id', 'gone', '--master-brief', 'false')['outcome'], 'done')
 
     def test_shift_preview_confirm_deadline_and_history(self) -> None:
         applied = self.apply(self.migrate())

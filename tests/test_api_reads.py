@@ -1125,6 +1125,25 @@ class ReadTests(unittest.TestCase):
         assert isinstance(result, Done)
         self.assertEqual({p['name']: p['master_brief'] for p in result.result['people'] if p['name'] != 'Ana Cruz'}, {'Briefed One': True, 'Plain Two': False, 'Unregistered Three': False})
 
+    def test_person_master_brief_needs_an_operator_and_reads_back(self) -> None:
+        from t6.verbs import PersonGetInput, PersonListInput, PersonMasterBriefInput
+        person_id = self.bound_person(self.person)
+        operator = Client(self.client.base_url, 'operator')
+        inputs = PersonMasterBriefInput(person_id=person_id, master_brief=True, idempotency_key='mb-1')
+        with patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'key'}):
+            refused = self.client.person_master_brief(inputs)
+            assert isinstance(refused, Refused)
+            self.assertEqual(refused.rule, 'permission')
+            preview = operator.person_master_brief(inputs)
+            assert isinstance(preview, Preview)
+            done = operator.person_master_brief(inputs.model_copy(update={'confirm': preview.token}))
+            self.assertIsInstance(done, Done)
+            got = self.client.person_get(PersonGetInput(person_id=person_id))
+            listed = self.client.person_list(PersonListInput())
+        assert isinstance(got, Done) and isinstance(listed, Done)
+        self.assertTrue(got.result['person']['master_brief'])
+        self.assertTrue(next(p for p in listed.result['people'] if p['page_id'] == self.person['id'])['master_brief'])
+
     def test_person_list_kind_filters_on_the_registered_kind(self) -> None:
         from t6.verbs import PersonListInput
         ids = self.add_contacts(('Staff One', None), ('Freelancer Two', None), ('Client Three', None), ('Unregistered Four', None))

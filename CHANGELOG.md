@@ -4,6 +4,10 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- `person master-brief`: turns the Master brief on or off for a Person who already exists (#932), with preview and confirm and an audit row. Before, only `person add` could set it. Operators only; an inactive Person can't be turned on. `t6.client` has `person_master_brief`.
+
 ## [0.8.1] - 2026-12-23
 
 ### Added

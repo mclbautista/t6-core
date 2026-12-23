@@ -261,7 +261,7 @@ class People:
                 if db.execute("SELECT 1 FROM bindings WHERE system = 'notion' AND page_id = ?", (page,)).fetchone():
                     return Refused(rule='binding', reason='Page is already bound')
                 person_id = None
-            elif verb in ('set-telegram', 'rebind', 'shift', 'classify', 'grant', 'revoke', 'assign', 'unassign'):
+            elif verb in ('set-telegram', 'rebind', 'shift', 'classify', 'master-brief', 'grant', 'revoke', 'assign', 'unassign'):
                 person_id = values.get('person_id')
                 target = db.execute('SELECT active FROM persons WHERE id = ?', (person_id,)).fetchone()
                 if not target:
@@ -316,6 +316,11 @@ class People:
                 return Refused(rule='input', reason='Only vfxprep_write takes a Package and an end time')
             if verb == 'classify' and values.get('kind') not in PERSON_KINDS:
                 return Refused(rule='input', reason='A valid kind is required')
+            if verb == 'master-brief':
+                if not isinstance(values.get('master_brief'), bool):
+                    return Refused(rule='input', reason='Say true or false for master_brief')
+                if values['master_brief'] and not target[0]:
+                    return Refused(rule='person', reason='Only an active Person can get the Master brief')
             if verb == 'rebind':
                 page = normalize_page_id(values.get('page_id', ''))
                 if not page:
@@ -366,6 +371,9 @@ class People:
                 before = {'kind': db.execute('SELECT kind FROM persons WHERE id = ?', (person_id,)).fetchone()[0]}
                 db.execute('UPDATE persons SET kind = ? WHERE id = ?', (values['kind'], person_id))
                 enqueue_sharing(self.registry, db, str(person_id), verb, key, now)  # only active staff may hold calendar edit
+            elif verb == 'master-brief':
+                before = {'master_brief': bool(db.execute('SELECT master_brief FROM persons WHERE id = ?', (person_id,)).fetchone()[0])}
+                db.execute('UPDATE persons SET master_brief = ? WHERE id = ?', (int(values['master_brief']), person_id))
             elif verb in ('grant', 'revoke') and values['permission'] == vfxprep_grant.PERMISSION:
                 before = {'permission': vfxprep_grant.PERMISSION, 'package': values['package']}
                 if verb == 'grant':
