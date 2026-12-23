@@ -2409,6 +2409,19 @@ unless `--sheet false`. The adapter is `t6.integrations.google.sheets`; tests us
 its current name and whether it changed, unknown and missing keys, and `csv`, the rename sheet CSV that `vfxprep rename` takes.
 It reads the Spreadsheet t6 made, so edits survive until the next export.
 
+### vfxprep: plan a Resolve write and see how a job ended
+
+`t6 vfxprep plan --package <id> --resolve-project <ref> [--host <host>]` (spec #771, #936) queues the read of the Resolve project that
+`vfxprep mark`, `nest`, `rename`, `undo` and `restore` need, and returns `plan_job` and `host`. It needs the owner or a live
+`vfxprep_write` grant, is stopped by open mise items and picks the Mac as the writes do. It writes nothing in Resolve, so there is no
+preview. Wait until the job is `done`, then pass `plan_job` to the write.
+
+`t6 vfxprep job --job <number>` says how a plan or apply job stands: `queued`, `running`, `done`, `failed` (the agent could not finish, the
+validation after an apply failed, or the agent's lease ran out; Resolve may already be changed by an apply) or `refused` (the state changed
+since the plan, or another Mac holds the Resolve project; nothing was written), with the `reason` when it did not finish and, for a finished
+apply job, `changed`, the number of things it changed. A person sees the jobs they started, the owner all. Neither verb is an MCP tool. Jobs queued before #936 record no starter; `vfxprep job` shows
+an apply job of that time to the owner only.
+
 ### Failed jobs
 
 `t6 queue failed` lists the dead jobs of the internal queue in the t6 database. `t6 queue dismiss --job <id> --reason <reason>`

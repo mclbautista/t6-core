@@ -137,13 +137,19 @@ class ResolveAgentJobs:
 
     # Queued by verbs, inside their own transaction.
 
-    def _submit(self, db: sqlite3.Connection, kind: str, host: str, key: str, payload: dict[str, JsonValue]) -> int:
+    def _submit(self, db: sqlite3.Connection, kind: str, host: str, key: str, payload: dict[str, JsonValue], exact_key: bool = False) -> int:
         agent_identity(host)
-        return self.queue.submit(queue_of(host), kind, _text(key, 'key'), {'host': host, **payload}, db=db).job_id
+        stripped = _text(key, 'key')
+        return self.queue.submit(queue_of(host), kind, key if exact_key else stripped, {'host': host, **payload}, db=db).job_id
 
-    def enqueue_plan(self, db: sqlite3.Connection, *, host: str, resolve_project: str, key: str) -> int:
-        """Queue a read of the Resolve project on `host`; its job id. The same `key` gives the same job."""
-        return self._submit(db, PLAN, host, key, {'resolve_project': _text(resolve_project, 'resolve_project')})
+    def enqueue_plan(self, db: sqlite3.Connection, *, host: str, resolve_project: str, key: str, verb: str | None = None,
+                     started_by: str | None = None, exact_key: bool = False) -> int:
+        """Queue a read of the Resolve project on `host`; its job id. The same `key` gives the same job; outer whitespace
+        does not count, unless `exact_key`. `verb` and `started_by` name the vfxprep verb and the person who queued it, for `vfxprep job`."""
+        return self._submit(db, PLAN, host, key, {'resolve_project': _text(resolve_project, 'resolve_project'),
+                                                  **({'verb': _text(verb, 'verb')} if verb is not None else {}),
+                                                  **({'started_by': _text(started_by, 'started_by')} if started_by is not None else {})},
+                            exact_key)
 
     def enqueue_stamp(self, db: sqlite3.Connection, *, host: str, resolve_project: str, stamp: str, timeline: str, key: str,
                       replaces: str | None = None, canonical: str | None = None) -> int:
@@ -160,12 +166,13 @@ class ResolveAgentJobs:
 
     def enqueue_apply(self, db: sqlite3.Connection, *, host: str, resolve_project: str, plan_job: int, fingerprint: str,
                       operations: Sequence[Mapping[str, JsonValue]], turnover: str | None, key: str, verb: str | None = None, package: str | None = None,
-                      timeline_stamp: str | None = None) -> int:
+                      timeline_stamp: str | None = None, started_by: str | None = None, exact_key: bool = False) -> int:
         """Queue the exact `operations` on `host`, from the done plan job `plan_job`, whose state has `fingerprint`; its job id.
 
         Refused with `ProjectOpenElsewhere` (another host) or `ProjectBusy` (this host) when a write job is live on the project, and with `FingerprintMismatch`
         when `fingerprint` is not the plan's. `turnover` is the folder of the Package where the restore point is written (None: the agent's own
-        restore folder); `verb` names its backup folder. `package` names the vfxprep Package the job writes for: a validated report is then recorded (`t6.deliverables.vfxprep.record`). `timeline_stamp` names the Timeline a stamp apply settles."""
+        restore folder); `verb` names its backup folder. `package` names the vfxprep Package the job writes for: a validated report is then recorded (`t6.deliverables.vfxprep.record`). `timeline_stamp` names the Timeline a stamp apply settles.
+        `started_by` is the person who queued it, for `vfxprep job`. Outer whitespace of `key` does not count, unless `exact_key`."""
         project = _text(resolve_project, 'resolve_project')
         plan = self.queue.get(plan_job, queue=queue_of(host), kind=PLAN, db=db)
         planned = _done(plan)
@@ -185,7 +192,9 @@ class ResolveAgentJobs:
                                                    **({'turnover': _text(turnover, 'turnover')} if turnover is not None else {}),
                                                    **({'verb': _text(verb, 'verb')} if verb is not None else {}),
                                                    **({'package': _text(package, 'package')} if package is not None else {}),
-                                                   **({'timeline_stamp': timeline_stamp} if timeline_stamp is not None else {})})
+                                                   **({'timeline_stamp': timeline_stamp} if timeline_stamp is not None else {}),
+                                                   **({'started_by': _text(started_by, 'started_by')} if started_by is not None else {})},
+                            exact_key)
 
     def enqueue_probe(self, db: sqlite3.Connection, *, host: str, turnover: str, key: str) -> int:
         """Queue a read-only Premiere probe on `host`; the XML export goes into `turnover`."""

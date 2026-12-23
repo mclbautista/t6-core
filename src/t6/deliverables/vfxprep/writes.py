@@ -1,5 +1,7 @@
 """`vfxprep mark`, `nest` and `rename` writes (spec #771, #788): preview, then confirm, behind the grant and the gates.
 
+`plan` queues the read of Resolve that those writes are built from, and `job` says how a plan or apply job ended (#936).
+
 Every call, preview or confirm, first asks `People.vfxprep_write_refusal` (rule `no_grant`) and `gate_refusal` (ADR 0011: open blocking
 `mise` items stop pipeline verbs). The plan is built from the state a finished `resolve.plan` job reported (`plan_job`), never from names
 alone; the confirm queues one `resolve.apply` job with the plan's fingerprint, so the agent refuses if Resolve changed in between. The
@@ -9,6 +11,7 @@ A case no rule covers is `Refused(rule=<named rule>)`: the caller asks the perso
 from __future__ import annotations
 
 import json
+import secrets
 from typing import Any
 
 from t6 import verbflow
@@ -16,10 +19,11 @@ from t6.deliverables.package import PackageStore, gate_refusal
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
-from t6.integrations.resolve.agent_jobs import APPLY, PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done, queue_of
+from t6.integrations.resolve.agent_jobs import (APPLY, LEASE_EXPIRED, PLAN, FingerprintMismatch, Invalid, ProjectOpenElsewhere, ResolveAgentJobs, _done,
+                                             agent_identity, queue_of)
 from t6.integrations.resolve.agent_hosts import HostNames, pick_host
-from t6.verbs import NeedsPerson, Outcome, Refused
-from t6.deliverables.vfxprep.plans import PlanRefusal, marker_operations, nest_operations, rename_operations, validate_operations
+from t6.verbs import Done, NeedsPerson, Outcome, Refused
+from t6.deliverables.vfxprep.plans import STAMP_FRAME, TMP_PREFIX, PlanRefusal, marker_operations, nest_operations, rename_operations, validate_operations
 from t6.deliverables.vfxprep.stored import package_profile, package_spec, stored_shots, vfx_prep_package
 from t6.deliverables.vfxprep.rules import SheetError, decode_sheet
 from t6.deliverables.vfxprep.undo import restore_operations, undo_operations
@@ -28,6 +32,8 @@ VERBS = ('mark', 'nest', 'rename', 'undo', 'restore')
 RECOVERY = ('undo', 'restore')
 """Recovery verbs: not stopped by the ADR 0011 gates (a blocked pipeline must still be undoable); `restore` is the owner's alone."""
 UNDOABLE = ('vfxprep_mark', 'vfxprep_nest', 'vfxprep_rename')
+REFUSALS = ('fingerprint', 'project_open_elsewhere')
+"""The rules of a dead job that wrote nothing in Resolve; any other rule (`resolve`, `validation`) may have changed it, so it failed."""
 
 
 class VfxprepWrites:
@@ -90,7 +96,8 @@ class VfxprepWrites:
             try:
                 job = self.jobs.enqueue_apply(db, host=host, resolve_project=values['resolve_project'], plan_job=values['plan_job'],
                                               fingerprint=planned['fingerprint'], operations=operations, turnover=values['turnover'],
-                                              key=request.key, verb='vfxprep_' + verb, package=package)
+                                              key=_job_key(request.key), exact_key=True, verb='vfxprep_' + verb, package=package,
+                                              started_by=actor)
             except ProjectOpenElsewhere as error:
                 return Refused(rule=error.rule, reason=str(error))
             except FingerprintMismatch as error:
@@ -101,6 +108,79 @@ class VfxprepWrites:
             _audit(db, package, 'vfxprep_' + verb, actor, self.registry._clock(), None, {'host': host, 'apply_job': job, 'operations': len(operations)},
                    summary=f'vfxprep {verb}: {len(operations)} operations queued on {host}')
             return verbflow.finish(db, request, result)
+
+    def plan(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None = None) -> Outcome:
+        """`vfxprep plan`: queue one `resolve.plan` job, the `plan_job` of the writes, with their grant, gate and host pick. It writes nothing in
+        Resolve, so it applies at once (ADR 0005). `values`: `package`, `resolve_project`, `host` (None: picked). A retry with the same key
+        returns the first job, whichever Mac would be picked now."""
+        package, resolve_project, host = values.get('package'), values.get('resolve_project'), values.get('host')
+        if not isinstance(package, str) or not isinstance(resolve_project, str) or not resolve_project.strip():
+            return Refused(rule='input', reason='Package and resolve_project are required')
+        if host is not None:
+            try:
+                agent_identity(host)
+            except ValueError as error:
+                return Refused(rule='input', reason=str(error))
+        bad_key = verbflow.check_key(idempotency_key, None)
+        if bad_key:
+            return bad_key
+        key = idempotency_key or secrets.token_hex(16)
+        print_ = verbflow.fingerprint('vfxprep plan', actor, values)
+
+        def settled(db: Any) -> Outcome | None:
+            """A refused grant or a retry, asked in every transaction: the grant can end while the Mac is picked."""
+            return self.people.vfxprep_write_refusal(actor, package, db) or verbflow.retry_of(db, key, print_)
+
+        with self.registry._transaction() as db:
+            answer = settled(db)
+            if answer:
+                return answer
+            row = vfx_prep_package(db, package, 'checklist')
+            if row is None:
+                return Refused(rule='package', reason='No vfx_prep Package with that ID')
+            gated = gate_refusal(json.loads(row[0]), 'pipeline')
+            if gated:
+                return gated
+        if host is None:
+            picked = self._pick_host('plan', package, actor)  # outside the transaction: the names are read from Notion
+            if not isinstance(picked, str):
+                return picked
+            host = picked
+        with self.registry._transaction() as db:
+            answer = settled(db)
+            if answer:
+                return answer
+            job = self.jobs.enqueue_plan(db, host=host, resolve_project=resolve_project, key=_job_key(key), exact_key=True,
+                                         verb='vfxprep_plan', started_by=actor)
+            result = {'plan_job': job, 'host': host, 'resolve_project': resolve_project}
+            _audit(db, package, 'vfxprep_plan', actor, self.registry._clock(), None, {'host': host, 'plan_job': job},
+                   summary=f'vfxprep plan: a read of Resolve queued on {host}')
+            verbflow.keep(db, key, print_, result)
+            return Done(result=result)
+
+    def job(self, number: int, *, actor: str) -> Outcome:
+        """`vfxprep job`: how one vfxprep plan or apply job stands. Read-only: an expired lease is reported failed, not buried here. Only the
+        person who queued it and the owner see it; for anyone else it is the same as a job that does not exist."""
+        found = self.jobs.job(number)
+        if found is None or found.kind not in (PLAN, APPLY) or not str(found.payload.get('verb', '')).startswith('vfxprep_') \
+                or (found.payload.get('started_by') != actor and self.people.vfxprep_owner_refusal(actor)):
+            return Refused(rule='job', reason='No vfxprep job with that number')
+        reason, changed = None, None
+        if found.state == 'queued':
+            state = 'queued'
+        elif found.state == 'claimed':
+            state = 'running' if (found.lease_until or 0) > self.registry._clock() else 'failed'
+            reason = None if state == 'running' else LEASE_EXPIRED
+        elif found.state == 'done':
+            state = 'done'
+            changed = _changed(found.payload) if found.kind == APPLY else None
+        else:  # dead or dismissed: refused before anything was written, the agent or its validation failed, or the queue buried it
+            outcome = found.result.get('value') if isinstance(found.result, dict) else None
+            if isinstance(outcome, dict):
+                state, reason = 'refused' if outcome.get('rule') in REFUSALS else 'failed', str(outcome.get('reason'))
+            else:
+                state, reason = 'failed', LEASE_EXPIRED
+        return Done(result={'job': number, 'kind': found.kind.removeprefix('resolve.'), 'state': state, 'reason': reason, 'changed': changed})
 
     def _pick_host(self, verb: str, package: str, actor: str) -> str | Outcome:
         """The host for a write sent without one. The grant is asked first, so a person without it learns nothing of the Macs."""
@@ -158,3 +238,18 @@ class VfxprepWrites:
             operations = marker_operations(state, shots, rules) if verb == 'mark' else nest_operations(state, shots, rules)
         validate_operations(operations)
         return operations
+
+
+def _job_key(key: str) -> str:
+    """The queue key of an idempotency key, to queue with `exact_key`: two keys never share a job. Earlier releases queued the key stripped,
+    so none of their queue keys starts with a newline and none can be taken for this one."""
+    return '\nvfxprep:' + key
+
+
+def _changed(payload: dict[str, Any]) -> int:
+    """How many things an apply job changed: its operations, counting a two-phase rename once and a new plate with its stamp marker once."""
+    operations = [op for op in payload['operations'] if isinstance(op, dict)]
+    created = {op['name'] for op in operations if op['op'] == 'timeline.create_nested'}
+    return sum(1 for op in operations
+               if not (op['op'] == 'timeline.rename' and str(op['name']).startswith(TMP_PREFIX))
+               and not (op['op'] == 'marker.add' and op['frame'] == STAMP_FRAME and op['timeline'] in created))
