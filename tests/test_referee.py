@@ -93,6 +93,25 @@ class TestSkipMarkerCase(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertIn("skip-marker", self.check(path, line))
 
+    def test_unittest_skips_fail(self) -> None:
+        for line in ["@unittest.skip('x')", "@unittest.skipIf(True, 'x')", "@unittest.skipUnless(False, 'x')",
+                     "@unittest.expectedFailure", "        raise unittest.SkipTest('x')",
+                     "        raise SkipTest", "from unittest import skip"]:
+            with self.subTest(line=line):
+                self.assertIn("skip-marker", self.check("tests/test_a.py", line))
+
+    def test_swift_testing_known_issue_and_condition_traits_fail(self) -> None:
+        for line in ['    withKnownIssue("flaky") {', "    withKnownIssue {", "@Test(.enabled(if: false))",
+                     '    .enabled(if: isCI, "later"),', "    .enabled(", "@Test(.enabled { false })"]:
+            with self.subTest(line=line):
+                self.assertIn("skip-marker", self.check("Tests/AppTests/AppTests.swift", line))
+
+    def test_enum_case_named_enabled_passes(self) -> None:
+        self.assertEqual(self.check("Tests/AppTests/AppTests.swift", "let state = make(.enabled(true))"), [])
+
+    def test_pytest_ignore_glob_fails(self) -> None:
+        self.assertIn("skip-marker", self.check("src/run.sh", "pytest --ignore-glob='*slow*'"))
+
     def test_disabled_trait_on_its_own_line_fails(self) -> None:
         self.assertIn("skip-marker", self.check("Tests/AppTests/A.swift", '    .disabled("later"),'))
 
@@ -172,6 +191,16 @@ class TestAssertionLossCase(unittest.TestCase):
                       added=["        XCTAssertEqual(a, 2)"])
         self.assertEqual(rules(diff), [])
 
+    def test_explicit_failure_calls_count(self) -> None:
+        for path, line in [("Tests/AppTests.swift", '        XCTFail("no")'),
+                           ("Tests/AppTests.swift", "        let a = try XCTUnwrap(b)"),
+                           ("Tests/AppTests.swift", '        Issue.record("no")'),
+                           ("tests/test_a.py", "        self.fail('no')"),
+                           ("tests/test_a.py", "        pytest.fail('no')"),
+                           ("tests/test_a.py", "    with pytest.warns(UserWarning):")]:
+            with self.subTest(line=line):
+                self.assertEqual(rules(modify(path, removed=[line])), ["assertion-loss"])
+
     def test_commented_assertions_are_ignored(self) -> None:
         self.assertEqual(rules(modify("tests/test_a.py", removed=["    # assert a"])), [])
 
@@ -184,6 +213,26 @@ class TestCiChangeCase(unittest.TestCase):
         for path in ["pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", ".coveragerc", "tests/conftest.py", "jest.config.js", "codecov.yml", "playwright.config.ts", "playwright.config.js", "playwright-ct.config.ts"]:
             with self.subTest(path=path):
                 self.assertIn("ci-change", rules(modify(path, added=["x"])))
+
+    def test_xcode_test_plan_fails(self) -> None:
+        self.assertEqual(rules(modify("App/App.xctestplan", added=['      "skippedTests" : ['])), ["ci-change"])
+
+    def test_xcode_scheme_test_selection_fails(self) -> None:
+        scheme = "App.xcodeproj/xcshareddata/xcschemes/App.xcscheme"
+        for line in ["         <SkippedTests>", "            <Test", '               Identifier = "AppTests/testA()">',
+                     '            skipped = "YES">', '      codeCoverageEnabled = "NO">']:
+            with self.subTest(line=line):
+                self.assertEqual(rules(modify(scheme, added=[line])), ["ci-change"])
+
+    def test_xcode_scheme_change_outside_tests_passes(self) -> None:
+        diff = modify("App.xcscheme", added=['      buildConfiguration = "Debug"', '   <TestAction',
+                                             '               BlueprintIdentifier = "ABC"'])
+        self.assertEqual(rules(diff), [])
+
+    def test_swift_package_test_target_fails(self) -> None:
+        diff = modify("Package.swift", removed=['        .testTarget(name: "AppTests"),'])
+        self.assertEqual(rules(diff), ["ci-change"])
+        self.assertEqual(rules(modify("Package.swift", added=['        .library(name: "App"),'])), [])
 
     PYPROJECT = "\n".join([
         '[project]', 'dependencies = [', '  "httpx",', ']', '',

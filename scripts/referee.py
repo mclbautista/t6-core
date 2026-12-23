@@ -49,13 +49,19 @@ SKIP_MARKERS = [
     (re.compile(r"\bXCTExpectFailure\w*"), "xfail marker"),
     (re.compile(r"@(Disabled|Ignore)\b"), "skip marker"),
     (re.compile(r"(^|[(,])\s*\.disabled\b"), "skip marker"),
+    # Swift Testing: a conditional trait (``if:``, a comment or a closure, not an enum value).
+    (re.compile(r'(^|[(,])\s*\.enabled\s*(\(\s*(if\s*:|"|$)|\{)'), "skip marker"),
+    (re.compile(r"\bwithKnownIssue\b"), "xfail marker"),
     (re.compile(r"\bunittest\.(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
     (re.compile(r"@(skip|skipIf|skipUnless|expectedFailure)\b"), "skip or xfail marker"),
+    (re.compile(r"\braise\s+(unittest\.)?SkipTest\b"), "skip marker"),
+    (re.compile(r"\bfrom\s+unittest\s+import\b.*\b(skip|skipIf|skipUnless|expectedFailure|SkipTest)\b"),
+     "skip or xfail marker"),
     (re.compile(r"\b(it|test|describe)\.(skip|todo|fails|fixme)\b|\b(xit|xdescribe|xtest)\("), "skip marker"),
     (re.compile(r"\bt\.Skip(Now|f)?\("), "skip marker"),
     (re.compile(r"\bcontinue-on-error\s*:\s*(true|\$\{\{)", re.IGNORECASE), "fail-open setting"),
     (re.compile(r"\|\|\s*(true\b|:(?![\w])|exit\s+0\b)"), "fail-open command"),
-    (re.compile(r"(^|\s)--ignore(=|\s|$)"), "test excluded from the run"),
+    (re.compile(r"(^|\s)--ignore(-glob)?(=|\s|$)"), "test excluded from the run"),
     (re.compile(r"(^|\s)--deselect(=|\s|$)"), "test excluded from the run"),
 ]
 # Details of the command-line and CI settings; these are checked in any file. The other
@@ -66,7 +72,8 @@ SKIP_EXEMPT_SUFFIXES = {".md", ".rst", ".txt"}
 
 ASSERTION = re.compile(
     r"(?<![\w.])assert\b|\bassert[A-Z_]\w*\s*\(|\bXCTAssert\w*\s*\(|#(expect|require)\s*\("
-    r"|\bexpect\(|\bpytest\.raises\b|\.should\b"
+    r"|\bexpect\(|\bpytest\.(raises|warns)\b|\.should\b"
+    r"|\b(XCTFail|XCTUnwrap|Issue\.record|pytest\.fail|self\.fail)\s*\("
 )
 COMMENT = re.compile(r"^\s*(#(?!expect|require)|//|\*|/\*)")
 STRING_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
@@ -76,13 +83,21 @@ CONFIG_NAMES = {
     "pytest.ini", "pytest.toml", ".pytest.ini", ".pytest.toml", "tox.ini", ".coveragerc", "conftest.py", "setup.cfg", "noxfile.py",
     "codecov.yml", ".codecov.yml", ".nycrc", ".nycrc.json",
 }
-CONFIG_PATTERNS = [re.compile(r"^(jest|vitest|karma|playwright(-ct)?)\.config\.[A-Za-z]+$")]
+CONFIG_PATTERNS = [
+    re.compile(r"^(jest|vitest|karma|playwright(-ct)?)\.config\.[A-Za-z]+$"),
+    re.compile(r"^.+\.xctestplan$"),
+]
 CONFIG_PATHS = {".t6-consumer-allowlist.json"}
 CONFIG_PREFIXES = (".github/",)
 # Shared files count only when a changed line is about tests or coverage.
 SHARED_CONFIG_LINES = {
     "package.json": re.compile(r'"(test|jest|vitest|coverage|nyc|c8)'),
+    "Package.swift": re.compile(r"\btestTarget\b"),
 }
+# The same for Xcode schemes, matched by suffix: test selection and coverage lines only.
+XCSCHEME_TEST_LINE = re.compile(
+    r"SkippedTests|SelectedTests|TestableReference|TestPlan|<Test\b|\bIdentifier =|\bskipped =|[Cc]odeCoverage"
+)
 # In package.json a change inside one of these top-level sections counts, whatever the key.
 PACKAGE_TEST_SECTIONS = {"jest", "vitest", "nyc", "c8"}
 PACKAGE_SECTION = re.compile(r'^(?: {2}|\t)"([^"]+)"\s*:')
@@ -270,7 +285,7 @@ def is_config(change: FileDiff, read: FileReader | None = None) -> bool:
         return True
     if name == "pyproject.toml":
         return in_test_table(change, read)
-    pattern = SHARED_CONFIG_LINES.get(name)
+    pattern = XCSCHEME_TEST_LINE if name.endswith(".xcscheme") else SHARED_CONFIG_LINES.get(name)
     if pattern is None:
         return False
     if any(pattern.search(text) for _, text in change.added + change.removed):
