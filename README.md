@@ -1889,7 +1889,12 @@ the PR's code. Each hit prints as `file:line - rule: detail`. The `referee-ok`
 label makes it pass while it still lists the hits. Other repositories call the
 reusable workflow `.github/workflows/referee.yml` pinned to a commit SHA; see its
 header. This repository calls it on its own PRs from
-`.github/workflows/referee-caller.yml`; the check is `referee / referee`. Locally:
+`.github/workflows/referee-caller.yml`; the check is `referee / referee`.
+
+GitHub blocks `pull_request_target`, the event the referee uses, in public
+repositories by default: the run ends as "Startup failure". In a public
+repository the owner first adds an Actions policy (Settings > Actions > Policies)
+that targets only the referee workflow and allows that event (#948). Locally:
 
 ```sh
 python3 scripts/referee.py --base origin/main --head HEAD --labels '[]'
