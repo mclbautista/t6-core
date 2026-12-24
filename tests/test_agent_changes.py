@@ -225,7 +225,6 @@ class RefusalTests(unittest.TestCase):
         self.h = AgentHarness(self)
 
     CASES = (('person grant', {'person_id': STAFF, 'permission': 'unmasked'}, 'ai_agent_never'),
-             ('project start', {'project': 'x'}, 'ai_agent_tap'),
              ('concern scan', {'project': 'x', 'owner': 'y'}, 'ai_agent_not_offered'))
 
     def _cli(self, *argv: str) -> tuple[int, str]:
