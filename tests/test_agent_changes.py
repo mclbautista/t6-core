@@ -17,7 +17,7 @@ from t6.bays.bay import BayStore
 from t6.integrations.notion.generated import BaysRow
 from t6.integrations.notion.testing import FakeNotion, title
 from t6.verbs import VERBS
-from test_ai_agents import AGENT_WRITE_TOOLS, OWNER, STAFF, Harness
+from test_ai_agents import AGENT_TAP_TOOLS, AGENT_WRITE_TOOLS, OWNER, STAFF, Harness
 
 MORNING = {'start': '2026-11-20T10:00:00+08:00', 'end': '2026-11-20T13:00:00+08:00'}
 
@@ -60,7 +60,7 @@ class ToolListTests(unittest.TestCase):
 
     def test_an_agent_with_real_names_sees_the_reads_the_write_tools_and_confirm(self) -> None:
         names = self.h.names('named-secret')
-        self.assertEqual(sorted(names - self.reads), AGENT_WRITE_TOOLS)
+        self.assertEqual(sorted(names - self.reads), sorted(AGENT_WRITE_TOOLS + AGENT_TAP_TOOLS))
         self.assertLessEqual(self.reads, names)
         self.assertIn('change__get', names)
 
@@ -71,11 +71,13 @@ class ToolListTests(unittest.TestCase):
 
     def test_a_write_tool_says_it_saves_nothing_and_offers_no_confirm_key_force_or_path(self) -> None:
         tools = {tool['name']: tool for tool in MCPServer(self.h.client('named-secret')).tools()}
-        for name in AGENT_WRITE_TOOLS:
+        for name in AGENT_WRITE_TOOLS + AGENT_TAP_TOOLS:
             with self.subTest(name):
                 hidden = {'confirm', 'idempotency_key', 'force', 'file', 'data_sources', 'registry_db'}
                 self.assertEqual(hidden & set(tools[name]['inputSchema'].get('properties', {})), set())
         self.assertIn('Saves nothing', tools['bay__book']['description'])
+        self.assertNotIn('tap', tools['bay__book']['description'])
+        self.assertIn('tap on Telegram', tools['project__archive']['description'])
         self.assertEqual(list(tools['change__confirm']['inputSchema']['properties']), ['change'])
 
 
@@ -223,7 +225,7 @@ class RefusalTests(unittest.TestCase):
         self.h = AgentHarness(self)
 
     CASES = (('person grant', {'person_id': STAFF, 'permission': 'unmasked'}, 'ai_agent_never'),
-             ('project archive', {'project': 'x'}, 'ai_agent_tap'),
+             ('project start', {'project': 'x'}, 'ai_agent_tap'),
              ('concern scan', {'project': 'x', 'owner': 'y'}, 'ai_agent_not_offered'))
 
     def _cli(self, *argv: str) -> tuple[int, str]:

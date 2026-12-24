@@ -1,7 +1,7 @@
-"""Agent changes (#955, spec #873): one previewed write of an AI agent, kept in the t6 database until it is confirmed.
+"""Agent changes (#955, spec #873): one previewed write of an AI agent, kept in the t6 database until it is finished.
 
-The API keeps the inputs, the idempotency key and the preview token, so a confirm names only the change. The inputs and the token are
-cleared once the change is finished or expired, because they can hold names and free text (ADR 0007).
+The API keeps the inputs, the idempotency key, the preview token and the plan, so a confirm names only the change. The inputs, the token
+and the plan are cleared once the change is finished, declined or expired, because they can hold names and free text (ADR 0007).
 """
 from __future__ import annotations
 
@@ -15,11 +15,14 @@ from t6.projects.registry.sqlite import SqliteProjectRegistry
 
 CHANGE_SECONDS = 900
 """The life of an unconfirmed change: that of its preview token."""
+TAP_SECONDS = 24 * 3600
+"""How long a card waits for the Person's tap (#957). The life of the preview token does not apply then."""
 
 
 def expire_changes(db: sqlite3.Connection, now: float) -> None:
-    """End every change nobody confirmed in time and clear what it stored."""
-    db.execute("UPDATE agent_changes SET state = 'expired', inputs = NULL, token = NULL WHERE state = 'previewed' AND expires_at <= ?", (now,))
+    """End every change nobody confirmed or tapped in time and clear what it stored."""
+    db.execute("UPDATE agent_changes SET state = 'expired', inputs = NULL, token = NULL, plan = NULL "
+               "WHERE state IN ('previewed', 'waiting_for_tap') AND expires_at <= ?", (now,))
 
 
 @dataclass(frozen=True)
@@ -35,37 +38,44 @@ class Change:
     idempotency_key: str
     expires_at: float
     result: dict[str, Any] | None
+    plan: Any
 
 
 class AgentChanges:
     def __init__(self, registry: SqliteProjectRegistry) -> None:
         self.registry = registry
 
-    def create(self, *, person: str, agent: str, verb: str, inputs: dict[str, Any], token: str | None, job_id: int | None, created_at: float) -> str:
+    def create(self, *, person: str, agent: str, verb: str, inputs: dict[str, Any], token: str | None, job_id: int | None, created_at: float,
+               plan: Any) -> str:
         change = secrets.token_hex(16)
         with self.registry._transaction() as db:
-            db.execute("INSERT INTO agent_changes (id, person, agent, verb, state, inputs, token, job_id, idempotency_key, expires_at) "
-                       "VALUES (?, ?, ?, ?, 'previewed', ?, ?, ?, ?, ?)",
-                       (change, person, agent, verb, json.dumps(inputs), token, job_id, inputs.get('idempotency_key', ''), created_at + CHANGE_SECONDS))
+            db.execute("INSERT INTO agent_changes (id, person, agent, verb, state, inputs, token, job_id, idempotency_key, expires_at, plan) "
+                       "VALUES (?, ?, ?, ?, 'previewed', ?, ?, ?, ?, ?, ?)",
+                       (change, person, agent, verb, json.dumps(inputs), token, job_id, inputs.get('idempotency_key', ''), created_at + CHANGE_SECONDS,
+                        json.dumps(plan)))
         return change
 
     def get(self, change: str) -> Change | None:
         with self.registry._transaction() as db:
             expire_changes(db, self.registry._clock())
-            row = db.execute('SELECT id, person, agent, verb, state, inputs, token, job_id, idempotency_key, expires_at, result '
+            row = db.execute('SELECT id, person, agent, verb, state, inputs, token, job_id, idempotency_key, expires_at, result, plan '
                              'FROM agent_changes WHERE id = ?', (change,)).fetchone()
         if row is None:
             return None
-        identifier, person, agent, verb, state, inputs, token, job_id, key, expires_at, result = row
+        identifier, person, agent, verb, state, inputs, token, job_id, key, expires_at, result, plan = row
         return Change(identifier, person, agent, verb, state, None if inputs is None else json.loads(inputs), token, job_id, key, expires_at,
-                      None if result is None else json.loads(result))
+                      None if result is None else json.loads(result), None if plan is None else json.loads(plan))
 
-    def finish(self, change: Change, result: dict[str, Any], *, ai_group: str) -> None:
-        """Keep the outcome of the confirm; a `done` one also leaves the record of the finished write."""
+    def wait_for_tap(self, change: str, expires_at: float) -> None:
+        with self.registry._transaction() as db:
+            db.execute("UPDATE agent_changes SET state = 'waiting_for_tap', token = NULL, expires_at = ? WHERE id = ?", (expires_at, change))
+
+    def finish(self, change: Change, result: dict[str, Any], *, ai_group: str, declined: bool = False) -> None:
+        """Keep the outcome of the confirm or tap; a `done` one also leaves the record of the finished write."""
         done = result.get('outcome') == 'done'
         with self.registry._transaction() as db:
-            db.execute('UPDATE agent_changes SET state = ?, inputs = NULL, token = NULL, result = ? WHERE id = ?',
-                       ('done' if done else 'refused', json.dumps(result), change.id))
+            db.execute('UPDATE agent_changes SET state = ?, inputs = NULL, token = NULL, plan = NULL, result = ? WHERE id = ?',
+                       ('declined' if declined else 'done' if done else 'refused', json.dumps(result), change.id))
             if done:
                 db.execute('INSERT INTO agent_writes (change_id, verb, person, agent, idempotency_key, ai_group, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
                            (change.id, change.verb, change.person, change.agent, change.idempotency_key, ai_group, self.registry._clock()))

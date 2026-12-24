@@ -936,7 +936,7 @@ class ChangeConfirmOutput(RootModel[dict[str, Any]]):
 class ChangeGetOutput(BaseModel):
     change: str
     verb: str
-    state: Literal['previewed', 'done', 'refused', 'expired']
+    state: Literal['previewed', 'waiting_for_tap', 'done', 'refused', 'declined', 'expired']
     expires_at: float
     result: dict[str, Any] | None = None
 
@@ -4298,7 +4298,7 @@ VERBS: tuple[Verb, ...] = (
     Verb('booking', 'get', 'Get a Booking', (), BookingGetInput, BookingGetOutput, 'reader', 'Read a Booking.', booking_read, read_only=True),
     Verb('booking', 'list', 'List Bookings', (), BookingListInput, BookingListOutput, 'reader', 'Read Bookings.', booking_read, read_only=True),
     Verb("version", "get", "Get a Version", (), VersionGetInput, VersionFindOutput, "reader", "Read a Version and its Approvals.", api_read, read_only=True),
-    Verb('change', 'confirm', 'Save a previewed Agent change', (), ChangeInput, ChangeConfirmOutput, 'person', 'Takes the change ID alone. Only the AI agent that previewed the change confirms it, for the same Person. A repeat answers the first result.', change_verb, ai_group='alone'),
+    Verb('change', 'confirm', 'Save a previewed Agent change', (), ChangeInput, ChangeConfirmOutput, 'person', 'Takes the change ID alone. Only the AI agent that previewed the change confirms it, for the same Person. A repeat answers the first result. A change of the `tap` group is not saved here: the Person gets a Telegram card, and it is saved only when they tap Confirm (24 hours).', change_verb, ai_group='alone'),
     Verb('change', 'get', 'Read an Agent change by its ID', (), ChangeInput, ChangeGetOutput, 'person', 'Its state and, once finished, its result. Only the AI agent that previewed the change reads it, for the same Person.', change_verb, read_only=True),
     Verb('abang', 'request', 'Request a file relay', (), AbangRequestInput, AbangOutput, 'coordinator', 'Request a file from a vendor.', abang_write, ai_group='tap'),
     Verb('abang', 'accept', 'Decide an abang candidate', (), AbangAcceptInput, AbangOutput, 'person', 'Only the freelancer may decide.', abang_write, ai_group='never'),

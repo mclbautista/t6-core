@@ -625,6 +625,8 @@ _MIGRATIONS = (
     );
     CREATE TABLE audit_agents (audit_id INTEGER PRIMARY KEY, agent TEXT NOT NULL);
     CREATE TABLE activity_agents (activity_id INTEGER PRIMARY KEY, agent TEXT NOT NULL)"""),
+    # The previewed plan an Agent change shows on its card (#957). Nullable, so the previous version's inserts still work after a rollback.
+    (89, False, """ALTER TABLE agent_changes ADD COLUMN plan TEXT"""),
 )
 
 

@@ -102,6 +102,10 @@ such secret to its Person, its agent name and its real-names switch (made-up val
   most 100000 bytes. A path is refused (`ai_agent_file_path`), as are data-source settings (`ai_agent_data_sources`) and longer
   text (`ai_agent_file_size`). `package prepare` and `vfxprep prepare` use the API's own `package_specs` and `show_profiles`
   from `T6_READ_DATA_SOURCES`.
+- A change of the `tap` group with a Preview is not saved by `change confirm`: the Person gets a Telegram card (operator cards,
+  so `T6_OPERATOR_IDS`, the gateway and the main worker must be set up) and it is saved only when that Person taps **Confirm**,
+  within 24 hours. The Person needs a Telegram ID. `change get` shows `waiting_for_tap`, then `done`, `refused`, `declined` or
+  `expired`.
 - Every other write is refused: `ai_agent_tap`, `ai_agent_never`, `ai_agent_not_offered`, `ai_agent_write` (no Preview),
   `ai_agent_confirm` (a confirm token sent by the agent) or `ai_agent_masked`. An agent cannot force an overlapping Booking.
 - Audit and Activity entries show the agent beside the Person, and each finished write keeps a record of verb, Person, agent,

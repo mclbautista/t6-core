@@ -189,13 +189,22 @@ The rules hold in the API, so they are the same through `t6 mcp`, the `t6` comma
    first version, or has no group, is closed to agents.
 5. **Files.** An AI agent never sends a file path. It sends the contents. Photos are not in the first version.
 
-Built so far: decisions 1 and 2 (#953). Decision 3 and, for decision 4, the group `alone` (#955): an AI agent with real names
+Built so far: decisions 1 and 2 (#953), and the taps of decision 4 for the `tap` verbs that have a Preview (#957, below).
+Decision 3 and, for decision 4, the group `alone` (#955): an AI agent with real names
 previews such a verb, gets a change ID and "Not saved yet", and saves it with `change confirm`; `change get` reads it. The API
 makes the idempotency key, keeps the inputs, key and preview token, runs the original verb at the confirm (so the Person's role
 checks apply again), and clears the inputs once the change is finished or expired (15 minutes). `force` on a Booking is dropped.
-Still refused: the groups `tap`, `never` and `not_offered`, a verb without a group (`ai_agent_tap`, `ai_agent_never`,
-`ai_agent_not_offered`) and the `alone` verbs with no Preview (`ai_agent_write`). The taps and the one-step writes come with the
-other tickets of #873.
+Still refused: the groups `never` and `not_offered`, a verb without a group (`ai_agent_tap` for a `tap` verb that cannot wait
+for a tap yet, `ai_agent_never`, `ai_agent_not_offered`) and the `alone` verbs with no Preview (`ai_agent_write`). The one-step
+writes come with the other tickets of #873.
+
+**The tap (#957).** `change confirm` of a `tap` verb saves nothing: the change waits (`waiting_for_tap`) and the Person gets an
+operator card in their own Telegram chat with the agent, the command, the plan with real names, **Confirm** and **Decline**.
+Only that Person's tap counts, through the existing `/tap` route. The card is valid for 24 hours; the life of a preview token does
+not apply, because at the tap the API makes a new Preview from the kept inputs and confirms it, so the Person's role checks apply
+again. A tap is also refused when the agent has since been switched off or lost real names. The inputs and plan are cleared once
+the change is saved, refused, declined or expired. Not yet: a card that asks again when the new plan differs, `tap` verbs with
+no Preview, and `project start`, `project link-chat` and `project unlink-chat` (#958).
 
 Decision 5 (#959): an AI agent sends a file's text (`file_contents`, or `csv` for `transcript speakers`), at most 100,000 bytes.
 The API refuses a path (`ai_agent_file_path`), data-source settings (`ai_agent_data_sources`) and longer text

@@ -67,6 +67,8 @@ class MCPServer:
         else:
             schema.pop('required', None)
         note = '' if verb.noun == 'change' else ' Saves nothing: returns a Preview and a change ID. Save it with change__confirm.'
+        if verb.ai_group == 'tap':
+            note += ' That asks the Person to confirm with a tap on Telegram; nothing is saved before it.'
         return {'name': name, 'description': f'{verb.description}. {verb.rule}{note}', 'inputSchema': schema}
 
     def _call(self, verb: Verb, arguments: dict[str, Any]) -> Result:
