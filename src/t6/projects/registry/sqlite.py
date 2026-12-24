@@ -636,6 +636,8 @@ _MIGRATIONS = (
         SELECT change_id, verb, person, agent, idempotency_key, ai_group, at FROM agent_writes_88;
     DROP TABLE agent_writes_88;
     CREATE INDEX agent_writes_by_key ON agent_writes (person, idempotency_key)"""),
+    # The AI agent whose call queued a job, so the rows written for that job name it too (#873). The previous version ignores it.
+    (91, False, """CREATE TABLE job_agents (job_id INTEGER PRIMARY KEY, agent TEXT NOT NULL)"""),
 )
 
 

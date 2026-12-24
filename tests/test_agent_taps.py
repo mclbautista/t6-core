@@ -1,10 +1,15 @@
 """The Person confirms an AI agent's change with a tap on Telegram (#957, #958, spec #873): tool call, API, card, tap route."""
+import contextlib
+import io
 import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from t6.apps import cli
 from t6.apps.mcp import MCPServer
 from t6.apps.ops.operator import ActionStore, OperatorService
 from t6.apps.server.app import Request, Response, ServerConfig, Grant, WebhookApp
@@ -15,8 +20,8 @@ from t6.apps.worker.gateway import GatewayClient
 from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from t6.apps.worker.operator import CardDelivery, OperatorClient
 from t6.integrations.frameio.testing import FakeFrameio
-from t6.integrations.notion.generated import ProjectsRow
-from t6.integrations.notion.testing import FakeNotion, title
+from t6.integrations.notion.generated import MeetingNotesRow, ProjectsRow
+from t6.integrations.notion.testing import FakeNotion, date, title
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.start import ProjectStartStore
@@ -113,6 +118,11 @@ class TapHarness(AgentHarness):
     def kept(self) -> list[tuple[str, Any, Any, Any]]:
         with self.registry._transaction() as db:
             return [tuple(row) for row in db.execute('SELECT state, inputs, token, plan FROM agent_changes')]
+
+    def writes(self) -> list[tuple[str, str, str, str]]:
+        """The records of finished agent writes, read from the database: no call of the agent."""
+        with self.registry._transaction() as db:
+            return [tuple(row) for row in db.execute('SELECT verb, person, agent, ai_group FROM agent_writes')]
 
     def later(self, seconds: float) -> None:
         then = self.registry._clock() + seconds
@@ -324,6 +334,38 @@ class ChangedDataTests(unittest.TestCase):
         self.assertEqual(self.h.tap(number=2), 'saved')
 
 
+class MappingFileTests(unittest.TestCase):
+    """`drive mapping apply` with a file's text: the same plan as the file through the t6 command, saved at the tap (#959)."""
+
+    def test_the_text_gives_the_same_plan_as_the_file_and_the_tap_stores_it(self) -> None:
+        h = TapHarness(self)
+        with h.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'drives')", (OWNER,))
+        text = json.dumps([{'name': 'SYNTHETIC SHOW', 'project': h.project, 'certain': True}])
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name) / 'mapping.json'
+        path.write_text(text, encoding='utf-8')
+        out = io.StringIO()
+        with patch.dict(os.environ, {'T6_API_URL': h.url, 'T6_API_SECRET': 'owner-secret'}), contextlib.redirect_stdout(out):
+            cli.main(['drive', 'mapping', 'apply', '--file', str(path)])
+        from_file = json.loads(out.getvalue())
+        from_text = h.tool('named-secret', 'drive__mapping__apply', {'file_contents': text})
+        self.assertEqual((from_file['outcome'], from_text['outcome']), ('preview', 'preview'), (from_file, from_text))
+
+        def mapping(plan: dict[str, Any]) -> Any:
+            return plan['mapping']
+        self.assertEqual(mapping(from_text['plan']), mapping(from_file['plan']))
+        change = from_text['change']
+        self.assertEqual(h.confirm(change)['outcome'], 'needs_person')
+        h.drain()
+        h.remember_buttons()
+        self.assertEqual(h.tap(), 'saved')
+        self.assertEqual(mapping(h.state(change)['result']['result']), mapping(from_file['plan']))
+        with h.registry._transaction() as db:
+            self.assertEqual([tuple(row) for row in db.execute('SELECT project_id FROM drive_project_mapping')], [(h.project,)])
+
+
 class NoPreviewTests(unittest.TestCase):
     """A `tap` verb with no Preview: the card shows what the agent sent and nothing runs before the tap (#958)."""
 
@@ -428,15 +470,17 @@ class ApprovalCardTests(unittest.TestCase):
         state = self.h.state(change)
         self.assertEqual((state['state'], state['result']['rule']), ('declined', 'change_declined'))
 
-    def test_an_approval_granted_by_the_command_is_carried_out_when_the_change_is_read(self) -> None:
+    def test_an_approval_granted_by_the_command_is_carried_out_at_once(self) -> None:
         change = self.asked()
         with self.h.registry._transaction() as db:
             approval = db.execute('SELECT id FROM approvals').fetchone()[0]
         preview = self.h.post('owner-secret', '/v1/approval/grant', {'approval': approval}).body
         self.h.post('owner-secret', '/v1/approval/grant', {'approval': approval, 'idempotency_key': preview['plan']['idempotency_key'],
                                                           'confirm': preview['token']})
+        self.assertEqual(self.linked(), ['active'])  # nobody has read the change
+        self.assertEqual(self.h.writes(), [('project link-chat', OWNER, 'helper', 'tap')])
+        self.h.later(2 * DAY)
         self.assertEqual(self.h.state(change)['state'], 'done')
-        self.assertEqual(self.linked(), ['active'])
 
 
 class ProjectStartTapTests(unittest.TestCase):
@@ -478,6 +522,155 @@ class ProjectStartTapTests(unittest.TestCase):
         state = self.h.state(change)
         self.assertEqual((state['state'], state['result']['result']['state']), ('done', 'applied'))
         self.assertEqual(len(self.h.gateway.messages), 1)
+
+    def granted(self) -> str:
+        change = self.h.tool('named-secret', 'project__start', {'project': self.h.project})['change']
+        self.work()
+        self.assertEqual(self.h.confirm(change)['outcome'], 'needs_person')
+        self.h.drain()
+        self.h.remember_buttons()
+        self.assertEqual(self.h.tap('Grant'), 'granted')
+        return str(change)
+
+    def test_the_applied_start_is_recorded_though_the_agent_reads_it_days_later(self) -> None:
+        change = self.granted()
+        self.work()
+        self.assertEqual(self.h.writes(), [('project start', OWNER, 'helper', 'tap')])
+        self.h.later(2 * DAY)
+        state = self.h.state(change)
+        self.assertEqual((state['state'], state['result']['result']['state']), ('done', 'applied'))
+
+    def test_a_granted_start_that_the_worker_applies_a_day_later_does_not_expire(self) -> None:
+        change = self.granted()
+        self.h.later(2 * DAY)
+        self.assertEqual(self.h.state(change)['state'], 'waiting_for_tap')
+        self.work()
+        self.assertEqual(self.h.state(change)['state'], 'done')
+
+    def test_the_rows_the_worker_writes_name_the_person_and_the_agent(self) -> None:
+        self.granted()
+        self.work()
+        with self.h.registry._transaction() as db:
+            rows = db.execute("SELECT action, actor, (SELECT agent FROM audit_agents g WHERE g.audit_id = audit.id) FROM audit "
+                              "WHERE id >= (SELECT MIN(id) FROM audit WHERE action = 'project_start_requested') "
+                              "AND action NOT IN ('approval_grant', 'tap_accepted')").fetchall()  # those two are the Person's own tap
+            unnamed = db.execute("SELECT COUNT(*) FROM activity WHERE action LIKE 'project_start%' "
+                                 "AND id NOT IN (SELECT activity_id FROM activity_agents)").fetchone()[0]
+        self.assertIn('project_start', {action for action, _, _ in rows})
+        self.assertEqual({(actor, agent) for _, actor, agent in rows}, {(OWNER, 'helper')}, rows)
+        self.assertEqual(unnamed, 0)
+
+    def test_a_start_that_fails_in_the_worker_ends_the_change_refused(self) -> None:
+        change = self.granted()
+        with self.h.registry._transaction() as db:
+            db.execute('INSERT INTO project_archives (project_id) VALUES (?)', (self.h.project,))
+        self.work()
+        self.h.later(2 * DAY)
+        state = self.h.state(change)
+        self.assertEqual((state['state'], state['result']['rule']), ('refused', 'start'))
+        self.assertEqual(self.h.writes(), [])
+
+
+class RealTapVerbTests(unittest.TestCase):
+    """`tap` verbs run for real: preview, confirm, card and tap, then the data is read back (#958)."""
+
+    def setUp(self) -> None:
+        self.h = TapHarness(self)
+        with self.h.registry._transaction() as db:
+            db.executemany('INSERT OR IGNORE INTO person_permissions VALUES (?, ?)',
+                           [(OWNER, role) for role in ('coordinator', 'minutes', 'drives', 'bookings', 'bays_edit')])
+        self.cards = 0
+
+    def done(self, path: str, values: dict[str, Any]) -> dict[str, Any]:
+        """A write of the owner as a Person: preview then confirm."""
+        preview = self.h.post('owner-secret', path, values).body
+        if preview['outcome'] == 'preview':
+            preview = self.h.post('owner-secret', path, {**values, 'idempotency_key': preview['plan']['idempotency_key'],
+                                                         'confirm': preview['token']}).body
+        assert preview['outcome'] == 'done', preview
+        return dict(preview['result'])
+
+    def saved(self, verb: str, inputs: dict[str, Any]) -> None:
+        """The agent's call, its confirm, the card and the tap."""
+        change = self.h.ask(verb, **inputs)
+        self.cards = max(self.h.gateway.messages)  # an `approval request` sends its Approval's card too
+        self.h.remember_buttons(self.cards)
+        self.assertEqual(self.h.tap(number=self.cards), 'saved', self.h.gateway.messages[self.cards]['text'])
+        self.assertEqual(self.h.state(change)['result']['outcome'], 'done')
+
+    def rows(self, sql: str, *args: Any) -> list[tuple[Any, ...]]:
+        with self.h.registry._transaction() as db:
+            return [tuple(row) for row in db.execute(sql, args)]
+
+    def a_list(self) -> str:
+        self.done('/v1/deliverable/define', {'project': self.h.project, 'code': 'Spot', 'template': 'TVC'})
+        made = self.h.post('owner-secret', '/v1/list/make', {'text': 'one', 'project': self.h.project}).body
+        if made['outcome'] == 'ambiguous':  # the Deliverable to make the list under
+            made = self.h.post('owner-secret', '/v1/list/make', {'text': 'one', 'project': self.h.project,
+                                                                'deliverable': made['candidates'][0]['deliverable']}).body
+        assert made['outcome'] == 'done', made
+        return str(made['result']['list_id'])
+
+    def test_list_up_posts_the_list_in_the_chat_at_the_tap(self) -> None:
+        list_id = self.a_list()
+        with self.h.registry._transaction() as db:
+            db.execute("INSERT INTO chat_links VALUES ('link', ?, -100, NULL, 'active')", (self.h.project,))
+        self.saved('list__up', {'list_id': list_id, 'chat': -100})
+        self.assertEqual(self.rows('SELECT chat_id, state FROM list_copies WHERE list_id = ?', list_id), [(-100, 'live')])
+
+    def test_list_owner_changes_the_owner_at_the_tap(self) -> None:
+        list_id = self.a_list()
+        self.saved('list__owner', {'list_id': list_id, 'owner': STAFF})
+        self.assertEqual(self.rows('SELECT owner FROM lists WHERE package_id = ?', list_id), [(STAFF,)])
+
+    def note(self) -> tuple[FakeNotion, str]:
+        """A Meeting Notes page in a fake Notion."""
+        fake = FakeNotion()
+        fake.add_snapshot_data_source('meeting_notes', 'meeting_notes')
+        note = fake.add_page('meeting_notes', {MeetingNotesRow.notion_name('name'): title('Weekly'),
+                                               MeetingNotesRow.notion_name('meeting_date'): date('2026-11-16')})['id']
+        self.h.api.open_notion = lambda _: fake.client()
+        self.h.api.data_sources['meeting_notes'] = 'meeting_notes'
+        env = patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'})
+        env.start()
+        self.addCleanup(env.stop)
+        return fake, str(note)
+
+    def test_meeting_notes_trash_trashes_the_page_at_the_tap(self) -> None:
+        fake, note = self.note()
+        self.saved('meeting-notes__trash', {'note': note})
+        page = fake.client().retrieve_page(note)
+        self.assertTrue(page.get('in_trash') or page.get('archived'), page)
+
+    def test_meeting_notes_mark_sent_dates_the_page_at_the_tap(self) -> None:
+        fake, note = self.note()
+        self.saved('meeting-notes__mark-sent', {'note': note})
+        page = fake.client().retrieve_page(note)
+        self.assertIsNotNone(page['properties'][MeetingNotesRow.notion_name('sent_at')]['date'])
+
+    def test_the_verbs_with_a_preview_save_for_real_at_the_tap(self) -> None:
+        """A plan that differs at every Preview would ask again and never save."""
+        deliverable = self.done('/v1/deliverable/define', {'project': self.h.project, 'code': 'Spot', 'template': 'TVC'})['deliverable_id']
+        booking = self.done('/v1/bay/book', self.h.booking())['booking_id']
+        with self.h.registry._transaction() as db:  # a date still to come can be moved, and one that has passed can be missed
+            db.execute("UPDATE deliverables SET due = '2099-01-01', air = '2000-01-01' WHERE id = ?", (deliverable,))
+        self.h.names_in_notion()
+        calls: tuple[tuple[str, dict[str, Any]], ...] = (
+            ('project__hold', {'project': self.h.project, 'reason': 'late'}),
+            ('project__resume', {'project': self.h.project}),
+            ('person__create', {'name': 'New Person', 'kind': 'staff'}),
+            ('person__assign', {'person_id': STAFF, 'project': self.h.project, 'role': 'producer'}),
+            ('person__unassign', {'person_id': STAFF, 'project': self.h.project, 'role': 'producer'}),
+            ('person__master-brief', {'person_id': STAFF, 'master_brief': True}),
+            ('booking__cancel', {'booking': booking}),
+            ('media__link', {'owner': self.h.project, 'kind': 'nas-path', 'ref': '/nas/sample', 'role': 'master'}),
+            ('deliverable__delay', {'deliverable': deliverable, 'reason': 'late', 'field': 'due', 'date': '2099-02-01'}),
+            ('deliverable__miss', {'deliverable': deliverable, 'reason': 'late'}),
+            ('approval__request', {'gate': 'grade', 'target': deliverable}),
+            ('project__archive', {'project': self.h.project}))
+        for verb, inputs in calls:
+            with self.subTest(verb):
+                self.saved(verb, inputs)
 
 
 # The inputs of each `tap` verb in the sweep below; `{}` stands for the Project's ID. The three with an Approval card have their own tests.

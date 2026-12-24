@@ -14,6 +14,8 @@ import test_drive_approve_undo as undo_tests
 import test_drive_guesses as guess_tests
 import test_jo_draft as draft_tests
 import test_lists as list_tests
+from test_ai_agents import OWNER
+from test_drive_reload import HEADER
 from http_helper import start_test_server
 from t6.apps.mcp import MCPServer
 from t6.apps.server.ai_agents import AIAgent
@@ -22,7 +24,7 @@ from t6.apps.server.http import make_server
 from t6.apps.server.queue import JobQueue
 from t6.apps.server.verbs import VerbAPI
 from t6.client import Client
-from t6.integrations.notion.generated import MeetingNotesRow
+from t6.integrations.notion.generated import MeetingNotesRow, ProjectsRow
 from t6.integrations.notion.testing import FakeNotion, date, title
 from t6.persons.person import People
 from t6.preview import PreviewTokens
@@ -404,10 +406,32 @@ class MappingProposeToolTests(OneStepChecks):
     def test_mapping_propose_works_as_one_call_and_saves_nothing(self) -> None:
         import test_agent_changes
         harness = test_agent_changes.AgentHarness(self)
-        answer = harness.tool('named-secret', 'drive__mapping__propose', {})
-        self.assertNotIn(answer.get('rule', ''), ('ai_agent_tap', 'ai_agent_not_offered', 'ai_agent_never', 'ai_agent_masked'))
-        self.assertIn(answer['outcome'], ('done', 'refused'))
+        fake = FakeNotion()
+        fake.add_snapshot_data_source('projects', 'projects')
+        page = fake.add_page('projects', {ProjectsRow.notion_name('name'): title('SYNTHETIC SHOW')})['id']
+        with harness.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'drives')", (OWNER,))
+            db.execute("INSERT INTO bindings (system, page_id, project_id, bound_at, active) VALUES ('notion', ?, ?, 0, 1)",
+                       (page.replace('-', ''), harness.project))
+        harness.api.open_notion = lambda _: fake.client()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        sources = directory.name + '/sources.json'
+        with open(sources, 'w') as file:
+            json.dump({'projects': 'projects'}, file)
+        sheets = (SimpleNamespace(workbook='synthetic', tabs=lambda: {'SYNTHETIC SHOW': (tuple(HEADER), ('Synthetic a', 'SAMPLE-A'))}),
+                  SimpleNamespace(workbook='synthetic-tracker', tabs=lambda: {}))
+        env = patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake', 'T6_READ_DATA_SOURCES': sources})
+        env.start()
+        self.addCleanup(env.stop)
+        with patch('t6.drives.sheets.configured_sources', return_value=sheets):  # in place of the two Google spreadsheets
+            answer = harness.tool('named-secret', 'drive__mapping__propose', {})
+        self.assertEqual(answer['outcome'], 'done', answer)
+        self.assertEqual(answer['result']['mapping'], [{'name': 'SYNTHETIC SHOW', 'project': harness.project, 'certain': True,
+                                                        'project_name': 'SYNTHETIC SHOW'}])
         self.assertEqual(records(harness.registry), [])
+        with harness.registry._transaction() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM drive_project_mapping').fetchone()[0], 0)
         for name in ('workbook', 'tracker'):
             with self.subTest(name):
                 self.assertEqual(harness.tool('named-secret', 'drive__mapping__propose', {name: '/etc/hosts'})['rule'], 'ai_agent_file_path')

@@ -216,9 +216,12 @@ verb with no Preview (`list up`, `list owner`, `list close`, `meeting-notes tras
 agent's call: after the Person's role check its card shows the inputs, and it runs at the tap. `project start`,
 `project link-chat` and `project unlink-chat` send only their Approval card, at `change confirm`, and the Approval's own rule
 decides who may tap. A granted Approval writes the chat link even after the preview token's 15 minutes; a Project Start is
-applied by the worker and the change stays `waiting_for_tap` until then; a denied Approval leaves the change `declined`. The
+applied by the worker and the change stays `waiting_for_tap` until then; a denied Approval leaves the change `declined`. Once
+the Approval is decided the change no longer expires: it ends, and its write is recorded, when the chat link is written or the
+worker applies the Start, whether or not the agent reads it. What a worker, a Mac agent or the transcribe worker writes for an
+agent's change names the agent in Audit and Activity. The
 agent reads the plan of `project start` with the same call and `job`, without a token.
 
 Decision 5 (#959): an AI agent sends a file's text (`file_contents`, or `csv` for `transcript speakers`), at most 100,000 bytes.
-The API refuses a path (`ai_agent_file_path`), data-source settings (`ai_agent_data_sources`) and longer text
+The API refuses a path (`ai_agent_file_path`), in every verb that has one (also the workbooks of `drive reload`), data-source settings (`ai_agent_data_sources`) and longer text
 (`ai_agent_file_size`), and uses its own data sources for `package prepare` and `vfxprep prepare`.

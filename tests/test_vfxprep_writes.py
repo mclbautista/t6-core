@@ -1,11 +1,16 @@
 """`vfxprep mark|nest|rename` writes (#788): grant and gate first, plan from the agent's reported state, preview then confirm, one apply job."""
 import json
+import sqlite3
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 from typing import Any
 
 from t6.ids import EntityKind, T6Id
 from t6.persons.person import People
 from t6.projects.registry import Registered
+from t6.projects.registry.sqlite import AUDIT_AGENT, SqliteProjectRegistry
 from t6.preview import PreviewTokens
 from t6.integrations.resolve.agent_jobs import ResolveAgentJobs, agent_identity
 from t6.verbs import Done, Preview, Refused
@@ -217,11 +222,15 @@ class RecordedPlateTests(WritesTests):
             db.execute('INSERT INTO deliverables VALUES (?, ?, ?, NULL, NULL, NULL)', ('t6v_x', self.project, 'FTR'))
             db.execute("INSERT INTO media_locations VALUES ('t6m_r', ?, ?, 'resolve-project', ?, 'resolve-project', 1, NULL)", (self.project, self.project, REF))
 
-    def run_apply(self, verb: str, reported: dict[str, Any], validation: dict[str, Any] | None = None, **extra: Any) -> int:
+    def run_apply(self, verb: str, reported: dict[str, Any], validation: dict[str, Any] | None = None, agent: str | None = None, **extra: Any) -> int:
         values = self.values(verb, self.plan_job(reported, key='plan-' + verb), **extra)
         preview = self.writes.write(verb, values, actor='owner', idempotency_key='k-' + verb)
         assert isinstance(preview, Preview)
-        done = self.writes.write(verb, values, actor='owner', idempotency_key='k-' + verb, confirm=preview.token)
+        token = AUDIT_AGENT.set(agent)  # as the API does while it runs an AI agent's confirm
+        try:
+            done = self.writes.write(verb, values, actor='owner', idempotency_key='k-' + verb, confirm=preview.token)
+        finally:
+            AUDIT_AGENT.reset(token)
         assert isinstance(done, Done)
         claim = self.jobs.claim(agent_identity(HOST))
         assert claim is not None
@@ -292,6 +301,25 @@ class RecordedPlateTests(WritesTests):
         self.assertEqual(self.rows('SELECT COUNT(*) FROM vfx_plates'), [(0,)])
         self.assertEqual(self.rows('SELECT COUNT(*) FROM timelines'), [(0,)])
         self.assertEqual(self.rows('SELECT state FROM vfx_shots'), [('marked',)])
+
+
+class AgentApplyTests(unittest.TestCase):
+    """The rows an agent's report writes name the AI agent that queued the apply (#873)."""
+
+    def test_the_recorded_plates_name_the_ai_agent(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        registry: Any = SqliteProjectRegistry(Path(directory.name) / 't6.db')  # the real one: it names the agent
+        registry.db = sqlite3.connect(':memory:')  # the fixture closes `db`
+        case = RecordedPlateTests()
+        with patch(f'{__name__}.MemoryRegistry', return_value=registry):
+            case.setUp()
+        self.addCleanup(case.doCleanups)
+        case.run_apply('nest', clipped(), agent='helper')
+        self.assertEqual(case.rows("SELECT actor, (SELECT agent FROM audit_agents g WHERE g.audit_id = audit.id) FROM audit WHERE action = 'vfxprep_plates'"),
+                         [(agent_identity(HOST), 'helper')])
+        self.assertEqual(case.rows("SELECT (SELECT agent FROM activity_agents g WHERE g.activity_id = activity.id) FROM activity "
+                                   "WHERE action = 'vfxprep_plates'"), [('helper',)])
 
 
 class RecoveryTests(WritesTests):

@@ -379,7 +379,7 @@ class TranscriptStore:
 
     def fail_job(self, job_id: int, token: object, actor: str) -> None:
         """The worker gives up on a job: a run marks its Transcript failed, a translate run writes a `failed` entry."""
-        with self.registry._transaction() as db:
+        with self.queue.as_agent(job_id), self.registry._transaction() as db:
             job = self._worker_job(db, job_id, token, actor)
             if job.kind == 'transcript.translate.run':
                 self.fail_translation(db, str(job.payload['transcript']), actor=str(job.payload['actor']))
@@ -391,7 +391,7 @@ class TranscriptStore:
         """The worker's report on a job it holds; Invalid (or KeyError, TypeError) when the report is not valid."""
         if self.tokens is None:
             raise RuntimeError('Preview tokens are required')
-        with self.registry._transaction() as db:
+        with self.queue.as_agent(job_id), self.registry._transaction() as db:
             job = self._worker_job(db, job_id, token, actor)
             if not isinstance(data, dict):
                 raise Invalid()

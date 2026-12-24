@@ -3,10 +3,11 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 from unittest.mock import patch
 
 from t6.apps import cli
@@ -14,9 +15,29 @@ from t6.apps.mcp import MCPServer
 from t6.integrations.notion.testing import FakeNotion, package_spec_properties, show_profile_properties
 from t6.verbs import FILE_TEXT_INPUTS, FILE_TEXT_MAX_BYTES, VERBS
 from test_agent_changes import AgentHarness
-from test_ai_agents import STAFF
+from test_ai_agents import OWNER, STAFF
 
 DELIVERABLE = 't6v_cut1'
+PATH_INPUTS = ('file', 'data_sources', 'registry_db', 'workbook', 'tracker')  # each names a file on the API host
+_OPENED: list[list[str]] = []
+
+
+def _record_open(event: str, args: tuple[Any, ...]) -> None:
+    if _OPENED and event == 'open' and isinstance(args[0], (str, bytes, os.PathLike)):
+        _OPENED[-1].append(os.fsdecode(args[0]))
+
+
+sys.addaudithook(_record_open)  # a hook cannot be removed; it records only inside `opens`
+
+
+@contextlib.contextmanager
+def opens() -> Iterator[list[str]]:
+    """Every file the process opens inside the block."""
+    _OPENED.append([])
+    try:
+        yield _OPENED[-1]
+    finally:
+        _OPENED.pop()
 
 
 class FileHarness(AgentHarness):
@@ -97,6 +118,27 @@ class FileToolTests(unittest.TestCase):
         done = self.h.confirm(from_text['change'])
         self.assertEqual(done['outcome'], 'done', done)
 
+    def test_jo_format_gives_the_same_result_for_the_text_as_for_the_file(self) -> None:
+        line = 'HBR grade the trailer for Maya'
+        from_file = self.h.cli('jo', 'format', '--file', self.h.write('line.txt', line), '--date', '2026-11-25')
+        from_text = self.h.tool('named-secret', 'jo__format', {'file_contents': line, 'date': '2026-11-25'})
+        self.assertEqual(from_text['outcome'], 'done', from_text)
+        self.assertEqual(from_text['result'], from_file)  # `t6 jo format` prints the result alone
+
+    def test_transcript_speakers_gives_the_same_job_for_the_text_as_for_the_file(self) -> None:
+        csv = 'source,speaker,name\nA001.wav,speaker_0,Sample Person\n'
+        media = self.h.tool('named-secret', 'media__list', {'owner': self.h.project})['result']['locations'][0]
+        transcript = 't6x_' + '1' * 32
+        with self.h.registry._transaction() as db:
+            db.execute("INSERT INTO transcripts VALUES (?, ?, NULL, ?, '{}', 'done', '{}', '{}')", (transcript, media['id'], self.h.project))
+        from_file = self.h.cli('transcript', 'speakers', transcript, self.h.write('speakers.csv', csv))
+        from_text = self.h.tool('named-secret', 'transcript__speakers', {'transcript': transcript, 'csv': csv})
+        self.assertEqual((from_file['outcome'], from_text['outcome']), ('done', 'preview'), (from_file, from_text))
+        with self.h.registry._transaction() as db:
+            jobs = [json.loads(row[0]) for row in db.execute("SELECT payload FROM internal_jobs WHERE kind = 'transcript.speakers.preview' ORDER BY id")]
+        self.assertEqual(len(jobs), 2)
+        self.assertEqual(jobs[1], jobs[0])  # what the worker is given to plan from
+
 
 class PathRefusalTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -123,13 +165,32 @@ class PathRefusalTests(unittest.TestCase):
         self.refused('jo__raise', '/v1/jo/raise', {'data_sources': self.secret, 'file_contents': self.h.brief()}, 'ai_agent_file_path')
         self.refused('package__prepare', '/v1/package/prepare', self.h.package(data_sources=self.secret), 'ai_agent_file_path')
 
-    def test_a_host_path_of_drive_mapping_propose_is_refused(self) -> None:
-        # A one-step write opens to agents with #956; the path rule must hold then too.
-        with patch('t6.apps.server.verbs._agent_refusal', return_value=None):
-            for field in ('workbook', 'tracker', 'file'):
-                with self.subTest(field):
-                    body = self.h.post('named-secret', '/v1/drive/mapping/propose', {field: self.secret}).body
-                    self.assertEqual(body['rule'], 'ai_agent_file_path')
+    def test_every_path_input_of_every_write_verb_is_refused_and_no_file_is_opened(self) -> None:
+        swept = [(path, verb, name) for path, verb in self.h.api.routes.items() if not verb.read_only
+                 for name in PATH_INPUTS if name in verb.input_model.model_fields]
+        self.assertLessEqual({('drive', 'reload', 'workbook'), ('drive', 'reload', 'tracker'), ('drive', 'mapping propose', 'workbook')},
+                             {(verb.noun, verb.verb, name) for _, verb, name in swept})
+        with self.h.registry._transaction() as db:
+            db.executemany('INSERT OR IGNORE INTO person_permissions VALUES (?, ?)', [(OWNER, role) for role in ('drives', 'operator')])
+        offered = self.h.names('named-secret')
+        for path, verb, name in swept:
+            tool = MCPServer._name(verb.noun, verb.verb)
+            with self.subTest(verb=tool, field=name), opens() as opened:
+                direct = self.h.post('named-secret', path, {name: self.secret}).body
+                self.assertEqual(direct['outcome'], 'refused', direct)
+                if tool in offered:
+                    self.assertEqual(direct['rule'], 'ai_agent_file_path', direct)
+                    through_mcp = self.h.tool('named-secret', tool, {name: self.secret})
+                    self.assertEqual(through_mcp['outcome'], 'refused', through_mcp)
+                    # `t6 mcp` itself turns down the fields it knows before the API sees them.
+                    self.assertIn(through_mcp['rule'], ('ai_agent_file_path', 'no local file reads over MCP'))
+                self.assertNotIn(self.secret, opened)
+
+    def test_no_other_input_is_a_path(self) -> None:
+        # A new `Path` input of a write must be in the sweep above.
+        paths = {name for verb in VERBS if not verb.read_only for name, field in verb.input_model.model_fields.items()
+                 if 'Path' in str(field.annotation)}
+        self.assertLessEqual(paths, set(PATH_INPUTS))
 
     def test_an_agent_cannot_send_data_source_settings(self) -> None:
         body = self.h.post('named-secret', '/v1/package/prepare', self.h.package(data_sources_contents='{}')).body

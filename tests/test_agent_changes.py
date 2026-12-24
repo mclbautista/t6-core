@@ -199,6 +199,16 @@ class WorkerPreviewTests(unittest.TestCase):
         self.assertEqual(self.h.confirm(self.preview['change']), done)
         self.assertEqual(self.h.post('worker-secret', '/v1/transcribe/claim').body['job']['kind'], 'transcript.run')
 
+    def test_the_rows_the_worker_causes_name_the_ai_agent(self) -> None:
+        self._worker_reports()
+        self.assertEqual(self.h.confirm(self.preview['change'])['outcome'], 'done')
+        job = self.h.post('worker-secret', '/v1/transcribe/claim').body['job']
+        self.assertEqual(self.h.post('worker-secret', '/v1/transcribe/fail', {'job_id': job['job_id'], 'token': job['token']}).status, 200)
+        with self.h.registry._transaction() as db:
+            rows = db.execute("SELECT action, (SELECT agent FROM audit_agents g WHERE g.audit_id = audit.id) FROM audit "
+                              "WHERE action LIKE 'transcript_%' ORDER BY id").fetchall()
+        self.assertEqual(rows, [('transcript_created', 'helper'), ('transcript_failed', 'helper')])
+
 
 class RecordTests(unittest.TestCase):
     def setUp(self) -> None:

@@ -20,9 +20,40 @@ TAP_SECONDS = 24 * 3600
 
 
 def expire_changes(db: sqlite3.Connection, now: float) -> None:
-    """End every change nobody confirmed or tapped in time and clear what it stored."""
+    """End every change nobody confirmed or tapped in time and clear what it stored.
+
+    A change whose Approval is decided does not expire: the Person has tapped, and it ends when it is carried out."""
     db.execute("UPDATE agent_changes SET state = 'expired', inputs = NULL, token = NULL, plan = NULL "
-               "WHERE state IN ('previewed', 'waiting_for_tap') AND expires_at <= ?", (now,))
+               "WHERE state IN ('previewed', 'waiting_for_tap') AND expires_at <= ? AND NOT (state = 'waiting_for_tap' "
+               "AND verb IN ('project start', 'project link-chat', 'project unlink-chat') "
+               "AND EXISTS (SELECT 1 FROM approvals WHERE approvals.id = json_extract(plan, '$.approval_id') AND approvals.state != 'requested'))",
+               (now,))
+
+
+def agent_of(db: sqlite3.Connection, idempotency_key: str) -> str | None:
+    """The AI agent whose change made this key; None for any other key."""
+    row = db.execute('SELECT agent FROM agent_changes WHERE idempotency_key = ?', (idempotency_key,)).fetchone()
+    return None if row is None else str(row[0])
+
+
+def finish_waiting(db: sqlite3.Connection, idempotency_key: str, result: dict[str, Any], now: float) -> None:
+    """Keep the outcome of a change that waits for the work of this key, in the transaction that ends that work."""
+    row = db.execute("SELECT id, person, agent, verb FROM agent_changes WHERE idempotency_key = ? AND state = 'waiting_for_tap'",
+                     (idempotency_key,)).fetchone()
+    if row is not None:
+        change, person, agent, verb = row
+        _finish(db, change, person, agent, verb, idempotency_key, result, 'tap', now)
+
+
+def _finish(db: sqlite3.Connection, change: str, person: str, agent: str, verb: str, key: str, result: dict[str, Any], ai_group: str,
+            now: float, declined: bool = False) -> None:
+    """Keep the outcome once: a `done` one also leaves the record of the finished write."""
+    done = result.get('outcome') == 'done'
+    ended = db.execute('UPDATE agent_changes SET state = ?, inputs = NULL, token = NULL, plan = NULL, result = ? WHERE id = ? AND result IS NULL',
+                       ('declined' if declined else 'done' if done else 'refused', json.dumps(result), change))
+    if done and ended.rowcount:
+        db.execute('INSERT INTO agent_writes (change_id, verb, person, agent, idempotency_key, ai_group, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                   (change, verb, person, agent, key, ai_group, now))
 
 
 @dataclass(frozen=True)
@@ -96,14 +127,10 @@ class AgentChanges:
             return db.execute('SELECT 1 FROM agent_changes WHERE idempotency_key = ?', (idempotency_key,)).fetchone() is not None
 
     def finish(self, change: Change, result: dict[str, Any], *, ai_group: str, declined: bool = False) -> None:
-        """Keep the outcome of the confirm or tap; a `done` one also leaves the record of the finished write."""
-        done = result.get('outcome') == 'done'
+        """Keep the outcome of the confirm or tap."""
         with self.registry._transaction() as db:
-            db.execute('UPDATE agent_changes SET state = ?, inputs = NULL, token = NULL, plan = NULL, result = ? WHERE id = ?',
-                       ('declined' if declined else 'done' if done else 'refused', json.dumps(result), change.id))
-            if done:
-                db.execute('INSERT INTO agent_writes (change_id, verb, person, agent, idempotency_key, ai_group, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                           (change.id, change.verb, change.person, change.agent, change.idempotency_key, ai_group, self.registry._clock()))
+            _finish(db, change.id, change.person, change.agent, change.verb, change.idempotency_key, result, ai_group,
+                    self.registry._clock(), declined)
 
     def write_of(self, person: str, key: str) -> Write | None:
         with self.registry._transaction() as db:

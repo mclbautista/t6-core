@@ -65,10 +65,8 @@ def _agent_refusal(entry: Verb, masked: bool) -> Refused | None:
 
 def _agent_input_refusal(entry: Verb, data: Mapping[str, Any]) -> Refused | None:
     """Why an AI agent may not send these inputs: it sends no path and no data-source settings, only a file's text up to the limit."""
-    paths: tuple[str, ...] = ('file', 'data_sources', 'registry_db')
-    if (entry.noun, entry.verb) == ('drive', 'mapping propose'):
-        paths += ('workbook', 'tracker')  # workbook paths on the API host
-    if any(data.get(name) is not None for name in paths):
+    # Each names a file on the API host, whichever verb takes it.
+    if any(data.get(name) is not None for name in ('file', 'data_sources', 'registry_db', 'workbook', 'tracker')):
         return Refused(rule='ai_agent_file_path', reason='An AI agent sends no file path; send the text of the file')
     if data.get('data_sources_contents') is not None:
         return Refused(rule='ai_agent_data_sources', reason='An AI agent sends no data-source settings; the API uses its own')
@@ -468,7 +466,7 @@ class VerbAPI:
                 data.pop('registry_db', None)
             token = AUDIT_AGENT.set(seen.get('agent'))
             try:
-                return self._dispatch(entry, data, actor, seen=seen)
+                return self._settle_decided(entry, self._dispatch(entry, data, actor, seen=seen))
             finally:
                 AUDIT_AGENT.reset(token)
 
@@ -610,6 +608,13 @@ class VerbAPI:
             return Response(response.status, mask_reply(session, response.body))
         except ValueError:
             return self.refused('masking', 'A client name occurs in an identifier')
+
+    def _settle_decided(self, entry: Verb, response: Response) -> Response:
+        """After `approval grant` or `deny`: an AI agent's change may wait for that Approval."""
+        body: Any = response.body
+        if entry.noun == 'approval' and entry.verb in ('grant', 'deny') and response.status == 200 and body.get('outcome') == 'done':
+            self.agent_taps.approval_decided(str(body['result']['approval_id']))
+        return response
 
     def _dispatch(self, entry: Any, data: dict[str, Any], actor: str, seen: dict[str, str] | None = None) -> Response:
         if actor == AUTO_ACTOR:
@@ -2468,10 +2473,10 @@ class VerbAPI:
                     return Response(200, {'outcome': 'rejected'})
             values: dict[str, JsonValue] = {'person': draft[2], 'source': str(draft[3]) + (f'/{draft[4]}' if draft[4] is not None else ''), 'destination': str(draft[6]) + (f'/{draft[7]}' if draft[7] is not None else ''), 'note': draft[5], 'idempotency_key': key}
             entry = self.routes['/v1/abang/request']
-            response = self._dispatch(entry, values, person[0])
+            response = self._settle_decided(entry, self._dispatch(entry, values, person[0]))
             if response.body.get('outcome') == 'preview':
                 values['confirm'] = response.body['token']
-                response = self._dispatch(entry, values, person[0])
+                response = self._settle_decided(entry, self._dispatch(entry, values, person[0]))
             done = response.body.get('outcome') == 'done'
             if done:
                 with self.people.registry._transaction() as db:
@@ -2494,10 +2499,10 @@ class VerbAPI:
                 return Response(200, {'outcome': 'rejected'})
             values = {'candidate': candidate, 'decision': decision, 'idempotency_key': key}
             entry = self.routes['/v1/abang/accept']
-            response = self._dispatch(entry, values, person[0])
+            response = self._settle_decided(entry, self._dispatch(entry, values, person[0]))
             if response.body.get('outcome') == 'preview':
                 values['confirm'] = response.body['token']
-                response = self._dispatch(entry, values, person[0])
+                response = self._settle_decided(entry, self._dispatch(entry, values, person[0]))
             decided = 'accepted' if response.body.get('outcome') == 'done' else 'rejected'
             if decided == 'accepted':
                 with self.people.registry._transaction() as db:
