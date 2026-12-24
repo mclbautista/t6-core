@@ -35,6 +35,7 @@ from typing import Any, Literal, TypeVar, cast
 from t6.privacy.words import (
     COMMON_WORDS,
     EXTRA_ORDINARY,
+    FILIPINO_WORDS,
     MONTH_WORDS,
     PLAIN_WORDS,
     PROJECT_PLAIN_WORDS,
@@ -242,7 +243,7 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
                 if " " not in stripped and stripped.islower() and stripped.casefold() in _PLAIN_NAME_WORDS:
                     continue
                 if len(stripped) >= (2 if options.skip_trivial and name != person.name else 1):
-                    add(_Term("person", name))
+                    add(_Term("person", name, loose=not (cautious and stripped.casefold() in FILIPINO_WORDS)))
             for handle in person.handles:
                 add(_Term("person", handle.lstrip("@"), is_handle=True))
         if options.name_words:
@@ -254,7 +255,8 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
                     and _key(word) != _key(person.name)
                 ):
                     if not (readable and is_ordinary(word)):
-                        words.append(_Term("person", word, loose=not (cautious and is_ordinary(word))))
+                        ordinary = is_ordinary(word) or word.casefold() in FILIPINO_WORDS
+                        words.append(_Term("person", word, loose=not (cautious and ordinary)))
     # A partial word never weakens a full name, whatever order the people came in.
     full = {_key(t.name) for t in found.values()}
     for term in words:

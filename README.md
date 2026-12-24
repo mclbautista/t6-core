@@ -1325,7 +1325,7 @@ options)`). It takes a `MaskOptions` or a preset name.
 | `projects` | Project names and codes | yes | yes |
 | `ids` | any ID or link found in the text: Notion and t.me links, `tg://`, UUIDs, `@handles`, runs of 7+ digits | no | yes |
 | `id_restore` | an ID comes back as `"original"` text or as `"[id]"` | original | `[id]` |
-| `ordinary_words` | `"capitalised"`: an ordinary word that is a name word or Project code is hidden only as written capitalised or in capitals, and a Project name that is an ordinary word is not hidden. `"readable"`: an ordinary word is never a name | `capitalised` | `capitalised` |
+| `ordinary_words` | `"capitalised"`: an ordinary word that is a name word or Project code is hidden only as written capitalised or in capitals, and a Project name that is an ordinary word is not hidden. A person's name word or alias that is a Filipino grammar word ("Ang", `ang`) follows the first rule too. `"readable"`: an ordinary word is never a name | `capitalised` | `capitalised` |
 | `skip_trivial` | leave one-character aliases and codes, and Project names under 4 letters or ordinary words | no | yes |
 
 `names` is today's default. Since 0.6.9 it leaves a Project name that is an
