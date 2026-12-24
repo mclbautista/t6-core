@@ -8,6 +8,7 @@ the adapter turns those into ``failed`` results. A 429 raises
 :class:`RateLimited`, which the adapter waits on once. Every provider declares
 its :data:`~t6.integrations.llm.policy.Retention`. :class:`OpenAIChat` speaks the
 OpenAI-style chat completions API that DeepSeek and OpenRouter both serve;
+:class:`AnthropicMessages` speaks Anthropic's own Messages API;
 :class:`~t6.integrations.llm.decisions.OpenRouterDecisions` speaks the Decisions API (Jev).
 """
 
@@ -25,7 +26,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
-from typing import Any, Literal, NotRequired, Protocol, TypedDict
+from typing import Any, Literal, NotRequired, Protocol, TypedDict, get_args
 
 from t6.integrations.llm.policy import RETENTIONS, Retention
 from t6.integrations.llm.result import Tokens
@@ -302,6 +303,100 @@ class OpenAIChat:
         headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
         raw = _post(self._send, self._url, headers, json.dumps(payload).encode(), timeout)
         return _completion(raw, self._model)
+
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+EFFORTS: tuple[Effort, ...] = get_args(Effort)
+ANTHROPIC_VERSION = "2023-06-01"
+ANTHROPIC_MAX_TOKENS = 16_000  # thinking counts toward it, so a short answer needs the room too
+
+
+class AnthropicMessages:
+    """Anthropic's Messages API (``base_url`` + ``/messages``, for example ``https://api.anthropic.com/v1``).
+
+    Text in, text out: images and tools are refused before sending. The schema stands in the system
+    message like for every provider, and the caller checks the reply against it. No sampling field is
+    ever sent, because current Claude models refuse them; ``effort`` steers how much the model thinks,
+    ``None`` leaves the model's own default. A reply that did not end normally (a refusal, or the
+    token limit) is a :class:`ProviderError`, never half an answer. ``retention`` is
+    ``zdr_enforced`` only for an organization with Anthropic's zero-retention agreement: no request
+    field asks for it.
+    """
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        api_key: str,
+        model: str,
+        retention: Retention = "unknown",
+        effort: Effort | None = None,
+        send: Send = _urlopen,
+    ) -> None:
+        if retention not in RETENTIONS:
+            raise ValueError(f"retention must be one of {', '.join(RETENTIONS)}, got {retention!r}")
+        if effort is not None and effort not in EFFORTS:
+            raise ValueError(f"effort must be one of {', '.join(EFFORTS)}, got {effort!r}")
+        self._url = base_url.rstrip("/") + "/messages"
+        self._api_key = api_key
+        self._model = model
+        self._retention: Retention = retention
+        self._effort = effort
+        self._send = send
+
+    @property
+    def model(self) -> str:
+        return self._model
+
+    @property
+    def retention(self) -> Retention:
+        return self._retention
+
+    def complete(
+        self,
+        request: Request,
+        *,
+        timeout: float,
+        zdr: bool = False,
+        tools: Sequence[ToolSpec] = (),
+    ) -> Completion:
+        if isinstance(request, DecisionsRequest):
+            raise TypeError("AnthropicMessages sends chat messages; use OpenRouterDecisions for a DecisionsRequest")
+        if tools or any(message["role"] == "tool" or message.get("tool_calls") for message in request):
+            raise ProviderError("provider does not support tools")
+        if any(message.get("image") is not None for message in request):
+            raise ProviderError("provider does not support image input")
+        payload: dict[str, Any] = {
+            "model": self._model,
+            "max_tokens": ANTHROPIC_MAX_TOKENS,
+            "messages": [{"role": m["role"], "content": m["content"]} for m in request if m["role"] != "system"],
+        }
+        system = "\n\n".join(m["content"] for m in request if m["role"] == "system")
+        if system:
+            payload["system"] = system
+        if self._effort is not None:
+            payload["output_config"] = {"effort": self._effort}
+        headers = {"x-api-key": self._api_key, "anthropic-version": ANTHROPIC_VERSION, "Content-Type": "application/json"}
+        raw = _post(self._send, self._url, headers, json.dumps(payload).encode(), timeout)
+        return _anthropic_completion(raw, self._model)
+
+
+def _anthropic_completion(raw: bytes, requested_model: str) -> Completion:
+    try:
+        body = json.loads(raw)
+        stop = body["stop_reason"]
+        texts = [block["text"] for block in body["content"] if block["type"] == "text"]
+        usage = body.get("usage") or {}
+        tokens = Tokens(*(int(value) if value is not None else None
+                          for value in (usage.get("input_tokens"), usage.get("output_tokens"))))
+        model = body.get("model") or requested_model
+        content = "".join(texts) or None
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ProviderError("unreadable provider response") from None
+    if stop != "end_turn":
+        known = stop if stop in ("refusal", "max_tokens", "model_context_window_exceeded") else "other"
+        raise ProviderError(f"provider stopped early: {known}")
+    return Completion(content=content, model=str(model), tokens=tokens)
 
 
 def _parse_tool_calls(raw_calls: object) -> tuple[ToolCall, ...]:

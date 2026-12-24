@@ -37,6 +37,7 @@ from t6.integrations.llm.task import (
     run,
 )
 from t6.integrations.llm.transport import (
+    AnthropicMessages,
     Choice,
     Completion,
     DecisionsRequest,
@@ -54,6 +55,7 @@ from t6.integrations.llm.transport import (
 )
 
 __all__ = [
+    "AnthropicMessages",
     "DECISIONS_URL",
     "DEFAULT_RATE_LIMIT_WAIT",
     "DEFAULT_TIMEOUT",
