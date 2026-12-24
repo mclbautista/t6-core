@@ -513,8 +513,9 @@ class VerbAPI:
             return Response(200, body)
 
     def _offered(self, entry: Verb, masked: bool) -> bool:
-        """Whether the verb is a tool for this AI agent."""
-        return entry.read_only or (_agent_refusal(entry, masked) is None and not entry.local_only)
+        """Whether the verb is a tool for this AI agent; not one that needs a path it may not send, as no call of it could work."""
+        needs_path = any(entry.input_model.model_fields[name].is_required() for name in _PATHS_OF_ONE_VERB.get((entry.noun, entry.verb), ()))
+        return entry.read_only or (_agent_refusal(entry, masked) is None and not entry.local_only and not needs_path)
 
     def _unrun(self, entry: Verb, data: Mapping[str, Any], actor: str) -> Response:
         """The Preview of a `tap` verb that has none of its own: the inputs, after the Person's role check. Nothing is run."""

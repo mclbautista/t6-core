@@ -27,7 +27,7 @@ AGENT_WRITE_TOOLS = [
     'drive__catalog-snapshot', 'drive__edit', 'drive__promote-serial', 'drive__receive', 'drive__release', 'drive__return', 'drive__unassign',
     'jo__assign', 'jo__block', 'jo__delay', 'jo__note', 'jo__raise', 'jo__reassign', 'jo__submit', 'jo__unblock', 'media__unlink', 'movement__correct',
     'package__prepare', 'person__shift', 'swing__assign', 'swing__return', 'swing__unassign', 'transcript__create', 'transcript__speakers', 'transcript__translate',
-    'version__add', 'vfxprep__read']
+    'version__add']
 # And the write tools of every "tap" verb (#957, #958).
 AGENT_TAP_TOOLS = [
     'abang__cancel', 'abang__request', 'approval__request', 'booking__cancel', 'deliverable__delay', 'deliverable__deliver',

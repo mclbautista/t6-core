@@ -190,6 +190,10 @@ class PathRefusalTests(unittest.TestCase):
         with self.h.registry._transaction() as db:  # past the role check, so that only the path rule stands before the files
             db.execute("INSERT INTO person_permissions VALUES (?, 'person')", (OWNER,))
         folder = str(self.h.directory)
+        # The verb needs a turnover, so no call of an agent could work: it is not a tool.
+        self.assertNotIn('vfxprep__read', self.h.names('named-secret'))
+        listed = self.h.post('named-secret', '/v1/commands', method='GET').body
+        self.assertEqual([item['offered'] for item in listed if (item['noun'], item['verb']) == ('vfxprep', 'read')], [False])
         for name in ('turnover', 'project_file', 'xml'):
             body = {'package': 't6k_' + '1' * 32, 'turnover': folder, name: folder if name == 'turnover' else 'private.json'}
             with self.subTest(field=name), opens() as opened:
