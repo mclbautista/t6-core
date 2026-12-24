@@ -4,6 +4,10 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- `concern observe` accepts up to 1500 `unavailable` pairs, up from 100 (#961): the three sources for up to 500 Projects, so a run that could not read them is no longer refused. Each Project is looked up once per call.
+
 ## [0.8.4] - 2026-12-24
 
 ### Added

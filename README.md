@@ -2539,7 +2539,7 @@ unmasked). `t6 concern observe --file findings.json --idempotency-key KEY
 `pm_notes_read` or `leave`, and `unavailable` lists the `{project, source}` pairs
 that could not be read. The call is one step (no preview) and needs an
 `idempotency_key`; the same key and input return the first reply and write
-nothing twice. At most 500 findings and 100 unavailable pairs. For each finding
+nothing twice. At most 500 findings and 1500 unavailable pairs. For each finding
 the API decides: new (no Concern that is not closed has the text in the Project:
 a Concern opens with `opened_at` the run date), known (evidence is added, an
 open or quiet or expired Concern is open again, `opened_at` is kept), or, for a
