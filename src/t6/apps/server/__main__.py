@@ -15,6 +15,7 @@ from t6.apps.ops.operator import ActionStore, OperatorService
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import SqliteProjectRegistry
+from t6.apps.server.ai_agents import ai_agents_from_env
 from t6.apps.server.autoscan import autoscan_at, run_forever
 from t6.apps.server.observe_schedule import observe_every, run_forever as observe_forever
 from t6.apps.server.app import Request, Response, ServerConfig, WebhookApp
@@ -89,6 +90,7 @@ def main() -> int:
 
         inside = InternalJobQueue(registry)
         hand_over_inside_jobs(queue, inside, lambda line: print(line, file=sys.stderr, flush=True))
+    ai_agents = ai_agents_from_env(environ)  # a bad entry stops the start
     signing_key = environ.get("T6_PREVIEW_SIGNING_KEY") or secrets.token_urlsafe(32)
     operator = None
     if registry is not None and config.operator_ids:
@@ -124,7 +126,7 @@ def main() -> int:
                       translate_enabled=environ.get('T6_TRANSCRIPT_TRANSLATE', '').lower() == 'true',
                       concern_observe_closes=environ.get('T6_CONCERN_OBSERVE_CLOSES', '').strip().lower() in {'1', 'true', 'on', 'yes'},
                       request_log=lambda line: print(line, file=sys.stderr, flush=True),
-                      mirror=mirror, concerns_export=concerns_export_from_env(environ))
+                      mirror=mirror, concerns_export=concerns_export_from_env(environ), ai_agents=ai_agents)
         autoscan = autoscan_at(environ)
         if autoscan is not None and api.llm_service is not None:
             threading.Thread(target=run_forever, args=(api.autoscan, registry, autoscan), daemon=True).start()

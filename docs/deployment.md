@@ -46,7 +46,7 @@ and talks to it over the child's stdin and stdout.
 | Setting | Meaning |
 | --- | --- |
 | `T6_API_URL` | the t6 API the server calls |
-| `T6_API_SECRET` | the secret it sends; must be bound to the `mcp` service |
+| `T6_API_SECRET` | the secret it sends; bound to the `mcp` service, or an AI agent secret (below) |
 | `T6_MCP_TIMEOUT_SECONDS` | seconds to wait for one API call; default 60. A value that is not a positive number stops the start |
 
 Bind the secret to `mcp` in the API's `T6_API_SECRETS`
@@ -73,6 +73,31 @@ An example client entry (made-up values):
   }
 }
 ```
+
+## AI agent secrets
+
+An AI agent that acts for a Person has a secret of its own (ADR 0005, #873). `T6_API_AI_AGENT_SECRETS` on the API host maps each
+such secret to its Person, its agent name and its real-names switch (made-up values):
+
+```json
+{
+  "example-ai-secret-one": {"person": "t6n_00000000000000000000000000000001", "agent": "helper", "real_names": true},
+  "example-ai-secret-two": {"person": "t6n_00000000000000000000000000000001", "agent": "drafter"}
+}
+```
+
+- `person` is the Person ID. The agent acts as that Person, and the Person's own role checks apply.
+- `agent` is 1 to 40 lower-case letters, digits, `-` or `_`, used once per Person. The request log and `agent usage` show it.
+- `real_names` is `true` or `false`, and off when left out. On, reads show real names if the Person may read them (`operator` or
+  `unmasked`). Off, every read is masked, also for the owner. The switch belongs to the agent: moving an agent to another
+  provider's model shows that provider the names.
+- An AI agent cannot change anything yet. The secret opens the verb routes, the command catalogue and `/health`, nothing else.
+- The start stops, naming only the setting, on a bad entry, a secret that is also in `T6_API_SECRETS`, or a name used twice for
+  one Person.
+- It is a setting of its own, so a rollback to an earlier API version needs no edit: that version ignores it and answers 401 to
+  these secrets.
+
+To use one with `t6 mcp` or the `t6` command, set it as `T6_API_SECRET`. To switch an agent off, remove its entry and restart.
 
 ## Service grants: `agent usage`
 
