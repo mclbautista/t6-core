@@ -181,6 +181,52 @@ class OptionTests(unittest.TestCase):
         self.assertEqual(masked.text, "will [person 1] [person 1] so [project 1] [project 1]")
         self.assertEqual(session.leaks("will so"), [])
 
+    def test_a_surname_that_is_a_filipino_grammar_word_is_hidden_only_when_capitalised(self) -> None:
+        for person in (Person("Mirelda Ang"), Person("Mirelda Ang", aliases=("Ang",))):
+            with self.subTest(aliases=person.aliases):
+                registry = Registry(people=[person])
+                masked, session = pseudonymize("na-approve ang offline, sabi ni Ang at ANG, cc mirelda ang", registry, (), STRICT)
+                self.assertEqual(masked.text, "na-approve ang offline, sabi ni [person 1] at [person 1], cc [person 2]")
+                self.assertEqual(session.leaks("Na-approve na ang offline"), [])  # a reply may use the word
+                self.assertEqual([leak.name for leak in session.leaks("Ang approved it")], ["Ang"])
+
+    def test_ordinary_projects_and_subjects_hide_what_the_presets_leave_readable(self) -> None:
+        import dataclasses
+
+        registry = Registry(projects=[Project("Home"), Project("Ivy"), Project("The Velmora Day", code="TWO"), Project("Quillon Nights")])
+        options = dataclasses.replace(STRICT, ordinary_projects=True, subjects=("The Velmora Day",))
+        text = "Home and Ivy at home; THE VELMORA DAY, Velmora trailer, VELMORA, TWO of two, Day 3, Quillon, TVD"
+        masked, session = pseudonymize(text, registry, (), options)
+        self.assertEqual(masked.text, "[project 1] and [project 2] at home; [project 3], [project 4] trailer, [project 4], "
+                                      "[project 5] of two, Day 3, [project 6], [project 7]")
+        self.assertEqual(session.leaks(masked.text), [])
+        self.assertEqual(session.leaks("Home stretch, Two items, Velmora", reply=True), [])  # guesses: a reply may use them
+        self.assertEqual([k.name for k in session.leaks("the velmora day, Quillon Nights", reply=True)], ["the velmora day", "Quillon Nights"])
+        self.assertEqual([k.name for k in session.leaks("Home")], ["Home"])
+        other = dataclasses.replace(STRICT, ordinary_projects=True)  # of a Project the text is not about: no initials, no ordinary words
+        masked, _ = pseudonymize("QN, Day, Velmora, quillon, Sound Only", Registry(projects=[*registry.projects, Project("Sound of Tamsin")]), (), other)
+        self.assertEqual(masked.text, "QN, Day, [project 1], quillon, Sound Only")
+        quiet = dataclasses.replace(options, subjects=("Quarrel Cove",))
+        self.assertEqual(pseudonymize("QC of Cove", Registry(), (), quiet)[0].text, "QC of [project 1]")  # initials that are a studio term
+        plain, _ = pseudonymize("Home and Velmora", registry, (), STRICT)
+        self.assertEqual(plain.text, "Home and Velmora")  # the presets are unchanged
+
+    def test_a_reply_may_start_a_sentence_with_a_filipino_grammar_word(self) -> None:
+        _, session = pseudonymize("", Registry(people=[Person("Mirelda Ang"), Person("Nina Orvette")]), (), STRICT)
+        for text in ("Ang offline ay locked", "Locked na. Ang QC sa Monday", "• Ang QC", "kina [person 1] at nina [person 2]"):
+            with self.subTest(text=text):
+                self.assertEqual(session.leaks({"text": text}, reply=True), [])
+        for text, name in (("sabi ni Ang", "Ang"), ("ANG", "ANG"), ("Mirelda Ang", "Mirelda Ang"), ("Nina approved", "Nina"),
+                           ("Naka-lock na, ayon kay  \t  \t  \t Ang", "Ang")):
+            with self.subTest(text=text):
+                self.assertEqual([leak.name for leak in session.leaks({"text": text}, reply=True)], [name])
+        self.assertEqual([leak.name for leak in session.leaks("Ang offline")], ["Ang"])  # not a reply: text on its way out
+
+    def test_a_project_or_code_that_is_a_filipino_word_stays_hidden(self) -> None:
+        registry = Registry(projects=[Project("Sana", code="TAYO")])
+        masked, _ = pseudonymize("Sana and TAYO and tayo", registry, (), STRICT)
+        self.assertEqual(masked.text, "[project 1] and [project 2] and [project 2]")
+
     def test_lowercase_alias_that_is_also_a_given_name_stays_masked(self) -> None:
         # "mark", "may" and "will" are plain words and given names (EXTRA_ORDINARY): as a lowercase
         # one-word alias they still mask, as before #700.

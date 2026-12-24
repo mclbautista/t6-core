@@ -17,6 +17,15 @@ section here as a plain mapping::
           retention: zdr_enforced
           api_key_env: OPENROUTER_API_KEY
           reasoning: false   # optional, OpenRouter only: turn default reasoning off
+        anthropic:
+          api: anthropic   # Anthropic's own Messages API; "openai" (the default) is the OpenAI style
+          base_url: https://api.anthropic.com/v1
+          model: claude-sonnet-5-6
+          retention: unknown   # zdr_enforced only with Anthropic's zero-retention agreement
+          api_key_env: ANTHROPIC_API_KEY
+          effort: low      # optional, anthropic only: low, medium, high, xhigh or max
+          only_tasks: [weekly-summary]   # optional: no other task may use this provider
+          hide_projects: true   # optional: every Project name is hidden from it, allow_projects or not
       tasks:
         summarise-v1: openrouter
 
@@ -30,13 +39,15 @@ import dataclasses
 import os
 import urllib.parse
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from t6.integrations.llm.decisions import DECISIONS_URL, JEV_MODEL, OpenRouterDecisions
 from t6.integrations.llm.policy import RETENTIONS, Retention
-from t6.integrations.llm.transport import OpenAIChat, Provider, Send
+from t6.integrations.llm.transport import EFFORTS, AnthropicMessages, Effort, OpenAIChat, Provider, Send
 
-_PROVIDER_KEYS = frozenset({"base_url", "model", "retention", "api_key_env", "json_mode", "supports_images", "reasoning"})
+_PROVIDER_KEYS = frozenset({"base_url", "model", "retention", "api_key_env", "json_mode", "supports_images", "reasoning",
+                            "api", "effort", "only_tasks", "hide_projects"})
+_OPENAI_ONLY = ("json_mode", "supports_images", "reasoning")
 _TOP_KEYS = frozenset({"default", "providers", "tasks"})
 
 K = TypeVar("K")
@@ -58,6 +69,10 @@ class ProviderConfig:
     json_mode: bool = True
     supports_images: bool = False
     reasoning: bool | None = None
+    api: Literal["openai", "anthropic"] = "openai"
+    effort: Effort | None = None
+    only_tasks: tuple[str, ...] | None = None  # the only task names that may use this provider; None is no limit
+    hide_projects: bool = False  # hide the Projects a call allows too, and Project names that are ordinary words
 
 
 @dataclasses.dataclass(frozen=True)
@@ -115,6 +130,15 @@ class LLMConfig:
         if not api_key:
             raise ConfigError(f"provider {entry.name!r}: environment variable {entry.api_key_env} is not set")
         extra: dict[str, Send] = {} if send is None else {"send": send}
+        if entry.api == "anthropic":
+            return AnthropicMessages(
+                base_url=entry.base_url,
+                api_key=api_key,
+                model=entry.model,
+                retention=entry.retention,
+                effort=entry.effort,
+                **extra,
+            )
         return OpenAIChat(
             base_url=entry.base_url,
             api_key=api_key,
@@ -144,6 +168,21 @@ def _provider(name: str, entry: object) -> ProviderConfig:
     reasoning = entry.get("reasoning")
     if "reasoning" in entry and not isinstance(reasoning, bool):
         raise ConfigError(f"{where}.reasoning must be true or false")
+    api = entry.get("api", "openai")
+    if api not in ("openai", "anthropic"):
+        raise ConfigError(f"{where}.api must be openai or anthropic")
+    if api == "anthropic" and (extra := [key for key in _OPENAI_ONLY if key in entry]):
+        raise ConfigError(f"{where}: {', '.join(extra)} cannot be used with api: anthropic")
+    effort = entry.get("effort")
+    if "effort" in entry and (api != "anthropic" or effort not in EFFORTS):
+        raise ConfigError(f"{where}.effort must be one of {', '.join(EFFORTS)}, and only with api: anthropic")
+    only_tasks = entry.get("only_tasks")
+    if "only_tasks" in entry and not (isinstance(only_tasks, list) and only_tasks
+                                      and all(isinstance(tag, str) and tag.strip() for tag in only_tasks)):
+        raise ConfigError(f"{where}.only_tasks must be a list of task names")
+    hide_projects = entry.get("hide_projects", False)
+    if not isinstance(hide_projects, bool):
+        raise ConfigError(f"{where}.hide_projects must be true or false")
     base_url = _text(where, entry, "base_url")
     if reasoning is False and urllib.parse.urlparse(base_url).hostname != "openrouter.ai":
         raise ConfigError(f"{where}.reasoning: false is supported only on OpenRouter (base_url https://openrouter.ai/...)")
@@ -156,6 +195,10 @@ def _provider(name: str, entry: object) -> ProviderConfig:
         json_mode=json_mode,
         supports_images=supports_images,
         reasoning=reasoning,
+        api=api,
+        effort=effort,
+        only_tasks=tuple(only_tasks) if only_tasks is not None else None,
+        hide_projects=hide_projects,
     )
 
 

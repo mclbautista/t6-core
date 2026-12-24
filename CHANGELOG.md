@@ -17,6 +17,27 @@ All notable changes to this project are documented here, following [Keep a Chang
 - Every write verb declares its AI agent group (#954): `alone`, `tap`, `never` or `not_offered`, shown as `ai_group` in `t6 commands --json` and the API's command catalogue. The rule for choosing one is in ADR 0005.
 - AI agent secrets (#953, spec #873): `T6_API_AI_AGENT_SECRETS` maps a secret to a Person, an agent name and a real-names switch (off when left out). The agent reads as that Person, masked unless the switch is on and the Person may read real names; a masked agent's writes are refused (`ai_agent_masked`). The request log and `agent usage` show the agent beside the Person. Migration 87.
 
+### Changed
+
+- `concern observe` accepts up to 1500 `unavailable` pairs, up from 100 (#961): the three sources for up to 500 Projects, so a run that could not read them is no longer refused. Each Project is looked up once per call.
+
+## [0.8.4] - 2026-12-24
+
+### Added
+
+- `"hide_projects": true` on an `llm` provider hides every registered Project name and code from it (#968): also the Projects a call lists in `allow_projects`, with their initials, the telling words of every Project name, and Project names that are ordinary words. The reply gets the names back.
+
+### Fixed
+
+- `strict` masking no longer takes a lowercase Filipino grammar word such as `ang` for a person whose name holds it (#965). A reply that used the word was refused as a leak. The capitalised form and the full name are still hidden, and so are Projects and codes named with such a word. A reply may also start a sentence with one of them (`Ang offline ay locked`); only `nina` stays a name there.
+
+## [0.8.3] - 2026-12-24
+
+### Added
+
+- `llm` providers can use Anthropic's own Messages API with `"api": "anthropic"` and an optional `effort` (#960). No temperature is sent to it; a refusal or a cut-off answer is a provider failure. Images and tools are not supported on it.
+- `only_tasks` on an `llm` provider names the only tasks that may use it (#960). A provider without zero retention can so be kept to the task it was approved for.
+
 ## [0.8.2] - 2026-12-24
 
 ### Fixed

@@ -25,7 +25,7 @@ from t6.integrations.llm.result import Reason, ScriptRun, Tokens
 from t6.integrations.llm.skill import FINAL_TURN_INSTRUCTION, FINAL_TURN_SUBMIT, Skill, SkillError, run_script
 from t6.integrations.llm.task import assistant_tool_message, execute_tool_call, mask_for_model
 from t6.integrations.llm.transport import Choice, Completion, DecisionsRequest, Message, OpenAIChat, Provider, ProviderError, ProviderTimeout, RateLimited, ToolSpec
-from t6.privacy import FIXED_TEXT, STRICT, Leak, Person, Project, Registry, Session, Unresolved, pseudonymize, withhold
+from t6.privacy import FIXED_TEXT, PRESETS, STRICT, Leak, MaskOptions, Person, Project, Registry, Session, Unresolved, pseudonymize, withhold
 from t6.verbs import Done, LLMDecideInput, LLMDecideOutput, LLMFilterInput, LLMFilterOutput, LLMRunInput, LLMRunOutput, Refused
 
 
@@ -113,6 +113,8 @@ class LLMService:
                  allowed_script_env: Mapping[str, str] | None = None,
                  blocked_script_env: Sequence[str] = (),
                  tasks: Mapping[str, str] | None = None,
+                 only_tasks: Mapping[str, Collection[str]] | None = None,
+                 hide_projects: Collection[str] = (),
                  log: Callable[[str], None] | None = None) -> None:
         if default not in providers or type(require_zdr) is not bool or type(max_bytes) is not int or max_bytes < 1:
             raise ValueError('Invalid LLM policy')
@@ -123,6 +125,10 @@ class LLMService:
             raise ValueError('Invalid LLM policy')
         self.tasks: dict[str, str] = dict(tasks or {})  # task_name -> provider name; a tag with no entry runs on the default
         if any(name not in providers for name in self.tasks.values()):
+            raise ValueError('Invalid LLM policy')
+        self.only_tasks = {name: frozenset(tags) for name, tags in (only_tasks or {}).items()}  # provider name -> the only task_names it serves
+        self.hide_projects = frozenset(hide_projects)  # the providers that never see a Project name, allowed or not
+        if any(name not in providers for name in (*self.only_tasks, *self.hide_projects)):
             raise ValueError('Invalid LLM policy')
         self.decisions = decisions
         self.thresholds = _thresholds(filters)
@@ -443,8 +449,13 @@ class LLMService:
             return Refused(rule='policy', reason=f'Model is not allowed; allowed: {allowed}' if allowed else 'Model is not allowed', failure='policy')
         name, provider = selected
         meta['provider'] = name
-        if inputs.temperature_zero and isinstance(provider, OpenAIChat):
-            provider = provider.with_temperature(0)
+        if name in self.only_tasks and inputs.task_name not in self.only_tasks[name]:
+            return Refused(rule='policy', reason='This task may not use the provider', failure='policy')
+        if inputs.temperature_zero:
+            if isinstance(provider, OpenAIChat):
+                provider = provider.with_temperature(0)
+            else:
+                meta['temperature'] = 'provider_default'  # asked for 0, but the provider takes no temperature
         floor = self.min_retention_by_provider.get(name, 'zdr_enforced' if self.require_zdr else 'unknown')
         require_zdr = floor == 'zdr_enforced' or inputs.require_zdr
         meta['zdr'] = require_zdr
@@ -465,6 +476,10 @@ class LLMService:
             return Refused(rule='template', reason='Template must contain exactly one {input} marker')
         # `strict` hides ids as `[id]` for apps that restore them themselves; here the same session restores them, so a quoted line equals its source.
         options = replace(STRICT, id_restore='original') if inputs.masking_preset == 'strict' else inputs.masking_preset
+        if name in self.hide_projects:
+            base = options if isinstance(options, MaskOptions) else PRESETS[options]
+            options, allow = replace(base, ordinary_projects=True, subjects=tuple(allow)), []
+            meta['hide_projects'] = True
         prompt_hash, schema_hash = _hash(prompt_bytes), _hash(schema_bytes)
         if inputs.dry_run:
             # Every check before the provider call has passed; nothing is sent or executed.
@@ -593,7 +608,7 @@ class LLMService:
         if failure is None:
             try:
                 validator.validate(data)
-                if leaks := session.leaks(data):
+                if leaks := session.leaks(data, reply=True):
                     self._log_leak(inputs.task_name, leaks[0])
                     return Refused(rule='masking', reason='Output contains unmasked registered names', failure='leak')
                 if inputs.restore == 'per_field':
@@ -754,4 +769,6 @@ def service_from_env(env: Mapping[str, str], privacy_list: Callable[[], Registry
                       min_retention_by_provider=floors, decisions=decisions, filters=config.get('filters'),
                       skills_dir=_skills_dir_from(config.get('skills_dir'), path),
                       allowed_script_env=_script_env_from(config.get('allowed_script_env'), env, provider_key_envs),
-                      blocked_script_env=tuple(sorted(provider_key_envs)), tasks=llm.tasks)
+                      blocked_script_env=tuple(sorted(provider_key_envs)), tasks=llm.tasks,
+                      only_tasks={name: entry.only_tasks for name, entry in llm.providers.items() if entry.only_tasks is not None},
+                      hide_projects=[name for name, entry in llm.providers.items() if entry.hide_projects])

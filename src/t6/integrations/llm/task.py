@@ -428,7 +428,7 @@ def run(
         return failed("schema_violation", _format_validation_error(error))
 
     if session is not None:
-        leaks = session.leaks(value)
+        leaks = session.leaks(value, reply=True)
         if leaks:
             # Field paths only: the names themselves must not reach logs.
             return failed("leak", "raw registry names at " + ", ".join(sorted({leak.path or "<root>" for leak in leaks})))

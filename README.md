@@ -5,10 +5,10 @@ before its first commit. The distribution and import namespace are `t6`.
 
 Requires Python 3.11 or newer. `t6` is not on PyPI: install it from this
 repository, pinned to a release tag, with
-`pip install 't6 @ git+https://github.com/mclbautista/t6-core.git@v0.8.2'`.
+`pip install 't6 @ git+https://github.com/mclbautista/t6-core.git@v0.8.4'`.
 Where this README says `pip install 't6[extra]'`, use the same form with the
 extra, for example
-`pip install 't6[notion] @ git+https://github.com/mclbautista/t6-core.git@v0.8.2'`.
+`pip install 't6[notion] @ git+https://github.com/mclbautista/t6-core.git@v0.8.4'`.
 The base package has no third-party runtime dependencies and includes
 `t6.domain`, `t6.lookup`, `t6.drives`, `t6.projects.registry`, and the `t6` command.
 
@@ -1326,8 +1326,10 @@ options)`). It takes a `MaskOptions` or a preset name.
 | `projects` | Project names and codes | yes | yes |
 | `ids` | any ID or link found in the text: Notion and t.me links, `tg://`, UUIDs, `@handles`, runs of 7+ digits | no | yes |
 | `id_restore` | an ID comes back as `"original"` text or as `"[id]"` | original | `[id]` |
-| `ordinary_words` | `"capitalised"`: an ordinary word that is a name word or Project code is hidden only as written capitalised or in capitals, and a Project name that is an ordinary word is not hidden. `"readable"`: an ordinary word is never a name | `capitalised` | `capitalised` |
+| `ordinary_words` | `"capitalised"`: an ordinary word that is a name word or Project code is hidden only as written capitalised or in capitals, and a Project name that is an ordinary word is not hidden. A person's name word or alias that is a Filipino grammar word ("Ang", `ang`) follows the first rule too. `"readable"`: an ordinary word is never a name | `capitalised` | `capitalised` |
 | `skip_trivial` | leave one-character aliases and codes, and Project names under 4 letters or ordinary words | no | yes |
+| `ordinary_projects` | hide also the Project names the two rows above leave readable, and each word of a Project name that is no ordinary or studio word (4 letters or more), as written, capitalised or in capitals | no | no |
+| `subjects` | Projects whose names are also hidden word by word and by their initials, as written, capitalised or in capitals | none | none |
 
 `names` is today's default. Since 0.6.9 it leaves a Project name that is an
 ordinary word readable ("Home") and hides an ordinary-word Project code only as
@@ -1512,7 +1514,7 @@ malformed body fails with `schema_violation`.
 
 ```console
 $ t6 version
-{"version": "0.8.2"}
+{"version": "0.8.4"}
 ```
 
 `python -m t6 version` provides the same output. `t6 admin schema-check` is
@@ -1793,7 +1795,7 @@ To add it to an app's CI, install t6 at the pinned release tag and run it on the
 app's source:
 
 ```yaml
-- run: pip install 't6 @ git+https://github.com/mclbautista/t6-core.git@v0.8.2'
+- run: pip install 't6 @ git+https://github.com/mclbautista/t6-core.git@v0.8.4'
 - run: t6 admin consumer-check .
 ```
 
@@ -1817,7 +1819,7 @@ Pull requests build the image and run the smoke test; nothing is pushed.
 the matching tag:
 
 ```sh
-git tag v0.8.2 && git push origin v0.8.2
+git tag v0.8.4 && git push origin v0.8.4
 ```
 
 The `Image` workflow fails unless the tag equals the pyproject version. It
@@ -2246,6 +2248,30 @@ anything else stops the server at start-up. A model whose reasoning is mandatory
           "retention": "zdr_enforced", "api_key_env": "CHEAP_LLM_KEY", "reasoning": false}
 ```
 
+A provider with `"api": "anthropic"` speaks Anthropic's own Messages API instead of the OpenAI style:
+
+```json
+"claude": {"api": "anthropic", "base_url": "https://api.anthropic.com/v1", "model": "claude-sonnet-5-6",
+           "retention": "unknown", "api_key_env": "ANTHROPIC_API_KEY", "effort": "low",
+           "only_tasks": ["weekly-summary"], "hide_projects": true}
+```
+
+`effort` (`low`, `medium`, `high`, `xhigh` or `max`) steers how much the model thinks; leave it out for the model's own
+default. Thinking is billed as output. `temperature_zero` is not sent, because current Claude models refuse a
+temperature; the audit record then says `"temperature": "provider_default"`. `json_mode`, `supports_images` and
+`reasoning` cannot be used with it, and tools and images are refused. A refusal or a cut-off answer is a provider
+failure. Declare `zdr_enforced` only with a zero-retention agreement with Anthropic. Without one the provider is `unknown`: it
+then needs `provider_min_retention: {"claude": "unknown"}`, and a call with `require_zdr: true` is refused.
+
+`only_tasks` works on any provider: a list of the only `task_name`s that may use it, by mapping, `model_hint` or as the
+default. Any other task is refused with rule `policy`. Use it to keep a provider with weaker retention to the tasks it was approved for.
+
+`"hide_projects": true` works on any provider too: it never sees the name or code of a registered Project. Projects in
+`allow_projects` are hidden as well, with their initials. Notes call a Project by a part of its name, so the telling words of
+every Project name are hidden too, and so are Project names that are ordinary words. These single words are hidden only when
+capitalised ("Home", not "home"), and the reply gets them back. Not hidden: a nickname, a short form made of ordinary words,
+the initials of a Project that the call does not list, and a Project the registry does not know. `allow_projects` still refuses an unregistered name, so nothing is sent then.
+
 Install the `server` extra for JSON Schema validation.
 
 POST `/v1/llm/run` with `task_name`, `prompt_template`, `output_schema`,
@@ -2515,7 +2541,7 @@ unmasked). `t6 concern observe --file findings.json --idempotency-key KEY
 `pm_notes_read` or `leave`, and `unavailable` lists the `{project, source}` pairs
 that could not be read. The call is one step (no preview) and needs an
 `idempotency_key`; the same key and input return the first reply and write
-nothing twice. At most 500 findings and 100 unavailable pairs. For each finding
+nothing twice. At most 500 findings and 1500 unavailable pairs. For each finding
 the API decides: new (no Concern that is not closed has the text in the Project:
 a Concern opens with `opened_at` the run date), known (evidence is added, an
 open or quiet or expired Concern is open again, `opened_at` is kept), or, for a

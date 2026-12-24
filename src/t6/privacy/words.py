@@ -43,6 +43,16 @@ april may will wade dean earl frank grant hunter lane max miles pat peace rich s
 """.split())
 """Ordinary words that are also given names or codes."""
 
+FILIPINO_WORDS = frozenset("""
+ako ang bang daw din dito diyan doon hindi ikaw ito iyan iyon iyong kami kasi kaya kung lamang lang mga muna
+naman namin nang natin nila nina ninyo niya nga pag pala pang para pero raw rin sana sila siya tayo wala yan yun yung
+""".split())
+"""Filipino grammar words. Only a person's name uses them ("Ang" the surname, "ang" the article): a Project or
+code named so stays hidden, because a title can be one of these words."""
+
+FILIPINO_SENTENCE_STARTS = FILIPINO_WORDS - {"nina"}
+"""Those a reply may start a sentence with, capitalised. "Nina" is too common a given name for that."""
+
 PROJECT_PLAIN_WORDS = frozenset("""
 home live show news work play life world time game night light spring winter autumn fall water fire
 earth stone river ocean story tale road city town farm park club team crew talk radio kids family
@@ -59,6 +69,23 @@ TECHNICAL_WORDS = frozenset("""
 id ids iso yyyy yy mm dd hh ss utc json url uri api llm csv xml html null none bool int str tbc tbd
 """.split())
 """Technical, schema and date-format tokens common in app prompts and JSON schemas."""
+
+
+STUDIO_SHORT_WORDS = frozenset("""
+aaf ac adr am bg cc cg cgi cm cr dcp di dit dm dp edl ep eps eta fx gfx hd hdr im me mt mx ok ot pd pm pp ppm ps psr qa qc
+sc sd sdr sfx st tc tlr tv uhd vfx vo wip xml
+""".split())
+"""Short forms of studio work. A Project's initials that spell one of these are not hidden as its initials."""
+
+
+STUDIO_PLAIN_WORDS = frozenset("""
+archive archival audio awards client colour color conform deadline deliverables delivery director documentary editor episode episodes
+feature festival film grade grading leaves master masters movie music offline online original picture playdate poster premiere
+producer project promo quality render reel review rounds screening season series short shorts sound studio submission subtitles
+teaser test tests title titles trailer version video
+""".split())
+"""Everyday words of studio work. They stay readable where one word of another Project's name would be hidden; a Project
+whose whole name is one of them is still hidden."""
 
 
 def is_ordinary(word: str) -> bool:
