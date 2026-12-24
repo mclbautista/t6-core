@@ -17,7 +17,7 @@ from t6.bays.bay import BayStore
 from t6.integrations.notion.generated import BaysRow
 from t6.integrations.notion.testing import FakeNotion, title
 from t6.verbs import VERBS
-from test_ai_agents import AGENT_TAP_TOOLS, AGENT_WRITE_TOOLS, OWNER, STAFF, Harness
+from test_ai_agents import AGENT_ONE_STEP_TOOLS, AGENT_TAP_TOOLS, AGENT_WRITE_TOOLS, OWNER, STAFF, Harness
 
 MORNING = {'start': '2026-11-20T10:00:00+08:00', 'end': '2026-11-20T13:00:00+08:00'}
 
@@ -60,7 +60,7 @@ class ToolListTests(unittest.TestCase):
 
     def test_an_agent_with_real_names_sees_the_reads_the_write_tools_and_confirm(self) -> None:
         names = self.h.names('named-secret')
-        self.assertEqual(sorted(names - self.reads), sorted(AGENT_WRITE_TOOLS + AGENT_TAP_TOOLS))
+        self.assertEqual(sorted(names - self.reads), sorted(AGENT_WRITE_TOOLS + AGENT_TAP_TOOLS + AGENT_ONE_STEP_TOOLS))
         self.assertLessEqual(self.reads, names)
         self.assertIn('change__get', names)
 

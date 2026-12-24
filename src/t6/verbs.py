@@ -33,7 +33,7 @@ from t6.deliverables.lists.models import (
 )
 from t6.schedule.contract import ScheduleResult
 from t6.vocabulary import DRIVE_ROLES as DRIVE_ROLES, OVERDUE_DAYS, DriveRole as DriveRole, MediaKind, MediaRole, PersonKind
-from t6.integrations.llm.api import Done as Done, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
+from t6.integrations.llm.api import Done as Done, Keyed, LLMDecideInput as LLMDecideInput, LLMDecideOutput as LLMDecideOutput, LLMFilterInput as LLMFilterInput, LLMFilterOutput as LLMFilterOutput, LLMRunInput as LLMRunInput, LLMRunOutput as LLMRunOutput
 
 if TYPE_CHECKING:
     from t6.integrations.notion.source import NotionSource
@@ -73,37 +73,22 @@ class Preview(BaseModel):
         return data
 
 
-class NeedsPerson(BaseModel):
+class NeedsPerson(Keyed):
     outcome: Literal["needs_person"] = "needs_person"
     reason: str
     choices: list[dict[str, str]] | None = None
     """What the person picks from, when the verb offers choices: each `{<input>: value, 'label': name staff know}` (e.g. `host`, #862)."""
 
-    @model_serializer(mode="wrap")
-    def _omit_unset_choices(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        data: dict[str, Any] = handler(self)
-        if data.get("choices") is None:
-            data.pop("choices", None)
-        return data
 
-
-class Refused(BaseModel):
+class Refused(Keyed):
     outcome: Literal["refused"] = "refused"
     rule: str
     reason: str
     failure: str | None = None
     retry_after: float | None = None
 
-    @model_serializer(mode="wrap")
-    def _omit_unset_llm_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        data: dict[str, Any] = handler(self)
-        for key in ("failure", "retry_after"):
-            if data.get(key) is None:
-                data.pop(key, None)
-        return data
 
-
-class Ambiguous(BaseModel):
+class Ambiguous(Keyed):
     outcome: Literal["ambiguous"] = "ambiguous"
     candidates: list[Any]
 
@@ -905,6 +890,10 @@ def approval_write(inputs: ApprovalRequestInput | ApprovalGrantInput | ApprovalD
 
 AIGroup = Literal['alone', 'tap', 'never', 'not_offered']
 """What an AI agent may do with a write verb: do it alone, prepare it for a tap, never, or not offered yet (ADR 0005, "AI agent groups")."""
+
+
+AI_WRITES_NOTHING = frozenset({('drive', 'mapping propose'), ('jo', 'draft'), ('jo', 'format'), ('vfxprep', 'job')})
+"""Verbs of the `alone` group that only work something out or read, so a repeat is harmless and no finished write is recorded (#956)."""
 
 
 @dataclass(frozen=True)

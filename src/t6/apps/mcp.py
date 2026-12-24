@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import secrets
 import sys
 import tempfile
 from importlib.metadata import version
@@ -15,11 +16,18 @@ from pathlib import Path
 from typing import Any
 
 from t6.client import APIError, Client, Result, Unavailable
-from t6.verbs import FILE_TEXT_INPUTS, FILE_TEXT_MAX_BYTES, VERBS, Refused, Verb, oversized_file_text
+from t6.verbs import AI_WRITES_NOTHING, FILE_TEXT_INPUTS, FILE_TEXT_MAX_BYTES, VERBS, Refused, Verb, oversized_file_text
 
-HIDDEN_WRITE_INPUTS = ('confirm', 'idempotency_key', 'force', 'file', 'data_sources', 'registry_db')
-"""Inputs a write tool does not offer: t6 keeps the token and the key, an agent forces nothing and sends no path."""
-HIDDEN_PATHS = {('drive', 'mapping propose'): ('workbook', 'tracker')}  # paths on the API host
+HIDDEN_WRITE_INPUTS = ('confirm', 'idempotency_key', 'force', 'file', 'data_sources', 'registry_db', 'workbook', 'tracker')
+"""Inputs a write tool does not offer: t6 keeps the token and the key, an agent forces nothing and sends no path. A tool that saves at once
+does offer the key, so that the agent can repeat its call."""
+
+KEY_HELP = 'Leave out for a new change. To repeat a call that got no answer, send the key it returned.'
+
+
+def _saves_at_once(verb: Verb) -> bool:
+    """Whether a write verb has no Preview. `change confirm` is not one: its change ID is its key."""
+    return not verb.read_only and verb.noun != 'change' and 'confirm' not in verb.input_model.model_fields
 
 
 class MCPServer:
@@ -52,7 +60,8 @@ class MCPServer:
     @staticmethod
     def _write_tool(name: str, verb: Verb) -> dict[str, Any]:
         schema = verb.input_model.model_json_schema()
-        hidden = HIDDEN_WRITE_INPUTS + HIDDEN_PATHS.get((verb.noun, verb.verb), ())
+        at_once = _saves_at_once(verb)
+        hidden = [key for key in HIDDEN_WRITE_INPUTS if not (at_once and key == 'idempotency_key')]
         properties = {key: value for key, value in schema.get('properties', {}).items() if key not in hidden}
         required = [key for key in schema.get('required', []) if key not in hidden]
         field = FILE_TEXT_INPUTS.get((verb.noun, verb.verb))
@@ -66,9 +75,18 @@ class MCPServer:
             schema['required'] = required
         else:
             schema.pop('required', None)
-        note = '' if verb.noun == 'change' else ' Saves nothing: returns a Preview and a change ID. Save it with change__confirm.'
-        if verb.ai_group == 'tap':
-            note += ' That asks the Person to confirm with a tap on Telegram; nothing is saved before it.'
+        if 'idempotency_key' in properties:
+            properties['idempotency_key'] = {**properties['idempotency_key'], 'description': KEY_HELP}
+        if verb.noun == 'change':
+            note = ''
+        elif (verb.noun, verb.verb) in AI_WRITES_NOTHING:
+            note = ' Changes nothing.'
+        elif at_once:
+            note = ' The change is saved at once: there is no Preview.'
+        else:
+            note = ' Saves nothing: returns a Preview and a change ID. Save it with change__confirm.'
+            if verb.ai_group == 'tap':
+                note += ' That asks the Person to confirm with a tap on Telegram; nothing is saved before it.'
         return {'name': name, 'description': f'{verb.description}. {verb.rule}{note}', 'inputSchema': schema}
 
     def _call(self, verb: Verb, arguments: dict[str, Any]) -> Result:
@@ -111,14 +129,28 @@ class MCPServer:
                 arguments = params.get('arguments', {})
                 if not isinstance(arguments, dict):
                     raise ValueError('Arguments must be an object')
+                key: str | None = None
+                if _saves_at_once(entry) and 'idempotency_key' in entry.input_model.model_fields:
+                    # Made here so that it comes back even when the API gives no answer.
+                    key = arguments.get('idempotency_key') or secrets.token_hex(16)
+                    arguments = {**arguments, 'idempotency_key': key}
                 outcome: Result
                 if unreachable is not None:
                     outcome = unreachable
                 elif any(k in arguments for k in ('file', 'data_sources', 'registry_db')):
                     outcome = Refused(rule='no local file reads over MCP', reason='Local file paths are not accepted')
+                elif refusal := oversized_file_text(entry.noun, entry.verb, arguments):
+                    outcome = refusal
                 else:
-                    outcome = oversized_file_text(entry.noun, entry.verb, arguments) or self._call(entry, arguments)
+                    try:
+                        outcome = self._call(entry, arguments)
+                    except APIError as error:
+                        if key is None or (error.status is not None and error.status < 500):
+                            raise
+                        outcome = Unavailable(str(error))  # a server error does not say whether the write was made
                 value = {'outcome': 'Unavailable', 'reason': outcome.reason} if isinstance(outcome, Unavailable) else outcome.model_dump(mode='json')
+                if key is not None and isinstance(outcome, Unavailable):
+                    value['idempotency_key'] = key
                 result = {'content': [{'type': 'text', 'text': json.dumps(value)}]}
             else:
                 response['error'] = {'code': -32601, 'message': 'Method not found'}

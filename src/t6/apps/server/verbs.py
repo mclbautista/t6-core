@@ -1,6 +1,7 @@
 """Authenticated HTTP boundary for the studio verb catalogue."""
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
@@ -35,7 +36,9 @@ from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_r
 from t6.apps.server.app import Request, Response, WebhookApp
 from t6.apps.server.queue import MAIN_QUEUE
 from t6.projects.registry.sqlite import AUDIT_AGENT, _audit
-from t6.verbs import VERBS, AgentUsageInput, Done, Outcome, Preview, Refused, Verb, catalogue, invoke, oversized_file_text
+from t6.verbflow import KEY_REUSED
+from t6.verbs import (AI_WRITES_NOTHING, VERBS, AgentUsageInput, Done, Outcome, Preview, Refused, Verb, catalogue, invoke, null_fields_of,
+                      oversized_file_text)
 from t6.vocabulary import PERSON_KINDS
 
 AGENT_ACTIONS = ('claim', 'extend', 'check', 'report', 'fail', 'heartbeat')  # `/v1/agent/<action>`, for `agent:<host>` identities only (#858)
@@ -64,8 +67,6 @@ def _agent_refusal(entry: Verb, masked: bool) -> Refused | None:
         return Refused(rule='ai_agent_tap', reason="This needs the Person's tap, which AI agents cannot ask for yet for this command")
     if entry.ai_group != 'alone':
         return Refused(rule='ai_agent_not_offered', reason='This is not offered to AI agents')
-    if entry.noun != 'change' and not _previews(entry):
-        return Refused(rule='ai_agent_write', reason='An AI agent cannot make a change without a Preview yet')
     return None
 
 
@@ -79,6 +80,17 @@ def _agent_input_refusal(entry: Verb, data: Mapping[str, Any]) -> Refused | None
     if data.get('data_sources_contents') is not None:
         return Refused(rule='ai_agent_data_sources', reason='An AI agent sends no data-source settings; the API uses its own')
     return oversized_file_text(entry.noun, entry.verb, data)
+
+
+def _write_fingerprint(entry: Verb, agent: str, data: Mapping[str, Any]) -> str | None:
+    """A hash of what a one-step write asks for, its key left out, so no inputs are stored (ADR 0007); None when the inputs are invalid."""
+    try:
+        inputs = entry.input_model.model_validate(data)
+    except ValidationError:
+        return None
+    cleared = sorted(name for name in null_fields_of(entry.input_model) & inputs.model_fields_set if getattr(inputs, name) is None)
+    asked = [agent, entry.noun, entry.verb, inputs.model_dump(mode='json', exclude={'idempotency_key'}), cleared]
+    return hashlib.sha256(json.dumps(asked, sort_keys=True).encode()).hexdigest()
 
 
 class HostNames:
@@ -426,6 +438,8 @@ class VerbAPI:
                 data['idempotency_key'] = secrets.token_hex(16)  # t6 makes the key at the Preview; the confirm reuses it
             if data.get('force'):
                 data['force'] = False  # an AI agent gets an overlap back as a refusal
+        if ai_agent and not entry.read_only and not previewing and entry.noun != 'change':
+            return self._one_step(entry, data, actor, ai_agent.agent, seen)
         started = self.people.registry._clock()
         response = self._run(entry, data, actor, seen)
         if previewing and ai_agent:
@@ -460,6 +474,38 @@ class VerbAPI:
                 return self._dispatch(entry, data, actor, seen=seen)
             finally:
                 AUDIT_AGENT.reset(token)
+
+    def _one_step(self, entry: Verb, data: dict[str, Any], actor: str, agent: str, seen: dict[str, str]) -> Response:
+        """A write of an AI agent that has no Preview: it is saved at once, answers its idempotency key, and the same call with that key
+        returns the first result without writing again."""
+        store = AgentChanges(self.people.registry)
+        verb = f'{entry.noun} {entry.verb}'
+        records = (entry.noun, entry.verb) not in AI_WRITES_NOTHING
+        keyed = 'idempotency_key' in entry.input_model.model_fields
+        if keyed and data.get('idempotency_key') is None:
+            data['idempotency_key'] = secrets.token_hex(16)
+        key = data.get('idempotency_key') if keyed else None
+        if not isinstance(key, str) or not key.strip():
+            response = self._run(entry, data, actor, seen)  # a verb without a key, or a key the verb itself refuses
+            if not keyed and records and response.status == 200 and cast(Mapping[str, Any], response.body).get('outcome') == 'done':
+                store.record_write(verb=verb, person=actor, agent=agent, key='', ai_group=str(entry.ai_group))
+            return response
+        fingerprint = _write_fingerprint(entry, agent, data)
+        with self._change_locks.setdefault(f'write:{actor}:{key}', threading.Lock()):
+            first = store.write_of(actor, key)
+            if first and (first.fingerprint != fingerprint or first.result is None):
+                return Response(200, Refused(rule='idempotency_key', reason=KEY_REUSED, idempotency_key=key).model_dump(mode='json'))
+            # A repeat runs the verb again: its own store answers the first result, after it checks what the Person may do today.
+            # `bay stamps refresh` keeps no result and would ask a Mac that has opened the Project since, so it is answered from here.
+            if first and verb == 'bay stamps refresh' and self.people.authorize(actor, entry.role) is None:
+                return Response(200, json.loads(cast(str, first.result)))
+            response = self._run(entry, data, actor, seen)
+            if response.status != 200:
+                return response
+            body = {**cast(Mapping[str, Any], response.body), 'idempotency_key': key}
+            if not first and records and body.get('outcome') == 'done':
+                store.record_write(verb=verb, person=actor, agent=agent, key=key, ai_group=str(entry.ai_group), fingerprint=fingerprint, result=body)
+            return Response(200, body)
 
     def _offered(self, entry: Verb, masked: bool) -> bool:
         """Whether the verb is a tool for this AI agent."""
@@ -1126,6 +1172,7 @@ class VerbAPI:
             item['project_ids'] = [refs.identity(page) or page for page in note.project_ids]
             return Done(result={'meeting_note': item})
 
+        taken = False  # an append's key is taken: Notion may hold the text, whatever fails from here
         try:
             source = self.data_sources['meeting_notes']
             if not self._has_custom_source() and 'T6_NOTION_TOKEN' not in os.environ:
@@ -1153,6 +1200,7 @@ class VerbAPI:
                 return done(saved)
             key: str | None = None
             fingerprint = ''
+            taken = False  # an append's key is taken: Notion may hold the text, whatever fails from here
             rendered: list[dict[str, Any]] = []
             if verb == 'append':
                 key = inputs.idempotency_key
@@ -1164,7 +1212,12 @@ class VerbAPI:
                     with registry._transaction() as db:
                         previous = db.execute('SELECT fingerprint, result FROM verb_requests WHERE idempotency_key = ?', (key,)).fetchone()
                     if previous:
-                        return Done(result=json.loads(previous[1])) if previous[0] == fingerprint else Refused(rule='idempotency_key', reason='Idempotency key was used for a different request')
+                        if previous[0] != fingerprint:
+                            return Refused(rule='idempotency_key', reason='Idempotency key was used for a different request')
+                        kept = json.loads(previous[1])
+                        if kept.get('pending'):
+                            return Refused(rule='unconfirmed', reason='The first call may have written to the note; read the note before appending again')
+                        return Done(result=kept)
             page = notion.retrieve_page(inputs.note, freshness='live')
             if normalize_page_id((page.get('parent') or {}).get('data_source_id') or '') != normalize_page_id(source):
                 return Refused(rule='input', reason='Not a Meeting Notes page')
@@ -1193,6 +1246,11 @@ class VerbAPI:
             else:
                 if page.get('in_trash') or page.get('archived'):
                     return Refused(rule='sent', reason='The note is in the trash')
+                if key is not None:
+                    # Notion is not part of this database's transaction, so the key is taken before the write: a repeat never appends twice.
+                    with registry._transaction() as db:
+                        db.execute('INSERT INTO verb_requests VALUES (?, ?, ?)', (key, fingerprint, json.dumps({'pending': True})))
+                    taken = True
                 try:
                     notes.append(note.page_id, rendered)
                 except BaseException:
@@ -1203,11 +1261,13 @@ class VerbAPI:
                 with registry._transaction() as db:
                     _audit(db, note.page_id, 'meeting_note_append', actor, registry._clock(), None, {})
                     if key is not None:
-                        db.execute('INSERT INTO verb_requests VALUES (?, ?, ?)', (key, fingerprint, json.dumps(outcome.model_dump(mode='json')['result'])))
+                        db.execute('UPDATE verb_requests SET result = ? WHERE idempotency_key = ?', (json.dumps(outcome.model_dump(mode='json')['result']), key))
                 self._queue_mirror_refresh(note.page_id, data_source_key='meeting_notes', data_source_id=source)
                 return outcome
             return done(note_from_page(notion.retrieve_page(note.page_id, freshness='live')))
         except (ValueError, KeyError, OSError, NotionError) as error:
+            if taken:
+                return Refused(rule='unconfirmed', reason=f'The note may have been written; read the note before appending again ({error})')
             return Refused(rule='input', reason=str(error))
 
     def _crm_tap(self, data: str, person: str, telegram_id: int, key: object) -> Response:

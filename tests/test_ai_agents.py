@@ -36,6 +36,11 @@ AGENT_TAP_TOOLS = [
     'package__check', 'package__handoff', 'package__reject', 'person__add', 'person__assign', 'person__create', 'person__master-brief',
     'person__unassign', 'project__archive', 'project__hold', 'project__resume', 'queue__dismiss', 'timeline__link', 'timeline__restamp',
     'version__lock', 'vfxprep__check', 'vfxprep__export', 'vfxprep__mark', 'vfxprep__nest', 'vfxprep__prepare', 'vfxprep__rename', 'vfxprep__undo']
+# And the "alone" verbs without a Preview, which save at once (#956); `jo format` takes its file's text (#959).
+AGENT_ONE_STEP_TOOLS = [
+    'bay__stamps__refresh', 'crm__cancel', 'crm__done', 'crm__log', 'crm__snooze', 'crm__unsnooze', 'crm__update', 'drive__approve',
+    'drive__approve__undo', 'drive__mapping__propose', 'jo__draft', 'jo__format', 'list__add', 'list__copy', 'list__detach', 'list__drop', 'list__make',
+    'list__resync', 'list__sync', 'list__tick', 'list__untick', 'meeting-notes__append', 'vfxprep__job', 'vfxprep__plan']
 
 OWNER, STAFF, GONE = ('t6n_' + c * 32 for c in '789')
 NAME = 'Client Corp'  # synthetic: the name in the seeded Project's Media location
@@ -132,15 +137,15 @@ class AIAgentWriteAndRouteTests(unittest.TestCase):
     def test_every_write_route_is_refused_with_a_named_rule_unless_the_agent_may_preview_it(self) -> None:
         writes = [(path, verb) for path, verb in self.h.api.routes.items() if not verb.read_only]
         self.assertGreater(len(writes), 100)
-        previews = {name.replace('__', ' ') for name in AGENT_WRITE_TOOLS + AGENT_TAP_TOOLS}
-        rules = {'tap': 'ai_agent_tap', 'never': 'ai_agent_never', 'not_offered': 'ai_agent_not_offered', 'alone': 'ai_agent_write'}
+        taps = {name.replace('__', ' ') for name in AGENT_TAP_TOOLS}
+        rules = {'tap': 'ai_agent_tap', 'never': 'ai_agent_never', 'not_offered': 'ai_agent_not_offered'}
         for path, verb in writes:
             for secret in ('masked-secret', 'staff-secret', 'named-secret'):
                 with self.subTest(secret=secret, path=path):
                     response = self.h.post(secret, path)
                     if secret != 'named-secret':
                         self.assertEqual((response.status, response.body['rule']), (200, 'ai_agent_masked'))
-                    elif f'{verb.noun} {verb.verb}' in previews:
+                    elif verb.ai_group == 'alone' or f'{verb.noun} {verb.verb}' in taps:
                         self.assertFalse(str(response.body.get('rule')).startswith('ai_agent'))
                     else:
                         self.assertEqual((response.status, response.body['outcome'], response.body['rule']), (200, 'refused', rules[str(verb.ai_group)]))

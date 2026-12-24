@@ -95,8 +95,8 @@ such secret to its Person, its agent name and its real-names switch (made-up val
   provider's model shows that provider the names.
 - The secret opens the verb routes, the command catalogue and `/health`, nothing else. The catalogue says which verbs are
   `offered` to the agent.
-- An agent with real names makes the everyday changes itself (ADR 0005, "AI agent groups", `alone`) when the verb has a Preview.
-  The write answers the Preview, a change ID and "Not saved yet"; `change confirm` with the change ID saves it, and `change get`
+- An agent with real names makes the everyday changes itself (ADR 0005, "AI agent groups", `alone`). When the verb has a Preview,
+  the write answers the Preview, a change ID and "Not saved yet"; `change confirm` with the change ID saves it, and `change get`
   reads its state and result. A change not confirmed within 15 minutes expires. A repeated confirm returns the first result.
 - An agent sends a file's text, never its path: `jo raise` takes `file_contents`, `transcript speakers` takes `csv`, each at
   most 100000 bytes. A path is refused (`ai_agent_file_path`), as are data-source settings (`ai_agent_data_sources`) and longer
@@ -106,7 +106,9 @@ such secret to its Person, its agent name and its real-names switch (made-up val
   so `T6_OPERATOR_IDS`, the gateway and the main worker must be set up) and it is saved only when that Person taps **Confirm**,
   within 24 hours. The Person needs a Telegram ID. `change get` shows `waiting_for_tap`, then `done`, `refused`, `declined` or
   `expired`.
-- Every other write is refused: `ai_agent_tap`, `ai_agent_never`, `ai_agent_not_offered`, `ai_agent_write` (no Preview),
+- A verb without a Preview is saved at once and answers its idempotency key. To repeat a call that got no answer, send the same
+  inputs with that key: it writes once.
+- Every other write is refused: `ai_agent_tap`, `ai_agent_never`, `ai_agent_not_offered`,
   `ai_agent_confirm` (a confirm token sent by the agent) or `ai_agent_masked`. An agent cannot force an overlapping Booking.
 - Audit and Activity entries show the agent beside the Person, and each finished write keeps a record of verb, Person, agent,
   idempotency key, group and time.
