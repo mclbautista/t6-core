@@ -2245,6 +2245,24 @@ anything else stops the server at start-up. A model whose reasoning is mandatory
           "retention": "zdr_enforced", "api_key_env": "CHEAP_LLM_KEY", "reasoning": false}
 ```
 
+A provider with `"api": "anthropic"` speaks Anthropic's own Messages API instead of the OpenAI style:
+
+```json
+"claude": {"api": "anthropic", "base_url": "https://api.anthropic.com/v1", "model": "claude-sonnet-5-6",
+           "retention": "unknown", "api_key_env": "ANTHROPIC_API_KEY", "effort": "low",
+           "only_tasks": ["weekly-summary"]}
+```
+
+`effort` (`low`, `medium`, `high`, `xhigh` or `max`) steers how much the model thinks; leave it out for the model's own
+default. Thinking is billed as output. `temperature_zero` is not sent, because current Claude models refuse a
+temperature; the audit record then says `"temperature": "provider_default"`. `json_mode`, `supports_images` and
+`reasoning` cannot be used with it, and tools and images are refused. A refusal or a cut-off answer is a provider
+failure. Declare `zdr_enforced` only with a zero-retention agreement with Anthropic. Without one the provider is `unknown`: it
+then needs `provider_min_retention: {"claude": "unknown"}`, and a call with `require_zdr: true` is refused.
+
+`only_tasks` works on any provider: a list of the only `task_name`s that may use it, by mapping, `model_hint` or as the
+default. Any other task is refused with rule `policy`. Use it to keep a provider with weaker retention to the tasks it was approved for.
+
 Install the `server` extra for JSON Schema validation.
 
 POST `/v1/llm/run` with `task_name`, `prompt_template`, `output_schema`,

@@ -4,6 +4,11 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- `llm` providers can use Anthropic's own Messages API with `"api": "anthropic"` and an optional `effort` (#960). No temperature is sent to it; a refusal or a cut-off answer is a provider failure. Images and tools are not supported on it.
+- `only_tasks` on an `llm` provider names the only tasks that may use it (#960). A provider without zero retention can so be kept to the task it was approved for.
+
 ## [0.8.2] - 2026-12-24
 
 ### Fixed

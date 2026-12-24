@@ -113,6 +113,7 @@ class LLMService:
                  allowed_script_env: Mapping[str, str] | None = None,
                  blocked_script_env: Sequence[str] = (),
                  tasks: Mapping[str, str] | None = None,
+                 only_tasks: Mapping[str, Collection[str]] | None = None,
                  log: Callable[[str], None] | None = None) -> None:
         if default not in providers or type(require_zdr) is not bool or type(max_bytes) is not int or max_bytes < 1:
             raise ValueError('Invalid LLM policy')
@@ -123,6 +124,9 @@ class LLMService:
             raise ValueError('Invalid LLM policy')
         self.tasks: dict[str, str] = dict(tasks or {})  # task_name -> provider name; a tag with no entry runs on the default
         if any(name not in providers for name in self.tasks.values()):
+            raise ValueError('Invalid LLM policy')
+        self.only_tasks = {name: frozenset(tags) for name, tags in (only_tasks or {}).items()}  # provider name -> the only task_names it serves
+        if any(name not in providers for name in self.only_tasks):
             raise ValueError('Invalid LLM policy')
         self.decisions = decisions
         self.thresholds = _thresholds(filters)
@@ -443,8 +447,13 @@ class LLMService:
             return Refused(rule='policy', reason=f'Model is not allowed; allowed: {allowed}' if allowed else 'Model is not allowed', failure='policy')
         name, provider = selected
         meta['provider'] = name
-        if inputs.temperature_zero and isinstance(provider, OpenAIChat):
-            provider = provider.with_temperature(0)
+        if name in self.only_tasks and inputs.task_name not in self.only_tasks[name]:
+            return Refused(rule='policy', reason='This task may not use the provider', failure='policy')
+        if inputs.temperature_zero:
+            if isinstance(provider, OpenAIChat):
+                provider = provider.with_temperature(0)
+            else:
+                meta['temperature'] = 'provider_default'  # asked for 0, but the provider takes no temperature
         floor = self.min_retention_by_provider.get(name, 'zdr_enforced' if self.require_zdr else 'unknown')
         require_zdr = floor == 'zdr_enforced' or inputs.require_zdr
         meta['zdr'] = require_zdr
@@ -754,4 +763,5 @@ def service_from_env(env: Mapping[str, str], privacy_list: Callable[[], Registry
                       min_retention_by_provider=floors, decisions=decisions, filters=config.get('filters'),
                       skills_dir=_skills_dir_from(config.get('skills_dir'), path),
                       allowed_script_env=_script_env_from(config.get('allowed_script_env'), env, provider_key_envs),
-                      blocked_script_env=tuple(sorted(provider_key_envs)), tasks=llm.tasks)
+                      blocked_script_env=tuple(sorted(provider_key_envs)), tasks=llm.tasks,
+                      only_tasks={name: entry.only_tasks for name, entry in llm.providers.items() if entry.only_tasks is not None})
