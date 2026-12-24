@@ -20,13 +20,13 @@ from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import VERBS
 from test_mcp import seeded_project
 
-# The write tools of an AI agent with real names: the "alone" verbs that have a Preview and need no file (#955; files are #959).
+# The write tools of an AI agent with real names: the "alone" verbs that have a Preview (#955, #959).
 AGENT_WRITE_TOOLS = [
     'bay__book', 'booking__extend', 'booking__move', 'camera__enrich', 'change__confirm', 'concern__note', 'concern__raise', 'concern__record-message',
     'concern__reopen', 'concern__resolve', 'contact__create', 'deliverable__define', 'deliverable__edit', 'drive__add', 'drive__assign',
     'drive__catalog-snapshot', 'drive__edit', 'drive__promote-serial', 'drive__receive', 'drive__release', 'drive__return', 'drive__unassign',
     'jo__assign', 'jo__block', 'jo__delay', 'jo__note', 'jo__raise', 'jo__reassign', 'jo__submit', 'jo__unblock', 'media__unlink', 'movement__correct',
-    'person__shift', 'swing__assign', 'swing__return', 'swing__unassign', 'transcript__create', 'transcript__speakers', 'transcript__translate',
+    'package__prepare', 'person__shift', 'swing__assign', 'swing__return', 'swing__unassign', 'transcript__create', 'transcript__speakers', 'transcript__translate',
     'version__add', 'vfxprep__read']
 
 OWNER, STAFF, GONE = ('t6n_' + c * 32 for c in '789')
@@ -119,7 +119,7 @@ class AIAgentWriteAndRouteTests(unittest.TestCase):
     def test_every_write_route_is_refused_with_a_named_rule_unless_the_agent_may_preview_it(self) -> None:
         writes = [(path, verb) for path, verb in self.h.api.routes.items() if not verb.read_only]
         self.assertGreater(len(writes), 100)
-        previews = {name.replace('__', ' ') for name in AGENT_WRITE_TOOLS} | {'package prepare'}  # `package prepare` is no tool until #959
+        previews = {name.replace('__', ' ') for name in AGENT_WRITE_TOOLS}
         rules = {'tap': 'ai_agent_tap', 'never': 'ai_agent_never', 'not_offered': 'ai_agent_not_offered', 'alone': 'ai_agent_write'}
         for path, verb in writes:
             for secret in ('masked-secret', 'staff-secret', 'named-secret'):

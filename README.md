@@ -2380,7 +2380,8 @@ resolution uses the server's registry, not a caller-supplied database file.
 ### Package handoffs
 
 `package prepare <deliverable> <kind> --to <destination> --recipient <person-id>
---data-sources <file>` snapshots the matching `package_specs` Notion data source.
+[--data-sources <file>]` snapshots the matching `package_specs` Notion data source; without the file, the API's own
+(`T6_READ_DATA_SOURCES`).
 Use `--client-spec` to select a client-specific spec and `--note` for context.
 The authenticated Person is the sender. Check an item with `package check
 <package-id> <item>`, then use `package handoff <package-id>`. Missing advisory
@@ -2394,7 +2395,7 @@ shows the snapshot, checklist, and derived `kasado` readiness.
 
 ### vfxprep: prepare and the reads
 
-`t6 vfxprep prepare --deliverable <id> --show <show> --data-sources <file>` makes the `vfx_prep` Package of a cut
+`t6 vfxprep prepare --deliverable <id> --show <show> [--data-sources <file>]` (without the file, the API's own) makes the `vfx_prep` Package of a cut
 (spec #771). It is the owner's verb (`admin`), preview then confirm with an idempotency key; it has no Package yet, so the
 `vfxprep_write` grant does not apply to it. The checklist comes from the Package Spec of kind `vfx_prep` (`package_specs`
 data source; a line starting `mise:`, `pipeline:` or `handoff:` sets the item kind, see `docs/package-specs-schema.md`),

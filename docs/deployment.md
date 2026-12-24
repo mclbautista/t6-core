@@ -98,6 +98,10 @@ such secret to its Person, its agent name and its real-names switch (made-up val
 - An agent with real names makes the everyday changes itself (ADR 0005, "AI agent groups", `alone`) when the verb has a Preview.
   The write answers the Preview, a change ID and "Not saved yet"; `change confirm` with the change ID saves it, and `change get`
   reads its state and result. A change not confirmed within 15 minutes expires. A repeated confirm returns the first result.
+- An agent sends a file's text, never its path: `jo raise` takes `file_contents`, `transcript speakers` takes `csv`, each at
+  most 100000 bytes. A path is refused (`ai_agent_file_path`), as are data-source settings (`ai_agent_data_sources`) and longer
+  text (`ai_agent_file_size`). `package prepare` and `vfxprep prepare` use the API's own `package_specs` and `show_profiles`
+  from `T6_READ_DATA_SOURCES`.
 - Every other write is refused: `ai_agent_tap`, `ai_agent_never`, `ai_agent_not_offered`, `ai_agent_write` (no Preview),
   `ai_agent_confirm` (a confirm token sent by the agent) or `ai_agent_masked`. An agent cannot force an overlapping Booking.
 - Audit and Activity entries show the agent beside the Person, and each finished write keeps a record of verb, Person, agent,

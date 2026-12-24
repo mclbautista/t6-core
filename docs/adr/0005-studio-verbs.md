@@ -194,5 +194,9 @@ previews such a verb, gets a change ID and "Not saved yet", and saves it with `c
 makes the idempotency key, keeps the inputs, key and preview token, runs the original verb at the confirm (so the Person's role
 checks apply again), and clears the inputs once the change is finished or expired (15 minutes). `force` on a Booking is dropped.
 Still refused: the groups `tap`, `never` and `not_offered`, a verb without a group (`ai_agent_tap`, `ai_agent_never`,
-`ai_agent_not_offered`) and the `alone` verbs with no Preview (`ai_agent_write`). The taps, the one-step writes and file texts
-come with the other tickets of #873.
+`ai_agent_not_offered`) and the `alone` verbs with no Preview (`ai_agent_write`). The taps and the one-step writes come with the
+other tickets of #873.
+
+Decision 5 (#959): an AI agent sends a file's text (`file_contents`, or `csv` for `transcript speakers`), at most 100,000 bytes.
+The API refuses a path (`ai_agent_file_path`), data-source settings (`ai_agent_data_sources`) and longer text
+(`ai_agent_file_size`), and uses its own data sources for `package prepare` and `vfxprep prepare`.

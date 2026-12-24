@@ -34,7 +34,7 @@ from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_r
 from t6.apps.server.app import Request, Response, WebhookApp
 from t6.apps.server.queue import MAIN_QUEUE
 from t6.projects.registry.sqlite import AUDIT_AGENT, _audit
-from t6.verbs import VERBS, AgentUsageInput, Done, Outcome, Preview, Refused, Verb, catalogue, invoke
+from t6.verbs import VERBS, AgentUsageInput, Done, Outcome, Preview, Refused, Verb, catalogue, invoke, oversized_file_text
 from t6.vocabulary import PERSON_KINDS
 
 AGENT_ACTIONS = ('claim', 'extend', 'check', 'report', 'fail', 'heartbeat')  # `/v1/agent/<action>`, for `agent:<host>` identities only (#858)
@@ -62,6 +62,18 @@ def _agent_refusal(entry: Verb, masked: bool) -> Refused | None:
     if entry.noun != 'change' and not _previews(entry):
         return Refused(rule='ai_agent_write', reason='An AI agent cannot make a change without a Preview yet')
     return None
+
+
+def _agent_input_refusal(entry: Verb, data: Mapping[str, Any]) -> Refused | None:
+    """Why an AI agent may not send these inputs: it sends no path and no data-source settings, only a file's text up to the limit."""
+    paths: tuple[str, ...] = ('file', 'data_sources', 'registry_db')
+    if (entry.noun, entry.verb) == ('drive', 'mapping propose'):
+        paths += ('workbook', 'tracker')  # workbook paths on the API host
+    if any(data.get(name) is not None for name in paths):
+        return Refused(rule='ai_agent_file_path', reason='An AI agent sends no file path; send the text of the file')
+    if data.get('data_sources_contents') is not None:
+        return Refused(rule='ai_agent_data_sources', reason='An AI agent sends no data-source settings; the API uses its own')
+    return oversized_file_text(entry.noun, entry.verb, data)
 
 
 class HostNames:
@@ -396,6 +408,8 @@ class VerbAPI:
             data['idempotency_key'] = header_key
         if entry.local_only:
             return self.refused('verb', 'This verb currently runs locally')
+        if ai_agent and (refusal := _agent_input_refusal(entry, data)):
+            return Response(200, refusal.model_dump(mode='json'))
         previewing = ai_agent is not None and not entry.read_only and _previews(entry)
         if previewing:
             if data.get('confirm') is not None:
@@ -440,12 +454,8 @@ class VerbAPI:
                 AUDIT_AGENT.reset(token)
 
     def _offered(self, entry: Verb, masked: bool) -> bool:
-        """Whether the verb is a tool for this AI agent. A verb that needs a file or data-source settings is not: an agent sends no path (#959)."""
-        if entry.read_only:
-            return True
-        fields = entry.input_model.model_fields
-        return (_agent_refusal(entry, masked) is None and not entry.local_only
-                and not any(name in fields and fields[name].is_required() for name in ('file', 'data_sources')))
+        """Whether the verb is a tool for this AI agent."""
+        return entry.read_only or (_agent_refusal(entry, masked) is None and not entry.local_only)
 
     def _new_change(self, entry: Verb, data: dict[str, Any], response: Response, actor: str, agent: str, created_at: float) -> Response:
         """Keep the Preview of an AI agent's write and answer its change ID in place of the token."""
@@ -693,6 +703,11 @@ class VerbAPI:
             from t6.verbs import jo_write
             source = self.data_sources.get('job_orders')
             outcome = invoke(replace(entry, handler=lambda i, o: jo_write(i, o, source)), inputs, actor=actor, people=self.people, open_notion=self.open_notion, notion_source=self.notion_source)
+        elif (entry.noun, entry.verb) in {('package', 'prepare'), ('vfxprep', 'prepare')}:
+            # The server knows its own data sources; a caller need not upload any.
+            from dataclasses import replace
+            handler = cast(Callable[..., Outcome], entry.handler)
+            outcome = invoke(replace(entry, handler=lambda i, o: handler(i, o, self.data_sources)), inputs, actor=actor, people=self.people, open_notion=self.open_notion, notion_source=self.notion_source)
         elif (entry.noun, entry.verb) == ('person', 'set-telegram') and (page := self._contact_page(inputs.person_id)):
             refusal = self.people.authorize(actor, entry.role)
             outcome = refusal or self._person_set_telegram(inputs, actor, page)

@@ -21,7 +21,7 @@ import sys
 from dataclasses import asdict, dataclass
 from datetime import date as IsoDate, datetime, timedelta, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, Mapping, get_args, get_origin
 from types import UnionType
 
 from pydantic import AwareDatetime, BaseModel, Field, ConfigDict, RootModel, SerializerFunctionWrapHandler, field_validator, model_serializer, model_validator
@@ -1088,6 +1088,22 @@ class JoDelayInput(JoBlockInput):
     until: str
 
 
+FILE_TEXT_INPUTS: dict[tuple[str, str], str] = {('jo', 'raise'): 'file_contents', ('jo', 'format'): 'file_contents',
+                                                ('drive', 'mapping apply'): 'file_contents', ('transcript', 'speakers'): 'csv'}
+"""The input an AI agent sends a file's text in, in place of its path (ADR 0005). `transcript speakers` already takes the text."""
+FILE_TEXT_MAX_BYTES = 100_000
+"""Under the API's request limit, also when every character is escaped in the JSON body."""
+
+
+def oversized_file_text(noun: str, verb: str, inputs: Mapping[str, Any]) -> Refused | None:
+    """Refuse an AI agent's file text over the limit."""
+    field = FILE_TEXT_INPUTS.get((noun, verb))
+    text = inputs.get(field) if field else None
+    if isinstance(text, str) and len(text.encode('utf-8', 'surrogatepass')) > FILE_TEXT_MAX_BYTES:
+        return Refused(rule='ai_agent_file_size', reason=f'{field} is over the limit of {FILE_TEXT_MAX_BYTES} bytes')
+    return None
+
+
 def jo_write(inputs: JoRaiseInput | JoAssignInput | JoReassignInput | JoNoteInput | JoSubmitInput, open_notion: Callable[..., Any],
              data_source: str | None = None) -> Outcome:
     """Write a Job Order verb. `data_source` is the server's own Job Orders data source; the CLI, which has none, reads a file.
@@ -1373,7 +1389,7 @@ class PackagePrepareInput(BaseModel):
     kind: str
     to: str
     recipient: str
-    data_sources: Path
+    data_sources: Path | None = None  # none: the API's own
     client_spec: str | None = None
     note: str | None = None
     idempotency_key: str | None = None
@@ -1424,7 +1440,9 @@ class PackageGetOutput(BaseModel):
     package: dict[str, Any]
 
 
-def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHandoffInput | PackageAcceptInput | PackageRejectInput, open_notion: Callable[..., Any]) -> Outcome:
+def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHandoffInput | PackageAcceptInput | PackageRejectInput, open_notion: Callable[..., Any],
+                  server_sources: Mapping[str, str] | None = None) -> Outcome:
+    """Write a Package verb. `server_sources` are the API's own data sources, for a `package prepare` that uploads none."""
     from t6.deliverables.package import PackageStore
     from t6.preview import PreviewTokens
     from t6.apps.cli import TOKEN_VARIABLE, _read_data_sources
@@ -1441,8 +1459,11 @@ def package_write(inputs: PackagePrepareInput | PackageCheckInput | PackageHando
             token = os.environ.get(TOKEN_VARIABLE)
             if _notion_source.get() is None and not token:
                 return Refused(rule='credentials', reason=f'set {TOKEN_VARIABLE}')
+            sources = server_sources or {} if inputs.data_sources is None else _read_data_sources(inputs.data_sources)
+            if 'package_specs' not in sources:
+                return Refused(rule='config', reason='The package_specs data source is not configured (--data-sources)')
             notion = _verb_notion_source(open_notion, token or '')
-            store.specs = PackageSpecReader(notion, _read_data_sources(inputs.data_sources)['package_specs'])
+            store.specs = PackageSpecReader(notion, sources['package_specs'])
             return store.write(verb, values, actor=_actor.get(), idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
         return store.write(verb, values, actor=_actor.get(), idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
     except (OSError, ValueError, KeyError, NotionError) as error:
@@ -4756,8 +4777,9 @@ def add_parsers(commands: Any) -> None:
             if entry.verb == 'prepare':
                 parser.add_argument('deliverable')
                 parser.add_argument('kind')
-                for name in ('to', 'recipient', 'data-sources'):
-                    parser.add_argument('--' + name, required=True, type=Path if name == 'data-sources' else str)
+                for name in ('to', 'recipient'):
+                    parser.add_argument('--' + name, required=True)
+                parser.add_argument('--data-sources', type=Path)
                 for name in ('client-spec', 'note'):
                     parser.add_argument('--' + name)
             elif entry.verb == 'list':
