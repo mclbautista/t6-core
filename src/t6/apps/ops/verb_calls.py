@@ -10,6 +10,7 @@ import sqlite3
 from collections import Counter
 from datetime import date, datetime, timedelta
 
+from t6.apps.server.agent_changes import expire_changes
 from t6.domain.studio_time import MANILA
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 
@@ -34,6 +35,7 @@ class VerbCalls:
         with self.registry._transaction() as db:
             db.execute('INSERT INTO verb_calls (day, verb, identity, agent, outcome) VALUES (?, ?, ?, ?, ?)', (today.isoformat(), verb, identity or '-', agent, outcome))
             _prune(db, today)
+            expire_changes(db, self.registry._clock())  # an unconfirmed Agent change loses its inputs with the next call of any verb
 
     def prune(self) -> None:
         """Delete the rows older than `KEEP_DAYS`."""

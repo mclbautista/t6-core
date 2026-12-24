@@ -649,7 +649,7 @@ def _build_parser() -> argparse.ArgumentParser:
     commands.add_parser("version", help="Print the installed version as JSON")
     commands.add_parser(
         "mcp",
-        help="Run the read-only MCP server on stdio (same as python -m t6.apps.mcp)",
+        help="Run the MCP server on stdio: reads, and write tools for an AI agent secret (same as python -m t6.apps.mcp)",
         description="Reads T6_API_URL, T6_API_SECRET and T6_MCP_TIMEOUT_SECONDS (default 60). See docs/deployment.md.",
     )
     check = commands.add_parser(

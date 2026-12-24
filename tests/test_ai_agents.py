@@ -20,6 +20,15 @@ from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import VERBS
 from test_mcp import seeded_project
 
+# The write tools of an AI agent with real names: the "alone" verbs that have a Preview and need no file (#955; files are #959).
+AGENT_WRITE_TOOLS = [
+    'bay__book', 'booking__extend', 'booking__move', 'camera__enrich', 'change__confirm', 'concern__note', 'concern__raise', 'concern__record-message',
+    'concern__reopen', 'concern__resolve', 'contact__create', 'deliverable__define', 'deliverable__edit', 'drive__add', 'drive__assign',
+    'drive__catalog-snapshot', 'drive__edit', 'drive__promote-serial', 'drive__receive', 'drive__release', 'drive__return', 'drive__unassign',
+    'jo__assign', 'jo__block', 'jo__delay', 'jo__note', 'jo__raise', 'jo__reassign', 'jo__submit', 'jo__unblock', 'media__unlink', 'movement__correct',
+    'person__shift', 'swing__assign', 'swing__return', 'swing__unassign', 'transcript__create', 'transcript__speakers', 'transcript__translate',
+    'version__add', 'vfxprep__read']
+
 OWNER, STAFF, GONE = ('t6n_' + c * 32 for c in '789')
 NAME = 'Client Corp'  # synthetic: the name in the seeded Project's Media location
 SETTING = 'T6_API_AI_AGENT_SECRETS'
@@ -107,18 +116,25 @@ class AIAgentWriteAndRouteTests(unittest.TestCase):
     def setUp(self) -> None:
         self.h = Harness(self)
 
-    def test_every_write_route_is_refused_with_a_named_rule(self) -> None:
-        writes = [path for path, verb in self.h.api.routes.items() if not verb.read_only]
+    def test_every_write_route_is_refused_with_a_named_rule_unless_the_agent_may_preview_it(self) -> None:
+        writes = [(path, verb) for path, verb in self.h.api.routes.items() if not verb.read_only]
         self.assertGreater(len(writes), 100)
-        for secret, rule in (('named-secret', 'ai_agent_write'), ('masked-secret', 'ai_agent_masked'), ('staff-secret', 'ai_agent_masked')):
-            for path in writes:
+        previews = {name.replace('__', ' ') for name in AGENT_WRITE_TOOLS} | {'package prepare'}  # `package prepare` is no tool until #959
+        rules = {'tap': 'ai_agent_tap', 'never': 'ai_agent_never', 'not_offered': 'ai_agent_not_offered', 'alone': 'ai_agent_write'}
+        for path, verb in writes:
+            for secret in ('masked-secret', 'staff-secret', 'named-secret'):
                 with self.subTest(secret=secret, path=path):
                     response = self.h.post(secret, path)
-                    self.assertEqual((response.status, response.body['outcome'], response.body['rule']), (200, 'refused', rule))
+                    if secret != 'named-secret':
+                        self.assertEqual((response.status, response.body['rule']), (200, 'ai_agent_masked'))
+                    elif f'{verb.noun} {verb.verb}' in previews:
+                        self.assertFalse(str(response.body.get('rule')).startswith('ai_agent'))
+                    else:
+                        self.assertEqual((response.status, response.body['outcome'], response.body['rule']), (200, 'refused', rules[str(verb.ai_group)]))
 
     def test_a_write_changes_nothing(self) -> None:
         grant = {'person_id': STAFF, 'permission': 'unmasked'}
-        self.assertEqual(self.h.post('named-secret', '/v1/person/grant', grant).body['rule'], 'ai_agent_write')
+        self.assertEqual(self.h.post('named-secret', '/v1/person/grant', grant).body['rule'], 'ai_agent_never')
         person = self.h.api.people.get(STAFF)
         assert person is not None
         self.assertNotIn('unmasked', person['permissions'])
@@ -207,9 +223,9 @@ class AIAgentSettingTests(unittest.TestCase):
 
 
 class AIAgentToolListTests(unittest.TestCase):
-    def test_the_tool_list_stays_the_read_tools(self) -> None:
+    def test_an_agent_without_real_names_gets_only_the_read_tools(self) -> None:
         h = Harness(self)
-        names = {tool['name'] for tool in MCPServer(h.client('named-secret')).tools()}
+        names = {tool['name'] for tool in MCPServer(h.client('masked-secret')).tools()}
         self.assertEqual(names, {MCPServer._name(v.noun, v.verb) for v in VERBS if v.read_only})
 
 

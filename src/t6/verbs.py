@@ -59,7 +59,18 @@ def _verb_notion_source(open_notion: Callable[..., Any], token: str) -> NotionSo
 class Preview(BaseModel):
     outcome: Literal["preview"] = "preview"
     plan: Any
-    token: str
+    token: str = ""
+    """Empty for an AI agent, which confirms with `change` alone (#955)."""
+    change: str | None = None
+    notice: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        for key in ("token", "change", "notice"):
+            if data.get(key) in (None, ""):
+                data.pop(key, None)
+        return data
 
 
 class NeedsPerson(BaseModel):
@@ -138,6 +149,15 @@ class ActivityItem(BaseModel):
     action: str
     summary: str
     audit_id: int | None
+    agent: str | None = None
+    """The AI agent that acted for the actor, if one did."""
+
+    @model_serializer(mode="wrap")
+    def _omit_no_agent(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("agent") is None:
+            data.pop("agent", None)
+        return data
 
 
 class ActivityOutput(BaseModel):
@@ -902,6 +922,27 @@ class Verb:
     read_only: bool = False
     ai_group: AIGroup | None = None
     """Set on every write verb, never on a read."""
+
+
+class ChangeInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    change: str
+
+
+class ChangeConfirmOutput(RootModel[dict[str, Any]]):
+    """The result of the verb that was previewed."""
+
+
+class ChangeGetOutput(BaseModel):
+    change: str
+    verb: str
+    state: Literal['previewed', 'done', 'refused', 'expired']
+    expires_at: float
+    result: dict[str, Any] | None = None
+
+
+def change_verb(inputs: ChangeInput, open_notion: Callable[..., Any]) -> Outcome:
+    return Refused(rule='config', reason='Agent changes are kept by the t6 API')
 
 
 class PersonWriteOutput(BaseModel):
@@ -4236,6 +4277,8 @@ VERBS: tuple[Verb, ...] = (
     Verb('booking', 'get', 'Get a Booking', (), BookingGetInput, BookingGetOutput, 'reader', 'Read a Booking.', booking_read, read_only=True),
     Verb('booking', 'list', 'List Bookings', (), BookingListInput, BookingListOutput, 'reader', 'Read Bookings.', booking_read, read_only=True),
     Verb("version", "get", "Get a Version", (), VersionGetInput, VersionFindOutput, "reader", "Read a Version and its Approvals.", api_read, read_only=True),
+    Verb('change', 'confirm', 'Save a previewed Agent change', (), ChangeInput, ChangeConfirmOutput, 'person', 'Takes the change ID alone. Only the AI agent that previewed the change confirms it, for the same Person. A repeat answers the first result.', change_verb, ai_group='alone'),
+    Verb('change', 'get', 'Read an Agent change by its ID', (), ChangeInput, ChangeGetOutput, 'person', 'Its state and, once finished, its result. Only the AI agent that previewed the change reads it, for the same Person.', change_verb, read_only=True),
     Verb('abang', 'request', 'Request a file relay', (), AbangRequestInput, AbangOutput, 'coordinator', 'Request a file from a vendor.', abang_write, ai_group='tap'),
     Verb('abang', 'accept', 'Decide an abang candidate', (), AbangAcceptInput, AbangOutput, 'person', 'Only the freelancer may decide.', abang_write, ai_group='never'),
     Verb('abang', 'cancel', 'Cancel a file relay', (), AbangCancelInput, AbangOutput, 'coordinator', 'Cancel a pending relay.', abang_write, ai_group='tap'),
@@ -5005,7 +5048,8 @@ def run(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     if entry.handler is project_activity and not args.json and isinstance(outcome, Done):
         for item in outcome.result["entries"]:
             when = datetime.fromtimestamp(item["at"], timezone.utc).isoformat()
-            print(f"{when}  {item['actor']}  {item['summary']}")
+            agent = f" ({item['agent']})" if item.get('agent') else ''
+            print(f"{when}  {item['actor']}{agent}  {item['summary']}")
     else:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     return code

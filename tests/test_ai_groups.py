@@ -23,7 +23,7 @@ GROUPS = {
         'movement: correct; contact: create; swing: assign, unassign, return; media: unlink; bay: book, stamps refresh; booking: move, extend;'
         'version: add; jo: draft, raise, assign, reassign, note, submit, block, unblock, delay, format; deliverable: define, edit;'
         'meeting-notes: append; person: shift; crm: snooze, unsnooze, log, update, done, cancel; package: prepare;'
-        'concern: record-message, raise, note, resolve, reopen; camera: enrich; vfxprep: plan, job, read'),
+        'concern: record-message, raise, note, resolve, reopen; camera: enrich; vfxprep: plan, job, read; change: confirm'),
     'tap': _group(
         'list: up, owner, close; drive: mapping apply, reload, retire, recycle; media: link; frameio: project link, project unlink;'
         'timeline: link, restamp; booking: cancel; abang: request, cancel; version: lock; approval: request;'
