@@ -989,25 +989,42 @@ class VerbMirrorAndBatchingTests(unittest.TestCase):
         syncer.rescan_source("projects")
         syncer.rescan_source("contacts")
 
+        # CI runners can stall one sample, so each lookup is timed as the best of 5 (#949). The lookups
+        # keep no cache, so every call does the full read. The reference work runs none of the lookup
+        # code; it scales the budgets to this machine so that a 10x slower lookup still fails.
+        reference_rows = [{"id": f"{i:032x}", "name": f"Synthetic {i:03d}"} for i in range(4000)]
+
+        def best_cpu_ms(work: Callable[[], Any]) -> tuple[float, Any]:
+            samples = []
+            for _ in range(5):
+                started = time.process_time()
+                result = work()
+                samples.append((time.process_time() - started) * 1000.0)
+            return min(samples), result
+
+        reference_ms, _ = best_cpu_ms(lambda: json.loads(json.dumps(reference_rows)))
+
         before_http = _count_notion_http(self.fake)
-        t0 = time.process_time()
-        resolved = self.api._typed_read("project", "resolve", ProjectResolveInput(text="S399"))
-        resolve_ms = (time.process_time() - t0) * 1000.0
+        resolve_ms, resolved = best_cpu_ms(
+            lambda: self.api._typed_read("project", "resolve", ProjectResolveInput(text="S399"))
+        )
         self.assertIsInstance(resolved, Done)
         assert isinstance(resolved, Done)
         self.assertEqual(resolved.result["match"]["project_code"], "S399")
         self.assertEqual(_count_notion_http(self.fake), before_http)
         self.assertLess(resolve_ms, 300.0, f"project resolve took {resolve_ms:.1f}ms")
+        self.assertLess(resolve_ms, 55 * reference_ms, f"project resolve took {resolve_ms:.1f}ms")
 
         before_http = _count_notion_http(self.fake)
-        t1 = time.process_time()
-        found = self.api._typed_read("person", "find", PersonFindInput(mention="Person Synthetic 399"))
-        find_ms = (time.process_time() - t1) * 1000.0
+        find_ms, found = best_cpu_ms(
+            lambda: self.api._typed_read("person", "find", PersonFindInput(mention="Person Synthetic 399"))
+        )
         self.assertIsInstance(found, Done)
         assert isinstance(found, Done)
         self.assertEqual(found.result["match"]["name"], "Person Synthetic 399")
         self.assertEqual(_count_notion_http(self.fake), before_http)
         self.assertLess(find_ms, 200.0, f"person find took {find_ms:.1f}ms")
+        self.assertLess(find_ms, 22 * reference_ms, f"person find took {find_ms:.1f}ms")
 
         # Also verify person list uses mirror & returns all 401 contacts cleanly
         before_http = _count_notion_http(self.fake)
