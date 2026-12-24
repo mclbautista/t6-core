@@ -8,7 +8,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Added
 
-- `"hide_projects": true` on an `llm` provider hides every registered Project name and code from it (#968): also the Projects a call lists in `allow_projects`, with the telling words and initials of their names, and Project names that are ordinary words. The reply gets the names back.
+- `"hide_projects": true` on an `llm` provider hides every registered Project name and code from it (#968): also the Projects a call lists in `allow_projects`, with their initials, the telling words of every Project name, and Project names that are ordinary words. The reply gets the names back.
 
 ### Fixed
 

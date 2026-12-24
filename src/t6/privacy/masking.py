@@ -122,7 +122,8 @@ class MaskOptions:
     or that are an ordinary word ("Home", "Live"), since they are far more often plain words."""
     ordinary_projects: bool = False
     """Hide also the Project names that ``ordinary_words`` and ``skip_trivial`` leave readable: as written,
-    capitalised or in capitals, so "home" stays readable while "Home" is hidden."""
+    capitalised or in capitals, so "home" stays readable while "Home" is hidden. Words of 4 letters or more in any
+    Project name are hidden the same way, unless they are ordinary words."""
     subjects: tuple[str, ...] = ()
     """The Projects a text is about, by name. Each telling word of these names and their initials are hidden too, as
     written, capitalised or in capitals, because notes call a Project by a part of its name."""
@@ -305,6 +306,11 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
             for part in _parts_of_title(subject):
                 if _key(part) not in found:
                     add(_Term("project", part, loose=False, guess=True))
+        if options.ordinary_projects:
+            for project in registry.projects:
+                for word in re.findall(r"[^\W\d_]{4,}", project.name):
+                    if not is_ordinary(word) and word.casefold() not in _PLAIN_TITLE_WORDS and _key(word) not in found:
+                        add(_Term("project", word, loose=False, guess=True))
     for known in registry.ids:
         add(_Term("id", known))
     return list(found.values())

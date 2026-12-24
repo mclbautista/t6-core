@@ -1327,7 +1327,7 @@ options)`). It takes a `MaskOptions` or a preset name.
 | `id_restore` | an ID comes back as `"original"` text or as `"[id]"` | original | `[id]` |
 | `ordinary_words` | `"capitalised"`: an ordinary word that is a name word or Project code is hidden only as written capitalised or in capitals, and a Project name that is an ordinary word is not hidden. A person's name word or alias that is a Filipino grammar word ("Ang", `ang`) follows the first rule too. `"readable"`: an ordinary word is never a name | `capitalised` | `capitalised` |
 | `skip_trivial` | leave one-character aliases and codes, and Project names under 4 letters or ordinary words | no | yes |
-| `ordinary_projects` | hide also the Project names the two rows above leave readable, as written, capitalised or in capitals | no | no |
+| `ordinary_projects` | hide also the Project names the two rows above leave readable, and each word of a Project name that is no ordinary word (4 letters or more), as written, capitalised or in capitals | no | no |
 | `subjects` | Projects whose names are also hidden word by word and by their initials, as written, capitalised or in capitals | none | none |
 
 `names` is today's default. Since 0.6.9 it leaves a Project name that is an
@@ -2266,10 +2266,10 @@ then needs `provider_min_retention: {"claude": "unknown"}`, and a call with `req
 default. Any other task is refused with rule `policy`. Use it to keep a provider with weaker retention to the tasks it was approved for.
 
 `"hide_projects": true` works on any provider too: it never sees the name or code of a registered Project. Projects in
-`allow_projects` are hidden as well, with each telling word of their names and their initials (notes call a Project by a part
-of its name), and so are Project names that are ordinary words ("Home", when capitalised). The reply gets the names back.
-Not hidden: a short form or nickname made of ordinary words, or one of a Project that the call does not list, and a
-Project the registry does not know. `allow_projects` still refuses an unregistered name, so nothing is sent then.
+`allow_projects` are hidden as well, with their initials. Notes call a Project by a part of its name, so the telling words of
+every Project name are hidden too, and so are Project names that are ordinary words. These single words are hidden only when
+capitalised ("Home", not "home"), and the reply gets them back. Not hidden: a nickname, a short form made of ordinary words,
+the initials of a Project that the call does not list, and a Project the registry does not know. `allow_projects` still refuses an unregistered name, so nothing is sent then.
 
 Install the `server` extra for JSON Schema validation.
 
