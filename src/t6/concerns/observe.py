@@ -15,7 +15,7 @@ from t6.projects.registry.sqlite import _audit, concern_key
 from t6.verbs import Done, Outcome, Refused
 
 OBSERVED = ('flag_rule', 'pm_notes_read', 'leave')
-MAX_FINDINGS, MAX_UNAVAILABLE = 500, 100
+MAX_FINDINGS, MAX_UNAVAILABLE = 500, 1500
 
 
 class _DryRun(Exception):
@@ -73,7 +73,8 @@ def observe(store: ConcernStore, values: Mapping[str, Any], *, actor: str, coord
 
     resolved: dict[str, str | None] = {}
     for item in [*findings, *unavailable]:
-        resolved.setdefault(item['project'], project_id(item['project']))
+        if item['project'] not in resolved:
+            resolved[item['project']] = project_id(item['project'])
     coordinating: dict[str, set[str]] = {}
     accepted: list[dict[str, Any]] = []
     skipped = 0

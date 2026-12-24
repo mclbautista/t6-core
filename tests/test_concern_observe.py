@@ -194,11 +194,33 @@ class ObserveTests(unittest.TestCase):
             return outcome
         many = [self.finding(f'Line {n}') for n in range(501)]
         self.assertEqual(refused(findings=many).rule, 'input')
-        self.assertEqual(refused(unavailable=[{'project': self.project, 'source': 'leave'}] * 101).rule, 'input')
+        self.assertEqual(refused(unavailable=[{'project': self.project, 'source': 'leave'}] * 1501).rule, 'input')
         self.assertEqual(refused(run_date='16 Nov').rule, 'input')
         self.assertEqual(refused(findings=[self.finding('x', 'person')]).rule, 'source')
         self.assertEqual(refused(idempotency_key=' ').rule, 'idempotency_key')
         observe(self.store, {'run_date': '2026-11-16', 'findings': many[:500], 'idempotency_key': 'k'}, actor='reports', coordinators=lambda project: set())
+
+    def test_1500_unavailable_pairs_are_accepted_and_1501_are_refused_naming_the_limit(self) -> None:
+        pair = {'project': self.project, 'source': 'leave'}
+        self.go('2026-11-16', [], [pair] * 1500)
+        refused = observe(self.store, {'run_date': '2026-11-16', 'findings': [], 'unavailable': [pair] * 1501, 'idempotency_key': 'k'}, actor='reports', coordinators=lambda project: set())
+        assert isinstance(refused, Refused)
+        self.assertEqual((refused.rule, refused.reason), ('input', 'At most 500 findings and 1500 unavailable pairs'))
+
+    def test_every_source_of_120_projects_unavailable_closes_nothing_and_looks_each_project_up_once(self) -> None:
+        projects = [self.register(f'brief-project-{n}') for n in range(120)]
+        pairs = [{'project': project, 'source': source} for project in projects for source in ('flag_rule', 'pm_notes_read', 'leave')]
+        self.go('2026-11-16', [{**pair, 'text': f'Line from {pair["source"]}'} for pair in pairs])
+        self.now += 7 * DAY
+        with patch.object(self.registry, 'get', wraps=self.registry.get) as looked_up:
+            result = self.go('2026-11-23', [], pairs, closes=True)
+        self.assertEqual(looked_up.call_count, 120)
+        self.assertEqual({k: v for k, v in result['counts'].items() if v}, {'unavailable': 360})
+        self.assertEqual(result['counts']['not_seen'], 0)
+        self.assertEqual(sorted(p['project_id'] for p in result['projects']), sorted(projects))
+        for project in projects:
+            self.assertEqual([(i['source'], i['age_days'], i['state']) for i in sorted(self.open_of(result, project), key=lambda i: i['source'])],
+                             [('flag_rule', 7, 'open'), ('leave', 7, 'open'), ('pm_notes_read', 7, 'open')])
 
     def test_projects_with_both_counts_projects_with_a_scan_concern_and_a_read_finding(self) -> None:
         with self.registry._transaction() as db:
