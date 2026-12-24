@@ -28,13 +28,14 @@ AGENT_WRITE_TOOLS = [
     'jo__assign', 'jo__block', 'jo__delay', 'jo__note', 'jo__raise', 'jo__reassign', 'jo__submit', 'jo__unblock', 'media__unlink', 'movement__correct',
     'package__prepare', 'person__shift', 'swing__assign', 'swing__return', 'swing__unassign', 'transcript__create', 'transcript__speakers', 'transcript__translate',
     'version__add', 'vfxprep__read']
-# And the write tools of the "tap" verbs that have a Preview, the three with an Approval card left out (#957; #958).
+# And the write tools of every "tap" verb (#957, #958).
 AGENT_TAP_TOOLS = [
     'abang__cancel', 'abang__request', 'approval__request', 'booking__cancel', 'deliverable__delay', 'deliverable__deliver',
     'deliverable__milestone__record', 'deliverable__miss', 'deliverable__rebind', 'drive__mapping__apply', 'drive__recycle', 'drive__reload', 'drive__retire',
-    'frameio__project__link', 'frameio__project__unlink', 'jo__cancel', 'jo__close', 'machine__edit', 'media__link', 'package__accept',
+    'frameio__project__link', 'frameio__project__unlink', 'jo__cancel', 'jo__close', 'list__close', 'list__owner', 'list__up', 'machine__edit', 'media__link', 'meeting-notes__mark-sent',
+    'meeting-notes__trash', 'package__accept',
     'package__check', 'package__handoff', 'package__reject', 'person__add', 'person__assign', 'person__create', 'person__master-brief',
-    'person__unassign', 'project__archive', 'project__hold', 'project__resume', 'queue__dismiss', 'timeline__link', 'timeline__restamp',
+    'person__unassign', 'project__archive', 'project__hold', 'project__link-chat', 'project__resume', 'project__start', 'project__unlink-chat', 'queue__dismiss', 'timeline__link', 'timeline__restamp',
     'version__lock', 'vfxprep__check', 'vfxprep__export', 'vfxprep__mark', 'vfxprep__nest', 'vfxprep__prepare', 'vfxprep__rename', 'vfxprep__undo']
 # And the "alone" verbs without a Preview, which save at once (#956); `jo format` takes its file's text (#959).
 AGENT_ONE_STEP_TOOLS = [
@@ -138,7 +139,7 @@ class AIAgentWriteAndRouteTests(unittest.TestCase):
         writes = [(path, verb) for path, verb in self.h.api.routes.items() if not verb.read_only]
         self.assertGreater(len(writes), 100)
         taps = {name.replace('__', ' ') for name in AGENT_TAP_TOOLS}
-        rules = {'tap': 'ai_agent_tap', 'never': 'ai_agent_never', 'not_offered': 'ai_agent_not_offered'}
+        rules = {'never': 'ai_agent_never', 'not_offered': 'ai_agent_not_offered'}
         for path, verb in writes:
             for secret in ('masked-secret', 'staff-secret', 'named-secret'):
                 with self.subTest(secret=secret, path=path):

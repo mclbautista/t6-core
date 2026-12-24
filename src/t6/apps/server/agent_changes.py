@@ -73,9 +73,27 @@ class AgentChanges:
         return Change(identifier, person, agent, verb, state, None if inputs is None else json.loads(inputs), token, job_id, key, expires_at,
                       None if result is None else json.loads(result), None if plan is None else json.loads(plan))
 
-    def wait_for_tap(self, change: str, expires_at: float) -> None:
+    def wait_for_tap(self, change: str, expires_at: float, plan: Any = None) -> None:
+        """Keep the change until the tap. `plan` replaces the kept one when the tap is on an Approval card."""
         with self.registry._transaction() as db:
-            db.execute("UPDATE agent_changes SET state = 'waiting_for_tap', token = NULL, expires_at = ? WHERE id = ?", (expires_at, change))
+            db.execute("UPDATE agent_changes SET state = 'waiting_for_tap', token = NULL, expires_at = ?, plan = COALESCE(?, plan) WHERE id = ?",
+                       (expires_at, None if plan is None else json.dumps(plan), change))
+
+    def replan(self, change: str, plan: Any) -> None:
+        """The plan a card now shows, after the data changed."""
+        with self.registry._transaction() as db:
+            db.execute('UPDATE agent_changes SET plan = ? WHERE id = ?', (json.dumps(plan), change))
+
+    def waiting_on(self, approval_id: str) -> list[str]:
+        """The changes that wait for this Approval."""
+        with self.registry._transaction() as db:
+            rows = db.execute("SELECT id FROM agent_changes WHERE state = 'waiting_for_tap' AND json_extract(plan, '$.approval_id') = ?", (approval_id,))
+            return [row[0] for row in rows.fetchall()]
+
+    def is_agents(self, idempotency_key: str) -> bool:
+        """Whether this key was made for an AI agent's change."""
+        with self.registry._transaction() as db:
+            return db.execute('SELECT 1 FROM agent_changes WHERE idempotency_key = ?', (idempotency_key,)).fetchone() is not None
 
     def finish(self, change: Change, result: dict[str, Any], *, ai_group: str, declined: bool = False) -> None:
         """Keep the outcome of the confirm or tap; a `done` one also leaves the record of the finished write."""

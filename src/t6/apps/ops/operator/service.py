@@ -405,8 +405,16 @@ class OperatorService:
                     return self._done(action, {'outcome': current['state']})
                 self._store.release(action.token)
                 return TapResult(True, 'rejected', action)
-        if action.kind == 'agent_change' and self.agent_changes is not None and choice in {'yes', 'no'}:
-            return self._done(action, self.agent_changes.decide(str(action.params['change']), choice == 'yes'))
+        if action.kind == 'agent_change' and self.agent_changes is not None and (choice == 'no' or choice.startswith('yes')):
+            asked = int(str(action.params.get('asked') or 0))
+            if choice not in {'no', f'yes{asked or ""}'}:  # Confirm on a card that showed an older plan
+                self._store.release(action.token)
+                return TapResult(True, 'changed', action)
+            decided = self.agent_changes.decide(str(action.params['change']), choice != 'no')
+            if decided['outcome'] == 'changed':
+                moved = self._store.advance(action.token, stage=action.stage, params={**action.params, 'asked': asked + 1})
+                return TapResult(True, 'changed', moved, changed=True)
+            return self._done(action, decided)
         if choice == "skip" or choice == "later":
             return self._done(action, {"outcome": "skipped"})
         if action.kind == "unbound_page" and action.stage == "choose" and choice == "reg":

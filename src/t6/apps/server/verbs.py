@@ -30,7 +30,7 @@ from t6.integrations.frameio.project_folders import LocalFrameioQueue, QueueFram
 from t6.persons.person import AUTO_ACTOR, BAY_SCANNER, SERVICE_PERMISSIONS, SERVICES, People
 from t6.integrations.resolve.agent_jobs import agent_host
 from t6.apps.server.agent_changes import AgentChanges
-from t6.apps.server.agent_taps import AgentTaps, waits_for_tap
+from t6.apps.server.agent_taps import APPROVAL_CARD, AgentTaps, previews
 from t6.apps.server.ai_agents import AIAgent
 from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_reply
 from t6.apps.server.app import Request, Response, WebhookApp
@@ -50,11 +50,6 @@ NOT_SAVED_TAP = ('Not saved yet. Call change confirm (tool change__confirm) with
                  'the change is saved only when they tap Confirm.')
 
 
-def _previews(entry: Verb) -> bool:
-    """Whether the verb answers a Preview that a later confirm saves."""
-    return 'confirm' in entry.input_model.model_fields
-
-
 def _agent_refusal(entry: Verb, masked: bool) -> Refused | None:
     """Why an AI agent may not call this write verb (ADR 0005); None when it may."""
     if masked:
@@ -62,9 +57,7 @@ def _agent_refusal(entry: Verb, masked: bool) -> Refused | None:
     if entry.ai_group == 'never':
         return Refused(rule='ai_agent_never', reason='This is never done through an AI agent')
     if entry.ai_group == 'tap':
-        if waits_for_tap(entry):
-            return None
-        return Refused(rule='ai_agent_tap', reason="This needs the Person's tap, which AI agents cannot ask for yet for this command")
+        return None
     if entry.ai_group != 'alone':
         return Refused(rule='ai_agent_not_offered', reason='This is not offered to AI agents')
     return None
@@ -430,7 +423,11 @@ class VerbAPI:
             return self.refused('verb', 'This verb currently runs locally')
         if ai_agent and (refusal := _agent_input_refusal(entry, data)):
             return Response(200, refusal.model_dump(mode='json'))
-        previewing = ai_agent is not None and not entry.read_only and _previews(entry)
+        if ai_agent and (entry.noun, entry.verb) == ('project', 'start') and data.get('job') is not None:
+            # The agent reads the plan its Start queued; the token stays with the API.
+            read = self._run(entry, data, actor, seen)
+            return Response(read.status, {k: v for k, v in read.body.items() if k != 'token'})
+        previewing = ai_agent is not None and not entry.read_only and (previews(entry) or entry.ai_group == 'tap')
         if previewing:
             if data.get('confirm') is not None:
                 return self.refused('ai_agent_confirm', 'An AI agent confirms with change confirm and the change ID')
@@ -441,7 +438,7 @@ class VerbAPI:
         if ai_agent and not entry.read_only and not previewing and entry.noun != 'change':
             return self._one_step(entry, data, actor, ai_agent.agent, seen)
         started = self.people.registry._clock()
-        response = self._run(entry, data, actor, seen)
+        response = self._unrun(entry, data, actor) if previewing and not previews(entry) else self._run(entry, data, actor, seen)
         if previewing and ai_agent:
             return self._new_change(entry, data, response, actor, ai_agent.agent, started)
         # An AI agent is masked by its own switch, not by the MCP header.
@@ -511,18 +508,38 @@ class VerbAPI:
         """Whether the verb is a tool for this AI agent."""
         return entry.read_only or (_agent_refusal(entry, masked) is None and not entry.local_only)
 
+    def _unrun(self, entry: Verb, data: Mapping[str, Any], actor: str) -> Response:
+        """The Preview of a `tap` verb that has none of its own: the inputs, after the Person's role check. Nothing is run."""
+        if entry.role == 'person':  # any active Person, as `invoke` reads this role for the list verbs
+            person = self.people.get(actor)
+            refusal = None if person and person['active'] else Refused(rule='person', reason='An active Person is required')
+        else:
+            refusal = self.people.authorize(actor, entry.role)
+        if refusal:
+            return Response(200, refusal.model_dump(mode='json'))
+        try:
+            entry.input_model.model_validate(data)
+        except ValidationError as error:
+            return Response(422, {'errors': cast(JsonValue, error.errors(include_url=False, include_context=False, include_input=False))})
+        shown = {name: value for name, value in data.items() if value is not None and name != 'idempotency_key'}
+        return Response(200, {'outcome': 'preview', 'plan': shown})
+
     def _new_change(self, entry: Verb, data: dict[str, Any], response: Response, actor: str, agent: str, created_at: float) -> Response:
         """Keep the Preview of an AI agent's write and answer its change ID in place of the token."""
         tap = entry.ai_group == 'tap'
         body = cast(Mapping[str, Any], response.body)
         result = body.get('result')
-        job = result.get('job_id') if entry.noun == 'transcript' and body.get('outcome') == 'done' and isinstance(result, Mapping) else None
+        queued = entry.noun == 'transcript' or (entry.noun, entry.verb) == ('project', 'start')  # a worker makes their Preview
+        job = result.get('job_id') if queued and body.get('outcome') == 'done' and isinstance(result, Mapping) else None
         if body.get('outcome') != 'preview' and job is None:
             return response
         change = AgentChanges(self.people.registry).create(person=actor, agent=agent, verb=f'{entry.noun} {entry.verb}', inputs=data,
                                                            token=body.get('token'), job_id=job, created_at=created_at, plan=body.get('plan'))
-        preview = Preview(plan=body.get('plan') if job is None else {'job_id': job}, change=change,
-                          notice=NOT_SAVED_TAP if tap else NOT_SAVED if job is None else f'{NOT_SAVED} The plan is being made: read it with transcript get {job}.')
+        notice = NOT_SAVED_TAP if tap else NOT_SAVED
+        if job is not None:
+            read = f'project start, the same project and job {job}' if tap else f'transcript get {job}'
+            notice = f'{notice} The plan is being made: read it with {read}.'
+        preview = Preview(plan=body.get('plan') if job is None else {'job_id': job}, change=change, notice=notice)
         return Response(200, preview.model_dump(mode='json'))
 
     def _change(self, verb: str, inputs: Any, actor: str, seen: dict[str, str]) -> Outcome:
@@ -532,6 +549,11 @@ class VerbAPI:
         change = store.get(inputs.change)
         if change is None or (change.person, change.agent) != (actor, seen.get('agent')):
             return unknown
+        if change.state == 'waiting_for_tap':
+            with self.change_lock(change.id):
+                self.agent_taps.settle(change.id)  # its Approval may have been decided since
+            change = store.get(change.id)
+            assert change is not None
         if verb == 'get':
             return Done(result={'change': change.id, 'verb': change.verb, 'state': change.state, 'expires_at': change.expires_at, 'result': change.result})
         with self.change_lock(change.id):
@@ -546,6 +568,8 @@ class VerbAPI:
             entry = self.entry_of(change.verb)
             if refusal := _agent_refusal(entry, False):
                 return refusal
+            if (entry.noun, entry.verb) in APPROVAL_CARD:
+                return self.agent_taps.ask_approval(change)
             if entry.ai_group == 'tap':
                 return self.agent_taps.ask(change)
             assert change.inputs is not None
@@ -795,7 +819,8 @@ class VerbAPI:
         else:
             outcome = invoke(entry, inputs, actor=actor, people=self.people, open_notion=self.open_notion, frameio=self.frameio, notion_source=self.notion_source)
         if entry.noun == 'project' and entry.verb in ('link-chat', 'unlink-chat') and isinstance(outcome, Preview):
-            if self.tap_app and self.tap_app._operator and outcome.plan.get('approval_id'):
+            # An AI agent's Approval card goes out when it confirms the change, not at its Preview.
+            if self.tap_app and self.tap_app._operator and outcome.plan.get('approval_id') and not (seen or {}).get('agent'):
                 from t6.approval import Approvals
                 approval = Approvals(self.people.registry, self.people.tokens).get(outcome.plan['approval_id'])
                 if approval:
@@ -2489,12 +2514,16 @@ class VerbAPI:
             card_action = self.tap_app._operator.store.get(data[3:].partition(':')[0])
         response = self.tap_app._tap(request, authenticated=True)
         outcome = response.body.get('outcome')
+        if response.status == 200 and outcome in ('granted', 'denied') and card_action and card_action.kind == 'approval':
+            self.agent_taps.approval_decided(str(card_action.params['approval_id']))
         if response.status == 200 and outcome == 'granted' and card_action and card_action.kind == 'approval':
             from t6.chat_link import ChatLinks
             with self.people.registry._transaction() as db:
                 rows = db.execute("SELECT p.request FROM chat_link_previews p JOIN approvals a ON a.id = p.approval_id WHERE a.state = 'granted' AND a.id = ? AND p.nonce NOT IN (SELECT nonce FROM used_preview_tokens)", (card_action.params['approval_id'],)).fetchall()
             for row in rows:
                 pending = json.loads(row[0])
+                if AgentChanges(self.people.registry).is_agents(pending['idempotency_key']):
+                    continue  # an AI agent's link is written by its change, once the agent has confirmed it
                 if not self.people.authorize(pending['actor'], 'coordinator'):
                     ChatLinks(self.people.registry, self.people.tokens).write(**pending)
         if response.status == 200 and outcome is not None and outcome not in {'rejected', 'ignored', 'already_handled', 'busy', 'expired'}:

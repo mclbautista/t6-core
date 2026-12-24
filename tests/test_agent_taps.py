@@ -1,23 +1,30 @@
-"""The Person confirms an AI agent's change with a tap on Telegram (#957, spec #873): tool call, API, card, tap route."""
+"""The Person confirms an AI agent's change with a tap on Telegram (#957, #958, spec #873): tool call, API, card, tap route."""
 import json
 import os
 import unittest
 from typing import Any
 from unittest.mock import patch
 
+from t6.apps.mcp import MCPServer
 from t6.apps.ops.operator import ActionStore, OperatorService
-from t6.apps.server.app import Request, ServerConfig, Grant, WebhookApp
+from t6.apps.server.app import Request, Response, ServerConfig, Grant, WebhookApp
 from t6.apps.server.queue import JobQueue
 from t6.apps.worker import QueueClient, Worker
+from t6.apps.server.verbs import VerbAPI
 from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from t6.apps.worker.operator import CardDelivery, OperatorClient
+from t6.integrations.frameio.testing import FakeFrameio
 from t6.integrations.notion.generated import ProjectsRow
 from t6.integrations.notion.testing import FakeNotion, title
 from t6.persons.person import People
 from t6.preview import PreviewTokens
+from t6.projects.start import ProjectStartStore
+from t6.verbs import VERBS
 from test_agent_changes import AgentHarness
 from test_ai_agents import OWNER, STAFF
 from test_operator import GATEWAY_SECRET, FakeGateway
+from test_project_start import FakeFrameioWriter
 from test_server_app import InProcess
 
 CHAT, OTHER_CHAT = 42, 99
@@ -80,10 +87,10 @@ class TapHarness(AgentHarness):
         assert len(self.gateway.messages) == 1, self.gateway.messages
         return self.gateway.messages[1]
 
-    def tap(self, button: str = 'Confirm', who: int = CHAT, key: str | None = None) -> str:
-        """Tap a button of the card as the Telegram user `who`, through the API's tap route."""
+    def tap(self, button: str = 'Confirm', who: int = CHAT, key: str | None = None, number: int | None = None) -> str:
+        """Tap a button of the card (or of card `number`, when there are several) as the Telegram user `who`, through the API's tap route."""
         self.taps += 1
-        message = self.card()
+        message = self.card() if number is None else self.gateway.messages[number]
         payload = self.payload[button]
         body = {'data': payload, 'from': {'id': who}, 'chat': CHAT, 'message_id': message['telegram_id']}
         headers = {'Authorization': 'Bearer gateway', 'X-Telegram-User-Id': str(who), 'Idempotency-Key': key or f'tap-{self.taps}'}
@@ -92,8 +99,9 @@ class TapHarness(AgentHarness):
         self.drain()
         return str(response.body['outcome'])
 
-    def remember_buttons(self) -> None:
-        self.payload = {b['text']: b['payload'] for row in self.card()['buttons'] for b in row}
+    def remember_buttons(self, number: int | None = None) -> None:
+        message = self.card() if number is None else self.gateway.messages[number]
+        self.payload = {b['text']: b['payload'] for row in message['buttons'] for b in row}
 
     def state(self, change: str) -> dict[str, Any]:
         return dict(self.tool('named-secret', 'change__get', {'change': change})['result'])
@@ -251,10 +259,294 @@ class TapTests(unittest.TestCase):
         self.h.app._operator = None
         self.assertEqual(self.h.confirm(preview['change'])['rule'], 'config')
 
-    def test_an_approval_card_or_no_preview_verb_waits_for_the_next_ticket(self) -> None:
-        for name, body in (('project__link-chat', {'project': self.h.project, 'chat': -100}), ('list__close', {'list_id': 'x'})):
-            with self.subTest(name):
-                self.assertEqual(self.h.tool('named-secret', name, body)['rule'], 'ai_agent_tap')
+
+
+class ChangedDataTests(unittest.TestCase):
+    """At the tap the API makes a new Preview: the same plan is saved, another one is shown and asked about again (#958)."""
+
+    def setUp(self) -> None:
+        self.h = TapHarness(self)
+
+    def asked_to_cancel(self) -> str:
+        """A Booking the agent asks to cancel; its card is delivered."""
+        booked = self.h.confirm(self.h.preview()['change'])
+        self.booking = booked['result']['booking_id']
+        change = self.h.ask('booking__cancel', booking=self.booking)
+        self.h.remember_buttons()
+        return change
+
+    def move(self) -> None:
+        preview = self.h.tool('named-secret', 'booking__move', {'booking': self.booking, 'start': '2026-11-21T10:00:00+08:00',
+                                                               'end': '2026-11-21T13:00:00+08:00'})
+        assert self.h.confirm(preview['change'])['outcome'] == 'done'
+
+    def test_a_changed_plan_saves_nothing_and_the_card_asks_again_with_it(self) -> None:
+        change = self.asked_to_cancel()
+        self.move()
+        self.assertEqual(self.h.tap(), 'changed')
+        self.assertEqual([b['cancelled'] for b in self.h.bookings()], [False])
+        card = self.h.card()
+        self.assertIn('data changed', card['text'])
+        self.assertIn('2026-11-21', card['text'])
+        self.assertNotIn('2026-11-20', card['text'])
+        self.assertEqual(self.h.state(change)['state'], 'waiting_for_tap')
+        self.h.remember_buttons()
+        self.assertEqual(self.h.tap(), 'saved')
+        self.assertEqual([b['cancelled'] for b in self.h.bookings()], [True])
+
+    def test_the_old_cards_confirm_does_not_save_the_new_plan(self) -> None:
+        self.asked_to_cancel()
+        self.move()
+        self.assertEqual(self.h.tap(key='update-1'), 'changed')
+        self.assertEqual(self.h.tap(key='update-1'), 'already_handled')
+        self.assertEqual(self.h.tap(), 'changed')  # the buttons remembered are those of the first card
+        self.assertEqual([b['cancelled'] for b in self.h.bookings()], [False])
+        self.assertEqual(self.h.tap('Decline'), 'declined')
+
+    def test_the_new_id_of_a_media_location_does_not_count_as_a_change(self) -> None:
+        self.h.ask('media__link', owner=self.h.project, kind='nas-path', ref='/nas/EX01', role='master')
+        self.h.remember_buttons()
+        self.assertEqual(self.h.tap(), 'saved')
+
+    def test_a_timelines_generated_stamp_does_not_count_as_a_change(self) -> None:
+        linked = self.h.post('owner-secret', '/v1/media/link', {'owner': self.h.project, 'kind': 'resolve-project', 'ref': 'db/EX01', 'role': 'master'}).body
+        self.h.post('owner-secret', '/v1/media/link', {'owner': self.h.project, 'kind': 'resolve-project', 'ref': 'db/EX01', 'role': 'master',
+                                                      'idempotency_key': linked['plan']['idempotency_key'], 'confirm': linked['token']})
+        change = self.h.ask('timeline__link', project=self.h.project, timeline='Cut 1', host='mac1')
+        self.h.remember_buttons()
+        self.assertEqual(self.h.tap(), 'saved')
+        stamp = self.h.state(change)['result']['result']['stamp']
+
+        preview = self.h.tool('named-secret', 'timeline__restamp', {'project': self.h.project, 'timeline': 'Cut 2', 'stamp': stamp, 'host': 'mac1'})
+        self.h.confirm(preview['change'])
+        self.h.drain()
+        self.h.remember_buttons(2)
+        self.assertEqual(self.h.tap(number=2), 'saved')
+
+
+class NoPreviewTests(unittest.TestCase):
+    """A `tap` verb with no Preview: the card shows what the agent sent and nothing runs before the tap (#958)."""
+
+    def setUp(self) -> None:
+        self.h = TapHarness(self)
+        values = {'project': self.h.project, 'code': 'Spot', 'template': 'TVC'}
+        preview = self.h.post('owner-secret', '/v1/deliverable/define', values).body
+        self.h.post('owner-secret', '/v1/deliverable/define', {**values, 'idempotency_key': preview['plan']['idempotency_key'], 'confirm': preview['token']})
+        made = self.h.post('owner-secret', '/v1/list/make', {'text': 'one', 'project': self.h.project}).body
+        if made['outcome'] == 'ambiguous':  # the Deliverable to make the list under
+            made = self.h.post('owner-secret', '/v1/list/make', {'text': 'one', 'project': self.h.project,
+                                                                'deliverable': made['candidates'][0]['deliverable']}).body
+        assert made['outcome'] == 'done', made
+        self.list_id = made['result']['list_id']
+
+    def closed(self) -> bool:
+        with self.h.registry._transaction() as db:
+            return int(db.execute("SELECT COUNT(*) FROM list_history WHERE action = 'close'").fetchone()[0]) == 1
+
+    def test_the_card_shows_the_inputs_and_the_command_runs_only_at_the_tap(self) -> None:
+        change = self.h.ask('list__close', list_id=self.list_id)
+        card = self.h.card()
+        self.assertIn('list close', card['text'])
+        self.assertIn(self.list_id, card['text'])
+        self.assertFalse(self.closed())
+        self.h.remember_buttons()
+        self.assertEqual(self.h.tap(), 'saved')
+        self.assertTrue(self.closed())
+        self.assertEqual(self.h.state(change)['result']['outcome'], 'done')
+
+    def test_the_persons_role_and_the_inputs_are_checked_at_the_call(self) -> None:
+        self.assertEqual(self.h.tool('named-secret', 'meeting-notes__trash', {'note': 'x'})['rule'], 'permission')
+        self.assertEqual(self.h.post('named-secret', '/v1/list/close', {}).status, 422)
+
+
+class ApprovalCardTests(unittest.TestCase):
+    """`project link-chat` and `unlink-chat` send only their Approval card, and the Approval's rule decides the tap (#958)."""
+
+    def setUp(self) -> None:
+        self.h = TapHarness(self)
+
+    def asked(self, verb: str = 'project__link-chat') -> str:
+        preview = self.h.tool('named-secret', verb, {'project': self.h.project, 'chat': -100})
+        assert preview['outcome'] == 'preview', preview
+        self.h.drain()
+        self.assertEqual(len(self.h.gateway.messages), 0)  # no card at the Preview
+        answer = self.h.confirm(preview['change'])
+        assert answer['outcome'] == 'needs_person', answer
+        self.h.drain()
+        self.assertEqual(len(self.h.gateway.messages), 1)
+        self.h.remember_buttons()
+        return str(preview['change'])
+
+    def linked(self) -> list[str]:
+        with self.h.registry._transaction() as db:
+            return [row[0] for row in db.execute('SELECT state FROM chat_links')]
+
+    def test_the_only_card_is_the_approvals_and_its_tap_writes_the_link_once(self) -> None:
+        change = self.asked()
+        card = self.h.card()
+        self.assertIn('Approval: chat link', card['text'])
+        self.assertEqual([[b['text'] for b in row] for row in card['buttons']], [['Grant', 'Deny']])
+        self.assertEqual(self.h.confirm(change)['outcome'], 'needs_person')
+        self.assertEqual(self.linked(), [])
+        self.h.later(3600)  # far past the life of the preview token
+        self.assertEqual(self.h.tap('Grant'), 'granted')
+        self.assertEqual(self.linked(), ['active'])
+        self.assertEqual(len(self.h.gateway.messages), 1)
+        state = self.h.state(change)
+        self.assertEqual((state['state'], state['result']['outcome']), ('done', 'done'))
+        audit = [a for a in self.h.registry.audit(self.h.project) if a.action == 'project_link_chat']
+        self.assertEqual([(a.actor, a.agent) for a in audit], [(OWNER, 'helper')])
+
+    def test_the_approvals_own_rule_decides_who_may_tap(self) -> None:
+        change = self.asked()
+        self.assertEqual(self.h.tap('Grant', who=OTHER_CHAT), 'rejected')
+        self.assertEqual(self.linked(), [])
+        with self.h.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'operator')", (STAFF,))
+        self.assertEqual(self.h.tap('Grant', who=OTHER_CHAT), 'granted')
+        self.assertEqual(self.linked(), ['active'])
+        self.assertEqual(self.h.state(change)['state'], 'done')
+
+    def test_unlinking_takes_the_same_path(self) -> None:
+        self.asked()
+        self.h.tap('Grant')
+        preview = self.h.tool('named-secret', 'project__unlink-chat', {'project': self.h.project, 'chat': -100})
+        self.h.confirm(preview['change'])
+        self.h.drain()
+        self.assertEqual(len(self.h.gateway.messages), 2)
+        self.h.remember_buttons(2)
+        self.assertEqual(self.h.tap('Grant', number=2), 'granted')
+        self.assertEqual(self.linked(), ['inactive'])
+        self.assertEqual(self.h.state(preview['change'])['state'], 'done')
+
+    def test_a_denied_approval_declines_the_change(self) -> None:
+        change = self.asked()
+        self.h.tap('Deny')
+        self.h.remember_buttons()
+        self.h.tap('Changes requested')
+        self.assertEqual(self.linked(), [])
+        state = self.h.state(change)
+        self.assertEqual((state['state'], state['result']['rule']), ('declined', 'change_declined'))
+
+    def test_an_approval_granted_by_the_command_is_carried_out_when_the_change_is_read(self) -> None:
+        change = self.asked()
+        with self.h.registry._transaction() as db:
+            approval = db.execute('SELECT id FROM approvals').fetchone()[0]
+        preview = self.h.post('owner-secret', '/v1/approval/grant', {'approval': approval}).body
+        self.h.post('owner-secret', '/v1/approval/grant', {'approval': approval, 'idempotency_key': preview['plan']['idempotency_key'],
+                                                          'confirm': preview['token']})
+        self.assertEqual(self.h.state(change)['state'], 'done')
+        self.assertEqual(self.linked(), ['active'])
+
+
+class ProjectStartTapTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.h = TapHarness(self)
+        self.h.names_in_notion()
+        self.frameio = FakeFrameioWriter(FakeFrameio())
+        self.store = ProjectStartStore(self.h.registry, PreviewTokens('test'), lambda _: 'Feature Film', lambda _: 'Sample Film')
+        self.internal = InternalJobQueue(self.h.registry, clock=lambda: self.h.registry._clock())
+
+    def work(self) -> None:
+        worker = Worker(InternalQueueClient(self.internal), 'main', {
+            'project_start.preview': lambda job: self.store.run_preview(job.payload),
+            'project_start.apply': lambda job: self.store.run_apply(job.payload, self.frameio)})
+        while worker.run_once():
+            pass
+
+    def test_the_approval_card_is_the_only_card_and_its_tap_starts_the_project(self) -> None:
+        started = self.h.tool('named-secret', 'project__start', {'project': self.h.project})
+        self.assertEqual(started['outcome'], 'preview', started)
+        self.assertIn('Not saved yet', started['notice'])
+        change = started['change']
+        self.assertEqual(self.h.confirm(change)['rule'], 'change_pending')
+        self.work()
+        read = self.h.tool('named-secret', 'project__start', {'project': self.h.project, 'job': started['plan']['job_id']})
+        self.assertEqual(read['outcome'], 'preview', read)
+        self.assertNotIn('token', read)
+        self.h.drain()
+        self.assertEqual(len(self.h.gateway.messages), 0)
+        self.assertEqual(self.h.confirm(change)['outcome'], 'needs_person')
+        self.h.drain()
+        self.assertEqual(len(self.h.gateway.messages), 1)
+        self.assertIn('Approval: project start', self.h.card()['text'])
+        self.h.remember_buttons()
+        self.h.later(3600)
+        self.assertEqual(self.h.tap('Grant'), 'granted')
+        self.assertEqual(self.h.state(change)['state'], 'waiting_for_tap')  # the worker has not applied it yet
+        self.work()
+        state = self.h.state(change)
+        self.assertEqual((state['state'], state['result']['result']['state']), ('done', 'applied'))
+        self.assertEqual(len(self.h.gateway.messages), 1)
+
+
+# The inputs of each `tap` verb in the sweep below; `{}` stands for the Project's ID. The three with an Approval card have their own tests.
+SWEPT: dict[str, dict[str, Any]] = {
+    'abang__cancel': {'request': 'x'}, 'abang__request': {'person': 'x', 'destination': 'x', 'source': 'x'},
+    'approval__request': {'gate': 'grade', 'target': 'x'}, 'booking__cancel': {'booking': 'x'},
+    'deliverable__delay': {'deliverable': 'x', 'reason': 'x', 'field': 'due', 'date': '2026-12-01'},
+    'deliverable__deliver': {'deliverable': 'x', 'carrier': 'x'}, 'deliverable__milestone__record': {'deliverable': 'x', 'milestone': 'x'},
+    'deliverable__miss': {'deliverable': 'x', 'reason': 'x'}, 'deliverable__rebind': {'deliverable_id': 'x', 'page_id': 'x'},
+    'drive__mapping__apply': {'file_contents': 'x'}, 'drive__recycle': {'drive': 'x', 'project': 'x', 'label': 'x'}, 'drive__reload': {},
+    'drive__retire': {'drive': 'x', 'reason': 'x'}, 'frameio__project__link': {'project': 'x', 'frameio_project': 'x'},
+    'frameio__project__unlink': {'project': 'x', 'frameio_project': 'x'}, 'jo__cancel': {'jo': 'x', 'reason': 'x'}, 'jo__close': {'jo': 'x'},
+    'list__close': {'list_id': 'x'}, 'list__owner': {'list_id': 'x', 'owner': 'x'}, 'list__up': {'list_id': 'x', 'chat': -100},
+    'machine__edit': {'machines': []}, 'media__link': {'owner': 'x', 'kind': 'nas-path', 'ref': 'x', 'role': 'master'},
+    'meeting-notes__mark-sent': {'note': 'x'}, 'meeting-notes__trash': {'note': 'x'}, 'package__accept': {'package': 'x'},
+    'package__check': {'package': 'x', 'item': 'x'}, 'package__handoff': {'package': 'x'}, 'package__reject': {'package': 'x', 'reason': 'x'},
+    'person__add': {'page_id': 'x', 'kind': 'staff'}, 'person__assign': {'person_id': 'x', 'project': 'x', 'role': 'x'},
+    'person__create': {'name': 'x', 'kind': 'staff'}, 'person__master-brief': {'person_id': 'x', 'master_brief': True},
+    'person__unassign': {'person_id': 'x', 'project': 'x', 'role': 'x'}, 'project__archive': {'project': 'x'},
+    'project__hold': {'project': 'x', 'reason': 'x'}, 'project__resume': {'project': 'x'}, 'queue__dismiss': {'job': 1, 'reason': 'x'},
+    'timeline__link': {'project': 'x', 'timeline': 'x'}, 'timeline__restamp': {'project': 'x', 'timeline': 'x', 'stamp': 'x'},
+    'version__lock': {'version': 'x'}, 'vfxprep__check': {'package': 'x', 'item': 'x'}, 'vfxprep__export': {'package': 'x'},
+    'vfxprep__mark': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1, 'turnover': 'x'},
+    'vfxprep__nest': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1, 'turnover': 'x'},
+    'vfxprep__prepare': {'deliverable': 'x', 'show': 'x'},
+    'vfxprep__rename': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1, 'turnover': 'x'},
+    'vfxprep__undo': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1, 'turnover': 'x', 'apply_job': 1}}
+BY_APPROVAL = {'project__link-chat', 'project__unlink-chat', 'project__start'}
+
+
+class EveryTapVerbTests(unittest.TestCase):
+    """Every verb of the group `tap` can be confirmed: offered, carded, and run only at the tap. The verb itself is replaced."""
+
+    def test_the_sweep_lists_every_tap_verb(self) -> None:
+        tap = {MCPServer._name(v.noun, v.verb) for v in VERBS if v.ai_group == 'tap'}
+        self.assertEqual(tap, set(SWEPT) | BY_APPROVAL)
+
+    def test_each_one_runs_only_after_the_tap(self) -> None:
+        h = TapHarness(self)
+        with h.registry._transaction() as db:
+            db.executemany('INSERT OR IGNORE INTO person_permissions VALUES (?, ?)',
+                           [(OWNER, role) for role in ('operator', 'admin', 'coordinator', 'drives', 'minutes', 'bays_edit', 'bookings')])
+        offered = h.names('named-secret')
+        self.assertLessEqual(set(SWEPT) | BY_APPROVAL, offered)
+        saved: list[str] = []
+
+        def dispatch(api: VerbAPI, entry: Any, data: dict[str, Any], actor: str, seen: Any = None) -> Response:
+            if entry.noun == 'change':
+                return real(api, entry, data, actor, seen)
+            if 'confirm' in entry.input_model.model_fields and not data.get('confirm'):
+                return Response(200, {'outcome': 'preview', 'plan': {'sample': 'x'}, 'token': 'token'})
+            saved.append(f'{entry.noun} {entry.verb}')
+            return Response(200, {'outcome': 'done', 'result': {}})
+        real = VerbAPI._dispatch
+        cards = 0
+        with patch.object(VerbAPI, '_dispatch', dispatch):
+            for name, inputs in SWEPT.items():
+                with self.subTest(name):
+                    path = next(p for p, v in h.api.routes.items() if MCPServer._name(v.noun, v.verb) == name)
+                    preview = h.post('named-secret', path, inputs).body
+                    self.assertEqual(preview['outcome'], 'preview', preview)
+                    self.assertEqual(h.confirm(preview['change'])['outcome'], 'needs_person')
+                    h.drain()
+                    cards += 1
+                    before = len(saved)
+                    h.remember_buttons(cards)
+                    self.assertEqual(h.tap(number=cards), 'saved')
+                    self.assertEqual(len(saved), before + 1)
+                    self.assertEqual(h.state(preview['change'])['state'], 'done')
 
 
 if __name__ == '__main__':
