@@ -4,7 +4,9 @@ The API owns the Notion token. Set `T6_READ_DATA_SOURCES` to the path of a
 server-side JSON object whose keys are `projects`, `contacts`, `job_orders`,
 `deliverables`, `meeting_notes`, `cameras`, `studios` (read only by `t6 admin
 privacy-registry`; no read verb uses it), and `external_links` (read once by
-`t6 admin media migrate`; no read verb uses it); values are
+`t6 admin media migrate`; no read verb uses it), `package_specs` (`deliverable
+deliver`, `package prepare`, `vfxprep prepare`) and `show_profiles` (`vfxprep
+prepare`); values are
 Notion data source IDs. Configure only the sources the deployment uses.
 `T6_NOTION_TOKEN` is also set on the API host. Neither source IDs nor Notion
 filters are accepted in read requests.

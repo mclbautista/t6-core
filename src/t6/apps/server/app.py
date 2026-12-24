@@ -1296,6 +1296,7 @@ def _audit_body(entry: AuditEntry) -> dict[str, JsonValue]:
         "project_id": entry.project_id,
         "action": entry.action,
         "actor": entry.actor,
+        **({} if entry.agent is None else {"agent": entry.agent}),
         "at": entry.at,
         "before": None if entry.before is None else dict(entry.before),
         "after": dict(entry.after),

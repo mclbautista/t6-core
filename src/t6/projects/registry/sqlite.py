@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 import json
 from pathlib import Path
 import sqlite3
@@ -46,7 +47,10 @@ from t6.projects.registry.core import (
     normalize_page_id,
 )
 
-__all__ = ["SqliteProjectRegistry"]
+__all__ = ["AUDIT_AGENT", "SqliteProjectRegistry"]
+
+AUDIT_AGENT: ContextVar[str | None] = ContextVar("audit_agent", default=None)
+"""The AI agent whose call is being served (#955): every audit and Activity row written meanwhile names it beside the actor."""
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects (
@@ -607,6 +611,33 @@ _MIGRATIONS = (
     (86, False, """ALTER TABLE drive_match_approvals ADD COLUMN earlier TEXT;
     ALTER TABLE drive_match_approvals ADD COLUMN undone_at REAL;
     ALTER TABLE drive_match_approvals ADD COLUMN undone_by TEXT"""),
+    # The AI agent beside the Person of a verb call (#953). Nullable, so the previous version's inserts still work after a rollback.
+    (87, False, """ALTER TABLE verb_calls ADD COLUMN agent TEXT"""),
+    # Agent changes, the record of finished agent writes and the AI agent beside the actor (#955). `audit` and `activity` are
+    # append-only, so the agent is named in its own tables; the previous version ignores all of them after a rollback.
+    (88, False, """CREATE TABLE agent_changes (
+        id TEXT PRIMARY KEY, person TEXT NOT NULL, agent TEXT NOT NULL, verb TEXT NOT NULL, state TEXT NOT NULL, inputs TEXT, token TEXT,
+        job_id INTEGER, idempotency_key TEXT NOT NULL, expires_at REAL NOT NULL, result TEXT
+    );
+    CREATE TABLE agent_writes (
+        change_id TEXT PRIMARY KEY, verb TEXT NOT NULL, person TEXT NOT NULL, agent TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+        ai_group TEXT NOT NULL, at REAL NOT NULL
+    );
+    CREATE TABLE audit_agents (audit_id INTEGER PRIMARY KEY, agent TEXT NOT NULL);
+    CREATE TABLE activity_agents (activity_id INTEGER PRIMARY KEY, agent TEXT NOT NULL)"""),
+    # The previewed plan an Agent change shows on its card (#957). Nullable, so the previous version's inserts still work after a rollback.
+    (89, False, """ALTER TABLE agent_changes ADD COLUMN plan TEXT"""),
+    (90, False, """ALTER TABLE agent_writes RENAME TO agent_writes_88;
+    CREATE TABLE agent_writes (
+        change_id TEXT UNIQUE, verb TEXT NOT NULL, person TEXT NOT NULL, agent TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+        ai_group TEXT NOT NULL, at REAL NOT NULL, fingerprint TEXT, result TEXT
+    );
+    INSERT INTO agent_writes (change_id, verb, person, agent, idempotency_key, ai_group, at)
+        SELECT change_id, verb, person, agent, idempotency_key, ai_group, at FROM agent_writes_88;
+    DROP TABLE agent_writes_88;
+    CREATE INDEX agent_writes_by_key ON agent_writes (person, idempotency_key)"""),
+    # The AI agent whose call queued a job, so the rows written for that job name it too (#873). The previous version ignores it.
+    (91, False, """CREATE TABLE job_agents (job_id INTEGER PRIMARY KEY, agent TEXT NOT NULL)"""),
 )
 
 
@@ -764,6 +795,12 @@ class SqliteProjectRegistry:
             db = sqlite3.connect(self._path, timeout=30, isolation_level=None)
             try:
                 db.execute("PRAGMA synchronous=NORMAL")
+                agent = AUDIT_AGENT.get()
+                if agent is not None:  # one place for every insert: temporary triggers live as long as this connection
+                    db.create_function("t6_agent", 0, lambda: agent)
+                    for table in ("audit", "activity"):
+                        db.execute(f"CREATE TEMP TRIGGER agent_{table} AFTER INSERT ON {table} "
+                                   f"BEGIN INSERT INTO {table}_agents VALUES (NEW.id, t6_agent()); END")
                 db.execute("BEGIN IMMEDIATE")
                 try:
                     yield db
@@ -982,11 +1019,11 @@ class SqliteProjectRegistry:
     def audit(self, project_id: str, *, billing: bool = True) -> tuple[AuditEntry, ...]:
         with self._transaction() as db:
             rows = db.execute(
-                f"SELECT project_id, action, actor, at, before, after FROM audit WHERE project_id = ? AND (? OR NOT ({_CRM_BILLING})) ORDER BY id",
+                f"SELECT project_id, action, actor, at, before, after, (SELECT agent FROM audit_agents g WHERE g.audit_id = audit.id) FROM audit WHERE project_id = ? AND (? OR NOT ({_CRM_BILLING})) ORDER BY id",
                 (project_id, billing),
             ).fetchall()
         return tuple(
-            AuditEntry(row[0], row[1], row[2], row[3], None if row[4] is None else json.loads(row[4]), json.loads(row[5]))
+            AuditEntry(row[0], row[1], row[2], row[3], None if row[4] is None else json.loads(row[4]), json.loads(row[5]), row[6])
             for row in rows
         )
 
@@ -997,7 +1034,7 @@ class SqliteProjectRegistry:
             from t6.deliverables.vfxprep.grant import expire_due
             expire_due(db, self._clock(), project_id)  # a grant ends by the clock; its expiry is logged when the Package is read
             rows = db.execute(
-                "SELECT project_id, subject_id, at, actor, action, summary, audit_id FROM activity "
+                "SELECT project_id, subject_id, at, actor, action, summary, audit_id, (SELECT agent FROM activity_agents g WHERE g.activity_id = activity.id) FROM activity "
                 "WHERE project_id = ? AND (? IS NULL OR at >= ?) AND (? OR NOT EXISTS ("
                 f"SELECT 1 FROM audit WHERE audit.id = activity.audit_id AND {_CRM_BILLING})) ORDER BY at DESC, id DESC LIMIT ?",
                 (project_id, since, since, billing, -1 if limit is None else limit),

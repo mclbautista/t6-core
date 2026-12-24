@@ -134,6 +134,6 @@ class VfxPrepStore:
             record = self._load(db, package)
             if isinstance(record, Refused):
                 return record
-            rows = db.execute('SELECT at, actor, action, summary FROM activity WHERE subject_id = ? OR project_id = ? ORDER BY at DESC, id DESC LIMIT ?',
+            rows = db.execute('SELECT at, actor, action, summary, (SELECT agent FROM activity_agents g WHERE g.activity_id = activity.id) FROM activity WHERE subject_id = ? OR project_id = ? ORDER BY at DESC, id DESC LIMIT ?',
                               (package, package, -1 if limit is None else limit)).fetchall()
-            return {'package_id': package, 'entries': [dict(zip(('at', 'actor', 'action', 'summary'), row)) for row in rows]}
+            return {'package_id': package, 'entries': [dict(zip(('at', 'actor', 'action', 'summary', 'agent'), row)) for row in rows]}

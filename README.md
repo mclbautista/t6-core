@@ -194,7 +194,8 @@ Tools meant for studio Macs ship as Munki packages (one shared `t6` base package
 
 ## MCP server
 
-`t6 mcp` runs the read-only MCP server (stdio, over the t6 API); see
+`t6 mcp` runs the MCP server (stdio, over the t6 API). It lists the reads; with the secret of an AI agent that reads real names it
+also lists write tools. A tool with a Preview is saved by the `change__confirm` tool; a tool without one saves at once. See
 [MCP server](docs/deployment.md#mcp-server) for the settings and a client entry.
 
 ## Project registry
@@ -2405,7 +2406,8 @@ resolution uses the server's registry, not a caller-supplied database file.
 ### Package handoffs
 
 `package prepare <deliverable> <kind> --to <destination> --recipient <person-id>
---data-sources <file>` snapshots the matching `package_specs` Notion data source.
+[--data-sources <file>]` snapshots the matching `package_specs` Notion data source; without the file, the API's own
+(`T6_READ_DATA_SOURCES`).
 Use `--client-spec` to select a client-specific spec and `--note` for context.
 The authenticated Person is the sender. Check an item with `package check
 <package-id> <item>`, then use `package handoff <package-id>`. Missing advisory
@@ -2419,7 +2421,7 @@ shows the snapshot, checklist, and derived `kasado` readiness.
 
 ### vfxprep: prepare and the reads
 
-`t6 vfxprep prepare --deliverable <id> --show <show> --data-sources <file>` makes the `vfx_prep` Package of a cut
+`t6 vfxprep prepare --deliverable <id> --show <show> [--data-sources <file>]` (without the file, the API's own) makes the `vfx_prep` Package of a cut
 (spec #771). It is the owner's verb (`admin`), preview then confirm with an idempotency key; it has no Package yet, so the
 `vfxprep_write` grant does not apply to it. The checklist comes from the Package Spec of kind `vfx_prep` (`package_specs`
 data source; a line starting `mise:`, `pipeline:` or `handoff:` sets the item kind, see `docs/package-specs-schema.md`),
@@ -2460,7 +2462,7 @@ preview. Wait until the job is `done`, then pass `plan_job` to the write.
 `t6 vfxprep job --job <number>` says how a plan or apply job stands: `queued`, `running`, `done`, `failed` (the agent could not finish, the
 validation after an apply failed, or the agent's lease ran out; Resolve may already be changed by an apply) or `refused` (the state changed
 since the plan, or another Mac holds the Resolve project; nothing was written), with the `reason` when it did not finish and, for a finished
-apply job, `changed`, the number of things it changed. A person sees the jobs they started, the owner all. Neither verb is an MCP tool. Jobs queued before #936 record no starter; `vfxprep job` shows
+apply job, `changed`, the number of things it changed. A person sees the jobs they started, the owner all. Only an AI agent with real names gets these two as MCP tools. Jobs queued before #936 record no starter; `vfxprep job` shows
 an apply job of that time to the owner only.
 
 ### Failed jobs

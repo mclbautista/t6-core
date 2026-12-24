@@ -7,12 +7,12 @@ at module level, because `t6.verbs` imports this module while it loads. Add a ve
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 if TYPE_CHECKING:
     from t6.integrations.resolve.agent_hosts import HostNames
@@ -177,6 +177,14 @@ class ActivityEntryView(BaseModel):
     actor: str
     action: str
     summary: str
+    agent: str | None = None
+
+    @model_serializer(mode='wrap')
+    def _omit_no_agent(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get('agent') is None:
+            data.pop('agent', None)
+        return data
 
 
 class VfxPrepActivityOutput(BaseModel):
@@ -194,7 +202,7 @@ class VfxPrepResolveWriteInput(BaseModel):
     host: str | None = None
     resolve_project: str
     plan_job: int
-    turnover: str
+    turnover: str | None = None  # required, but an AI agent sends none: the API uses the folder `vfxprep read` used
     idempotency_key: str | None = None
     confirm: str | None = None
 
@@ -277,7 +285,9 @@ def _read(call: Callable[['VfxPrepStore'], Any], wrap: Callable[[dict[str, Any]]
     return found if isinstance(found, Refused) else Done(result=wrap(found))
 
 
-def vfxprep_prepare(inputs: VfxPrepPrepareInput, open_notion: Callable[..., Any]) -> 'Outcome':
+def vfxprep_prepare(inputs: VfxPrepPrepareInput, open_notion: Callable[..., Any],
+                    server_sources: Mapping[str, str] | None = None) -> 'Outcome':
+    """`server_sources` are the API's own data sources, for a caller that uploads none."""
     from t6.apps.cli import TOKEN_VARIABLE, _read_data_sources
     from t6.integrations.notion import NotionError
     from t6.integrations.notion.package_specs import PackageSpecReader
@@ -287,12 +297,12 @@ def vfxprep_prepare(inputs: VfxPrepPrepareInput, open_notion: Callable[..., Any]
     store = _store()
     try:
         token = os.environ.get(TOKEN_VARIABLE)
-        if inputs.data_sources is None:
+        sources = server_sources or {} if inputs.data_sources is None else _read_data_sources(inputs.data_sources)
+        if not {'package_specs', 'show_profiles'} <= set(sources):
             return Refused(rule='config', reason='The Package Spec and Show Profiles data sources are required (--data-sources)')
         if _notion_source.get() is None and not token:
             return Refused(rule='credentials', reason=f'set {TOKEN_VARIABLE}')
         notion = _verb_notion_source(open_notion, token or '')
-        sources = _read_data_sources(inputs.data_sources)
         store.packages.specs = PackageSpecReader(notion, sources['package_specs'])
         store.packages.profiles = ShowProfileReader(notion, sources['show_profiles'])
         return store.prepare(inputs.model_dump(exclude={'idempotency_key', 'confirm', 'data_sources'}), actor=_actor.get(),
@@ -419,7 +429,7 @@ def export_entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
     return (
         verb('vfxprep', 'export', 'Export a vfx_prep Package: the CSVs and its Google Sheet', (), VfxPrepExportInput, VfxPrepExportOutput, 'staff',
              'Needs the vfxprep_write grant or the owner. Makes or refreshes the Sheet t6 owns (rename and tracker tabs); never a show tracker.',
-             vfxprep_export),
+             vfxprep_export, ai_group='tap'),
         verb('vfxprep', 'sheet', 'Read the rename tab of the Package Sheet', (), VfxPrepPackageInput, VfxPrepSheetOutput, 'reader',
              'Names by stable key, what changed, and the rename sheet CSV for vfxprep rename. Writes nothing.', vfxprep_sheet, read_only=True),
     )
@@ -522,7 +532,7 @@ def entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
     """The group's `Verb` rows. `verb` is `t6.verbs.Verb`."""
     return (
         verb('vfxprep', 'prepare', 'Prepare a vfx_prep Package on a Deliverable', (), VfxPrepPrepareInput, VfxPrepPrepareOutput, 'admin',
-             'Owner only. The checklist comes from the Package Spec; the show profile is snapshotted. One Package per Deliverable.', vfxprep_prepare),
+             'Owner only. The checklist comes from the Package Spec; the show profile is snapshotted. One Package per Deliverable.', vfxprep_prepare, ai_group='tap'),
         verb('vfxprep', 'list', 'List vfx_prep Packages', (), VfxPrepListInput, VfxPrepListOutput, 'reader',
              'Filter by Deliverable or state.', vfxprep_list, read_only=True),
         verb('vfxprep', 'get', 'Get a vfx_prep Package', (), VfxPrepPackageInput, VfxPrepGetOutput, 'reader',
@@ -534,25 +544,25 @@ def entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
         verb('vfxprep', 'activity', 'Read the activity of a vfx_prep Package', (), VfxPrepActivityInput, VfxPrepActivityOutput, 'reader',
              'Newest first; includes grants, revokes and expiries.', vfxprep_activity, read_only=True),
         *export_entries(verb),
-        # `plan` and `job` (#936) serve the writes below, so neither is an MCP tool: `job` writes nothing but is not marked read_only.
+        # `plan` and `job` (#936) serve the writes below. `job` writes nothing but is not marked read_only, so only an AI agent gets the two as tools.
         verb('vfxprep', 'plan', 'Queue the read of a Resolve project that a vfxprep write needs', (), VfxPrepPlanInput, VfxPrepPlanOutput, 'staff',
-             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. Applies at once; writes nothing in Resolve. Queues one plan job.', vfxprep_plan),
+             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. Applies at once; writes nothing in Resolve. Queues one plan job.', vfxprep_plan, ai_group='alone'),
         verb('vfxprep', 'job', 'Show how a vfxprep plan or apply job ended', (), VfxPrepJobInput, VfxPrepJobOutput, 'staff',
-             'Writes nothing. A person sees the jobs they started, the owner all; anyone else is told there is no such job.', vfxprep_job),
-        # The writes (#788, #790) stay together. Preview, then confirm; never MCP tools. Role `staff`: the store decides the grant (`no_grant`) and,
+             'Writes nothing. A person sees the jobs they started, the owner all; anyone else is told there is no such job.', vfxprep_job, ai_group='alone'),
+        # The writes (#788, #790) stay together. Preview, then confirm; MCP tools for AI agents only. Role `staff`: the store decides the grant (`no_grant`) and,
         # for restore, the owner (`owner_only`).
         verb('vfxprep', 'mark', 'Add the shot markers to a Resolve timeline', (), VfxPrepMarkInput, VfxPrepWriteOutput, 'staff',
-             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. One marker per stored shot. Queues one apply job.', vfxprep_mark),
+             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. One marker per stored shot. Queues one apply job.', vfxprep_mark, ai_group='tap'),
         verb('vfxprep', 'nest', 'Nest the plates of the shots in Resolve', (), VfxPrepNestInput, VfxPrepWriteOutput, 'staff',
-             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. One plate per profile track under each stored shot. Queues one apply job.', vfxprep_nest),
+             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. One plate per profile track under each stored shot. Queues one apply job.', vfxprep_nest, ai_group='tap'),
         verb('vfxprep', 'rename', 'Rename the plates from the vendor sheet', (), VfxPrepRenameInput, VfxPrepWriteOutput, 'staff',
-             'Owner or a live vfxprep_write grant on the Package; matched by stable key; stopped by open mise items.', vfxprep_rename),
+             'Owner or a live vfxprep_write grant on the Package; matched by stable key; stopped by open mise items.', vfxprep_rename, ai_group='tap'),
         verb('vfxprep', 'check', 'Tick a checklist item of a vfx_prep Package', (), VfxPrepCheckInput, VfxPrepCheckOutput, 'staff',
-             'Package rules: a pipeline item waits for the mise items. No Resolve job, so no grant.', vfxprep_check),
+             'Package rules: a pipeline item waits for the mise items. No Resolve job, so no grant.', vfxprep_check, ai_group='tap'),
         verb('vfxprep', 'undo', 'Reverse a finished vfxprep write', (), VfxPrepRecoveryInput, VfxPrepWriteOutput, 'staff',
-             'Owner or a live grant; not stopped by the gates. Reverses only what the apply job changed.', vfxprep_undo),
+             'Owner or a live grant; not stopped by the gates. Reverses only what the apply job changed.', vfxprep_undo, ai_group='tap'),
         verb('vfxprep', 'restore', 'Restore a Resolve project from the backup of an apply job', (), VfxPrepRecoveryInput, VfxPrepWriteOutput, 'staff',
-             'Owner only (owner_only); a grant does not reach it.', vfxprep_restore),
+             'Owner only (owner_only); a grant does not reach it.', vfxprep_restore, ai_group='never'),
         verb('vfxprep', 'read', 'Read the Premiere graphics into the shot list', (), VfxPrepReadInput, VfxPrepReadOutput, 'person',
-             'Needs the vfxprep_write grant. Copies the project file and XML from the turnover folder, cross-checks them, writes the shots, diffs the last cut.', vfxprep_read),
+             'Needs the vfxprep_write grant. Copies the project file and XML from the turnover folder, cross-checks them, writes the shots, diffs the last cut.', vfxprep_read, ai_group='alone'),
     )

@@ -23,6 +23,7 @@ project and together are the one holder for their credentials.
 | Frame.io | Frame.io worker | Request Frame.io work through t6. |
 | CRM Sheet webhook signing secret (`T6_CRM_SHEET_SUBMIT_SECRET`) | Edge server (`t6 server run` in edge mode, on the VPS), which verifies the signature. The t6 API and main worker do not hold it. | The CRM Sheet's Apps Script keeps the one authorized signing copy in its Script Properties and uses it only to sign Import and Refresh requests to `/webhook/sheets/crm`. |
 | `bay-scanner` service token | Mac mini only (1Password) | Post bay scan reports to the t6 API, tailnet only. No bay holds it (ADR 0008, #18). |
+| AI agent secrets (`T6_API_AI_AGENT_SECRETS`, one per agent of a Person, ADR 0005) | The agent the secret was made for, on its Person's machine. The t6 API keeps the list and verifies the secret. | Each agent calls the t6 API (directly, or through `t6 mcp` or the `t6` command) with its own secret, never a Person's, a service's or another agent's secret. |
 
 The API applies masking and the zero data retention (ZDR) flag to `llm run`;
 apps supply their own prompt and output schema. Every new credential needs a

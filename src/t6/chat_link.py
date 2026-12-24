@@ -253,7 +253,8 @@ class ChatLinks:
         })
 
     def write(self, verb: str, values: dict[str, Any], *, actor: str,
-              idempotency_key: str | None = None, confirm: str | None = None) -> Outcome:
+              idempotency_key: str | None = None, confirm: str | None = None, allow_expired: bool = False) -> Outcome:
+        """`allow_expired` is for an AI agent's change that waited for its Approval (#958): only the token's age is not checked."""
         project, chat, topic = values.get('project'), values.get('chat'), values.get('topic')
         if verb not in ('link-chat', 'unlink-chat') or not isinstance(project, str) or not project.strip() or type(chat) is not int or chat == 0 or (topic is not None and (type(topic) is not int or topic <= 0)):
             return Refused(rule='input', reason='A Project, chat and optional positive topic are required')
@@ -263,7 +264,7 @@ class ChatLinks:
         label = '' if confirm else self._label(project)
         inputs = {'project': project, 'chat': chat, 'topic': topic, 'idempotency_key': key}
         fingerprint = json.dumps({'verb': verb, 'actor': actor, **inputs}, sort_keys=True, separators=(',', ':'))
-        nonce = self.tokens.verify(confirm, 'project ' + verb, actor, inputs) if confirm else None
+        nonce = self.tokens.verify(confirm, 'project ' + verb, actor, inputs, allow_expired=allow_expired) if confirm else None
         if isinstance(nonce, Refused):
             return nonce
         with self.registry._transaction() as db:

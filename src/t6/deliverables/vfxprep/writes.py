@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import secrets
+from pathlib import Path
 from typing import Any
 
 from t6 import verbflow
@@ -53,7 +54,7 @@ class VfxprepWrites:
         package = values.get('package')
         if not isinstance(package, str) or any(not isinstance(values.get(k), str) or not values[k].strip() for k in ('resolve_project', 'turnover')) \
                 or not isinstance(values.get('plan_job'), int) or (values.get('host') is not None and (not isinstance(values['host'], str) or not values['host'].strip())):
-            return Refused(rule='input', reason='Package, resolve_project, plan_job and turnover are required')
+            return Refused(rule='input', reason='Package, resolve_project, plan_job and turnover are required; an AI agent\'s turnover comes from vfxprep read')
         if values.get('host') is None:
             picked = self._pick_host(verb, package, actor)
             if not isinstance(picked, str):
@@ -108,6 +109,20 @@ class VfxprepWrites:
             _audit(db, package, 'vfxprep_' + verb, actor, self.registry._clock(), None, {'host': host, 'apply_job': job, 'operations': len(operations)},
                    summary=f'vfxprep {verb}: {len(operations)} operations queued on {host}')
             return verbflow.finish(db, request, result)
+
+    def turnover_of(self, package: object, apply_job: object = None) -> str | None:
+        """The turnover folder for an AI agent's write, which sends no path (ADR 0005): the folder of the apply job `apply_job` (undo), else the one
+        the Package's last `vfxprep read` copied its files into. None when there is none."""
+        if isinstance(apply_job, int):
+            job = self.jobs.job(apply_job)
+            folder = job.payload.get('turnover') if job is not None and job.kind == APPLY else None
+            return folder if isinstance(folder, str) else None
+        if not isinstance(package, str):
+            return None
+        with self.registry._transaction() as db:
+            row = vfx_prep_package(db, package, 'spec')
+        copy = (((json.loads(row[0]).get('read') or {}).get('copies') or {}).get('project_file') or {}).get('path') if row else None
+        return str(Path(copy).parents[2]) if copy else None  # `<turnover>/read/<time>/<file>`
 
     def plan(self, values: dict[str, Any], *, actor: str, idempotency_key: str | None = None) -> Outcome:
         """`vfxprep plan`: queue one `resolve.plan` job, the `plan_job` of the writes, with their grant, gate and host pick. It writes nothing in

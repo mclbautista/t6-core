@@ -78,6 +78,17 @@ is also rejected and recorded; none changes the action. `T6_OPERATOR_IDS` still
 selects the destination for existing operator cards and authorizes `/project`.
 Other `/tap` payloads still queue the generic `tap` job.
 
+## An AI agent's change (#957, #958)
+
+`change confirm` of a change in the AI agent group `tap` (ADR 0005) makes an `agent_change` card for the agent's Person, in that
+Person's own chat (their Telegram ID, not `T6_OPERATOR_IDS`), with rule `person:<their ID>` and a life of 24 hours. It shows the
+agent, the command and the plan with Project and Person names, and **Confirm** and **Decline**. The tap answers `saved`,
+`declined`, `refused` or `expired`, and the card shows which; a refused one shows the reason. It answers `changed` when the data
+changed since the card: nothing is saved, and the same card shows the new plan and asks again, until it expires.
+
+A verb with no Preview shows the inputs the agent sent. `project start`, `project link-chat` and `project unlink-chat` make no
+`agent_change` card: their Approval card is the tap, with its own rule and life.
+
 ## Project Codes and rotation (`/project`)
 
 The operator starts these, so the gateway also pushes one command to `POST /tap`

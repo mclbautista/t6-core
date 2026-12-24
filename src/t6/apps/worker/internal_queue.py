@@ -1,8 +1,8 @@
 """Internal jobs in the t6 database, with the worker queue interface."""
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 import json
 import sqlite3
@@ -12,7 +12,7 @@ import secrets
 import time
 
 from t6.domain.events import JsonValue
-from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import AUDIT_AGENT, SqliteProjectRegistry
 from t6.apps.server.queue import Claim, DEFAULT_MAX_ATTEMPTS, JobResult, Submitted, _require_name
 from t6.apps.worker.client import QueueRejected, WorkerJob
 
@@ -125,9 +125,23 @@ class InternalJobQueue:
                 "VALUES (?, ?, ?, ?, ?, 'queued', ?) ON CONFLICT (kind, dedupe_key) DO NOTHING",
                 (queue, kind, dedupe_key, json.dumps(dict(payload or {})), now if run_at is None else run_at, now))
             if cursor.rowcount:
+                agent = AUDIT_AGENT.get()
+                if agent is not None:
+                    conn.execute("INSERT INTO job_agents (job_id, agent) VALUES (?, ?)", (cursor.lastrowid, agent))
                 return Submitted(int(cursor.lastrowid or 0), True)
             row = conn.execute("SELECT id FROM internal_jobs WHERE kind = ? AND dedupe_key = ?", (kind, dedupe_key)).fetchone()
             return Submitted(row[0], False)
+
+    @contextmanager
+    def as_agent(self, job_id: int) -> Iterator[None]:
+        """Name the AI agent whose call queued this job on the Audit and Activity rows written inside; open the transaction inside it."""
+        with self._db._transaction() as db:
+            row = db.execute("SELECT agent FROM job_agents WHERE job_id = ?", (job_id,)).fetchone()
+        token = AUDIT_AGENT.set(None if row is None else str(row[0]))
+        try:
+            yield
+        finally:
+            AUDIT_AGENT.reset(token)
 
     def bury(self, queue: str | None = None, *, db: sqlite3.Connection | None = None) -> int:
         """Mark dead every claimed job whose lease ran out with all its attempts used (of one queue, or of all); how many.

@@ -38,15 +38,17 @@ one leak is one capability. An unset secret turns its route off (503).
 
 ## MCP server
 
-The MCP server is a read-only tool server for an MCP client such as a chat
-assistant. It speaks stdio, calls the t6 API for every read and owns no data.
+The MCP server is a tool server for an MCP client such as a chat
+assistant. It speaks stdio, calls the t6 API for every call and owns no data. With the `mcp` service secret, or the secret of an
+AI agent without real names, its tools are the reads. With the secret of an AI agent with real names it also has write tools
+(below).
 A client starts it as a child process with `t6 mcp`
 and talks to it over the child's stdin and stdout.
 
 | Setting | Meaning |
 | --- | --- |
 | `T6_API_URL` | the t6 API the server calls |
-| `T6_API_SECRET` | the secret it sends; must be bound to the `mcp` service |
+| `T6_API_SECRET` | the secret it sends; bound to the `mcp` service, or an AI agent secret (below) |
 | `T6_MCP_TIMEOUT_SECONDS` | seconds to wait for one API call; default 60. A value that is not a positive number stops the start |
 
 Bind the secret to `mcp` in the API's `T6_API_SECRETS`
@@ -73,6 +75,54 @@ An example client entry (made-up values):
   }
 }
 ```
+
+## AI agent secrets
+
+An AI agent that acts for a Person has a secret of its own (ADR 0005, #873). `T6_API_AI_AGENT_SECRETS` on the API host maps each
+such secret to its Person, its agent name and its real-names switch (made-up values):
+
+```json
+{
+  "example-ai-secret-one": {"person": "t6n_00000000000000000000000000000001", "agent": "helper", "real_names": true},
+  "example-ai-secret-two": {"person": "t6n_00000000000000000000000000000001", "agent": "drafter"}
+}
+```
+
+- `person` is the Person ID. The agent acts as that Person, and the Person's own role checks apply.
+- `agent` is 1 to 40 lower-case letters, digits, `-` or `_`, used once per Person. The request log and `agent usage` show it.
+- `real_names` is `true` or `false`, and off when left out. On, reads show real names if the Person may read them (`operator` or
+  `unmasked`). Off, every read is masked, also for the owner. The switch belongs to the agent: moving an agent to another
+  provider's model shows that provider the names.
+- The secret opens the verb routes, the command catalogue and `/health`, nothing else. The catalogue says which verbs are
+  `offered` to the agent.
+- An agent with real names makes the everyday changes itself (ADR 0005, "AI agent groups", `alone`). When the verb has a Preview,
+  the write answers the Preview, a change ID and "Not saved yet"; `change confirm` with the change ID saves it, and `change get`
+  reads its state and result. A change not confirmed within 15 minutes expires. A repeated confirm returns the first result.
+- An agent sends a file's text, never its path: `jo raise` takes `file_contents`, `transcript speakers` takes `csv`, each at
+  most 100000 bytes. A path is refused (`ai_agent_file_path`), as are data-source settings (`ai_agent_data_sources`) and longer
+  text (`ai_agent_file_size`). `vfxprep read` takes a turnover folder and file names, so it is refused to an agent the same way.
+  It stays in the group `alone` but is not offered as a tool, because an agent cannot send a turnover folder.
+  `vfxprep mark`, `nest`, `rename` and `undo` refuse a `turnover` from an agent; the API uses the folder of the Package's last
+  `vfxprep read` (`undo`: that of the apply job it reverses).
+  `package prepare` and `vfxprep prepare` use the API's own `package_specs` and `show_profiles`
+  from `T6_READ_DATA_SOURCES`.
+- A change of the `tap` group is not saved by `change confirm`: the Person gets a Telegram card (operator cards,
+  so `T6_OPERATOR_IDS`, the gateway and the main worker must be set up) and it is saved only when that Person taps **Confirm**,
+  within 24 hours. The Person needs a Telegram ID. `change get` shows `waiting_for_tap`, then `done`, `refused`, `declined` or
+  `expired`. If the data changed, the card shows the new plan and asks again. A verb with no Preview runs only at the tap.
+  `project start`, `project link-chat` and `project unlink-chat` send their Approval card instead (ADR 0005).
+- A verb of the `alone` group without a Preview is saved at once and answers its idempotency key. To repeat a call that got no
+  answer, send the same inputs with that key: it writes once.
+- Every other write is refused: `ai_agent_never`, `ai_agent_not_offered`,
+  `ai_agent_confirm` (a confirm token sent by the agent) or `ai_agent_masked`. An agent cannot force an overlapping Booking.
+- Audit and Activity entries show the agent beside the Person, and each finished write keeps a record of verb, Person, agent,
+  idempotency key, group and time.
+- The start stops, naming only the setting, on a bad entry, a secret that is also in `T6_API_SECRETS`, or a name used twice for
+  one Person.
+- It is a setting of its own, so a rollback to an earlier API version needs no edit: that version ignores it and answers 401 to
+  these secrets.
+
+To use one with `t6 mcp` or the `t6` command, set it as `T6_API_SECRET`. To switch an agent off, remove its entry and restart.
 
 ## Service grants: `agent usage`
 

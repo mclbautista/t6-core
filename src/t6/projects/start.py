@@ -46,8 +46,9 @@ from t6.integrations.frameio.requests import Failed
 from t6.integrations.frameio.hold import HeldActivity
 from t6.persons.person import People
 from t6.preview import PreviewTokens
-from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.projects.registry.sqlite import AUDIT_AGENT, SqliteProjectRegistry
 from t6.verbs import Done, Outcome, Preview, Refused
+from t6.apps.server.agent_changes import agent_of, finish_waiting
 from t6.apps.worker.internal_queue import InternalJobQueue
 
 QUEUE = 'main'
@@ -358,6 +359,15 @@ class ProjectStartStore:
 
     def _apply_start(self, start: dict[str, Any], frameio: FrameioProjectWriter) -> Outcome:
         """The Frame.io step, then the t6 steps, as the Person who confirmed the Start; a refusal or a Frame.io failure records the Start as failed."""
+        with self.registry._transaction() as db:
+            agent = agent_of(db, start['idempotency_key'])
+        token = AUDIT_AGENT.set(agent)  # an AI agent prepared it: the rows the worker writes name it too
+        try:
+            return self._apply_as_person(start, frameio)
+        finally:
+            AUDIT_AGENT.reset(token)
+
+    def _apply_as_person(self, start: dict[str, Any], frameio: FrameioProjectWriter) -> Outcome:
         key, project, actor = start['idempotency_key'], start['project_id'], start['actor']
         if start['state'] in ('applied', 'denied'):
             return Done(result=self._state(start))
@@ -393,6 +403,7 @@ class ProjectStartStore:
                                (start['project_id'], 'project_start_failed', start['actor'], now,
                                 json.dumps({'idempotency_key': start['idempotency_key'], 'rule': refusal.rule, 'reason': refusal.reason})))
             _activity(db, start['project_id'], now, start['actor'], 'project_start_failed', f'project start failed: {reason}', audit.lastrowid)
+            finish_waiting(db, start['idempotency_key'], Refused(rule='start', reason=reason).model_dump(mode='json'), now)
         return refusal
 
     def _call(self, kind: str, values: dict[str, Any], actor: str, key: str, confirm: str | None) -> Outcome:
@@ -471,5 +482,6 @@ class ProjectStartStore:
             verbflow.spend(db, nonce)
             verbflow.keep(db, key, fingerprint, result)
             db.execute("UPDATE project_starts SET state='applied', reason=NULL WHERE idempotency_key=?", (key,))
+            finish_waiting(db, key, Done(result={'state': 'applied', **result}).model_dump(mode='json'), now)
             InternalJobQueue(self.registry, clock=lambda: now).submit(QUEUE, JobKind.PRIVACY_REGISTRY_REBUILD.value, key, {}, db=db)
         return Done(result={'state': 'applied', **result})

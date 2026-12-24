@@ -309,7 +309,7 @@ class ResolveAgentJobs:
             raise Invalid('data')
         found = self.queue.get(job_id)  # read before the transaction: the Bay lookup may read Notion
         bay = self._bay(data) if found is not None and found.kind == OBSERVE else None
-        with self.registry._transaction() as db:
+        with self.queue.as_agent(job_id), self.registry._transaction() as db:
             job = self._held(db, job_id, token, actor)
             host = str(job.payload['host'])
             if job.kind == OBSERVE:
