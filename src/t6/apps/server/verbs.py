@@ -63,10 +63,15 @@ def _agent_refusal(entry: Verb, masked: bool) -> Refused | None:
     return None
 
 
+# Path inputs that only one verb has, under names that mean something else in other verbs.
+_PATHS_OF_ONE_VERB = {('vfxprep', 'read'): ('turnover', 'project_file', 'xml')}
+
+
 def _agent_input_refusal(entry: Verb, data: Mapping[str, Any]) -> Refused | None:
     """Why an AI agent may not send these inputs: it sends no path and no data-source settings, only a file's text up to the limit."""
     # Each names a file on the API host, whichever verb takes it.
-    if any(data.get(name) is not None for name in ('file', 'data_sources', 'registry_db', 'workbook', 'tracker')):
+    paths = ('file', 'data_sources', 'registry_db', 'workbook', 'tracker', *_PATHS_OF_ONE_VERB.get((entry.noun, entry.verb), ()))
+    if any(data.get(name) is not None for name in paths):
         return Refused(rule='ai_agent_file_path', reason='An AI agent sends no file path; send the text of the file')
     if data.get('data_sources_contents') is not None:
         return Refused(rule='ai_agent_data_sources', reason='An AI agent sends no data-source settings; the API uses its own')
@@ -1230,7 +1235,6 @@ class VerbAPI:
                 return done(saved)
             key: str | None = None
             fingerprint = ''
-            taken = False  # an append's key is taken: Notion may hold the text, whatever fails from here
             rendered: list[dict[str, Any]] = []
             if verb == 'append':
                 key = inputs.idempotency_key

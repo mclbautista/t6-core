@@ -100,7 +100,8 @@ such secret to its Person, its agent name and its real-names switch (made-up val
   reads its state and result. A change not confirmed within 15 minutes expires. A repeated confirm returns the first result.
 - An agent sends a file's text, never its path: `jo raise` takes `file_contents`, `transcript speakers` takes `csv`, each at
   most 100000 bytes. A path is refused (`ai_agent_file_path`), as are data-source settings (`ai_agent_data_sources`) and longer
-  text (`ai_agent_file_size`). `package prepare` and `vfxprep prepare` use the API's own `package_specs` and `show_profiles`
+  text (`ai_agent_file_size`). `vfxprep read` takes a turnover folder and file names, so it is refused to an agent the same way.
+  `package prepare` and `vfxprep prepare` use the API's own `package_specs` and `show_profiles`
   from `T6_READ_DATA_SOURCES`.
 - A change of the `tap` group is not saved by `change confirm`: the Person gets a Telegram card (operator cards,
   so `T6_OPERATOR_IDS`, the gateway and the main worker must be set up) and it is saved only when that Person taps **Confirm**,

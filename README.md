@@ -2436,7 +2436,7 @@ preview. Wait until the job is `done`, then pass `plan_job` to the write.
 `t6 vfxprep job --job <number>` says how a plan or apply job stands: `queued`, `running`, `done`, `failed` (the agent could not finish, the
 validation after an apply failed, or the agent's lease ran out; Resolve may already be changed by an apply) or `refused` (the state changed
 since the plan, or another Mac holds the Resolve project; nothing was written), with the `reason` when it did not finish and, for a finished
-apply job, `changed`, the number of things it changed. A person sees the jobs they started, the owner all. Neither verb is an MCP tool. Jobs queued before #936 record no starter; `vfxprep job` shows
+apply job, `changed`, the number of things it changed. A person sees the jobs they started, the owner all. Only an AI agent with real names gets these two as MCP tools. Jobs queued before #936 record no starter; `vfxprep job` shows
 an apply job of that time to the owner only.
 
 ### Failed jobs

@@ -211,7 +211,7 @@ the change is saved, refused, declined or expired.
 
 **Changed data, no Preview, Approvals (#958).** When the Preview made at the tap differs from the card's plan, nothing is saved:
 the card shows the new plan and asks again, and Confirm on the older card saves nothing. Values that are new in every Preview are
-left out of the comparison (the `media_id` of `media link`; a Timeline's generated stamp is kept under the change's key). A `tap`
+left out of the comparison (the `media_id` of `media link` and `frameio project link`; a Timeline's generated stamp is kept under the change's key). A `tap`
 verb with no Preview (`list up`, `list owner`, `list close`, `meeting-notes trash`, `meeting-notes mark-sent`) is not run at the
 agent's call: after the Person's role check its card shows the inputs, and it runs at the tap. `project start`,
 `project link-chat` and `project unlink-chat` send only their Approval card, at `change confirm`, and the Approval's own rule
@@ -223,5 +223,6 @@ agent's change names the agent in Audit and Activity. The
 agent reads the plan of `project start` with the same call and `job`, without a token.
 
 Decision 5 (#959): an AI agent sends a file's text (`file_contents`, or `csv` for `transcript speakers`), at most 100,000 bytes.
-The API refuses a path (`ai_agent_file_path`), in every verb that has one (also the workbooks of `drive reload`), data-source settings (`ai_agent_data_sources`) and longer text
+The API refuses a path (`ai_agent_file_path`), in every verb that has one (also the workbooks of `drive reload`, and the
+turnover folder and file names of `vfxprep read`, which therefore cannot be done by an AI agent), data-source settings (`ai_agent_data_sources`) and longer text
 (`ai_agent_file_size`), and uses its own data sources for `package prepare` and `vfxprep prepare`.

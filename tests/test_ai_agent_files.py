@@ -186,6 +186,19 @@ class PathRefusalTests(unittest.TestCase):
                     self.assertIn(through_mcp['rule'], ('ai_agent_file_path', 'no local file reads over MCP'))
                 self.assertNotIn(self.secret, opened)
 
+    def test_vfxprep_read_takes_no_folder_or_file_name_from_an_agent_and_opens_no_file(self) -> None:
+        with self.h.registry._transaction() as db:  # past the role check, so that only the path rule stands before the files
+            db.execute("INSERT INTO person_permissions VALUES (?, 'person')", (OWNER,))
+        folder = str(self.h.directory)
+        for name in ('turnover', 'project_file', 'xml'):
+            body = {'package': 't6k_' + '1' * 32, 'turnover': folder, name: folder if name == 'turnover' else 'private.json'}
+            with self.subTest(field=name), opens() as opened:
+                direct = self.h.post('named-secret', '/v1/vfxprep/read', body).body
+                through_mcp = self.h.tool('named-secret', 'vfxprep__read', body)
+                self.assertEqual((direct['outcome'], direct['rule']), ('refused', 'ai_agent_file_path'), direct)
+                self.assertEqual((through_mcp['outcome'], through_mcp['rule']), ('refused', 'ai_agent_file_path'), through_mcp)
+                self.assertNotIn(self.secret, opened)
+
     def test_no_other_input_is_a_path(self) -> None:
         # A new `Path` input of a write must be in the sweep above.
         paths = {name for verb in VERBS if not verb.read_only for name, field in verb.input_model.model_fields.items()

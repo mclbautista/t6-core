@@ -19,9 +19,14 @@ from t6.apps.server.verbs import VerbAPI
 from t6.apps.worker.gateway import GatewayClient
 from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from t6.apps.worker.operator import CardDelivery, OperatorClient
+from t6.deliverables.vfxprep.plans import stamp_for
+from t6.drives import Drive
+from t6.drives.sqlite import SqliteDriveStore
+from t6.integrations.google.testing import FakeSheets
+from t6.integrations.resolve.agent_jobs import ResolveAgentJobs, agent_identity
 from t6.integrations.frameio.testing import FakeFrameio
 from t6.integrations.notion.generated import MeetingNotesRow, ProjectsRow
-from t6.integrations.notion.testing import FakeNotion, date, title
+from t6.integrations.notion.testing import FakeNotion, date, package_spec_properties, rich_text, show_profile_properties, title
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.start import ProjectStartStore
@@ -31,8 +36,19 @@ from test_ai_agents import OWNER, STAFF
 from test_operator import GATEWAY_SECRET, FakeGateway
 from test_project_start import FakeFrameioWriter
 from test_server_app import InProcess
+from test_vfxprep_plans import state
+import test_vfxprep_writes
+from test_vfxprep_writes import HOST, PACKAGE, REF, SHOT, clipped
 
 CHAT, OTHER_CHAT = 42, 99
+
+
+class FakeSheet:
+    """A Drive workbook with no tabs."""
+    workbook = 'configured'
+
+    def tabs(self) -> dict[str, list[list[Any]]]:
+        return {}
 DAY = 24 * 3600
 
 
@@ -571,8 +587,8 @@ class ProjectStartTapTests(unittest.TestCase):
         self.assertEqual(self.h.writes(), [])
 
 
-class RealTapVerbTests(unittest.TestCase):
-    """`tap` verbs run for real: preview, confirm, card and tap, then the data is read back (#958)."""
+class RealTapVerbs(unittest.TestCase):
+    """The harness of the tests that run `tap` verbs for real: preview, confirm, card and tap, then the data is read back (#958)."""
 
     def setUp(self) -> None:
         self.h = TapHarness(self)
@@ -611,6 +627,8 @@ class RealTapVerbTests(unittest.TestCase):
         assert made['outcome'] == 'done', made
         return str(made['result']['list_id'])
 
+
+class RealTapVerbTests(RealTapVerbs):
     def test_list_up_posts_the_list_in_the_chat_at_the_tap(self) -> None:
         list_id = self.a_list()
         with self.h.registry._transaction() as db:
@@ -671,6 +689,216 @@ class RealTapVerbTests(unittest.TestCase):
         for verb, inputs in calls:
             with self.subTest(verb):
                 self.saved(verb, inputs)
+
+
+class RealTapStoreVerbTests(RealTapVerbs):
+    """The other `tap` verbs with a Preview, each run for real: a plan that is new at every Preview would never save."""
+
+    def a_deliverable(self) -> str:
+        return str(self.done('/v1/deliverable/define', {'project': self.h.project, 'code': 'Spot', 'template': 'TVC'})['deliverable_id'])
+
+    def test_frameio_project_link_and_unlink(self) -> None:
+        values = {'project': self.h.project, 'frameio_project': 'fio-1'}
+        self.saved('frameio__project__link', values)
+        sql = "SELECT active FROM media_locations WHERE kind = 'frameio-project' AND ref = 'fio-1'"
+        self.assertEqual(self.rows(sql), [(1,)])
+        self.saved('frameio__project__unlink', values)
+        self.assertEqual(self.rows(sql), [(0,)])
+
+    def test_abang_request_and_cancel(self) -> None:
+        vendor = 't6n_' + '4' * 32
+        with self.h.registry._transaction() as db:
+            db.execute("INSERT INTO persons VALUES (?, 'vendor', '[]', '[]', 77, 0, 1)", (vendor,))
+            db.execute("INSERT INTO chat_links VALUES ('vendor-link', ?, -100, NULL, 'active')", (self.h.project,))
+            db.execute("INSERT INTO linked_chat_members VALUES (-100, 77, 'vendor', 1)")
+        self.saved('abang__request', {'person': vendor, 'destination': '-200/7'})
+        (request, state), = self.rows('SELECT id, state FROM abang_requests')
+        self.assertEqual(state, 'requested')
+        self.saved('abang__cancel', {'request': request})
+        self.assertEqual(self.rows('SELECT state FROM abang_requests'), [('cancelled',)])
+
+    def test_version_lock(self) -> None:
+        deliverable = self.a_deliverable()
+        version = 't6r_' + '1' * 32
+        with self.h.registry._transaction() as db:
+            db.execute('INSERT INTO versions VALUES (?, ?, ?, NULL, NULL, NULL)', (version, deliverable, 'file'))
+        self.saved('version__lock', {'version': version})
+        self.assertEqual(self.rows('SELECT version_id FROM version_locks'), [(version,)])
+
+    def test_deliverable_milestone_record_deliver_and_rebind(self) -> None:
+        deliverable = self.a_deliverable()
+        self.saved('deliverable__milestone__record', {'deliverable': deliverable, 'milestone': 'piclock'})
+        self.assertIn(('piclock',), self.rows('SELECT milestone FROM milestones WHERE deliverable_id = ?', deliverable))
+        with self.h.registry._transaction() as db:
+            db.execute("INSERT INTO packages VALUES (?, ?, 'delivery', 'sender', 'Client', 'client', NULL, '{}', '[]', 'prepared', NULL, 1)",
+                       ('t6k_' + '1' * 32, deliverable))
+        self.saved('deliverable__deliver', {'deliverable': deliverable, 'carrier': 'drive'})
+        self.assertNotEqual(self.rows('SELECT state FROM packages'), [('prepared',)])
+        page = 'a' * 32
+        self.saved('deliverable__rebind', {'deliverable_id': deliverable, 'page_id': page})
+        self.assertEqual(self.rows('SELECT page_id FROM bindings WHERE project_id = ? AND active = 1', deliverable), [(page,)])
+
+    def a_package(self, number: str, state: str, sender: str, recipient: str, checklist: list[dict[str, Any]]) -> str:
+        package = 't6k_' + number * 32
+        with self.h.registry._transaction() as db:
+            db.execute("INSERT INTO packages VALUES (?, ?, 'Color', ?, 'Color', ?, NULL, '{}', ?, ?, NULL, 1)",
+                       (package, self.deliverable, sender, recipient, json.dumps(checklist), state))
+        return package
+
+    def test_package_check_handoff_accept_and_reject(self) -> None:
+        self.deliverable = self.a_deliverable()
+        item = {'text': 'EDL', 'kind': None, 'blocking': True, 'checked_at': None, 'checked_by': None}
+        package = self.a_package('1', 'prepared', OWNER, OWNER, [item])
+        state = 'SELECT state FROM packages WHERE id = ?'
+        self.saved('package__check', {'package': package, 'item': 'EDL'})
+        self.assertIsNotNone(json.loads(self.rows('SELECT checklist FROM packages WHERE id = ?', package)[0][0])[0]['checked_at'])
+        self.saved('package__handoff', {'package': package})
+        self.assertEqual(self.rows(state, package), [('handed_off',)])
+        self.saved('package__accept', {'package': package})
+        self.assertEqual(self.rows(state, package), [('accepted',)])
+        other = self.a_package('2', 'handed_off', STAFF, OWNER, [])
+        self.saved('package__reject', {'package': other, 'reason': 'wrong cut'})
+        self.assertEqual(self.rows(state, other), [('rejected',)])
+
+    def test_jo_close_and_cancel(self) -> None:
+        with self.h.registry._transaction() as db:
+            for jo in ('jo-1', 'jo-2'):
+                db.execute('INSERT INTO job_orders VALUES (?, ?, NULL, NULL, ?)', (jo, self.h.project, '{}'))
+                db.execute("INSERT INTO jo_state VALUES (?, 'In progress', 0, NULL, NULL, NULL)", (jo,))
+        self.saved('jo__close', {'jo': 'jo-1'})
+        self.saved('jo__cancel', {'jo': 'jo-2', 'reason': 'dropped'})
+        self.assertEqual(self.rows('SELECT status FROM jo_state ORDER BY rowid'), [('Done',), ('Cancelled',)])
+
+    def test_drive_recycle_and_retire(self) -> None:
+        drive = SqliteDriveStore(self.h.registry).add_drive(Drive(serial='SYNTH-1', label='Synthetic')).id
+        self.saved('drive__recycle', {'drive': drive, 'project': self.h.project, 'label': 'Fresh'})
+        self.assertEqual(self.h.post('owner-secret', '/v1/drive/get', {'drive': drive}).body['result']['drive']['label'], 'Fresh')
+        self.saved('drive__retire', {'drive': drive, 'project': self.h.project, 'reason': 'dead'})
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM drive_events WHERE json_extract(data, '$.kind') = 'retired'"), [(1,)])
+
+    def test_drive_reload_from_the_configured_sheets(self) -> None:
+        sheet = patch('t6.drives.sheets.configured_sources', lambda _: (FakeSheet(), None))
+        sheet.start()
+        self.addCleanup(sheet.stop)
+        self.saved('drive__reload', {})
+        self.assertEqual(self.rows('SELECT COUNT(*) FROM drive_reload_reports'), [(1,)])
+
+    def test_person_add(self) -> None:
+        fake = FakeNotion()
+        fake.add_snapshot_data_source('contacts', 'contacts')
+        page = fake.add_page('contacts', {'Name': title('New Person')})['id']
+        self.h.api.open_notion = lambda _: fake.client()
+        self.h.api.data_sources['contacts'] = 'contacts'
+        env = patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'})
+        env.start()
+        self.addCleanup(env.stop)
+        self.saved('person__add', {'page_id': page, 'kind': 'staff'})
+        self.assertEqual(len(self.rows('SELECT 1 FROM bindings WHERE page_id = ?', page.replace('-', ''))), 1)
+
+    def test_machine_edit(self) -> None:
+        fake = FakeNotion()
+        fake.add_snapshot_data_source('bays', 'bays')
+        fake.add_snapshot_data_source('cameras', 'cameras')
+        page = fake.add_page('bays', {'Name': title('Bay 1'), 'Hostname': rich_text('Bay-1'), 'Username': rich_text('old')})['id']
+        self.h.api.open_notion = lambda _: fake.client()
+        self.h.api.data_sources.update(bays='bays', cameras='cameras')
+        env = patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'})
+        env.start()
+        self.addCleanup(env.stop)
+        self.saved('machine__edit', {'machines': [{'names': ['Bay-1'], 'values': {'username': 'new'}}]})
+        found = fake.client().retrieve_page(page)['properties']['Username']['rich_text']
+        self.assertIn('new', json.dumps(found))
+
+    def test_queue_dismiss(self) -> None:
+        queue = InternalJobQueue(self.h.registry, clock=lambda: self.h.registry._clock(), max_attempts=1)
+        job = queue.submit('main', 'sample.kind', 'k1', {'n': 1}).job_id
+        claim = queue.claim('main', 60)
+        assert claim is not None
+        queue.fail(job, claim.token, 'boom', retry_in=1)
+        self.saved('queue__dismiss', {'job': job, 'reason': 'fixed by hand'})
+        self.assertEqual(self.rows('SELECT state FROM internal_jobs WHERE id = ?', job), [('dismissed',)])
+
+    def test_vfxprep_prepare(self) -> None:
+        deliverable = self.a_deliverable()
+        fake = FakeNotion()
+        for source, snapshot in (('specs', 'package_specs'), ('profiles', 'show_profiles')):
+            fake.add_snapshot_data_source(source, snapshot)
+        fake.add_page('specs', package_spec_properties(package_kind='vfx_prep', version='1', blocking_items=('mise: Notes read',)))
+        fake.add_page('profiles', show_profile_properties(show='SHW', version='7', frame_rate=25))
+        self.h.api.open_notion = lambda _: fake.client()
+        self.h.api.data_sources.update(package_specs='specs', show_profiles='profiles')
+        env = patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'})
+        env.start()
+        self.addCleanup(env.stop)
+        self.saved('vfxprep__prepare', {'deliverable': deliverable, 'show': 'SHW'})
+        self.assertEqual(self.rows('SELECT kind, state FROM packages'), [('vfx_prep', 'prepared')])
+
+
+class RealTapVfxprepVerbTests(RealTapVerbs):
+    """The vfxprep `tap` writes, run for real against a plan job that the Mac agent reported (a fake agent state)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        checklist = [{'text': 'Premiere read checked', 'kind': 'mise', 'blocking': True, 'checked_at': 1.0, 'checked_by': OWNER},
+                     {'text': 'Shots nested', 'kind': 'pipeline', 'blocking': False, 'checked_at': None, 'checked_by': None}]
+        with self.h.registry._transaction() as db:
+            db.execute("INSERT INTO deliverables VALUES ('t6v_x', ?, 'FTR', NULL, NULL, NULL)", (self.h.project,))
+            db.execute("INSERT INTO packages VALUES (?, 't6v_x', 'vfx_prep', ?, 'x', ?, NULL, ?, ?, 'prepared', NULL, 1)",
+                       (PACKAGE, OWNER, OWNER, json.dumps({'read': {'sequence': 'Ep1_Locked'}}), json.dumps(checklist)))
+            db.execute("INSERT INTO media_locations VALUES ('t6m_r', ?, ?, 'resolve-project', ?, 'resolve-project', 1, NULL)",
+                       (self.h.project, self.h.project, REF))
+            test_vfxprep_writes.WritesTests.add_shot(db, SHOT, 'VFX_010', 'remove wire', 240, 3)
+        self.jobs = ResolveAgentJobs(self.h.registry)
+
+    def plan_job(self, reported: dict[str, Any], key: str) -> int:
+        with self.h.registry._transaction() as db:
+            job = self.jobs.enqueue_plan(db, host=HOST, resolve_project=REF, key=key)
+        claim = self.jobs.claim(agent_identity(HOST))
+        assert claim is not None
+        self.jobs.report(job, claim.token, {'resolve_version': '20.2', 'state': reported}, agent_identity(HOST))
+        return int(job)
+
+    def write(self, verb: str, reported: dict[str, Any], **extra: Any) -> int:
+        """The agent's write, saved at the tap; then the Mac agent applies it. Returns the apply job."""
+        values = {'package': PACKAGE, 'host': HOST, 'resolve_project': REF, 'turnover': '/Turnover/Ep1',
+                  'plan_job': self.plan_job(reported, 'plan-' + verb), **extra}
+        self.saved('vfxprep__' + verb, values)
+        claim = self.jobs.claim(agent_identity(HOST))
+        assert claim is not None
+        self.assertEqual(claim.payload['verb'], 'vfxprep_' + verb)
+        self.jobs.check(claim.job_id, claim.token, reported, agent_identity(HOST))
+        self.jobs.report(claim.job_id, claim.token, {'resolve_version': '20.2', 'restore_point': test_vfxprep_writes.RecoveryTests.POINT,
+                                                    'validation': {'ok': True}}, agent_identity(HOST))
+        return int(claim.job_id)
+
+    def test_mark_and_undo(self) -> None:
+        applied = self.write('mark', state())
+        marked = state()
+        plan = json.loads(self.rows('SELECT payload FROM internal_jobs WHERE id = ?', applied)[0][0])
+        op = plan['operations'][0]
+        marked['timelines'][0]['markers'][str(op['frame'])] = {'name': op['name'], 'note': op['note'], 'customData': op['custom_data']}
+        self.write('undo', marked, apply_job=applied)
+
+    def test_nest_and_rename(self) -> None:
+        self.write('nest', clipped())
+        (key,), = self.rows('SELECT stable_key FROM vfx_plates')
+        name = 'VFX_010_Cleanup_remove-wire_PL01'
+        renamed = state()
+        renamed['timelines'].append({'name': name, 'start_frame': 0, 'start_timecode': '01:00:10:00',
+                                     'markers': {'0': {'customData': stamp_for(PACKAGE, SHOT, 'PL01')}}, 'tracks': {}})
+        self.write('rename', renamed, sheet=f'name,stable_key\nVFX,010,Final,PL01,{key}\n')
+
+    def test_check_and_export(self) -> None:
+        self.saved('vfxprep__check', {'package': PACKAGE, 'item': 'Shots nested'})
+        self.assertIsNotNone(json.loads(self.rows('SELECT checklist FROM packages')[0][0])[1]['checked_at'])
+        with self.h.registry._transaction() as db:
+            db.execute("INSERT INTO vfx_plates (shot_id, track_name, timeline_id, timeline_name, source_clips, ocf, source_in, source_out, resolution, "
+                       "camera, stable_key) VALUES (?, 'PL01', ?, 'VFX_010_PL01', '[]', 'A001', '01:00:00:00', '01:00:03:00', '4096x2160', 'A', 'MAIN|PL01|10')",
+                       (SHOT, 't6t_' + '1' * 32))
+        sheets = FakeSheets()
+        with patch('t6.deliverables.vfxprep.verbs._sheets_client', return_value=sheets):
+            self.saved('vfxprep__export', {'package': PACKAGE})
+        self.assertEqual(len(sheets.sheets), 1)
 
 
 # The inputs of each `tap` verb in the sweep below; `{}` stands for the Project's ID. The three with an Approval card have their own tests.

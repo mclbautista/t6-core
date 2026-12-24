@@ -544,12 +544,12 @@ def entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
         verb('vfxprep', 'activity', 'Read the activity of a vfx_prep Package', (), VfxPrepActivityInput, VfxPrepActivityOutput, 'reader',
              'Newest first; includes grants, revokes and expiries.', vfxprep_activity, read_only=True),
         *export_entries(verb),
-        # `plan` and `job` (#936) serve the writes below, so neither is an MCP tool: `job` writes nothing but is not marked read_only.
+        # `plan` and `job` (#936) serve the writes below. `job` writes nothing but is not marked read_only, so only an AI agent gets the two as tools.
         verb('vfxprep', 'plan', 'Queue the read of a Resolve project that a vfxprep write needs', (), VfxPrepPlanInput, VfxPrepPlanOutput, 'staff',
              'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. Applies at once; writes nothing in Resolve. Queues one plan job.', vfxprep_plan, ai_group='alone'),
         verb('vfxprep', 'job', 'Show how a vfxprep plan or apply job ended', (), VfxPrepJobInput, VfxPrepJobOutput, 'staff',
              'Writes nothing. A person sees the jobs they started, the owner all; anyone else is told there is no such job.', vfxprep_job, ai_group='alone'),
-        # The writes (#788, #790) stay together. Preview, then confirm; never MCP tools. Role `staff`: the store decides the grant (`no_grant`) and,
+        # The writes (#788, #790) stay together. Preview, then confirm; MCP tools for AI agents only. Role `staff`: the store decides the grant (`no_grant`) and,
         # for restore, the owner (`owner_only`).
         verb('vfxprep', 'mark', 'Add the shot markers to a Resolve timeline', (), VfxPrepMarkInput, VfxPrepWriteOutput, 'staff',
              'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. One marker per stored shot. Queues one apply job.', vfxprep_mark, ai_group='tap'),

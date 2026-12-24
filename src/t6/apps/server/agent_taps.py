@@ -28,7 +28,7 @@ LOG = logging.getLogger(__name__)
 APPROVAL_CARD = {('project', 'start'), ('project', 'link-chat'), ('project', 'unlink-chat')}
 # Plan values that differ in every Preview of the same inputs, so they are left out of the comparison. A new Media location gets
 # its ID at each Preview; a Timeline's generated stamp is kept under the change's idempotency key, so it stays.
-_NEW_IN_EVERY_PLAN = {('media', 'link'): ('media_id',)}
+_NEW_IN_EVERY_PLAN = {('media', 'link'): ('media_id',), ('frameio', 'project link'): ('media_id',)}
 _MAX_PLAN = 3000  # Telegram takes 4096 characters in a message
 _ID = re.compile(r't6[pn]_[0-9a-f]+')
 
