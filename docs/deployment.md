@@ -106,6 +106,8 @@ such secret to its Person, its agent name and its real-names switch (made-up val
   `vfxprep read` (`undo`: that of the apply job it reverses).
   `package prepare` and `vfxprep prepare` use the API's own `package_specs` and `show_profiles`
   from `T6_READ_DATA_SOURCES`.
+  The one exception: an agent may send a NAS folder path as the `ref` of `media link`, and only there (ADR 0005, amendment of
+  2026-12-24).
 - A change of the `tap` group is not saved by `change confirm`: the Person gets a Telegram card (operator cards,
   so `T6_OPERATOR_IDS`, the gateway and the main worker must be set up) and it is saved only when that Person taps **Confirm**,
   within 24 hours. The Person needs a Telegram ID. `change get` shows `waiting_for_tap`, then `done`, `refused`, `declined` or

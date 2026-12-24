@@ -201,6 +201,19 @@ class TapTests(unittest.TestCase):
         self.assertEqual(self.h.confirm(change), state['result'])
         self.assertEqual(self.h.kept(), [('done', None, None, None)])
 
+    def test_a_nas_folder_path_in_media_link_is_shown_in_full_and_saved_only_at_the_tap(self) -> None:
+        folder = '/nas/synthetic/Sample Show/Episode 01/Turnover 2026-12-24/Audio'
+        def linked() -> list[str]:
+            listed = self.h.tool('owner-secret', 'media__list', {'owner': self.h.project})
+            return [location['ref'] for location in listed['result']['locations'] if location['ref'] == folder]
+        change = self.h.ask('media__link', owner=self.h.project, kind='nas-path', ref=folder, role='backup')
+        self.h.remember_buttons()
+        self.assertIn(f'ref: {folder}\n', self.h.card()['text'])
+        self.assertEqual(linked(), [])
+        self.assertEqual(self.h.state(change)['state'], 'waiting_for_tap')
+        self.assertEqual(self.h.tap(), 'saved')
+        self.assertEqual(linked(), [folder])
+
     def test_the_history_shows_the_person_and_the_agent(self) -> None:
         self.asked()
         self.h.tap()
