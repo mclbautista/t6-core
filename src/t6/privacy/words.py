@@ -43,6 +43,13 @@ april may will wade dean earl frank grant hunter lane max miles pat peace rich s
 """.split())
 """Ordinary words that are also given names or codes."""
 
+FILIPINO_WORDS = frozenset("""
+ako ang bang daw din dito diyan doon hindi ikaw ito iyan iyon iyong kami kasi kaya kung lamang lang mga muna
+naman namin nang natin nila ninyo niya nga pag pala pang para pero raw rin sana sila siya tayo wala yan yun yung
+""".split())
+"""Filipino grammar words. Only a person's name uses them ("Ang" the surname, "ang" the article): a Project or
+code named so stays hidden, because a title can be one of these words."""
+
 PROJECT_PLAIN_WORDS = frozenset("""
 home live show news work play life world time game night light spring winter autumn fall water fire
 earth stone river ocean story tale road city town farm park club team crew talk radio kids family

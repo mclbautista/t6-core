@@ -181,6 +181,20 @@ class OptionTests(unittest.TestCase):
         self.assertEqual(masked.text, "will [person 1] [person 1] so [project 1] [project 1]")
         self.assertEqual(session.leaks("will so"), [])
 
+    def test_a_surname_that_is_a_filipino_grammar_word_is_hidden_only_when_capitalised(self) -> None:
+        for person in (Person("Mirelda Ang"), Person("Mirelda Ang", aliases=("Ang",))):
+            with self.subTest(aliases=person.aliases):
+                registry = Registry(people=[person])
+                masked, session = pseudonymize("na-approve ang offline, sabi ni Ang at ANG, cc mirelda ang", registry, (), STRICT)
+                self.assertEqual(masked.text, "na-approve ang offline, sabi ni [person 1] at [person 1], cc [person 2]")
+                self.assertEqual(session.leaks("Na-approve na ang offline"), [])  # a reply may use the word
+                self.assertEqual([leak.name for leak in session.leaks("Ang approved it")], ["Ang"])
+
+    def test_a_project_or_code_that_is_a_filipino_word_stays_hidden(self) -> None:
+        registry = Registry(projects=[Project("Sana", code="TAYO")])
+        masked, _ = pseudonymize("Sana and TAYO and tayo", registry, (), STRICT)
+        self.assertEqual(masked.text, "[project 1] and [project 2] and [project 2]")
+
     def test_lowercase_alias_that_is_also_a_given_name_stays_masked(self) -> None:
         # "mark", "may" and "will" are plain words and given names (EXTRA_ORDINARY): as a lowercase
         # one-word alias they still mask, as before #700.
