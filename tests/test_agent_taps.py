@@ -844,7 +844,8 @@ class RealTapVfxprepVerbTests(RealTapVerbs):
         with self.h.registry._transaction() as db:
             db.execute("INSERT INTO deliverables VALUES ('t6v_x', ?, 'FTR', NULL, NULL, NULL)", (self.h.project,))
             db.execute("INSERT INTO packages VALUES (?, 't6v_x', 'vfx_prep', ?, 'x', ?, NULL, ?, ?, 'prepared', NULL, 1)",
-                       (PACKAGE, OWNER, OWNER, json.dumps({'read': {'sequence': 'Ep1_Locked'}}), json.dumps(checklist)))
+                       (PACKAGE, OWNER, OWNER, json.dumps({'read': {'sequence': 'Ep1_Locked', 'copies': {'project_file': {'path': '/Turnover/Ep1/read/20261224T000000Z/Ep1.prproj'}}}}),
+                        json.dumps(checklist)))
             db.execute("INSERT INTO media_locations VALUES ('t6m_r', ?, ?, 'resolve-project', ?, 'resolve-project', 1, NULL)",
                        (self.h.project, self.h.project, REF))
             test_vfxprep_writes.WritesTests.add_shot(db, SHOT, 'VFX_010', 'remove wire', 240, 3)
@@ -860,12 +861,13 @@ class RealTapVfxprepVerbTests(RealTapVerbs):
 
     def write(self, verb: str, reported: dict[str, Any], **extra: Any) -> int:
         """The agent's write, saved at the tap; then the Mac agent applies it. Returns the apply job."""
-        values = {'package': PACKAGE, 'host': HOST, 'resolve_project': REF, 'turnover': '/Turnover/Ep1',
+        values = {'package': PACKAGE, 'host': HOST, 'resolve_project': REF,
                   'plan_job': self.plan_job(reported, 'plan-' + verb), **extra}
         self.saved('vfxprep__' + verb, values)
         claim = self.jobs.claim(agent_identity(HOST))
         assert claim is not None
         self.assertEqual(claim.payload['verb'], 'vfxprep_' + verb)
+        self.assertEqual(claim.payload['turnover'], '/Turnover/Ep1')  # the folder `vfxprep read` used: the agent sends none
         self.jobs.check(claim.job_id, claim.token, reported, agent_identity(HOST))
         self.jobs.report(claim.job_id, claim.token, {'resolve_version': '20.2', 'restore_point': test_vfxprep_writes.RecoveryTests.POINT,
                                                     'validation': {'ok': True}}, agent_identity(HOST))
@@ -921,11 +923,11 @@ SWEPT: dict[str, dict[str, Any]] = {
     'project__hold': {'project': 'x', 'reason': 'x'}, 'project__resume': {'project': 'x'}, 'queue__dismiss': {'job': 1, 'reason': 'x'},
     'timeline__link': {'project': 'x', 'timeline': 'x'}, 'timeline__restamp': {'project': 'x', 'timeline': 'x', 'stamp': 'x'},
     'version__lock': {'version': 'x'}, 'vfxprep__check': {'package': 'x', 'item': 'x'}, 'vfxprep__export': {'package': 'x'},
-    'vfxprep__mark': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1, 'turnover': 'x'},
-    'vfxprep__nest': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1, 'turnover': 'x'},
+    'vfxprep__mark': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1},
+    'vfxprep__nest': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1},
     'vfxprep__prepare': {'deliverable': 'x', 'show': 'x'},
-    'vfxprep__rename': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1, 'turnover': 'x'},
-    'vfxprep__undo': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1, 'turnover': 'x', 'apply_job': 1}}
+    'vfxprep__rename': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1},
+    'vfxprep__undo': {'package': 'x', 'resolve_project': 'x', 'plan_job': 1, 'apply_job': 1}}
 BY_APPROVAL = {'project__link-chat', 'project__unlink-chat', 'project__start'}
 
 

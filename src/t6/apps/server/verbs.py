@@ -64,7 +64,8 @@ def _agent_refusal(entry: Verb, masked: bool) -> Refused | None:
 
 
 # Path inputs that only one verb has, under names that mean something else in other verbs.
-_PATHS_OF_ONE_VERB = {('vfxprep', 'read'): ('turnover', 'project_file', 'xml')}
+_PATHS_OF_ONE_VERB = {('vfxprep', 'read'): ('turnover', 'project_file', 'xml'),
+                      **{('vfxprep', name): ('turnover',) for name in ('mark', 'nest', 'rename', 'undo')}}
 
 
 def _agent_input_refusal(entry: Verb, data: Mapping[str, Any]) -> Refused | None:
@@ -426,6 +427,10 @@ class VerbAPI:
             return self.refused('verb', 'This verb currently runs locally')
         if ai_agent and (refusal := _agent_input_refusal(entry, data)):
             return Response(200, refusal.model_dump(mode='json'))
+        if ai_agent and entry.noun == 'vfxprep' and entry.verb in ('mark', 'nest', 'rename', 'undo'):
+            from t6.deliverables.vfxprep.writes import VfxprepWrites
+            writes = VfxprepWrites(self.people.registry, self.people.tokens, self.people)
+            data['turnover'] = writes.turnover_of(data.get('package'), data.get('apply_job') if entry.verb == 'undo' else None)
         if ai_agent and (entry.noun, entry.verb) == ('project', 'start') and data.get('job') is not None:
             # The agent reads the plan its Start queued; the token stays with the API.
             read = self._run(entry, data, actor, seen)

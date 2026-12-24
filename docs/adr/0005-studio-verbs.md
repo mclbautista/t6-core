@@ -224,5 +224,7 @@ agent reads the plan of `project start` with the same call and `job`, without a 
 
 Decision 5 (#959): an AI agent sends a file's text (`file_contents`, or `csv` for `transcript speakers`), at most 100,000 bytes.
 The API refuses a path (`ai_agent_file_path`), in every verb that has one (also the workbooks of `drive reload`, and the
-turnover folder and file names of `vfxprep read`, which therefore cannot be done by an AI agent), data-source settings (`ai_agent_data_sources`) and longer text
+turnover folder and file names of `vfxprep read`, which therefore cannot be done by an AI agent, and the turnover folder of `vfxprep mark`,
+`nest`, `rename` and `undo`, for which the API uses the folder of the Package's last `vfxprep read` (`undo`: that of the apply job it
+reverses)), data-source settings (`ai_agent_data_sources`) and longer text
 (`ai_agent_file_size`), and uses its own data sources for `package prepare` and `vfxprep prepare`.

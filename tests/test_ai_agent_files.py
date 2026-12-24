@@ -199,6 +199,21 @@ class PathRefusalTests(unittest.TestCase):
                 self.assertEqual((through_mcp['outcome'], through_mcp['rule']), ('refused', 'ai_agent_file_path'), through_mcp)
                 self.assertNotIn(self.secret, opened)
 
+    def test_the_vfxprep_writes_take_no_turnover_folder_from_an_agent(self) -> None:
+        offered = self.h.names('named-secret')
+        for verb in ('mark', 'nest', 'rename', 'undo'):
+            tool = f'vfxprep__{verb}'
+            body = {'package': 't6k_' + '1' * 32, 'resolve_project': 'x', 'plan_job': 1, 'turnover': str(self.h.directory),
+                    **({'sheet': 'x'} if verb == 'rename' else {}), **({'apply_job': 1} if verb == 'undo' else {})}
+            with self.subTest(verb=verb):
+                self.assertIn(tool, offered)
+                direct = self.h.post('named-secret', f'/v1/vfxprep/{verb}', body).body
+                through_mcp = self.h.tool('named-secret', tool, body)
+                self.assertEqual((direct['outcome'], direct['rule']), ('refused', 'ai_agent_file_path'), direct)
+                self.assertEqual((through_mcp['outcome'], through_mcp['rule']), ('refused', 'ai_agent_file_path'), through_mcp)
+                listed = next(t for t in MCPServer(self.h.client('named-secret')).tools() if t['name'] == tool)
+                self.assertNotIn('turnover', listed['inputSchema']['properties'])
+
     def test_no_other_input_is_a_path(self) -> None:
         # A new `Path` input of a write must be in the sweep above.
         paths = {name for verb in VERBS if not verb.read_only for name, field in verb.input_model.model_fields.items()

@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Added
 
+- `vfxprep mark`, `nest`, `rename` and `undo` refuse a turnover folder from an AI agent (`ai_agent_file_path`); the API uses the folder of the Package's last `vfxprep read` (`undo`: of the apply job it reverses) (spec #873).
 - More AI agent review fixes (spec #873). `frameio project link` can be confirmed at the tap (its new `media_id` no longer counts as a change). `vfxprep read` refuses an AI agent's turnover folder and file names (`ai_agent_file_path`). ADR 0003 has a row for the AI agent secrets.
 - AI agent review fixes (spec #873). An AI agent's `drive reload` with `workbook` or `tracker` is refused (`ai_agent_file_path`), as for `drive mapping propose`. A change whose Approval is decided no longer expires: its result and record are kept when the chat link is written or the worker applies the Start, without the agent reading it. Rows written for an agent's change by the worker (Project Start), the Mac agents and the transcribe worker name the agent. Migration 91.
 - An AI agent sends a file's text instead of its path (#959, spec #873): the `t6 mcp` tools take `file_contents` (`csv` for `transcript speakers`), at most 100000 bytes; a path, data-source settings and longer text are refused. `package prepare` is now a write tool, and `package prepare` and `vfxprep prepare` use the API's own `package_specs` and `show_profiles` sources when `--data-sources` is left out.

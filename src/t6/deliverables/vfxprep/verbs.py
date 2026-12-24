@@ -202,7 +202,7 @@ class VfxPrepResolveWriteInput(BaseModel):
     host: str | None = None
     resolve_project: str
     plan_job: int
-    turnover: str
+    turnover: str | None = None  # required, but an AI agent sends none: the API uses the folder `vfxprep read` used
     idempotency_key: str | None = None
     confirm: str | None = None
 

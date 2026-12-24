@@ -18,7 +18,7 @@ from typing import Any
 from t6.client import APIError, Client, Result, Unavailable
 from t6.verbs import AI_WRITES_NOTHING, FILE_TEXT_INPUTS, FILE_TEXT_MAX_BYTES, VERBS, Refused, Verb, oversized_file_text
 
-HIDDEN_WRITE_INPUTS = ('confirm', 'idempotency_key', 'force', 'file', 'data_sources', 'registry_db', 'workbook', 'tracker')
+HIDDEN_WRITE_INPUTS = ('confirm', 'idempotency_key', 'force', 'file', 'data_sources', 'registry_db', 'workbook', 'tracker', 'turnover')
 """Inputs a write tool does not offer: t6 keeps the token and the key, an agent forces nothing and sends no path. A tool that saves at once
 does offer the key, so that the agent can repeat its call."""
 
