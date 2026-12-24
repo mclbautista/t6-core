@@ -241,6 +241,28 @@ class CrmToolTests(ListFixture):
         self.once('crm__cancel', {'entry': entry, 'revision': done['revision']}, self.entries, other={'entry': entry, 'revision': 1})
         self.assertEqual({(a.actor, a.agent) for a in self.registry.audit('p1') if a.action == 'crm_log'}, {(list_tests.MAKER, 'helper')})
 
+    def test_a_repeat_is_checked_against_what_the_person_may_see_today(self) -> None:
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'pipeline')", (list_tests.MAKER,))
+        logged = self.done('crm__log', {'project': 'ABC123', 'kind': 'billing', 'note': 'a billing note', 'by': 'Sample'})
+        change = {'entry': logged['result']['entry']['entry_id'], 'revision': 1, 'link': 'https://example.invalid/b'}
+        updated = self.done('crm__update', change)
+        with self.registry._transaction() as db:
+            db.execute("DELETE FROM person_permissions WHERE permission = 'pipeline'")
+        again = call(self.url, 'crm__update', {**change, 'idempotency_key': updated['idempotency_key']})
+        self.assertEqual(again['outcome'], 'refused', again)
+        self.assertNotIn('a billing note', json.dumps(again))
+
+    def test_a_person_who_lost_the_permission_does_not_get_the_first_result_again(self) -> None:
+        self.stamped()
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'operator')", (list_tests.MAKER,))
+        first = self.done('bay__stamps__refresh', {'project': 'p1'})
+        with self.registry._transaction() as db:
+            db.execute("DELETE FROM person_permissions WHERE permission = 'operator'")
+        again = call(self.url, 'bay__stamps__refresh', {'project': 'p1', 'idempotency_key': first['idempotency_key']})
+        self.assertEqual((again['outcome'], again['rule']), ('refused', 'permission'), again)
+
     def test_a_repeated_snooze_or_unsnooze_is_harmless(self) -> None:
         def snoozed() -> Any:
             return [row[:2] for row in self.rows('crm_snooze')]
@@ -346,7 +368,7 @@ class MeetingNotesToolTests(OneStepChecks):
             raise OSError('the answer from Notion never came')
         arguments = {**self.append('once'), 'idempotency_key': 'k'}
         with patch.object(NotionClient, 'append_block_children', cut):
-            self.assertEqual(call(self.url, 'meeting-notes__append', arguments)['outcome'], 'refused')
+            self.assertEqual(call(self.url, 'meeting-notes__append', arguments)['rule'], 'unconfirmed')
         self.assertEqual(call(self.url, 'meeting-notes__append', arguments)['rule'], 'unconfirmed')
         self.assertEqual(len(self.lines()), 1)
 

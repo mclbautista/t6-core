@@ -195,7 +195,8 @@ makes the idempotency key, keeps the inputs, key and preview token, runs the ori
 checks apply again), and clears the inputs once the change is finished or expired (15 minutes). `force` on a Booking is dropped.
 The `alone` verbs with no Preview are saved at once (#956). The answer carries an idempotency key, made by `t6 mcp` or the API when
 the agent sends none, and `t6 mcp` gives it back also when the API gave no answer. The same agent's same call with that key returns
-the first result; the key with another call is refused. The API keeps a hash of the call, not its inputs. `meeting-notes append`
+the first result, after the Person's permissions are checked
+again; the key with another call is refused. The API keeps a hash of the call, not its inputs. `meeting-notes append`
 writes to Notion, so its key is taken before the write and a call that got no sure result answers `unconfirmed` afterwards.
 Still refused: the groups `tap`, `never` and `not_offered`, and a verb without a group (`ai_agent_tap`, `ai_agent_never`,
 `ai_agent_not_offered`). The taps and file texts come with the other tickets of #873.

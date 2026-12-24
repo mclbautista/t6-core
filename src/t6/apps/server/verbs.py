@@ -473,15 +473,17 @@ class VerbAPI:
         fingerprint = _write_fingerprint(entry, agent, data)
         with self._change_locks.setdefault(f'write:{actor}:{key}', threading.Lock()):
             first = store.write_of(actor, key)
-            if first:
-                if first.fingerprint != fingerprint or first.result is None:
-                    return Response(200, Refused(rule='idempotency_key', reason=KEY_REUSED, idempotency_key=key).model_dump(mode='json'))
-                return Response(200, json.loads(first.result))
+            if first and (first.fingerprint != fingerprint or first.result is None):
+                return Response(200, Refused(rule='idempotency_key', reason=KEY_REUSED, idempotency_key=key).model_dump(mode='json'))
+            # A repeat runs the verb again: its own store answers the first result, after it checks what the Person may do today.
+            # `bay stamps refresh` keeps no result and would ask a Mac that has opened the Project since, so it is answered from here.
+            if first and verb == 'bay stamps refresh' and self.people.authorize(actor, entry.role) is None:
+                return Response(200, json.loads(cast(str, first.result)))
             response = self._run(entry, data, actor, seen)
             if response.status != 200:
                 return response
             body = {**cast(Mapping[str, Any], response.body), 'idempotency_key': key}
-            if records and body.get('outcome') == 'done':
+            if not first and records and body.get('outcome') == 'done':
                 store.record_write(verb=verb, person=actor, agent=agent, key=key, ai_group=str(entry.ai_group), fingerprint=fingerprint, result=body)
             return Response(200, body)
 
@@ -1138,6 +1140,7 @@ class VerbAPI:
             item['project_ids'] = [refs.identity(page) or page for page in note.project_ids]
             return Done(result={'meeting_note': item})
 
+        taken = False  # an append's key is taken: Notion may hold the text, whatever fails from here
         try:
             source = self.data_sources['meeting_notes']
             if not self._has_custom_source() and 'T6_NOTION_TOKEN' not in os.environ:
@@ -1165,6 +1168,7 @@ class VerbAPI:
                 return done(saved)
             key: str | None = None
             fingerprint = ''
+            taken = False  # an append's key is taken: Notion may hold the text, whatever fails from here
             rendered: list[dict[str, Any]] = []
             if verb == 'append':
                 key = inputs.idempotency_key
@@ -1214,6 +1218,7 @@ class VerbAPI:
                     # Notion is not part of this database's transaction, so the key is taken before the write: a repeat never appends twice.
                     with registry._transaction() as db:
                         db.execute('INSERT INTO verb_requests VALUES (?, ?, ?)', (key, fingerprint, json.dumps({'pending': True})))
+                    taken = True
                 try:
                     notes.append(note.page_id, rendered)
                 except BaseException:
@@ -1229,6 +1234,8 @@ class VerbAPI:
                 return outcome
             return done(note_from_page(notion.retrieve_page(note.page_id, freshness='live')))
         except (ValueError, KeyError, OSError, NotionError) as error:
+            if taken:
+                return Refused(rule='unconfirmed', reason=f'The note may have been written; read the note before appending again ({error})')
             return Refused(rule='input', reason=str(error))
 
     def _crm_tap(self, data: str, person: str, telegram_id: int, key: object) -> Response:
