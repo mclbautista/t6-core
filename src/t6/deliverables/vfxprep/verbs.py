@@ -419,7 +419,7 @@ def export_entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
     return (
         verb('vfxprep', 'export', 'Export a vfx_prep Package: the CSVs and its Google Sheet', (), VfxPrepExportInput, VfxPrepExportOutput, 'staff',
              'Needs the vfxprep_write grant or the owner. Makes or refreshes the Sheet t6 owns (rename and tracker tabs); never a show tracker.',
-             vfxprep_export),
+             vfxprep_export, ai_group='tap'),
         verb('vfxprep', 'sheet', 'Read the rename tab of the Package Sheet', (), VfxPrepPackageInput, VfxPrepSheetOutput, 'reader',
              'Names by stable key, what changed, and the rename sheet CSV for vfxprep rename. Writes nothing.', vfxprep_sheet, read_only=True),
     )
@@ -522,7 +522,7 @@ def entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
     """The group's `Verb` rows. `verb` is `t6.verbs.Verb`."""
     return (
         verb('vfxprep', 'prepare', 'Prepare a vfx_prep Package on a Deliverable', (), VfxPrepPrepareInput, VfxPrepPrepareOutput, 'admin',
-             'Owner only. The checklist comes from the Package Spec; the show profile is snapshotted. One Package per Deliverable.', vfxprep_prepare),
+             'Owner only. The checklist comes from the Package Spec; the show profile is snapshotted. One Package per Deliverable.', vfxprep_prepare, ai_group='tap'),
         verb('vfxprep', 'list', 'List vfx_prep Packages', (), VfxPrepListInput, VfxPrepListOutput, 'reader',
              'Filter by Deliverable or state.', vfxprep_list, read_only=True),
         verb('vfxprep', 'get', 'Get a vfx_prep Package', (), VfxPrepPackageInput, VfxPrepGetOutput, 'reader',
@@ -536,23 +536,23 @@ def entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
         *export_entries(verb),
         # `plan` and `job` (#936) serve the writes below, so neither is an MCP tool: `job` writes nothing but is not marked read_only.
         verb('vfxprep', 'plan', 'Queue the read of a Resolve project that a vfxprep write needs', (), VfxPrepPlanInput, VfxPrepPlanOutput, 'staff',
-             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. Applies at once; writes nothing in Resolve. Queues one plan job.', vfxprep_plan),
+             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. Applies at once; writes nothing in Resolve. Queues one plan job.', vfxprep_plan, ai_group='alone'),
         verb('vfxprep', 'job', 'Show how a vfxprep plan or apply job ended', (), VfxPrepJobInput, VfxPrepJobOutput, 'staff',
-             'Writes nothing. A person sees the jobs they started, the owner all; anyone else is told there is no such job.', vfxprep_job),
+             'Writes nothing. A person sees the jobs they started, the owner all; anyone else is told there is no such job.', vfxprep_job, ai_group='alone'),
         # The writes (#788, #790) stay together. Preview, then confirm; never MCP tools. Role `staff`: the store decides the grant (`no_grant`) and,
         # for restore, the owner (`owner_only`).
         verb('vfxprep', 'mark', 'Add the shot markers to a Resolve timeline', (), VfxPrepMarkInput, VfxPrepWriteOutput, 'staff',
-             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. One marker per stored shot. Queues one apply job.', vfxprep_mark),
+             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. One marker per stored shot. Queues one apply job.', vfxprep_mark, ai_group='tap'),
         verb('vfxprep', 'nest', 'Nest the plates of the shots in Resolve', (), VfxPrepNestInput, VfxPrepWriteOutput, 'staff',
-             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. One plate per profile track under each stored shot. Queues one apply job.', vfxprep_nest),
+             'Owner or a live vfxprep_write grant on the Package; stopped by open mise items. One plate per profile track under each stored shot. Queues one apply job.', vfxprep_nest, ai_group='tap'),
         verb('vfxprep', 'rename', 'Rename the plates from the vendor sheet', (), VfxPrepRenameInput, VfxPrepWriteOutput, 'staff',
-             'Owner or a live vfxprep_write grant on the Package; matched by stable key; stopped by open mise items.', vfxprep_rename),
+             'Owner or a live vfxprep_write grant on the Package; matched by stable key; stopped by open mise items.', vfxprep_rename, ai_group='tap'),
         verb('vfxprep', 'check', 'Tick a checklist item of a vfx_prep Package', (), VfxPrepCheckInput, VfxPrepCheckOutput, 'staff',
-             'Package rules: a pipeline item waits for the mise items. No Resolve job, so no grant.', vfxprep_check),
+             'Package rules: a pipeline item waits for the mise items. No Resolve job, so no grant.', vfxprep_check, ai_group='tap'),
         verb('vfxprep', 'undo', 'Reverse a finished vfxprep write', (), VfxPrepRecoveryInput, VfxPrepWriteOutput, 'staff',
-             'Owner or a live grant; not stopped by the gates. Reverses only what the apply job changed.', vfxprep_undo),
+             'Owner or a live grant; not stopped by the gates. Reverses only what the apply job changed.', vfxprep_undo, ai_group='tap'),
         verb('vfxprep', 'restore', 'Restore a Resolve project from the backup of an apply job', (), VfxPrepRecoveryInput, VfxPrepWriteOutput, 'staff',
-             'Owner only (owner_only); a grant does not reach it.', vfxprep_restore),
+             'Owner only (owner_only); a grant does not reach it.', vfxprep_restore, ai_group='never'),
         verb('vfxprep', 'read', 'Read the Premiere graphics into the shot list', (), VfxPrepReadInput, VfxPrepReadOutput, 'person',
-             'Needs the vfxprep_write grant. Copies the project file and XML from the turnover folder, cross-checks them, writes the shots, diffs the last cut.', vfxprep_read),
+             'Needs the vfxprep_write grant. Copies the project file and XML from the turnover folder, cross-checks them, writes the shots, diffs the last cut.', vfxprep_read, ai_group='alone'),
     )
