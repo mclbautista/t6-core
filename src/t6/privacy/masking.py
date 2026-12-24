@@ -35,6 +35,8 @@ from typing import Any, Literal, TypeVar, cast
 from t6.privacy.words import (
     COMMON_WORDS,
     EXTRA_ORDINARY,
+    FILIPINO_SENTENCE_STARTS,
+    FILIPINO_WORDS,
     MONTH_WORDS,
     PLAIN_WORDS,
     PROJECT_PLAIN_WORDS,
@@ -42,6 +44,9 @@ from t6.privacy.words import (
 )
 
 _PLAIN_NAME_WORDS = (PLAIN_WORDS | COMMON_WORDS) - EXTRA_ORDINARY
+
+# What stands before a word that starts a sentence: nothing, or the end of the one before it, a bullet or an opening quote.
+_SENTENCE_START = re.compile(r"(?:^|[.!?:;\n•\"“(])\s*\Z")
 
 Kind = Literal["person", "project", "id"]
 T = TypeVar("T")
@@ -242,7 +247,7 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
                 if " " not in stripped and stripped.islower() and stripped.casefold() in _PLAIN_NAME_WORDS:
                     continue
                 if len(stripped) >= (2 if options.skip_trivial and name != person.name else 1):
-                    add(_Term("person", name))
+                    add(_Term("person", name, loose=not (cautious and stripped.casefold() in FILIPINO_WORDS)))
             for handle in person.handles:
                 add(_Term("person", handle.lstrip("@"), is_handle=True))
         if options.name_words:
@@ -254,7 +259,8 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
                     and _key(word) != _key(person.name)
                 ):
                     if not (readable and is_ordinary(word)):
-                        words.append(_Term("person", word, loose=not (cautious and is_ordinary(word))))
+                        ordinary = is_ordinary(word) or word.casefold() in FILIPINO_WORDS
+                        words.append(_Term("person", word, loose=not (cautious and ordinary)))
     # A partial word never weakens a full name, whatever order the people came in.
     full = {_key(t.name) for t in found.values()}
     for term in words:
@@ -424,6 +430,15 @@ class Session:
             and _in_iso_timestamp(text, match.start(), match.end())
         )
 
+    def _starts_filipino_sentence(self, text: str, match: re.Match[str]) -> bool:
+        found = match.group(0)
+        return (
+            found == found.capitalize()
+            and found.casefold() in FILIPINO_SENTENCE_STARTS
+            and self._finder.kind_of(match) == "person"
+            and _SENTENCE_START.search(text, max(0, match.start() - 8), match.start()) is not None
+        )
+
     def _mask(self, text: str) -> str:
         def replace(match: re.Match[str]) -> str:
             found = match.group(0)
@@ -485,8 +500,12 @@ class Session:
 
         return _map_strings(output, "", restore_text)
 
-    def leaks(self, output: object) -> list[Leak]:
-        """Every raw registry name, other than allowed ones, in ``output``'s strings."""
+    def leaks(self, output: object, *, reply: bool = False) -> list[Leak]:
+        """Every raw registry name, other than allowed ones, in ``output``'s strings.
+
+        ``reply`` is for text a model wrote: a Filipino grammar word that starts a sentence there ("Ang offline ay
+        locked") is no name. The masked input never showed the model that name, so it cannot be repeating it.
+        """
         found: list[Leak] = []
 
         def check(text: str, path: str) -> str:
@@ -494,6 +513,7 @@ class Session:
                 Leak(path, match.group(0))
                 for match in self._finder.finditer(text)
                 if not self._is_exempt(text, match, self._finder)
+                and not (reply and self._starts_filipino_sentence(text, match))
             )
             return text
 

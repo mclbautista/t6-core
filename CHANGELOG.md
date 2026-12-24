@@ -8,6 +8,10 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 - `concern observe` accepts up to 1500 `unavailable` pairs, up from 100 (#961): the three sources for up to 500 Projects, so a run that could not read them is no longer refused. Each Project is looked up once per call.
 
+### Fixed
+
+- `strict` masking no longer takes a lowercase Filipino grammar word such as `ang` for a person whose name holds it (#965). A reply that used the word was refused as a leak. The capitalised form and the full name are still hidden, and so are Projects and codes named with such a word. A reply may also start a sentence with one of them (`Ang offline ay locked`); only `nina` stays a name there.
+
 ## [0.8.3] - 2026-12-24
 
 ### Added
