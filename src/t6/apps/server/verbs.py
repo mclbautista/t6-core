@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import re
+import secrets
 import tempfile
 import threading
 import time
@@ -22,20 +23,45 @@ if TYPE_CHECKING:
 from t6.domain.events import JobKind, JsonValue
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from t6.integrations.frameio.project_folders import LocalFrameioQueue, QueueFrameioWriter
 from t6.persons.person import AUTO_ACTOR, BAY_SCANNER, SERVICE_PERMISSIONS, SERVICES, People
 from t6.integrations.resolve.agent_jobs import agent_host
+from t6.apps.server.agent_changes import AgentChanges
 from t6.apps.server.ai_agents import AIAgent
 from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_reply
 from t6.apps.server.app import Request, Response, WebhookApp
 from t6.apps.server.queue import MAIN_QUEUE
-from t6.projects.registry.sqlite import _audit
-from t6.verbs import VERBS, AgentUsageInput, Done, Preview, Refused, catalogue, invoke
+from t6.projects.registry.sqlite import AUDIT_AGENT, _audit
+from t6.verbs import VERBS, AgentUsageInput, Done, Outcome, Preview, Refused, Verb, catalogue, invoke
 from t6.vocabulary import PERSON_KINDS
 
 AGENT_ACTIONS = ('claim', 'extend', 'check', 'report', 'fail', 'heartbeat')  # `/v1/agent/<action>`, for `agent:<host>` identities only (#858)
+
+
+_OUTCOME: TypeAdapter[Outcome] = TypeAdapter(Outcome)
+NOT_SAVED = 'Not saved yet. To save it, call change confirm (tool change__confirm) with the change ID.'
+
+
+def _previews(entry: Verb) -> bool:
+    """Whether the verb answers a Preview that a later confirm saves."""
+    return 'confirm' in entry.input_model.model_fields
+
+
+def _agent_refusal(entry: Verb, masked: bool) -> Refused | None:
+    """Why an AI agent may not call this write verb (ADR 0005); None when it may."""
+    if masked:
+        return Refused(rule='ai_agent_masked', reason='An AI agent that reads masked names is read-only')
+    if entry.ai_group == 'never':
+        return Refused(rule='ai_agent_never', reason='This is never done through an AI agent')
+    if entry.ai_group == 'tap':
+        return Refused(rule='ai_agent_tap', reason="This needs the Person's tap, which AI agents cannot ask for yet")
+    if entry.ai_group != 'alone':
+        return Refused(rule='ai_agent_not_offered', reason='This is not offered to AI agents')
+    if entry.noun != 'change' and not _previews(entry):
+        return Refused(rule='ai_agent_write', reason='An AI agent cannot make a change without a Preview yet')
+    return None
 
 
 class HostNames:
@@ -93,6 +119,7 @@ class VerbAPI:
             raise ValueError('Each API secret must bind to a Person or named service')
         self.people, self.queue, self.secrets, self.open_notion = people, queue, dict(secrets), open_notion
         self.ai_agents = dict(ai_agents or {})
+        self._change_locks: dict[str, threading.Lock] = {}  # one confirm of a change at a time
         self._notion_source: NotionSource | None = notion_source
         self._default_notion_source: NotionSource | None = None
         self._mirror: MirrorReader | None = mirror
@@ -299,7 +326,14 @@ class VerbAPI:
             # A masked answer does not say it is masked: a caller that passes names on asks to be stopped instead (#488).
             return self.refused('unmasked', 'The caller asks for real names and has neither operator nor the unmasked grant')
         if path == '/v1/commands':
-            return Response(200, cast(Mapping[str, JsonValue], catalogue())) if request.method == 'GET' else Response(405)
+            if request.method != 'GET':
+                return Response(405)
+            entries = catalogue()
+            if ai_agent:
+                offered = {(v.noun, v.verb) for v in self.routes.values() if self._offered(v, ai_masked)}
+                for item in entries:
+                    item['offered'] = (item['noun'], item['verb']) in offered
+            return Response(200, cast(Mapping[str, JsonValue], entries))
         if path == '/v1/admin/media/migrate':
             if request.method != 'POST':
                 return Response(405)
@@ -340,10 +374,8 @@ class VerbAPI:
             return Response(404)
         if request.method != 'POST':
             return Response(405)
-        if ai_agent and not entry.read_only:
-            if ai_masked:
-                return self.refused('ai_agent_masked', 'An AI agent that reads masked names is read-only')
-            return self.refused('ai_agent_write', 'An AI agent cannot change anything yet')
+        if ai_agent and not entry.read_only and (refusal := _agent_refusal(entry, ai_masked)):
+            return Response(200, refusal.model_dump(mode='json'))
         try:
             data = json.loads(request.body)
             if not isinstance(data, dict):
@@ -364,6 +396,26 @@ class VerbAPI:
             data['idempotency_key'] = header_key
         if entry.local_only:
             return self.refused('verb', 'This verb currently runs locally')
+        previewing = ai_agent is not None and not entry.read_only and _previews(entry)
+        if previewing:
+            if data.get('confirm') is not None:
+                return self.refused('ai_agent_confirm', 'An AI agent confirms with change confirm and the change ID')
+            if 'idempotency_key' in entry.input_model.model_fields:
+                data['idempotency_key'] = secrets.token_hex(16)  # t6 makes the key at the Preview; the confirm reuses it
+            if data.get('force'):
+                data['force'] = False  # an AI agent gets an overlap back as a refusal
+        started = self.people.registry._clock()
+        response = self._run(entry, data, actor, seen)
+        if previewing and ai_agent:
+            return self._new_change(entry, data, response, actor, ai_agent.agent, started)
+        # An AI agent is masked by its own switch, not by the MCP header.
+        if entry.read_only and (ai_masked if ai_agent else self._masked_for(actor, request.header('x-t6-mcp') == '1')):
+            return self._mask_mcp(response)
+        return response
+
+    def _run(self, entry: Verb, inputs: Mapping[str, Any], actor: str, seen: dict[str, str]) -> Response:
+        """Dispatch a verb with its uploaded texts as files; the audit and Activity rows it writes name the calling AI agent."""
+        data = dict(inputs)
         # Materialize only the explicitly supported uploaded text fields in an
         # isolated directory; never open a path supplied by an HTTP caller.
         with tempfile.TemporaryDirectory() as directory:
@@ -381,11 +433,65 @@ class VerbAPI:
                 data[name] = str(uploaded)
             if entry.input_model.model_config.get('extra') != 'forbid':
                 data.pop('registry_db', None)
-            response = self._dispatch(entry, data, actor, seen=seen)
-            # An AI agent is masked by its own switch, not by the MCP header.
-            if entry.read_only and (ai_masked if ai_agent else self._masked_for(actor, request.header('x-t6-mcp') == '1')):
-                return self._mask_mcp(response)
+            token = AUDIT_AGENT.set(seen.get('agent'))
+            try:
+                return self._dispatch(entry, data, actor, seen=seen)
+            finally:
+                AUDIT_AGENT.reset(token)
+
+    def _offered(self, entry: Verb, masked: bool) -> bool:
+        """Whether the verb is a tool for this AI agent. A verb that needs a file or data-source settings is not: an agent sends no path (#959)."""
+        if entry.read_only:
+            return True
+        fields = entry.input_model.model_fields
+        return (_agent_refusal(entry, masked) is None and not entry.local_only
+                and not any(name in fields and fields[name].is_required() for name in ('file', 'data_sources')))
+
+    def _new_change(self, entry: Verb, data: dict[str, Any], response: Response, actor: str, agent: str, created_at: float) -> Response:
+        """Keep the Preview of an AI agent's write and answer its change ID in place of the token."""
+        body = cast(Mapping[str, Any], response.body)
+        result = body.get('result')
+        job = result.get('job_id') if entry.noun == 'transcript' and body.get('outcome') == 'done' and isinstance(result, Mapping) else None
+        if body.get('outcome') != 'preview' and job is None:
             return response
+        change = AgentChanges(self.people.registry).create(person=actor, agent=agent, verb=f'{entry.noun} {entry.verb}', inputs=data,
+                                                           token=body.get('token'), job_id=job, created_at=created_at)
+        preview = Preview(plan=body.get('plan') if job is None else {'job_id': job}, change=change,
+                          notice=NOT_SAVED if job is None else f'{NOT_SAVED} The plan is being made: read it with transcript get {job}.')
+        return Response(200, preview.model_dump(mode='json'))
+
+    def _change(self, verb: str, inputs: Any, actor: str, seen: dict[str, str]) -> Outcome:
+        """`change get` and `change confirm`: only the AI agent that previewed a change, for the same Person, reaches it."""
+        store = AgentChanges(self.people.registry)
+        unknown = Refused(rule='change_unknown', reason='No such change')
+        change = store.get(inputs.change)
+        if change is None or (change.person, change.agent) != (actor, seen.get('agent')):
+            return unknown
+        if verb == 'get':
+            return Done(result={'change': change.id, 'verb': change.verb, 'state': change.state, 'expires_at': change.expires_at, 'result': change.result})
+        with self._change_locks.setdefault(change.id, threading.Lock()):
+            change = store.get(change.id)
+            assert change is not None
+            if change.state == 'expired':
+                return Refused(rule='change_expired', reason='The change was not confirmed in time; preview it again')
+            if change.result is not None:
+                return _OUTCOME.validate_python(change.result)
+            entry = next(v for v in self.routes.values() if f'{v.noun} {v.verb}' == change.verb)
+            if refusal := _agent_refusal(entry, False):
+                return refusal
+            assert change.inputs is not None
+            found: Any = None
+            token = change.token
+            if change.job_id is not None:  # a worker made the Preview: its job holds the token, or why there is none
+                found = self._transcripts().result(change.job_id, actor)
+                if found is None:
+                    return Refused(rule='change_pending', reason=f'The plan is not ready; read it with transcript get {change.job_id}, then confirm')
+                token = found.get('token')
+            if found is None or found.get('outcome') == 'preview':
+                response = self._run(entry, {**change.inputs, 'confirm': token}, actor, seen)
+                found = response.body if response.status == 200 else Refused(rule='input', reason='The kept inputs are no longer valid').model_dump(mode='json')
+            store.finish(change, dict(found), ai_group=str(entry.ai_group))
+            return _OUTCOME.validate_python(found)
 
     def _masked_for(self, actor: str, mcp_header: bool) -> bool:
         """Mask unless the secret is bound to a Person who reads unmasked; the `mcp` service is always masked."""
@@ -420,6 +526,11 @@ class VerbAPI:
             inputs = entry.input_model.model_validate(data)
         except ValidationError as error:
             return Response(422, {'errors': cast(JsonValue, error.errors(include_url=False, include_context=False, include_input=False))})
+        if entry.noun == 'change':
+            person = self.people.get(actor)
+            if not person or not person['active']:
+                return self.refused('person', 'An active Person is required')
+            return Response(200, self._change(entry.verb, inputs, actor, seen or {}).model_dump(mode='json'))
         if (entry.noun, entry.verb) == ('transcript', 'get') and inputs.transcript.isdecimal():
             person = self.people.get(actor)
             if not person or not person['active']:

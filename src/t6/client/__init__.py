@@ -29,7 +29,7 @@ from t6.verbs import (
     DriveMappingProposeInput, DriveMappingApplyInput, DriveProjectsInput, DriveProjectMovementsInput, DriveProjectWeeklyInput, DriveOverdueInput, MovementListInput, MovementCorrectInput,
     ContactCreateInput, ContactFindInput, MovementPhotoAddInput, MovementPhotoRefInput, DriveRecycleInput, DriveReloadInput, DriveReceiveInput, DriveReleaseInput, DriveReturnInput, DriveRetireInput, DriveAssignInput, DriveUnassignInput,
     DriveAddInput, DriveEditInput, DrivePromoteSerialInput, DriveListInput, DriveGetInput, DriveFindInput, DriveCatalogSnapshotInput, DriveCatalogSnapshotsInput, DriveCatalogDiffInput, DriveCatalogAtInput, DriveShipmentsInput, DriveShipmentInput, DriveExceptionsInput,
-    AgentListInput, AgentUsageInput, MachineEditInput, MachineListInput, MachineSyncInput,
+    AgentListInput, AgentUsageInput, ChangeInput, MachineEditInput, MachineListInput, MachineSyncInput,
     SwingAssignInput, SwingUnassignInput, SwingReturnInput, SwingOverdueInput,
     BayBookInput, BayListInput, BayDriftInput, BayScanListInput, BayStampsInput, TimelineConflictsInput, BayStampsRefreshInput, BayScanReportInput, BookingMoveInput, BookingExtendInput, BookingCancelInput, BookingGetInput, BookingListInput,
     DeliverableDeliverInput, PackagePrepareInput, PackageCheckInput, PackageHandoffInput, PackageAcceptInput, PackageRejectInput, PackageListInput, PackageGetInput, QueueDismissInput, QueueFailedInput,
@@ -93,6 +93,12 @@ class Client:
 
     def transcript_get(self, inputs: TranscriptGetInput) -> Result:
         return self.call('transcript', 'get', inputs)
+
+    def change_confirm(self, inputs: ChangeInput) -> Result:
+        return self.call('change', 'confirm', inputs)
+
+    def change_get(self, inputs: ChangeInput) -> Result:
+        return self.call('change', 'get', inputs)
 
     def __init__(self, base_url: str | None = None, secret: str | None = None, *, timeout: float = 10,
                  telegram_user_id: int | None = None, mcp: bool = False, require_unmasked: bool = False) -> None:
@@ -162,6 +168,10 @@ class Client:
             inputs = model.model_validate(inputs.model_dump(exclude={'data_sources', 'registry_db'}))
         value = self._request('/v1/' + noun + ('/' + verb.replace(' ', '/') if verb else ''), inputs)
         return value if isinstance(value, Unavailable) else _outcome.validate_python(value)
+
+    def catalogue(self) -> list[dict[str, Any]] | Unavailable:
+        """The API's command catalogue; for an AI agent secret each entry says whether it is `offered` to that agent."""
+        return cast(list[dict[str, Any]] | Unavailable, self._request('/v1/commands'))
 
     def health(self) -> dict[str, Any] | Unavailable:
         return cast(dict[str, Any] | Unavailable, self._request('/health'))

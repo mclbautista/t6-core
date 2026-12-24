@@ -6,8 +6,9 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Added
 
-- Every write verb declares its AI agent group (#954): `alone`, `tap`, `never` or `not_offered`, shown as `ai_group` in `t6 commands --json` and the API's command catalogue. The rule for choosing one is in ADR 0005. Nothing enforces the groups yet.
-- AI agent secrets (#953, spec #873): `T6_API_AI_AGENT_SECRETS` maps a secret to a Person, an agent name and a real-names switch (off when left out). The agent reads as that Person, masked unless the switch is on and the Person may read real names; every write is refused (`ai_agent_masked`, `ai_agent_write`). The request log and `agent usage` show the agent beside the Person. Migration 87.
+- An AI agent with real names previews and confirms everyday changes (#955, spec #873). `t6 mcp` lists write tools for the `alone` verbs that have a Preview, plus `change__confirm` and `change__get`; the write answers a change ID and "Not saved yet", and `change confirm` saves it once. New verbs `change confirm` and `change get`. Audit and Activity entries show the agent; each finished write is recorded. Other groups are refused with `ai_agent_tap`, `ai_agent_never` or `ai_agent_not_offered`. Migration 88.
+- Every write verb declares its AI agent group (#954): `alone`, `tap`, `never` or `not_offered`, shown as `ai_group` in `t6 commands --json` and the API's command catalogue. The rule for choosing one is in ADR 0005.
+- AI agent secrets (#953, spec #873): `T6_API_AI_AGENT_SECRETS` maps a secret to a Person, an agent name and a real-names switch (off when left out). The agent reads as that Person, masked unless the switch is on and the Person may read real names; a masked agent's writes are refused (`ai_agent_masked`). The request log and `agent usage` show the agent beside the Person. Migration 87.
 
 ## [0.8.2] - 2026-12-24
 

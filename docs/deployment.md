@@ -38,8 +38,10 @@ one leak is one capability. An unset secret turns its route off (503).
 
 ## MCP server
 
-The MCP server is a read-only tool server for an MCP client such as a chat
-assistant. It speaks stdio, calls the t6 API for every read and owns no data.
+The MCP server is a tool server for an MCP client such as a chat
+assistant. It speaks stdio, calls the t6 API for every call and owns no data. With the `mcp` service secret, or the secret of an
+AI agent without real names, its tools are the reads. With the secret of an AI agent with real names it also has write tools
+(below).
 A client starts it as a child process with `t6 mcp`
 and talks to it over the child's stdin and stdout.
 
@@ -91,7 +93,15 @@ such secret to its Person, its agent name and its real-names switch (made-up val
 - `real_names` is `true` or `false`, and off when left out. On, reads show real names if the Person may read them (`operator` or
   `unmasked`). Off, every read is masked, also for the owner. The switch belongs to the agent: moving an agent to another
   provider's model shows that provider the names.
-- An AI agent cannot change anything yet. The secret opens the verb routes, the command catalogue and `/health`, nothing else.
+- The secret opens the verb routes, the command catalogue and `/health`, nothing else. The catalogue says which verbs are
+  `offered` to the agent.
+- An agent with real names makes the everyday changes itself (ADR 0005, "AI agent groups", `alone`) when the verb has a Preview.
+  The write answers the Preview, a change ID and "Not saved yet"; `change confirm` with the change ID saves it, and `change get`
+  reads its state and result. A change not confirmed within 15 minutes expires. A repeated confirm returns the first result.
+- Every other write is refused: `ai_agent_tap`, `ai_agent_never`, `ai_agent_not_offered`, `ai_agent_write` (no Preview),
+  `ai_agent_confirm` (a confirm token sent by the agent) or `ai_agent_masked`. An agent cannot force an overlapping Booking.
+- Audit and Activity entries show the agent beside the Person, and each finished write keeps a record of verb, Person, agent,
+  idempotency key, group and time.
 - The start stops, naming only the setting, on a bad entry, a secret that is also in `T6_API_SECRETS`, or a name used twice for
   one Person.
 - It is a setting of its own, so a rollback to an earlier API version needs no edit: that version ignores it and answers 401 to

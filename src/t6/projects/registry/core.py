@@ -136,6 +136,8 @@ class AuditEntry:
     at: float
     before: Mapping[str, JsonValue] | None
     after: Mapping[str, JsonValue]
+    agent: str | None = None
+    """The AI agent that acted for the actor, if one did."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +151,7 @@ class ActivityEntry:
     action: str
     summary: str
     audit_id: int | None
+    agent: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,4 +1,4 @@
-"""Read-only MCP tools follow the command catalogue."""
+"""MCP tools follow the command catalogue: without an AI agent secret they are the reads (the write tools are in test_agent_changes)."""
 import unittest
 
 from media_seed import link_media
@@ -20,7 +20,7 @@ def seeded_project(registry: SqliteProjectRegistry) -> str:
 
 
 class MCPTests(unittest.TestCase):
-    def test_tools_match_catalogue_reads_and_exclude_writes(self) -> None:
+    def test_without_an_ai_agent_secret_the_tools_match_the_catalogue_reads(self) -> None:
         server = MCPServer(None)
         tools = server.tools()
         import io
@@ -64,14 +64,14 @@ class MCPTests(unittest.TestCase):
         self.assertIn('Client Corp', call('operator-secret'))
 
     TOOL_NAMES = [
-        'agent__list', 'agent__usage', 'bay__drift', 'bay__list', 'bay__scan__list', 'bay__stamps', 'booking__get', 'booking__list', 'camera__get', 'concern__changes', 'concern__counts', 'concern__for-message', 'concern__get', 'concern__list', 'contact__find', 'crm__entries', 'crm__pipeline', 'deliverable__bangko',
+        'agent__list', 'agent__usage', 'bay__drift', 'bay__list', 'bay__scan__list', 'bay__stamps', 'booking__get', 'booking__list', 'camera__get', 'change__get', 'concern__changes', 'concern__counts', 'concern__for-message', 'concern__get', 'concern__list', 'contact__find', 'crm__entries', 'crm__pipeline', 'deliverable__bangko',
         'deliverable__candidates', 'deliverable__get', 'deliverable__hand-to-mouth', 'deliverable__list', 'deliverable__sabit', 'departments',
         'drive__capture__list', 'drive__capture__result', 'drive__catalog-at', 'drive__catalog-diff', 'drive__catalog-snapshots', 'drive__exceptions', 'drive__find', 'drive__get', 'drive__inbox', 'drive__list', 'drive__matches', 'drive__overdue', 'drive__project-movements', 'drive__project-weekly', 'drive__projects', 'drive__reload__report', 'drive__shipment', 'drive__shipments', 'external-link__find', 'jo__find', 'jo__get', 'jo__list', 'lead__list', 'list__history', 'list__lists', 'machine__list', 'media__list', 'meeting-notes__list', 'movement__list', 'package__get',
         'package__list', 'person__find', 'person__get', 'person__list', 'project__activity', 'project__crm-links', 'project__flags',
         'project__get', 'project__links', 'project__list', 'project__notes', 'project__notes-history', 'project__resolve', 'queue__failed', 'standing-cc', 'studio__notices', 'swing__overdue', 'text__withhold', 'timeline__conflicts', 'timeline__list', 'transcript__get',
         'version__find', 'version__get', 'vfxprep__activity', 'vfxprep__get', 'vfxprep__list', 'vfxprep__sheet', 'vfxprep__shots', 'vfxprep__status']
 
-    def test_tool_list_is_the_written_list_of_read_tools_and_has_no_writes(self) -> None:
+    def test_without_an_ai_agent_secret_the_tool_list_is_the_written_list_of_read_tools(self) -> None:
         tools = MCPServer(None).tools()
         self.assertEqual(sorted(t['name'] for t in tools), self.TOOL_NAMES)
         for tool in tools:

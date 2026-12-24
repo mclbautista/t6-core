@@ -12,7 +12,7 @@ contract for studio rules, safe writes and future tool discovery.
 Commands use `t6 <noun> <verb>`. Writes use studio verbs, with no generic
 `update` or `delete`; common reads are `list`, `get`, `find` and `activity`.
 A declarative verb registry describes each verb for the CLI, JSON command
-catalogue and read-only MCP server.
+catalogue and MCP server (read-only until the amendment of 2026-12-23 below).
 
 Every verb returns one of **Done | Preview | NeedsPerson | Refused(rule) |
 Ambiguous**. Every write is previewed before confirmation. Preview returns a
@@ -92,7 +92,7 @@ Date: 2026-12-24. Status: accepted by the owner. Source: spec #873, #954.
 An AI agent is an AI app that acts for one Person with its own secret. Every write verb (`read_only` false) declares what such an agent
 may do with it, as `Verb.ai_group` in the registry. `t6 commands --json` and the API's command catalogue show it as `ai_group`; a read
 shows none. A write verb without a group is closed to AI agents (the catalogue shows `not_offered`), and `tests/test_ai_groups.py` fails
-and names it. Nothing enforces the groups yet.
+and names it. The API enforces the groups (#955).
 
 | `ai_group` | The AI agent |
 | --- | --- |
@@ -137,6 +137,7 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 
 | Verb | Role | Who |
 | --- | --- | --- |
+| `change confirm`, `change get` (#955) | `person` | Any active Person, and only for an Agent change their own AI agent previewed. Anyone else is told there is no such change. |
 | `agent list` | `reader` | Every Mac's T6 agent from its last heartbeat. Also a `t6 mcp` tool. Read by the fleet page and the Ansible inventory through a service identity. |
 | `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity (and AI agent, #953) for the last 12 weeks, from the verb-call table (kept 90 days); `include_outcomes` adds `by_outcome`, split by outcome (#910). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
 | `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` (#925) | `staff` | Any active staff Person. A billing entry exists only for a Person with `pipeline`: for anyone else it is not listed, and changing it answers "Entry not found". Anyone may log one. `project crm-links` and `project links` leave out billing links, and `project activity` leaves out the history of billing entries, in the same way. A `project links` lookup by chat never shows billing links. Without `pipeline` a note is left out of every `crm` answer and `note_hidden` says there is one, except a note the caller sent in that request. |
@@ -188,6 +189,10 @@ The rules hold in the API, so they are the same through `t6 mcp`, the `t6` comma
    first version, or has no group, is closed to agents.
 5. **Files.** An AI agent never sends a file path. It sends the contents. Photos are not in the first version.
 
-Built so far (#953): decisions 1 and 2. An AI agent secret opens the verb routes, the command catalogue and `/health`, and every
-write is refused (`ai_agent_masked` when it reads masked names, else `ai_agent_write`). Decisions 3 to 5 come with the other
-tickets of #873.
+Built so far: decisions 1 and 2 (#953). Decision 3 and, for decision 4, the group `alone` (#955): an AI agent with real names
+previews such a verb, gets a change ID and "Not saved yet", and saves it with `change confirm`; `change get` reads it. The API
+makes the idempotency key, keeps the inputs, key and preview token, runs the original verb at the confirm (so the Person's role
+checks apply again), and clears the inputs once the change is finished or expired (15 minutes). `force` on a Booking is dropped.
+Still refused: the groups `tap`, `never` and `not_offered`, a verb without a group (`ai_agent_tap`, `ai_agent_never`,
+`ai_agent_not_offered`) and the `alone` verbs with no Preview (`ai_agent_write`). The taps, the one-step writes and file texts
+come with the other tickets of #873.

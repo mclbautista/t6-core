@@ -12,7 +12,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 if TYPE_CHECKING:
     from t6.integrations.resolve.agent_hosts import HostNames
@@ -177,6 +177,14 @@ class ActivityEntryView(BaseModel):
     actor: str
     action: str
     summary: str
+    agent: str | None = None
+
+    @model_serializer(mode='wrap')
+    def _omit_no_agent(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get('agent') is None:
+            data.pop('agent', None)
+        return data
 
 
 class VfxPrepActivityOutput(BaseModel):
