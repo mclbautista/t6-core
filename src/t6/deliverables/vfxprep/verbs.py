@@ -563,6 +563,6 @@ def entries(verb: Callable[..., Any]) -> tuple[Any, ...]:
              'Owner or a live grant; not stopped by the gates. Reverses only what the apply job changed.', vfxprep_undo, ai_group='tap'),
         verb('vfxprep', 'restore', 'Restore a Resolve project from the backup of an apply job', (), VfxPrepRecoveryInput, VfxPrepWriteOutput, 'staff',
              'Owner only (owner_only); a grant does not reach it.', vfxprep_restore, ai_group='never'),
-        verb('vfxprep', 'read', 'Read the Premiere graphics into the shot list', (), VfxPrepReadInput, VfxPrepReadOutput, 'person',
+        verb('vfxprep', 'read', 'Read the Premiere graphics into the shot list', (), VfxPrepReadInput, VfxPrepReadOutput, 'staff',
              'Needs the vfxprep_write grant. Copies the project file and XML from the turnover folder, cross-checks them, writes the shots, diffs the last cut.', vfxprep_read, ai_group='alone'),
     )

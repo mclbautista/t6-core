@@ -21,6 +21,10 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 - `concern observe` accepts up to 1500 `unavailable` pairs, up from 100 (#961): the three sources for up to 500 Projects, so a run that could not read them is no longer refused. Each Project is looked up once per call.
 
+### Fixed
+
+- `vfxprep read` was refused for everyone, the owner included (`needs person`, #973): no caller can hold the role it asked for. Its role is now `staff`, as for the other vfxprep writes; the owner or a live `vfxprep_write` grant on the Package is still required.
+
 ## [0.8.4] - 2026-12-24
 
 ### Added
