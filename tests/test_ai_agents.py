@@ -39,8 +39,8 @@ class Harness:
         self.api = VerbAPI(
             People(self.registry, PreviewTokens('test')), JobQueue(directory.name + '/queue'), {'mcp-secret': 'mcp', 'owner-secret': OWNER}, lambda _: None,
             privacy_registry=Registry(people=[Person(name=NAME)]), request_log=self.lines.append,
-            ai_agents={'named-secret': AIAgent(OWNER, 'claude', True), 'masked-secret': AIAgent(OWNER, 'codex'),
-                       'staff-secret': AIAgent(STAFF, 'kate', True), 'gone-secret': AIAgent(GONE, 'bita', True)})
+            ai_agents={'named-secret': AIAgent(OWNER, 'helper', True), 'masked-secret': AIAgent(OWNER, 'drafter'),
+                       'staff-secret': AIAgent(STAFF, 'planner', True), 'gone-secret': AIAgent(GONE, 'sorter', True)})
         server = make_server(('127.0.0.1', 0), self.api)
         start_test_server(server)
         test.addCleanup(server.server_close)
@@ -151,16 +151,16 @@ class AIAgentRecordTests(unittest.TestCase):
         self.h.tool('named-secret', 'media__list', {'owner': self.h.project})
         self.h.tool('masked-secret', 'media__list', {'owner': self.h.project})
         self.h.post('owner-secret', '/v1/media/list', {'owner': self.h.project})
-        self.assertIn(f'identity={OWNER} agent=claude verb=media.list', self.h.lines[0])
+        self.assertIn(f'identity={OWNER} agent=helper verb=media.list', self.h.lines[0])
         self.assertIn(f'identity={OWNER} verb=media.list', self.h.lines[-1])
         usage = self.h.tool('owner-secret', 'agent__usage', {'include_outcomes': True})['result']
         for rows in (usage['usage'], usage['by_outcome']):
             self.assertEqual({(row['identity'], row.get('agent'), row['count']) for row in rows if row['verb'] == 'media.list'},
-                             {(OWNER, 'claude', 2), (OWNER, 'codex', 1), (OWNER, None, 1)})
+                             {(OWNER, 'helper', 2), (OWNER, 'drafter', 1), (OWNER, None, 1)})
 
 
 class AIAgentSettingTests(unittest.TestCase):
-    ENTRY = {'person': OWNER, 'agent': 'claude', 'real_names': True}
+    ENTRY = {'person': OWNER, 'agent': 'helper', 'real_names': True}
 
     def _env(self, value: Any, **other: str) -> dict[str, str]:
         return {SETTING: value if isinstance(value, str) else json.dumps(value), **other}
@@ -169,8 +169,8 @@ class AIAgentSettingTests(unittest.TestCase):
         self.assertEqual(ai_agents_from_env({}), {})
 
     def test_the_switch_is_off_when_left_out(self) -> None:
-        agents = ai_agents_from_env(self._env({'secret-a': {'person': OWNER, 'agent': 'codex'}, 'secret-b': self.ENTRY}))
-        self.assertEqual(agents, {'secret-a': AIAgent(OWNER, 'codex', False), 'secret-b': AIAgent(OWNER, 'claude', True)})
+        agents = ai_agents_from_env(self._env({'secret-a': {'person': OWNER, 'agent': 'drafter'}, 'secret-b': self.ENTRY}))
+        self.assertEqual(agents, {'secret-a': AIAgent(OWNER, 'drafter', False), 'secret-b': AIAgent(OWNER, 'helper', True)})
 
     def test_two_persons_may_use_the_same_agent_name(self) -> None:
         self.assertEqual(len(ai_agents_from_env(self._env({'a': self.ENTRY, 'b': {**self.ENTRY, 'person': STAFF}}))), 2)
@@ -178,11 +178,11 @@ class AIAgentSettingTests(unittest.TestCase):
     def test_a_bad_setting_stops_the_start_and_names_only_the_setting(self) -> None:
         entry = self.ENTRY
         bad: list[Any] = [
-            'secret-a not json', '["secret-a"]', {'': entry}, {'secret-a': 'claude'}, {'secret-a': {'agent': 'claude'}},
+            'secret-a not json', '["secret-a"]', {'': entry}, {'s\u00e9cret-a': entry}, {'secret-a': 'helper'}, {'secret-a': {'agent': 'helper'}},
             {'secret-a': {'person': OWNER}}, {'secret-a': {**entry, 'person': 'mcp'}}, {'secret-a': {**entry, 'agent': 'Secret Agent'}},
             {'secret-a': {**entry, 'agent': ''}}, {'secret-a': {**entry, 'real_names': 'yes'}}, {'secret-a': {**entry, 'realnames': True}},
             {'secret-a': entry, 'secret-b': entry},  # one agent name twice for one Person
-            '{"secret-a": %s, "secret-a": %s}' % (json.dumps(entry), json.dumps({**entry, 'agent': 'kate'})),
+            '{"secret-a": %s, "secret-a": %s}' % (json.dumps(entry), json.dumps({**entry, 'agent': 'planner'})),
         ]
         for value in bad:
             with self.subTest(value=value):

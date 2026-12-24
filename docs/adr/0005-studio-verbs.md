@@ -93,7 +93,7 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | Verb | Role | Who |
 | --- | --- | --- |
 | `agent list` | `reader` | Every Mac's T6 agent from its last heartbeat. Also a `t6 mcp` tool. Read by the fleet page and the Ansible inventory through a service identity. |
-| `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity for the last 12 weeks, from the verb-call table (kept 90 days); `include_outcomes` adds `by_outcome`, split by outcome (#910). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
+| `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity (and AI agent, #953) for the last 12 weeks, from the verb-call table (kept 90 days); `include_outcomes` adds `by_outcome`, split by outcome (#910). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
 | `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` (#925) | `staff` | Any active staff Person. A billing entry exists only for a Person with `pipeline`: for anyone else it is not listed, and changing it answers "Entry not found". Anyone may log one. `project crm-links` and `project links` leave out billing links, and `project activity` leaves out the history of billing entries, in the same way. A `project links` lookup by chat never shows billing links. Without `pipeline` a note is left out of every `crm` answer and `note_hidden` says there is one, except a note the caller sent in that request. |
 | `vfxprep plan` (#936) | `staff` | The owner, or a staff Person with a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
 | `vfxprep job` (#936) | `staff` | A staff Person, for the plan and apply jobs they started; the owner for all. Anyone else is told there is no such job. |
@@ -132,8 +132,8 @@ The rules hold in the API, so they are the same through `t6 mcp`, the `t6` comma
 1. **Identity.** Each AI agent of a Person has its own secret, mapped to the Person, the agent name and a real-names switch in
    `T6_API_AI_AGENT_SECRETS`, apart from `T6_API_SECRETS`, so that a previous API version still starts. The agent acts as that
    Person: the Person's role checks apply first, and an agent never has more access than its Person. The history also shows the agent.
-2. **Real names.** The switch is off unless set. It is on for four of the owner's agents (Claude, Bita, Kate and the default Hermes
-   agent) and off for every other agent. With it off, every read is masked, also for the owner, and every write is refused. It
+2. **Real names.** The switch is off unless set. It is on for the four agents of the owner named in the grill result on #873 and
+   off for every other agent. With it off, every read is masked, also for the owner, and every write is refused. It
    belongs to the agent, not to the model behind it.
 3. **Preview, then confirm.** Each write tool returns a Preview that says nothing is saved yet. One confirm tool is shared by all
    writes. t6 makes the idempotency key at the Preview and the confirm reuses it, so a retry never writes twice. Writes that this

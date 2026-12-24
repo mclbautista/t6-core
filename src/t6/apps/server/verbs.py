@@ -254,8 +254,8 @@ class VerbAPI:
                                             'privacy_registry': privacy_status}
             auth = request.header('authorization')
             supplied = auth[7:] if auth.lower().startswith('bearer ') else ''
-            holders = [secret for secret, identity in self.secrets.items() if agent_host(identity) is None] + list(self.ai_agents)
-            if supplied and any(hmac.compare_digest(secret, supplied) for secret in holders):
+            known = [secret for secret, identity in self.secrets.items() if agent_host(identity) is None] + list(self.ai_agents)
+            if supplied and any(hmac.compare_digest(secret, supplied) for secret in known):
                 report.update(self._data_gaps())  # page ids are for a caller that holds a secret
             return Response(200, report)
         auth = request.header('authorization')

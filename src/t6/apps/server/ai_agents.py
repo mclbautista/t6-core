@@ -38,7 +38,7 @@ def ai_agents_from_env(environ: Mapping[str, str]) -> dict[str, AIAgent]:
     shared = json.loads(environ.get('T6_API_SECRETS', '{}'))
     agents: dict[str, AIAgent] = {}
     for secret, entry in value.items():
-        if (not secret.strip() or secret in shared or not isinstance(entry, dict)
+        if (not secret.strip() or not secret.isascii() or secret in shared or not isinstance(entry, dict)
                 or not {'person', 'agent'} <= set(entry) <= {'person', 'agent', 'real_names'}):
             raise bad
         person, name, real_names = entry['person'], entry['agent'], entry.get('real_names', False)

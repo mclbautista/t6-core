@@ -665,8 +665,6 @@ through Resolve's built-in MCP; those writes are the person's own, outside T6.
   jobs, runs each in a child process with a time limit, one at a time, and sends the
   **Heartbeat**. `agent list` (reader) shows every agent; `t6 agent status` shows the
   one on this Mac.
-- **AI agent**: an AI app (for example an assistant in a chat) that acts for one Person with its own secret (#873, ADR 0005).
-  It is not the Agent above, which is the T6 process on a Mac, and it is not a Person or a named service.
 - **Adapter**: the part of the Agent for one app (Resolve first, then Premiere). It
   declares its job kinds and answers `ready()` and `run(job)`; its app's MCP status is
   reported apart and never blocks a job. `agent list` shows each Mac's adapters, ready
@@ -681,6 +679,8 @@ through Resolve's built-in MCP; those writes are the person's own, outside T6.
 - **Pause**: a flag on the Mac that stops new claims; a running job finishes. It
   survives restarts, records who set it and when, and has no expiry. Set by
   `t6 agent pause` and cleared by `t6 agent resume` on the Mac; `agent list` shows it.
+- **AI agent**: an AI app (for example an assistant in a chat) that acts for one Person with its own secret (#873, ADR 0005).
+  It is not the Agent above, which is the T6 process on a Mac, and it is not a Person or a named service.
 
 ## Failed jobs
 
