@@ -40,10 +40,14 @@ from t6.privacy.words import (
     MONTH_WORDS,
     PLAIN_WORDS,
     PROJECT_PLAIN_WORDS,
+    STUDIO_SHORT_WORDS,
+    TECHNICAL_WORDS,
     is_ordinary,
 )
 
 _PLAIN_NAME_WORDS = (PLAIN_WORDS | COMMON_WORDS) - EXTRA_ORDINARY
+# Words of a Project name that say nothing about which Project it is.
+_PLAIN_TITLE_WORDS = PLAIN_WORDS | COMMON_WORDS | MONTH_WORDS | TECHNICAL_WORDS | FILIPINO_WORDS
 
 # What stands before a word that starts a sentence: nothing, or the end of the one before it, a bullet or an opening quote.
 _SENTENCE_START = re.compile(r"(?:^|[.!?:;\n•\"“(])\s*\Z")
@@ -116,6 +120,12 @@ class MaskOptions:
     skip_trivial: bool = False
     """Leave alone aliases and Project codes of one character, and Project names of under four letters
     or that are an ordinary word ("Home", "Live"), since they are far more often plain words."""
+    ordinary_projects: bool = False
+    """Hide also the Project names that ``ordinary_words`` and ``skip_trivial`` leave readable: as written,
+    capitalised or in capitals, so "home" stays readable while "Home" is hidden."""
+    subjects: tuple[str, ...] = ()
+    """The Projects a text is about, by name. Each telling word of these names and their initials are hidden too, as
+    written, capitalised or in capitals, because notes call a Project by a part of its name."""
 
 
 NAMES = MaskOptions(ordinary_words="capitalised")
@@ -217,6 +227,17 @@ class _Term:
     loose: bool = True
     """Any case when true, else only as written, capitalised or in capitals."""
     is_handle: bool = False
+    guess: bool = False
+    """A word that is hidden to be sure, but is as often no name. A reply may use it (:meth:`Session.leaks`)."""
+
+
+def _parts_of_title(title: str) -> list[str]:
+    """What notes may call a Project by: each telling word of its name, and its initials with and without the plain words."""
+    words = re.findall(r"[^\W_]+", title)
+    telling = [w for w in words if w.casefold() not in _PLAIN_TITLE_WORDS]
+    initials = {"".join(w[0] for w in some).upper() for some in (words, telling)}
+    return [w for w in telling if len(w) >= 3 and w.isalpha()] + sorted(
+        i for i in initials if len(i) >= 2 and not i.isdigit() and i.casefold() not in STUDIO_SHORT_WORDS)
 
 
 def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
@@ -234,7 +255,7 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
             found[key] = term
         elif known.kind == term.kind and not (known.loose and term.loose):
             # One name from a full name and from a partial word: the stricter reading of "full" wins.
-            found[key] = dataclasses.replace(known, loose=known.loose or term.loose)
+            found[key] = dataclasses.replace(known, loose=known.loose or term.loose, guess=known.guess and term.guess)
 
     words: list[_Term] = []
     for person in registry.people:
@@ -274,9 +295,16 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
             plain = name.casefold() in PROJECT_PLAIN_WORDS or is_ordinary(name)
             if name and not (options.skip_trivial and trivial) and not (options.ordinary_words != "hidden" and plain):
                 add(_Term("project", project.name))
+            elif name and options.ordinary_projects:
+                add(_Term("project", project.name, loose=False, guess=True))
             code = (project.code or "").strip()
             if code and not (options.skip_trivial and len(code) < 2) and not (readable and is_ordinary(code)):
-                add(_Term("project", code, loose=not (cautious and is_ordinary(code))))
+                ordinary = cautious and is_ordinary(code)
+                add(_Term("project", code, loose=not ordinary, guess=ordinary and options.ordinary_projects))
+        for subject in options.subjects:
+            for part in _parts_of_title(subject):
+                if _key(part) not in found:
+                    add(_Term("project", part, loose=False, guess=True))
     for known in registry.ids:
         add(_Term("id", known))
     return list(found.values())
@@ -351,6 +379,7 @@ class _Matcher:
     def __init__(self, terms: Iterable[_Term], options: MaskOptions, *, detect_ids: bool = False) -> None:
         ordered = sorted(terms, key=lambda t: len(_key(t.name)), reverse=True)
         self.kinds: dict[str, Kind] = {_key(t.name): t.kind for t in ordered}
+        self.guesses = frozenset(_key(t.name) for t in ordered if t.guess)
         loose: list[_Term] = []
         special: list[_Term] = []
         for term in ordered:
@@ -504,7 +533,8 @@ class Session:
         """Every raw registry name, other than allowed ones, in ``output``'s strings.
 
         ``reply`` is for text a model wrote: a Filipino grammar word that starts a sentence there ("Ang offline ay
-        locked") is no name. The masked input never showed the model that name, so it cannot be repeating it.
+        locked") is no name, and neither is an ordinary word that only ``ordinary_projects`` or ``subjects`` hid. The
+        masked input never showed the model that name, so it cannot be repeating it.
         """
         found: list[Leak] = []
 
@@ -513,7 +543,7 @@ class Session:
                 Leak(path, match.group(0))
                 for match in self._finder.finditer(text)
                 if not self._is_exempt(text, match, self._finder)
-                and not (reply and self._starts_filipino_sentence(text, match))
+                and not (reply and (_key(match.group(0)) in self._finder.guesses or self._starts_filipino_sentence(text, match)))
             )
             return text
 

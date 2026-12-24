@@ -25,6 +25,7 @@ section here as a plain mapping::
           api_key_env: ANTHROPIC_API_KEY
           effort: low      # optional, anthropic only: low, medium, high, xhigh or max
           only_tasks: [weekly-summary]   # optional: no other task may use this provider
+          hide_projects: true   # optional: every Project name is hidden from it, allow_projects or not
       tasks:
         summarise-v1: openrouter
 
@@ -45,7 +46,7 @@ from t6.integrations.llm.policy import RETENTIONS, Retention
 from t6.integrations.llm.transport import EFFORTS, AnthropicMessages, Effort, OpenAIChat, Provider, Send
 
 _PROVIDER_KEYS = frozenset({"base_url", "model", "retention", "api_key_env", "json_mode", "supports_images", "reasoning",
-                            "api", "effort", "only_tasks"})
+                            "api", "effort", "only_tasks", "hide_projects"})
 _OPENAI_ONLY = ("json_mode", "supports_images", "reasoning")
 _TOP_KEYS = frozenset({"default", "providers", "tasks"})
 
@@ -71,6 +72,7 @@ class ProviderConfig:
     api: Literal["openai", "anthropic"] = "openai"
     effort: Effort | None = None
     only_tasks: tuple[str, ...] | None = None  # the only task names that may use this provider; None is no limit
+    hide_projects: bool = False  # hide the Projects a call allows too, and Project names that are ordinary words
 
 
 @dataclasses.dataclass(frozen=True)
@@ -178,6 +180,9 @@ def _provider(name: str, entry: object) -> ProviderConfig:
     if "only_tasks" in entry and not (isinstance(only_tasks, list) and only_tasks
                                       and all(isinstance(tag, str) and tag.strip() for tag in only_tasks)):
         raise ConfigError(f"{where}.only_tasks must be a list of task names")
+    hide_projects = entry.get("hide_projects", False)
+    if not isinstance(hide_projects, bool):
+        raise ConfigError(f"{where}.hide_projects must be true or false")
     base_url = _text(where, entry, "base_url")
     if reasoning is False and urllib.parse.urlparse(base_url).hostname != "openrouter.ai":
         raise ConfigError(f"{where}.reasoning: false is supported only on OpenRouter (base_url https://openrouter.ai/...)")
@@ -193,6 +198,7 @@ def _provider(name: str, entry: object) -> ProviderConfig:
         api=api,
         effort=effort,
         only_tasks=tuple(only_tasks) if only_tasks is not None else None,
+        hide_projects=hide_projects,
     )
 
 

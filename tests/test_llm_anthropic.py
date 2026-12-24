@@ -21,7 +21,7 @@ from t6.integrations.llm import (
 )
 from t6.integrations.llm.api import LLMRunInput
 from t6.integrations.llm.testing import FakeProvider
-from t6.privacy import Registry
+from t6.privacy import Project, Registry
 
 SECRET = "test-key"
 REQUEST: list[Message] = [
@@ -131,7 +131,8 @@ class AnthropicConfigTests(unittest.TestCase):
 
     def test_wrong_values_stop_the_start(self) -> None:
         wrong: tuple[dict[str, Any], ...] = ({"api": "claude"}, {"effort": "huge"}, {"effort": None}, {"api": "openai", "effort": "low"}, {"json_mode": False},
-                                             {"reasoning": False}, {"supports_images": True}, {"only_tasks": []}, {"only_tasks": "brief"}, {"only_tasks": [""]})
+                                             {"reasoning": False}, {"supports_images": True}, {"only_tasks": []}, {"only_tasks": "brief"}, {"only_tasks": [""]},
+                                             {"hide_projects": "yes"})
         for entry in wrong:
             with self.subTest(entry), self.assertRaises(ConfigError):
                 LLMConfig.from_mapping(config(**entry))
@@ -168,6 +169,49 @@ class OnlyTasksTests(unittest.TestCase):
         assert service is not None
         self.assertEqual(self.run_task(service, "leaves").rule, "policy")
         self.assertEqual(service.only_tasks, {"claude": frozenset({"brief"})})
+
+
+class HideProjectsTests(unittest.TestCase):
+    """A provider with ``hide_projects`` never sees a Project name, also not one the call allows."""
+
+    registry = Registry(projects=[Project("The Velmora Day", code="VMD"), Project("Home"), Project("Quillon Nights")])
+    text = "The Velmora Day (VMD): Velmora trailer delivered, same editor as Home and Quillon Nights"
+
+    def ask(self, hide: tuple[str, ...], reply_text: str) -> tuple[Any, str, dict[str, Any]]:
+        fake = FakeProvider().reply(json.dumps({"text": reply_text}))
+        service = LLMService({"claude": fake}, "claude", self.registry, hide_projects=hide)
+        meta: dict[str, Any] = {}
+        done = service._run(LLMRunInput(task_name="brief", prompt_template="Do {input}", input_text=self.text, masking_preset="strict",
+                                        restore="per_field", output_schema={"type": "object"}, allow_projects=["The Velmora Day", "VMD"]), meta)
+        return done, json.dumps([call.messages for call in fake.calls]), meta
+
+    def test_the_allowed_project_its_words_and_ordinary_names_are_hidden_and_restored(self) -> None:
+        done, sent, meta = self.ask(("claude",), "[project 3] trailer delivered for [project 1]")
+        for name in ("Velmora", "VMD", "Home", "Quillon"):
+            self.assertNotIn(name, sent)
+        self.assertEqual(done.result.output, {"text": "Velmora trailer delivered for The Velmora Day"})
+        self.assertIs(meta["hide_projects"], True)
+
+    def test_without_it_the_allowed_project_stays_readable(self) -> None:
+        _, sent, meta = self.ask((), "ok")
+        self.assertIn("The Velmora Day (VMD): Velmora trailer", sent)
+        self.assertNotIn("Quillon", sent)
+        self.assertNotIn("hide_projects", meta)
+
+    def test_an_unregistered_project_is_refused_before_anything_is_sent(self) -> None:
+        fake = FakeProvider()
+        service = LLMService({"claude": fake}, "claude", Registry(), hide_projects=["claude"])
+        refused = service._run(LLMRunInput(task_name="brief", prompt_template="Do {input}", input_text=self.text, masking_preset="strict",
+                                           output_schema={"type": "object"}, allow_projects=["The Velmora Day"]))
+        self.assertEqual((refused.outcome, fake.calls), ("refused", []))
+
+    def test_it_is_read_from_the_file(self) -> None:
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
+            json.dump({"llm": config(hide_projects=True), "privacy_registry": {}, "provider_min_retention": {"claude": "unknown"}}, file)
+            file.flush()
+            service = service_from_env({"T6_LLM_CONFIG": file.name, "CLAUDE_KEY": SECRET})
+        assert service is not None
+        self.assertEqual(service.hide_projects, frozenset({"claude"}))
 
 
 if __name__ == "__main__":
