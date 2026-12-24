@@ -40,6 +40,7 @@ from t6.privacy.words import (
     MONTH_WORDS,
     PLAIN_WORDS,
     PROJECT_PLAIN_WORDS,
+    STUDIO_PLAIN_WORDS,
     STUDIO_SHORT_WORDS,
     TECHNICAL_WORDS,
     is_ordinary,
@@ -123,7 +124,7 @@ class MaskOptions:
     ordinary_projects: bool = False
     """Hide also the Project names that ``ordinary_words`` and ``skip_trivial`` leave readable: as written,
     capitalised or in capitals, so "home" stays readable while "Home" is hidden. Words of 4 letters or more in any
-    Project name are hidden the same way, unless they are ordinary words."""
+    Project name are hidden the same way, unless they are ordinary or studio words."""
     subjects: tuple[str, ...] = ()
     """The Projects a text is about, by name. Each telling word of these names and their initials are hidden too, as
     written, capitalised or in capitals, because notes call a Project by a part of its name."""
@@ -309,7 +310,7 @@ def _terms(registry: Registry, options: MaskOptions) -> list[_Term]:
         if options.ordinary_projects:
             for project in registry.projects:
                 for word in re.findall(r"[^\W\d_]{4,}", project.name):
-                    if not is_ordinary(word) and word.casefold() not in _PLAIN_TITLE_WORDS and _key(word) not in found:
+                    if not is_ordinary(word) and word.casefold() not in _PLAIN_TITLE_WORDS | STUDIO_PLAIN_WORDS and _key(word) not in found:
                         add(_Term("project", word, loose=False, guess=True))
     for known in registry.ids:
         add(_Term("id", known))
@@ -379,6 +380,11 @@ def _trie_source(terms: Sequence[_Term]) -> str:
     return rf"(?<!\w)(?i:{emit(root)})(?!\w)"
 
 
+def _prefixes(key: str) -> list[str]:
+    """Every beginning of ``key``, shortest first, ``key`` itself last."""
+    return [key[:end] for end in range(1, len(key) + 1)]
+
+
 class _Matcher:
     """One leftmost, longest-first pattern over the names to hide, and over detected IDs when asked."""
 
@@ -395,16 +401,14 @@ class _Matcher:
                 special.append(term)
         # Keep any special term that extends a shorter loose term (and any loose term extending it)
         # ahead of the trie in longest-first order so leftmost-longest semantics never shift.
-        loose_keys = [_key(t.name) for t in loose]
-        colliding_special = [
-            t for t in special if any(len(_key(t.name)) > len(lk) and _key(t.name).startswith(lk) for lk in loose_keys)
-        ]
+        loose_keys = {_key(t.name) for t in loose}
+        colliding_special = [t for t in special if any(p in loose_keys for p in _prefixes(_key(t.name))[:-1])]
         before_trie: list[_Term] = []
         if colliding_special:
             colliding_keys = {_key(t.name) for t in colliding_special}
             before_trie.extend(colliding_special)
             special = [t for t in special if _key(t.name) not in colliding_keys]
-            moved_loose = [t for t in loose if any(_key(t.name).startswith(sk) for sk in colliding_keys)]
+            moved_loose = [t for t in loose if any(p in colliding_keys for p in _prefixes(_key(t.name)))]
             if moved_loose:
                 moved_keys = {_key(t.name) for t in moved_loose}
                 before_trie.extend(moved_loose)

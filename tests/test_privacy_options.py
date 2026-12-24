@@ -204,8 +204,8 @@ class OptionTests(unittest.TestCase):
         self.assertEqual([k.name for k in session.leaks("the velmora day, Quillon Nights", reply=True)], ["the velmora day", "Quillon Nights"])
         self.assertEqual([k.name for k in session.leaks("Home")], ["Home"])
         other = dataclasses.replace(STRICT, ordinary_projects=True)  # of a Project the text is not about: no initials, no ordinary words
-        masked, _ = pseudonymize("QN, Day, Velmora, quillon", registry, (), other)
-        self.assertEqual(masked.text, "QN, Day, [project 1], quillon")
+        masked, _ = pseudonymize("QN, Day, Velmora, quillon, Sound Only", Registry(projects=[*registry.projects, Project("Sound of Tamsin")]), (), other)
+        self.assertEqual(masked.text, "QN, Day, [project 1], quillon, Sound Only")
         quiet = dataclasses.replace(options, subjects=("Quarrel Cove",))
         self.assertEqual(pseudonymize("QC of Cove", Registry(), (), quiet)[0].text, "QC of [project 1]")  # initials that are a studio term
         plain, _ = pseudonymize("Home and Velmora", registry, (), STRICT)

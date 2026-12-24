@@ -1327,7 +1327,7 @@ options)`). It takes a `MaskOptions` or a preset name.
 | `id_restore` | an ID comes back as `"original"` text or as `"[id]"` | original | `[id]` |
 | `ordinary_words` | `"capitalised"`: an ordinary word that is a name word or Project code is hidden only as written capitalised or in capitals, and a Project name that is an ordinary word is not hidden. A person's name word or alias that is a Filipino grammar word ("Ang", `ang`) follows the first rule too. `"readable"`: an ordinary word is never a name | `capitalised` | `capitalised` |
 | `skip_trivial` | leave one-character aliases and codes, and Project names under 4 letters or ordinary words | no | yes |
-| `ordinary_projects` | hide also the Project names the two rows above leave readable, and each word of a Project name that is no ordinary word (4 letters or more), as written, capitalised or in capitals | no | no |
+| `ordinary_projects` | hide also the Project names the two rows above leave readable, and each word of a Project name that is no ordinary or studio word (4 letters or more), as written, capitalised or in capitals | no | no |
 | `subjects` | Projects whose names are also hidden word by word and by their initials, as written, capitalised or in capitals | none | none |
 
 `names` is today's default. Since 0.6.9 it leaves a Project name that is an
