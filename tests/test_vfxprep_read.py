@@ -3,19 +3,25 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from unittest.mock import patch
 from xml.sax.saxutils import escape
 
 from t6.ids import EntityKind, T6Id
 from t6.apps.mcp import MCPServer
+from t6.apps.server.app import Request
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import Registered
 from t6.integrations.resolve.agent_jobs import ResolveAgentJobs, agent_identity
 from t6.verbs import VERBS, Done, Preview, Refused
+from t6.deliverables.vfxprep import grant as vfxprep_grant
 from t6.deliverables.vfxprep.premiere import PremiereError, frames_timecode, read_project_file, read_xml, timecode_frames
 from t6.deliverables.vfxprep.read import VfxprepRead
 from t6.deliverables.vfxprep.rules.profile import resolve_profile
@@ -330,6 +336,36 @@ class ReadTests(unittest.TestCase):
             read_xml(b'<other/>', 'V3')
 
     # -- the verb surface ----------------------------------------------------------------------------------------------------
+
+    def test_the_api_lets_the_owner_and_a_grantee_read_and_refuses_the_rest(self) -> None:
+        owner, grantee, ungranted, freelancer, gone = ('t6n_' + c * 32 for c in '12345')
+        with self.registry._transaction() as db:
+            for person, kind, active in ((owner, 'staff', 1), (grantee, 'staff', 1), (ungranted, 'staff', 1), (freelancer, 'freelancer', 1), (gone, 'staff', 0)):
+                db.execute("INSERT INTO persons VALUES (?, ?, '[]', '[]', NULL, 0, ?)", (person, kind, active))
+            db.execute("INSERT INTO person_permissions VALUES (?, 'admin')", (owner,))
+            for person in (grantee, freelancer, gone):  # a grant does not make up for not being active staff
+                vfxprep_grant.grant(db, person, PACKAGE, NOW + 3600, owner, NOW)
+        self.put()
+        queue = TemporaryDirectory()
+        self.addCleanup(queue.cleanup)
+        secrets = {'secret-' + person: person for person in (owner, grantee, ungranted, freelancer, gone)}
+        api = VerbAPI(People(self.registry, self.tokens), JobQueue(queue.name + '/queue'), secrets, lambda _: None)
+
+        def post(person: str) -> Any:
+            body = json.dumps({'package': PACKAGE, 'turnover': str(self.turnover)}).encode()
+            return api(Request('POST', '/v1/vfxprep/read', {'Authorization': 'Bearer secret-' + person}, body)).body
+
+        with patch.dict(os.environ, {'T6_PREVIEW_SIGNING_KEY': 'signing'}):
+            for person in (owner, grantee):
+                with self.subTest(person=person):
+                    answer = post(person)
+                    self.assertEqual(answer['outcome'], 'preview', answer)
+                    self.assertEqual([shot['code'] for shot in answer['plan']['shots']], ['VFX_010', 'VFX_020', 'VFX_030'])
+            for person, rule in ((ungranted, 'no_grant'), (freelancer, 'permission'), (gone, 'permission')):
+                with self.subTest(person=person):
+                    answer = post(person)
+                    self.assertEqual((answer['outcome'], answer['rule']), ('refused', rule), answer)
+        self.assertEqual(self.shots(), {})
 
     def test_read_is_a_catalogue_verb_and_not_an_mcp_tool(self) -> None:
         verb = next(v for v in VERBS if (v.noun, v.verb) == ('vfxprep', 'read'))

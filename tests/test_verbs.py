@@ -5,12 +5,39 @@ import io
 import json
 import re
 import unittest
+from dataclasses import replace
 from typing import Any
 from unittest.mock import patch
 from pydantic import BaseModel
 
 from t6.apps.cli import _build_parser, main
-from t6.verbs import Verb, add_parsers, Ambiguous, Done, NeedsPerson, Preview, Refused, Outcome, outcome_json
+from t6.persons.person import PERMISSIONS, People
+from t6.preview import PreviewTokens
+from t6.verbs import VERBS, invoke, Verb, add_parsers, Ambiguous, Done, NeedsPerson, Preview, Refused, Outcome, outcome_json
+from test_person import MemoryRegistry
+
+
+class VerbRoleTests(unittest.TestCase):
+    def test_every_verb_has_a_role_that_invoke_can_accept(self) -> None:
+        """A role no caller can hold refuses everyone, the owner included (#973). Only `invoke`'s check runs: the handler is replaced."""
+        registry = MemoryRegistry()
+        self.addCleanup(registry.db.close)
+        staff = 't6n_' + '1' * 32
+        with registry._transaction() as db:
+            db.execute("INSERT INTO persons VALUES (?, 'staff', '[]', '[]', NULL, 0, 1)", (staff,))
+            db.executemany('INSERT INTO person_permissions VALUES (?, ?)', [(staff, permission) for permission in PERMISSIONS])
+        people = People(registry, PreviewTokens('signing'))
+        reached = Done(result='reached')
+        # `person grant` and `revoke` have no handler call: `invoke` sends them to `person_permission`.
+        with patch('t6.verbs.person_permission', return_value=reached):
+            for verb in VERBS:
+                if verb.noun == 'change':  # the API answers these itself, before `invoke`, with its own active-Person check
+                    continue
+                with self.subTest(noun=verb.noun, verb=verb.verb, role=verb.role):
+                    entry = replace(verb, handler=lambda inputs, open_notion: reached)
+                    outcomes = [invoke(entry, verb.input_model.model_construct(), actor=actor, people=people, open_notion=lambda _: None)
+                                for actor in (staff, 'gateway')]
+                    self.assertIn(reached, outcomes, outcomes)
 
 
 class VerbTests(unittest.TestCase):

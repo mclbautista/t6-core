@@ -187,8 +187,6 @@ class PathRefusalTests(unittest.TestCase):
                 self.assertNotIn(self.secret, opened)
 
     def test_vfxprep_read_takes_no_folder_or_file_name_from_an_agent_and_opens_no_file(self) -> None:
-        with self.h.registry._transaction() as db:  # past the role check, so that only the path rule stands before the files
-            db.execute("INSERT INTO person_permissions VALUES (?, 'person')", (OWNER,))
         folder = str(self.h.directory)
         # The verb needs a turnover, so no call of an agent could work: it is not a tool.
         self.assertNotIn('vfxprep__read', self.h.names('named-secret'))
