@@ -26,8 +26,8 @@ KEY_HELP = 'Leave out for a new change. To repeat a call that got no answer, sen
 
 
 def _saves_at_once(verb: Verb) -> bool:
-    """Whether a write verb has no Preview. `change confirm` is not one: its change ID is its key."""
-    return not verb.read_only and verb.noun != 'change' and 'confirm' not in verb.input_model.model_fields
+    """Whether a write is saved at the call: no Preview and no tap to wait for. `change confirm` is not one: its change ID is its key."""
+    return not verb.read_only and verb.noun != 'change' and verb.ai_group != 'tap' and 'confirm' not in verb.input_model.model_fields
 
 
 class MCPServer:

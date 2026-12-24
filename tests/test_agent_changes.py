@@ -78,6 +78,7 @@ class ToolListTests(unittest.TestCase):
         self.assertIn('Saves nothing', tools['bay__book']['description'])
         self.assertNotIn('tap', tools['bay__book']['description'])
         self.assertIn('tap on Telegram', tools['project__archive']['description'])
+        self.assertIn('tap on Telegram', tools['list__up']['description'])  # a tap verb without a Preview is not saved at once
         self.assertEqual(list(tools['change__confirm']['inputSchema']['properties']), ['change'])
 
 
