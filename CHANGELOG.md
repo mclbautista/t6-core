@@ -4,6 +4,8 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-24
+
 ### Added
 
 - `llm` providers can use Anthropic's own Messages API with `"api": "anthropic"` and an optional `effort` (#960). No temperature is sent to it; a refusal or a cut-off answer is a provider failure. Images and tools are not supported on it.
