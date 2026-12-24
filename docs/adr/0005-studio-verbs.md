@@ -104,12 +104,20 @@ and names it. Nothing enforces the groups yet.
 To choose the group of a new write verb, take the first row that fits:
 
 1. `never`: it decides who may do what or who counts as whom (permissions, granting or denying an approval, a Person's Telegram account
-   or classification), or it is an owner-only restore.
+   or classification), it is a decision only one named party may take for themselves (`abang accept`: the freelancer), or it is an
+   owner-only restore.
 2. `not_offered`: a technical reason, not a question of trust: it takes or returns photos, only one service or schedule calls it, it is
    an LLM call an agent has no need for, it depends on a Telegram command, or it has no idempotency key.
-3. `tap`: no other verb can correct it, or it sends somebody a new message (also by releasing a held one), or it writes on a studio Mac
-   or somewhere else outside t6 that other people see, or it records that a person checked something.
-4. `alone`: everything else. Another verb can correct it, nobody gets a new message and nothing is written on a studio Mac.
+3. `tap`: it is hard to take back or reaches other people. That is any of these:
+   - no other verb can correct it;
+   - it sends somebody a new message, also by releasing a held one;
+   - it writes on a studio Mac, or writes a file others work from (`vfxprep export`: a Google Sheet);
+   - it records that a person checked something;
+   - it starts, ends, locks or removes something others rely on (a Project's state, `close`, `cancel`, `deliver`, `accept`, `reject`);
+   - it changes who owns or is assigned to something other than a Job Order or a Drive, or how t6 is wired to a sheet, Mac, chat,
+     Timeline or Frame.io project.
+4. `alone`: everything else. Another verb can correct it, nobody gets a new message and nothing is written on a studio Mac. A verb that
+   only adds a record or a note (`version add`, `contact create`, `jo note`) counts as correctable: a later entry supersedes it.
 
 In doubt, choose `tap`. Accepted cases that the rows alone would not settle:
 
@@ -117,6 +125,7 @@ In doubt, choose `tap`. Accepted cases that the rows alone would not settle:
   in Notion.
 - The `list` verbs that are `alone` stay so although, with a chat given, `list make` and `list copy` post the list there and a tick edits
   the posted copies: they already apply at once (below).
+- `list drop`, `list detach`, `media unlink` and `crm cancel` remove something and are `alone`: the change is small and its history stays.
 - `bay book`, `booking move` and `booking extend` are `alone`: Google Calendar sends no invitations for them.
 - `drive approve` and `drive approve undo` are `alone`: the undo (#829) takes an Approval back.
 
