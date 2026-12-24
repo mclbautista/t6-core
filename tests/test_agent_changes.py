@@ -3,8 +3,10 @@ import contextlib
 import io
 import json
 import os
+import tempfile
 import unittest
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -13,11 +15,16 @@ from t6.apps import cli
 from t6.apps.mcp import MCPServer
 from t6.apps.server.app import Request, Response
 from t6.apps.server.verbs import VerbAPI
+from t6.apps.worker.runner import Worker
 from t6.bays.bay import BayStore
 from t6.integrations.notion.generated import BaysRow
 from t6.integrations.notion.testing import FakeNotion, title
+from t6.integrations.transcribe.testing import FakeElevenLabs
+from t6.integrations.transcribe.worker import TranscribeQueue, TranscriptWorker
 from t6.verbs import VERBS
+from media_seed import link_media
 from test_ai_agents import AGENT_ONE_STEP_TOOLS, AGENT_TAP_TOOLS, AGENT_WRITE_TOOLS, OWNER, STAFF, Harness
+from test_transcribe_folder import wav
 
 MORNING = {'start': '2026-11-20T10:00:00+08:00', 'end': '2026-11-20T13:00:00+08:00'}
 
@@ -208,6 +215,54 @@ class WorkerPreviewTests(unittest.TestCase):
             rows = db.execute("SELECT action, (SELECT agent FROM audit_agents g WHERE g.audit_id = audit.id) FROM audit "
                               "WHERE action LIKE 'transcript_%' ORDER BY id").fetchall()
         self.assertEqual(rows, [('transcript_created', 'helper'), ('transcript_failed', 'helper')])
+
+
+class ApiTransport:
+    """The transcribe worker's way to the API, without a socket."""
+
+    def __init__(self, api: VerbAPI) -> None:
+        self.api = api
+
+    def send(self, method: str, path: str, headers: Any, body: bytes) -> tuple[int, dict[str, Any]]:
+        response = self.api(Request(method, path, headers, body))
+        return response.status, dict(response.body)
+
+
+class OutsideShareTests(unittest.TestCase):
+    """An AI agent may name a NAS folder in `media link` (#974); the transcribe worker still opens only a configured share."""
+
+    def test_transcript_create_for_a_folder_outside_the_shares_is_refused_and_opens_nothing(self) -> None:
+        h = AgentHarness(self)
+        h.api.secrets['worker-secret'] = 'transcribe'
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        share, outside = Path(directory.name).resolve() / 'share', Path(directory.name).resolve() / 'outside'
+        share.mkdir()
+        wav(outside / 'one.wav')
+        media = link_media(h.registry, h.project, str(outside), role='backup')
+        preview = h.tool('named-secret', 'transcript__create', {'media': media, 'language': 'en'})
+        queue = TranscribeQueue(ApiTransport(h.api), 'worker-secret')
+        client = FakeElevenLabs([])
+        worker = TranscriptWorker(client, queue.report, shares={'Studio': str(share)})
+
+        touched: list[str] = []
+        def watched(real: Any) -> Any:
+            def call(path: Any = '.', *args: Any, **kwargs: Any) -> Any:
+                if isinstance(path, (str, os.PathLike)) and Path(os.fsdecode(path)).is_relative_to(outside):
+                    touched.append(os.fsdecode(path))
+                return real(path, *args, **kwargs)
+            return call
+        with patch('builtins.open', watched(open)), patch('io.open', watched(io.open)), patch('os.open', watched(os.open)), \
+                patch('os.scandir', watched(os.scandir)), patch('os.listdir', watched(os.listdir)):
+            self.assertTrue(Worker(queue, 'transcribe', {'transcript.preview': worker.preview}).run_once())
+
+        self.assertEqual(touched, [])
+        self.assertEqual(client.calls, [])
+        self.assertEqual(sorted(path.name for path in outside.iterdir()), ['one.wav'])
+        read = h.tool('named-secret', 'transcript__get', {'transcript': str(preview['plan']['job_id'])})
+        self.assertEqual((read['outcome'], read['rule']), ('refused', 'outside_shares'))
+        self.assertEqual(h.confirm(preview['change'])['outcome'], 'refused')
+        self.assertIsNone(h.post('worker-secret', '/v1/transcribe/claim').body['job'])
 
 
 class RecordTests(unittest.TestCase):

@@ -70,6 +70,8 @@ _PATHS_OF_ONE_VERB = {('vfxprep', 'read'): ('turnover', 'project_file', 'xml'),
 
 def _agent_input_refusal(entry: Verb, data: Mapping[str, Any]) -> Refused | None:
     """Why an AI agent may not send these inputs: it sends no path and no data-source settings, only a file's text up to the limit."""
+    # Exception (#974, ADR 0005 amendment of 2026-12-24): the `ref` of `media link` may be a NAS folder path. The API saves it and opens
+    # nothing, the Person approves it at the tap, and the transcribe worker opens only folders inside its configured shares.
     # Each names a file on the API host, whichever verb takes it.
     paths = ('file', 'data_sources', 'registry_db', 'workbook', 'tracker', *_PATHS_OF_ONE_VERB.get((entry.noun, entry.verb), ()))
     if any(data.get(name) is not None for name in paths):

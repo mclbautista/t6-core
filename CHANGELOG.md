@@ -19,6 +19,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Changed
 
+- Written down: an AI agent may send a NAS folder path as the `ref` of `media link`, and only there (ADR 0005, amendment of 2026-12-24, #974). No change in behaviour.
 - `concern observe` accepts up to 1500 `unavailable` pairs, up from 100 (#961): the three sources for up to 500 Projects, so a run that could not read them is no longer refused. Each Project is looked up once per call.
 
 ### Fixed

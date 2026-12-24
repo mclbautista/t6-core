@@ -229,3 +229,13 @@ not offered as a tool, because an agent cannot send a turnover folder), and the 
 `nest`, `rename` and `undo`, for which the API uses the folder of the Package's last `vfxprep read` (`undo`: that of the apply job it
 reverses)), data-source settings (`ai_agent_data_sources`) and longer text
 (`ai_agent_file_size`), and uses its own data sources for `package prepare` and `vfxprep prepare`.
+
+Amendment, 2026-12-24 (#974), accepted by the owner: an AI agent may send a NAS folder path in `media link`. This is an exception to
+decision 5 above (#959) and to the rule of #873 that an agent never sends a file path. It is safe because:
+
+- `media link` saves the path as a Media location. It opens nothing.
+- It is in the group `tap`: the Person sees the path on the card and approves each link.
+- The transcribe worker opens a linked folder only inside a configured share (`resolve_share_folder` in
+  `src/t6/integrations/transcribe/worker.py`).
+
+The limit: the exception covers only the `ref` of `media link`. Every other path named above is still refused.
