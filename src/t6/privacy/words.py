@@ -45,10 +45,13 @@ april may will wade dean earl frank grant hunter lane max miles pat peace rich s
 
 FILIPINO_WORDS = frozenset("""
 ako ang bang daw din dito diyan doon hindi ikaw ito iyan iyon iyong kami kasi kaya kung lamang lang mga muna
-naman namin nang natin nila ninyo niya nga pag pala pang para pero raw rin sana sila siya tayo wala yan yun yung
+naman namin nang natin nila nina ninyo niya nga pag pala pang para pero raw rin sana sila siya tayo wala yan yun yung
 """.split())
 """Filipino grammar words. Only a person's name uses them ("Ang" the surname, "ang" the article): a Project or
 code named so stays hidden, because a title can be one of these words."""
+
+FILIPINO_SENTENCE_STARTS = FILIPINO_WORDS - {"nina"}
+"""Those a reply may start a sentence with, capitalised. "Nina" is too common a given name for that."""
 
 PROJECT_PLAIN_WORDS = frozenset("""
 home live show news work play life world time game night light spring winter autumn fall water fire

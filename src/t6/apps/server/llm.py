@@ -602,7 +602,7 @@ class LLMService:
         if failure is None:
             try:
                 validator.validate(data)
-                if leaks := session.leaks(data):
+                if leaks := session.leaks(data, reply=True):
                     self._log_leak(inputs.task_name, leaks[0])
                     return Refused(rule='masking', reason='Output contains unmasked registered names', failure='leak')
                 if inputs.restore == 'per_field':
