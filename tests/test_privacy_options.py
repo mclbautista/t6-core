@@ -190,6 +190,17 @@ class OptionTests(unittest.TestCase):
                 self.assertEqual(session.leaks("Na-approve na ang offline"), [])  # a reply may use the word
                 self.assertEqual([leak.name for leak in session.leaks("Ang approved it")], ["Ang"])
 
+    def test_a_reply_may_start_a_sentence_with_a_filipino_grammar_word(self) -> None:
+        _, session = pseudonymize("", Registry(people=[Person("Mirelda Ang"), Person("Nina Orvette")]), (), STRICT)
+        for text in ("Ang offline ay locked", "Locked na. Ang QC sa Monday", "• Ang QC", "kina [person 1] at nina [person 2]"):
+            with self.subTest(text=text):
+                self.assertEqual(session.leaks({"text": text}, reply=True), [])
+        for text, name in (("sabi ni Ang", "Ang"), ("ANG", "ANG"), ("Mirelda Ang", "Mirelda Ang"), ("Nina approved", "Nina"),
+                           ("Naka-lock na, ayon kay  \t  \t  \t Ang", "Ang")):
+            with self.subTest(text=text):
+                self.assertEqual([leak.name for leak in session.leaks({"text": text}, reply=True)], [name])
+        self.assertEqual([leak.name for leak in session.leaks("Ang offline")], ["Ang"])  # not a reply: text on its way out
+
     def test_a_project_or_code_that_is_a_filipino_word_stays_hidden(self) -> None:
         registry = Registry(projects=[Project("Sana", code="TAYO")])
         masked, _ = pseudonymize("Sana and TAYO and tayo", registry, (), STRICT)
