@@ -122,3 +122,27 @@ the DM. Nothing is lost by a wrong one: every change is an append-only version, 
 refused: a DM button is not outdated by the same person's own earlier Done and Undo, and a row of the CRM Sheet that already reads like the
 current entry, or that nobody edited, imports as "Unchanged" and writes nothing. Each write and each DM tap needs an idempotency key
 (`verb_requests`), so a retry changes nothing.
+
+## Amendment, 2026-12-23: AI agents change data through the API (#873)
+
+Accepted by the owner in a grilling session on 2026-12-23; the groups of write verbs were accepted on 2026-12-24. This replaces the
+read-only rule for MCP clients in the Decision above, for **AI agent** secrets only. The `mcp` service stays masked and read-only.
+The rules hold in the API, so they are the same through `t6 mcp`, the `t6` command and a direct call.
+
+1. **Identity.** Each AI agent of a Person has its own secret, mapped to the Person, the agent name and a real-names switch in
+   `T6_API_AI_AGENT_SECRETS`, apart from `T6_API_SECRETS`, so that a previous API version still starts. The agent acts as that
+   Person: the Person's role checks apply first, and an agent never has more access than its Person. The history also shows the agent.
+2. **Real names.** The switch is off unless set. It is on for four of the owner's agents (Claude, Bita, Kate and the default Hermes
+   agent) and off for every other agent. With it off, every read is masked, also for the owner, and every write is refused. It
+   belongs to the agent, not to the model behind it.
+3. **Preview, then confirm.** Each write tool returns a Preview that says nothing is saved yet. One confirm tool is shared by all
+   writes. t6 makes the idempotency key at the Preview and the confirm reuses it, so a retry never writes twice. Writes that this
+   ADR lets apply at once stay one step.
+4. **Which writes.** Every write verb is in a group: the agent does it alone; the agent previews and the Person confirms with a tap
+   on Telegram; never through an agent (permissions, granting approvals, owner-only restores). A verb that is not offered in the
+   first version, or has no group, is closed to agents.
+5. **Files.** An AI agent never sends a file path. It sends the contents. Photos are not in the first version.
+
+Built so far (#953): decisions 1 and 2. An AI agent secret opens the verb routes, the command catalogue and `/health`, and every
+write is refused (`ai_agent_masked` when it reads masked names, else `ai_agent_write`). Decisions 3 to 5 come with the other
+tickets of #873.

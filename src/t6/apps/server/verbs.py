@@ -27,6 +27,7 @@ from pydantic import BaseModel, ValidationError
 from t6.integrations.frameio.project_folders import LocalFrameioQueue, QueueFrameioWriter
 from t6.persons.person import AUTO_ACTOR, BAY_SCANNER, SERVICE_PERMISSIONS, SERVICES, People
 from t6.integrations.resolve.agent_jobs import agent_host
+from t6.apps.server.ai_agents import AIAgent
 from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_reply
 from t6.apps.server.app import Request, Response, WebhookApp
 from t6.apps.server.queue import MAIN_QUEUE
@@ -82,7 +83,8 @@ class VerbAPI:
                  request_log: Callable[[str], None] | None = None, privacy_list: PrivacyList | None = None,
                  notion_source: NotionSource | None = None, mirror: MirrorReader | None = None,
                  server_projects: Callable[[], Sequence[Any]] | None = None,
-                 concerns_export: Callable[[str], None] | None = None) -> None:
+                 concerns_export: Callable[[str], None] | None = None,
+                 ai_agents: Mapping[str, AIAgent] | None = None) -> None:
         import math
         if not math.isfinite(transcribe_rate) or transcribe_rate < 0:
             raise ValueError('Transcription rate must be finite and non-negative')
@@ -90,6 +92,7 @@ class VerbAPI:
                for secret, identity in secrets.items()):
             raise ValueError('Each API secret must bind to a Person or named service')
         self.people, self.queue, self.secrets, self.open_notion = people, queue, dict(secrets), open_notion
+        self.ai_agents = dict(ai_agents or {})
         self._notion_source: NotionSource | None = notion_source
         self._default_notion_source: NotionSource | None = None
         self._mirror: MirrorReader | None = mirror
@@ -189,18 +192,19 @@ class VerbAPI:
         try:
             response = self._handle(request, seen)
         except Exception:
-            self._called(path, seen.get('identity'), Response(500), started)
+            self._called(path, seen.get('identity'), Response(500), started, agent=seen.get('agent'))
             raise
-        self._called(path, seen.get('identity'), response, started, seen.get('reason_code'))
+        self._called(path, seen.get('identity'), response, started, seen.get('reason_code'), agent=seen.get('agent'))
         return response
 
-    def _called(self, path: str, identity: str | None, response: Response, started: float, reason_code: str | None = None) -> None:
+    def _called(self, path: str, identity: str | None, response: Response, started: float, reason_code: str | None = None,
+                agent: str | None = None) -> None:
         """Write the request log line and, for a verb, the verb-call row (#859): both from the same verb and outcome, once per call."""
         if path in self.routes:
             from t6.apps.ops.verb_calls import VerbCalls
-            VerbCalls(self.people.registry).record(*request_outcome(path, response, self.routes, reason_code=reason_code), identity=identity)
+            VerbCalls(self.people.registry).record(*request_outcome(path, response, self.routes, reason_code=reason_code), identity=identity, agent=agent)
         if self.request_log is not None:
-            self.request_log(request_line(path, identity, response, time.monotonic() - started, self.routes, reason_code=reason_code))
+            self.request_log(request_line(path, identity, response, time.monotonic() - started, self.routes, reason_code=reason_code, agent=agent))
 
     def _last_privacy_rebuild(self) -> dict[str, JsonValue] | None:
         from t6.domain.studio_time import MANILA
@@ -250,16 +254,25 @@ class VerbAPI:
                                             'privacy_registry': privacy_status}
             auth = request.header('authorization')
             supplied = auth[7:] if auth.lower().startswith('bearer ') else ''
-            if supplied and any(hmac.compare_digest(secret, supplied) for secret, identity in self.secrets.items() if agent_host(identity) is None):
+            holders = [secret for secret, identity in self.secrets.items() if agent_host(identity) is None] + list(self.ai_agents)
+            if supplied and any(hmac.compare_digest(secret, supplied) for secret in holders):
                 report.update(self._data_gaps())  # page ids are for a caller that holds a secret
             return Response(200, report)
         auth = request.header('authorization')
         supplied = auth[7:] if auth.lower().startswith('bearer ') else ''
-        actor = next((identity for secret, identity in self.secrets.items()
-                      if supplied and hmac.compare_digest(secret, supplied)), None)
+        ai_agent = next((agent for secret, agent in self.ai_agents.items()
+                         if supplied and hmac.compare_digest(secret, supplied)), None)
+        actor = ai_agent.person if ai_agent else next((identity for secret, identity in self.secrets.items()
+                                                       if supplied and hmac.compare_digest(secret, supplied)), None)
         if actor is None:
             return Response(401, {'error': 'unauthorized'})
         seen['identity'] = actor
+        if ai_agent:
+            seen['agent'] = ai_agent.agent
+            if path != '/v1/commands' and path not in self.routes:
+                return Response(403)  # an AI agent secret opens the verb routes, the catalogue and `/health` (ADR 0005)
+        # An AI agent reads real names only with its switch on and a Person who may read them.
+        ai_masked = ai_agent is not None and not (ai_agent.real_names and self._reads_unmasked(actor))
         if agent_host(actor) is not None and not path.startswith('/v1/agent/'):
             return Response(403)  # an agent identity opens its own routes and nothing else (spec #856 D17)
         if path.startswith('/v1/agent/') and (agent_host(actor) is not None or path.removeprefix('/v1/agent/') in AGENT_ACTIONS):
@@ -282,7 +295,7 @@ class VerbAPI:
                 return self.refused('identity', 'No active Person for Telegram user ID')
             actor = row[0]
             seen['identity'] = actor
-        if request.header('x-t6-require-unmasked') == '1' and not self._reads_unmasked(actor):
+        if request.header('x-t6-require-unmasked') == '1' and (ai_masked or not self._reads_unmasked(actor)):
             # A masked answer does not say it is masked: a caller that passes names on asks to be stopped instead (#488).
             return self.refused('unmasked', 'The caller asks for real names and has neither operator nor the unmasked grant')
         if path == '/v1/commands':
@@ -327,6 +340,10 @@ class VerbAPI:
             return Response(404)
         if request.method != 'POST':
             return Response(405)
+        if ai_agent and not entry.read_only:
+            if ai_masked:
+                return self.refused('ai_agent_masked', 'An AI agent that reads masked names is read-only')
+            return self.refused('ai_agent_write', 'An AI agent cannot change anything yet')
         try:
             data = json.loads(request.body)
             if not isinstance(data, dict):
@@ -365,7 +382,8 @@ class VerbAPI:
             if entry.input_model.model_config.get('extra') != 'forbid':
                 data.pop('registry_db', None)
             response = self._dispatch(entry, data, actor, seen=seen)
-            if entry.read_only and self._masked_for(actor, request.header('x-t6-mcp') == '1'):
+            # An AI agent is masked by its own switch, not by the MCP header.
+            if entry.read_only and (ai_masked if ai_agent else self._masked_for(actor, request.header('x-t6-mcp') == '1')):
                 return self._mask_mcp(response)
             return response
 
@@ -2307,15 +2325,16 @@ def _read_error_code(error: BaseException) -> str:
     return 'read_error'
 
 
-def request_line(path: str, identity: str | None, response: Response, seconds: float, routes: Mapping[str, Any], *, reason_code: str | None = None) -> str:
-    """The request log line: `t6.server: request time=<UTC> identity=<service or T6 Person ID> verb=<noun.verb> outcome=<kind> ms=<n>`.
+def request_line(path: str, identity: str | None, response: Response, seconds: float, routes: Mapping[str, Any], *, reason_code: str | None = None,
+                 agent: str | None = None) -> str:
+    """The request log line: `t6.server: request time=<UTC> identity=<service or T6 Person ID> [agent=<AI agent name>] verb=<noun.verb> outcome=<kind> ms=<n>`.
 
     `outcome` is `done`, `preview`, `refused:<rule>` (or `refused:<rule>:<reason_code>` for fixed read codes) or `error:<HTTP status>`. The line holds no input,
     result, secret, name or path: the verb comes from the route table, never from the request text.
     """
     verb, outcome = request_outcome(path, response, routes, reason_code=reason_code)
     stamp = datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
-    return f't6.server: request time={stamp} identity={identity or "-"} verb={verb} outcome={outcome} ms={round(seconds * 1000)}'
+    return f't6.server: request time={stamp} identity={identity or "-"}{f" agent={agent}" if agent else ""} verb={verb} outcome={outcome} ms={round(seconds * 1000)}'
 
 
 def request_outcome(path: str, response: Response, routes: Mapping[str, Any], *, reason_code: str | None = None) -> tuple[str, str]:

@@ -607,6 +607,8 @@ _MIGRATIONS = (
     (86, False, """ALTER TABLE drive_match_approvals ADD COLUMN earlier TEXT;
     ALTER TABLE drive_match_approvals ADD COLUMN undone_at REAL;
     ALTER TABLE drive_match_approvals ADD COLUMN undone_by TEXT"""),
+    # The AI agent beside the Person of a verb call (#953). Nullable, so the previous version's inserts still work after a rollback.
+    (87, False, """ALTER TABLE verb_calls ADD COLUMN agent TEXT"""),
 )
 
 

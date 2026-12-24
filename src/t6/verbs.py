@@ -2327,6 +2327,7 @@ class VerbUsage(BaseModel):
     week: str
     verb: str
     identity: str
+    agent: str | None = None  # the AI agent that called for the Person (#953)
     count: int
 
 

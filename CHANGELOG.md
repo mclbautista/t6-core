@@ -4,6 +4,10 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- AI agent secrets (#953, spec #873): `T6_API_AI_AGENT_SECRETS` maps a secret to a Person, an agent name and a real-names switch (off when left out). The agent reads as that Person, masked unless the switch is on and the Person may read real names; every write is refused (`ai_agent_masked`, `ai_agent_write`). The request log and `agent usage` show the agent beside the Person. Migration 87.
+
 ## [0.8.2] - 2026-12-24
 
 ### Fixed
