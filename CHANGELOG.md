@@ -4,6 +4,12 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-24
+
+### Added
+
+- `"hide_projects": true` on an `llm` provider hides every registered Project name and code from it (#968): also the Projects a call lists in `allow_projects`, with their initials, the telling words of every Project name, and Project names that are ordinary words. The reply gets the names back.
+
 ### Fixed
 
 - `strict` masking no longer takes a lowercase Filipino grammar word such as `ang` for a person whose name holds it (#965). A reply that used the word was refused as a leak. The capitalised form and the full name are still hidden, and so are Projects and codes named with such a word. A reply may also start a sentence with one of them (`Ang offline ay locked`); only `nina` stays a name there.
