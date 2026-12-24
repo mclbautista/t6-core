@@ -28,6 +28,11 @@ AGENT_WRITE_TOOLS = [
     'jo__assign', 'jo__block', 'jo__delay', 'jo__note', 'jo__raise', 'jo__reassign', 'jo__submit', 'jo__unblock', 'media__unlink', 'movement__correct',
     'person__shift', 'swing__assign', 'swing__return', 'swing__unassign', 'transcript__create', 'transcript__speakers', 'transcript__translate',
     'version__add', 'vfxprep__read']
+# And the "alone" verbs without a Preview, which save at once (#956); `jo format` needs a file (#959).
+AGENT_ONE_STEP_TOOLS = [
+    'bay__stamps__refresh', 'crm__cancel', 'crm__done', 'crm__log', 'crm__snooze', 'crm__unsnooze', 'crm__update', 'drive__approve',
+    'drive__approve__undo', 'drive__mapping__propose', 'jo__draft', 'list__add', 'list__copy', 'list__detach', 'list__drop', 'list__make',
+    'list__resync', 'list__sync', 'list__tick', 'list__untick', 'meeting-notes__append', 'vfxprep__job', 'vfxprep__plan']
 
 OWNER, STAFF, GONE = ('t6n_' + c * 32 for c in '789')
 NAME = 'Client Corp'  # synthetic: the name in the seeded Project's Media location
@@ -119,15 +124,14 @@ class AIAgentWriteAndRouteTests(unittest.TestCase):
     def test_every_write_route_is_refused_with_a_named_rule_unless_the_agent_may_preview_it(self) -> None:
         writes = [(path, verb) for path, verb in self.h.api.routes.items() if not verb.read_only]
         self.assertGreater(len(writes), 100)
-        previews = {name.replace('__', ' ') for name in AGENT_WRITE_TOOLS} | {'package prepare'}  # `package prepare` is no tool until #959
-        rules = {'tap': 'ai_agent_tap', 'never': 'ai_agent_never', 'not_offered': 'ai_agent_not_offered', 'alone': 'ai_agent_write'}
+        rules = {'tap': 'ai_agent_tap', 'never': 'ai_agent_never', 'not_offered': 'ai_agent_not_offered'}
         for path, verb in writes:
             for secret in ('masked-secret', 'staff-secret', 'named-secret'):
                 with self.subTest(secret=secret, path=path):
                     response = self.h.post(secret, path)
                     if secret != 'named-secret':
                         self.assertEqual((response.status, response.body['rule']), (200, 'ai_agent_masked'))
-                    elif f'{verb.noun} {verb.verb}' in previews:
+                    elif verb.ai_group == 'alone':
                         self.assertFalse(str(response.body.get('rule')).startswith('ai_agent'))
                     else:
                         self.assertEqual((response.status, response.body['outcome'], response.body['rule']), (200, 'refused', rules[str(verb.ai_group)]))

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 from pathlib import Path
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -152,7 +153,7 @@ class Client:
                 return json.load(response)
         except HTTPError as error:
             raise APIError(f'API returned HTTP {error.code}: {error.read().decode(errors="replace")}', error.code) from error
-        except (URLError, TimeoutError, OSError) as error:
+        except (URLError, TimeoutError, OSError, HTTPException, json.JSONDecodeError) as error:  # no answer, or one cut short
             reason = str(error)
             if isinstance(getattr(error, 'reason', error), TimeoutError):
                 reason += f" after {self.timeout:g} s; raise {'T6_MCP_TIMEOUT_SECONDS' if self.mcp else 'T6_API_TIMEOUT_SECONDS'}"

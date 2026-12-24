@@ -37,6 +37,13 @@ class Change:
     result: dict[str, Any] | None
 
 
+@dataclass(frozen=True)
+class Write:
+    """A finished write kept under its key. A confirmed change has no fingerprint: a one-step call never repeats it."""
+    fingerprint: str | None
+    result: str | None
+
+
 class AgentChanges:
     def __init__(self, registry: SqliteProjectRegistry) -> None:
         self.registry = registry
@@ -69,3 +76,15 @@ class AgentChanges:
             if done:
                 db.execute('INSERT INTO agent_writes (change_id, verb, person, agent, idempotency_key, ai_group, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
                            (change.id, change.verb, change.person, change.agent, change.idempotency_key, ai_group, self.registry._clock()))
+
+    def write_of(self, person: str, key: str) -> Write | None:
+        with self.registry._transaction() as db:
+            row = db.execute('SELECT fingerprint, result FROM agent_writes WHERE person = ? AND idempotency_key = ?', (person, key)).fetchone()
+        return None if row is None else Write(row[0], row[1])
+
+    def record_write(self, *, verb: str, person: str, agent: str, key: str, ai_group: str, fingerprint: str | None = None,
+                     result: dict[str, Any] | None = None) -> None:
+        """The record of a finished one-step write. `key` is empty for a verb that takes none."""
+        with self.registry._transaction() as db:
+            db.execute('INSERT INTO agent_writes (verb, person, agent, idempotency_key, ai_group, at, fingerprint, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                       (verb, person, agent, key, ai_group, self.registry._clock(), fingerprint, None if result is None else json.dumps(result)))

@@ -1,12 +1,26 @@
 """Shared LLM API request, response, and success models."""
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 from t6.integrations.llm.result import Reason
 
 
-class Done(BaseModel):
+class Keyed(BaseModel):
+    """An outcome that a one-step write of an AI agent answers with its idempotency key, so the same call can be repeated (#956)."""
+
+    idempotency_key: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        for key in ("idempotency_key", "choices", "failure", "retry_after"):
+            if data.get(key) is None:
+                data.pop(key, None)
+        return data
+
+
+class Done(Keyed):
     outcome: Literal["done"] = "done"
     result: Any
 

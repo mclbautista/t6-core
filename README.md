@@ -195,7 +195,7 @@ Tools meant for studio Macs ship as Munki packages (one shared `t6` base package
 ## MCP server
 
 `t6 mcp` runs the MCP server (stdio, over the t6 API). It lists the reads; with the secret of an AI agent that reads real names it
-also lists write tools, each of which previews first and is saved by the `change__confirm` tool. See
+also lists write tools. A tool with a Preview is saved by the `change__confirm` tool; a tool without one saves at once. See
 [MCP server](docs/deployment.md#mcp-server) for the settings and a client entry.
 
 ## Project registry

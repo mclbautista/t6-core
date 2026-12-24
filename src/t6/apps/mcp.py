@@ -8,15 +8,24 @@ from __future__ import annotations
 import json
 import math
 import os
+import secrets
 import sys
 from importlib.metadata import version
 from typing import Any
 
 from t6.client import APIError, Client, Result, Unavailable
-from t6.verbs import VERBS, Refused, Verb
+from t6.verbs import AI_WRITES_NOTHING, VERBS, Refused, Verb
 
-HIDDEN_WRITE_INPUTS = ('confirm', 'idempotency_key', 'force', 'file', 'data_sources', 'registry_db')
-"""Inputs a write tool does not offer: t6 keeps the token and the key, an agent forces nothing and sends no path."""
+HIDDEN_WRITE_INPUTS = ('confirm', 'idempotency_key', 'force', 'file', 'data_sources', 'registry_db', 'workbook', 'tracker')
+"""Inputs a write tool does not offer: t6 keeps the token and the key, an agent forces nothing and sends no path. A tool that saves at once
+does offer the key, so that the agent can repeat its call."""
+
+KEY_HELP = 'Leave out for a new change. To repeat a call that got no answer, send the key it returned.'
+
+
+def _saves_at_once(verb: Verb) -> bool:
+    """Whether a write verb has no Preview. `change confirm` is not one: its change ID is its key."""
+    return not verb.read_only and verb.noun != 'change' and 'confirm' not in verb.input_model.model_fields
 
 
 class MCPServer:
@@ -49,8 +58,19 @@ class MCPServer:
     @staticmethod
     def _write_tool(name: str, verb: Verb) -> dict[str, Any]:
         schema = verb.input_model.model_json_schema()
-        schema['properties'] = {key: value for key, value in schema.get('properties', {}).items() if key not in HIDDEN_WRITE_INPUTS}
-        note = '' if verb.noun == 'change' else ' Saves nothing: returns a Preview and a change ID. Save it with change__confirm.'
+        at_once = _saves_at_once(verb)
+        hidden = [key for key in HIDDEN_WRITE_INPUTS if not (at_once and key == 'idempotency_key')]
+        schema['properties'] = {key: value for key, value in schema.get('properties', {}).items() if key not in hidden}
+        if 'idempotency_key' in schema['properties']:
+            schema['properties']['idempotency_key'] = {**schema['properties']['idempotency_key'], 'description': KEY_HELP}
+        if verb.noun == 'change':
+            note = ''
+        elif (verb.noun, verb.verb) in AI_WRITES_NOTHING:
+            note = ' Changes nothing.'
+        elif at_once:
+            note = ' The change is saved at once: there is no Preview.'
+        else:
+            note = ' Saves nothing: returns a Preview and a change ID. Save it with change__confirm.'
         return {'name': name, 'description': f'{verb.description}. {verb.rule}{note}', 'inputSchema': schema}
 
     def handle(self, request: dict[str, Any]) -> dict[str, Any] | None:
@@ -79,6 +99,11 @@ class MCPServer:
                 arguments = params.get('arguments', {})
                 if not isinstance(arguments, dict):
                     raise ValueError('Arguments must be an object')
+                key: str | None = None
+                if _saves_at_once(entry) and 'idempotency_key' in entry.input_model.model_fields:
+                    # Made here so that it comes back even when the API gives no answer.
+                    key = arguments.get('idempotency_key') or secrets.token_hex(16)
+                    arguments = {**arguments, 'idempotency_key': key}
                 outcome: Result
                 if unreachable is not None:
                     outcome = unreachable
@@ -88,8 +113,15 @@ class MCPServer:
                     inputs = entry.input_model.model_validate(arguments)
                     if self.client is None:
                         raise ValueError('API client is not configured')
-                    outcome = self.client.call(entry.noun, entry.verb, inputs)
+                    try:
+                        outcome = self.client.call(entry.noun, entry.verb, inputs)
+                    except APIError as error:
+                        if key is None or (error.status is not None and error.status < 500):
+                            raise
+                        outcome = Unavailable(str(error))  # a server error does not say whether the write was made
                 value = {'outcome': 'Unavailable', 'reason': outcome.reason} if isinstance(outcome, Unavailable) else outcome.model_dump(mode='json')
+                if key is not None and isinstance(outcome, Unavailable):
+                    value['idempotency_key'] = key
                 result = {'content': [{'type': 'text', 'text': json.dumps(value)}]}
             else:
                 response['error'] = {'code': -32601, 'message': 'Method not found'}

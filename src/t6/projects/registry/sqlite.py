@@ -625,6 +625,15 @@ _MIGRATIONS = (
     );
     CREATE TABLE audit_agents (audit_id INTEGER PRIMARY KEY, agent TEXT NOT NULL);
     CREATE TABLE activity_agents (activity_id INTEGER PRIMARY KEY, agent TEXT NOT NULL)"""),
+    (89, False, """ALTER TABLE agent_writes RENAME TO agent_writes_88;
+    CREATE TABLE agent_writes (
+        change_id TEXT UNIQUE, verb TEXT NOT NULL, person TEXT NOT NULL, agent TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+        ai_group TEXT NOT NULL, at REAL NOT NULL, fingerprint TEXT, result TEXT
+    );
+    INSERT INTO agent_writes (change_id, verb, person, agent, idempotency_key, ai_group, at)
+        SELECT change_id, verb, person, agent, idempotency_key, ai_group, at FROM agent_writes_88;
+    DROP TABLE agent_writes_88;
+    CREATE INDEX agent_writes_by_key ON agent_writes (person, idempotency_key)"""),
 )
 
 
