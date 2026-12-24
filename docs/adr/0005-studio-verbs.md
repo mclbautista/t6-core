@@ -40,7 +40,8 @@ retaining the existing server avoids adding one solely for this contract.
 - The server must enforce authentication, authorization, token and idempotency
   rules; keeping it does not remove those responsibilities.
 - Adding a verb includes its models and registry entry, keeping command
-  discovery and the API contract aligned.
+  discovery and the API contract aligned. A write verb's entry also has its AI
+  agent group (see "AI agent groups").
 
 ## Exception, 2026-12-01: the `list` write verbs apply at once
 
@@ -83,6 +84,41 @@ Approval back, also with no preview. It takes the Item (capture and item number)
   tap on an older button is rejected. A tap, and the `inputs` it hands back for a typed answer, carry a key made from the
   button and the undo count (`undos`) or Approval number (`approval`) it was offered for; the write refuses an outdated one
   (`stale`) inside its transaction, also when that answer never arrived before.
+
+## AI agent groups
+
+Date: 2026-12-24. Status: accepted by the owner. Source: spec #873, #954.
+
+An AI agent is an AI app that acts for one Person with its own secret. Every write verb (`read_only` false) declares what such an agent
+may do with it, as `Verb.ai_group` in the registry. `t6 commands --json` and the API's command catalogue show it as `ai_group`; a read
+shows none. A write verb without a group is closed to AI agents (the catalogue shows `not_offered`), and `tests/test_ai_groups.py` fails
+and names it. Nothing enforces the groups yet.
+
+| `ai_group` | The AI agent |
+| --- | --- |
+| `alone` | does it alone |
+| `tap` | prepares it, and the Person taps to confirm |
+| `never` | never does it |
+| `not_offered` | is not offered it in the first version |
+
+To choose the group of a new write verb, take the first row that fits:
+
+1. `never`: it decides who may do what or who counts as whom (permissions, granting or denying an approval, a Person's Telegram account
+   or classification), or it is an owner-only restore.
+2. `not_offered`: a technical reason, not a question of trust: it takes or returns photos, only one service or schedule calls it, it is
+   an LLM call an agent has no need for, it depends on a Telegram command, or it has no idempotency key.
+3. `tap`: no other verb can correct it, or it sends somebody a new message (also by releasing a held one), or it writes on a studio Mac
+   or somewhere else outside t6 that other people see, or it records that a person checked something.
+4. `alone`: everything else. Another verb can correct it, nobody gets a new message and nothing is written on a studio Mac.
+
+In doubt, choose `tap`. Accepted cases that the rows alone would not settle:
+
+- `jo raise`, `jo assign` and `jo reassign` are `alone`: T6 sends the assignee no message, although the Job Order appears under their name
+  in Notion.
+- The `list` verbs that are `alone` stay so although, with a chat given, `list make` and `list copy` post the list there and a tick edits
+  the posted copies: they already apply at once (below).
+- `bay book`, `booking move` and `booking extend` are `alone`: Google Calendar sends no invitations for them.
+- `drive approve` and `drive approve undo` are `alone`: the undo (#829) takes an Approval back.
 
 ## Role-to-verb table
 

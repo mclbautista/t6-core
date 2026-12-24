@@ -4,6 +4,10 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- Every write verb declares its AI agent group (#954): `alone`, `tap`, `never` or `not_offered`, shown as `ai_group` in `t6 commands --json` and the API's command catalogue. The rule for choosing one is in ADR 0005. Nothing enforces the groups yet.
+
 ## [0.8.2] - 2026-12-24
 
 ### Fixed
