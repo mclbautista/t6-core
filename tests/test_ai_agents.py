@@ -8,7 +8,7 @@ from unittest.mock import patch
 from http_helper import start_test_server
 from t6.apps.mcp import MCPServer
 from t6.apps.server.ai_agents import AIAgent, ai_agents_from_env
-from t6.apps.server.app import Request
+from t6.apps.server.app import Request, WebhookApp
 from t6.apps.server.http import make_server
 from t6.apps.server.queue import JobQueue
 from t6.apps.server.verbs import VerbAPI
@@ -28,6 +28,14 @@ AGENT_WRITE_TOOLS = [
     'jo__assign', 'jo__block', 'jo__delay', 'jo__note', 'jo__raise', 'jo__reassign', 'jo__submit', 'jo__unblock', 'media__unlink', 'movement__correct',
     'person__shift', 'swing__assign', 'swing__return', 'swing__unassign', 'transcript__create', 'transcript__speakers', 'transcript__translate',
     'version__add', 'vfxprep__read']
+# And the write tools of the "tap" verbs that have a Preview and need no file, the three with an Approval card left out (#957; #958).
+AGENT_TAP_TOOLS = [
+    'abang__cancel', 'abang__request', 'approval__request', 'booking__cancel', 'deliverable__delay', 'deliverable__deliver',
+    'deliverable__milestone__record', 'deliverable__miss', 'deliverable__rebind', 'drive__recycle', 'drive__reload', 'drive__retire',
+    'frameio__project__link', 'frameio__project__unlink', 'jo__cancel', 'jo__close', 'machine__edit', 'media__link', 'package__accept',
+    'package__check', 'package__handoff', 'package__reject', 'person__add', 'person__assign', 'person__create', 'person__master-brief',
+    'person__unassign', 'project__archive', 'project__hold', 'project__resume', 'queue__dismiss', 'timeline__link', 'timeline__restamp',
+    'version__lock', 'vfxprep__check', 'vfxprep__export', 'vfxprep__mark', 'vfxprep__nest', 'vfxprep__rename', 'vfxprep__undo']
 
 OWNER, STAFF, GONE = ('t6n_' + c * 32 for c in '789')
 NAME = 'Client Corp'  # synthetic: the name in the seeded Project's Media location
@@ -45,9 +53,10 @@ class Harness:
                 db.execute("INSERT INTO persons VALUES (?, 'staff', '[]', '[]', NULL, 0, ?)", (person, active))
             db.executemany("INSERT INTO person_permissions VALUES (?, ?)", [(OWNER, 'operator'), (OWNER, 'admin')])
         self.lines: list[str] = []
+        queue = JobQueue(directory.name + '/queue')
         self.api = VerbAPI(
-            People(self.registry, PreviewTokens('test')), JobQueue(directory.name + '/queue'), {'mcp-secret': 'mcp', 'owner-secret': OWNER}, lambda _: None,
-            privacy_registry=Registry(people=[Person(name=NAME)]), request_log=self.lines.append,
+            People(self.registry, PreviewTokens('test')), queue, {'mcp-secret': 'mcp', 'owner-secret': OWNER}, lambda _: None,
+            self.tap_app(directory.name, queue), privacy_registry=Registry(people=[Person(name=NAME)]), request_log=self.lines.append,
             ai_agents={'named-secret': AIAgent(OWNER, 'helper', True), 'masked-secret': AIAgent(OWNER, 'drafter'),
                        'staff-secret': AIAgent(STAFF, 'planner', True), 'gone-secret': AIAgent(GONE, 'sorter', True)})
         server = make_server(('127.0.0.1', 0), self.api)
@@ -55,6 +64,10 @@ class Harness:
         test.addCleanup(server.server_close)
         test.addCleanup(server.shutdown)
         self.url = f'http://127.0.0.1:{server.server_address[1]}'
+
+    def tap_app(self, directory: str, queue: JobQueue) -> WebhookApp | None:
+        """The app that sends operator cards; None here, as on a server without them."""
+        return None
 
     def client(self, secret: str) -> Client:
         return Client(self.url, secret)
@@ -119,7 +132,8 @@ class AIAgentWriteAndRouteTests(unittest.TestCase):
     def test_every_write_route_is_refused_with_a_named_rule_unless_the_agent_may_preview_it(self) -> None:
         writes = [(path, verb) for path, verb in self.h.api.routes.items() if not verb.read_only]
         self.assertGreater(len(writes), 100)
-        previews = {name.replace('__', ' ') for name in AGENT_WRITE_TOOLS} | {'package prepare'}  # `package prepare` is no tool until #959
+        # `package prepare`, `drive mapping apply` and `vfxprep prepare` are no tools until #959 (they need a file or data-source settings).
+        previews = {name.replace('__', ' ') for name in AGENT_WRITE_TOOLS + AGENT_TAP_TOOLS} | {'package prepare', 'drive mapping apply', 'vfxprep prepare'}
         rules = {'tap': 'ai_agent_tap', 'never': 'ai_agent_never', 'not_offered': 'ai_agent_not_offered', 'alone': 'ai_agent_write'}
         for path, verb in writes:
             for secret in ('masked-secret', 'staff-secret', 'named-secret'):

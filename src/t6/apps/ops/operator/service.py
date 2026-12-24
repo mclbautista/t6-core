@@ -114,6 +114,14 @@ class TapResult:
     """True when the card has to be shown again."""
 
 
+class AgentChangeCards(Protocol):
+    """The API's side of the card of an AI agent's change (#957, `t6.apps.server.agent_taps`)."""
+
+    def card(self, action: Action) -> tuple[str, list[list[tuple[str, str]]]]: ...
+
+    def decide(self, change: str, confirmed: bool) -> Mapping[str, JsonValue]: ...
+
+
 class OperatorService:
     def __init__(
         self,
@@ -138,6 +146,8 @@ class OperatorService:
         self._chat = operators[0]
         self._ttl = ttl
         self._clock = clock
+        self.agent_changes: AgentChangeCards | None = None
+        """Set by the API, which runs the changes; without it an AI agent's card can be neither shown nor used."""
 
     @property
     def store(self) -> ActionStore:
@@ -178,6 +188,12 @@ class OperatorService:
                 chat = person['telegram_id']
         return self._store.create('approval', {'approval_id': approval['id'], 'gate': approval['gate'], 'target': approval['target']},
                                   chat=chat, offer_key='approval:' + str(approval['id']), ttl=self._ttl, allowed_tapper=rule)
+
+    def offer_agent_change(self, change: str, *, agent: str, verb: str, person: str, chat: int, ttl: float) -> Action:
+        """Ask the Person whose AI agent prepared a change to confirm or decline it, in their own chat. One card per change."""
+        action, _ = self._store.create('agent_change', {'change': change, 'agent': agent, 'verb': verb}, chat=chat,
+                                       offer_key='agent_change:' + change, ttl=ttl, allowed_tapper='person:' + person)
+        return action
 
     def offer_frameio_link(self, frameio_project_id: str) -> tuple[Action, bool]:
         """Ask a coordinator which show a Frame.io project belongs to. One live card per Frame.io project."""
@@ -389,6 +405,8 @@ class OperatorService:
                     return self._done(action, {'outcome': current['state']})
                 self._store.release(action.token)
                 return TapResult(True, 'rejected', action)
+        if action.kind == 'agent_change' and self.agent_changes is not None and choice in {'yes', 'no'}:
+            return self._done(action, self.agent_changes.decide(str(action.params['change']), choice == 'yes'))
         if choice == "skip" or choice == "later":
             return self._done(action, {"outcome": "skipped"})
         if action.kind == "unbound_page" and action.stage == "choose" and choice == "reg":
@@ -818,7 +836,12 @@ class OperatorService:
         if action is None:
             return None
         project = None if action.project_id is None else self._registry.get(action.project_id)
-        text, rows = _render(action, project, self._registry, self._frameio is not None, self._people is not None)
+        if action.kind == 'agent_change':
+            if self.agent_changes is None:
+                return None
+            text, rows = self.agent_changes.card(action)
+        else:
+            text, rows = _render(action, project, self._registry, self._frameio is not None, self._people is not None)
         buttons = tuple(
             tuple(Button(label, f"{PREFIX}{token}:{choice}") for label, choice in row) for row in rows
         )

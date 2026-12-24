@@ -681,8 +681,8 @@ through Resolve's built-in MCP; those writes are the person's own, outside T6.
   `t6 agent pause` and cleared by `t6 agent resume` on the Mac; `agent list` shows it.
 - **AI agent**: an AI app (for example an assistant in a chat) that acts for one Person with its own secret (#873, ADR 0005).
   It is not the Agent above, which is the T6 process on a Mac, and it is not a Person or a named service.
-- **Agent change**: one previewed write of an AI agent, kept by the API under a change ID with its state: `previewed`, `done`,
-  `refused` or `expired` (`waiting_for_tap` and `declined` come with the taps of #873). Only that agent of that Person confirms or
+- **Agent change**: one previewed write of an AI agent, kept by the API under a change ID with its state: `previewed`,
+  `waiting_for_tap`, `done`, `refused`, `declined` or `expired`. Only that agent of that Person confirms or
   reads it. It is not the Change plan of a schedule.
 
 ## Failed jobs

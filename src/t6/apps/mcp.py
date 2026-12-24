@@ -51,6 +51,8 @@ class MCPServer:
         schema = verb.input_model.model_json_schema()
         schema['properties'] = {key: value for key, value in schema.get('properties', {}).items() if key not in HIDDEN_WRITE_INPUTS}
         note = '' if verb.noun == 'change' else ' Saves nothing: returns a Preview and a change ID. Save it with change__confirm.'
+        if verb.ai_group == 'tap':
+            note += ' That asks the Person to confirm with a tap on Telegram; nothing is saved before it.'
         return {'name': name, 'description': f'{verb.description}. {verb.rule}{note}', 'inputSchema': schema}
 
     def handle(self, request: dict[str, Any]) -> dict[str, Any] | None:

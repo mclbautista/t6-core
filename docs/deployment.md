@@ -98,6 +98,10 @@ such secret to its Person, its agent name and its real-names switch (made-up val
 - An agent with real names makes the everyday changes itself (ADR 0005, "AI agent groups", `alone`) when the verb has a Preview.
   The write answers the Preview, a change ID and "Not saved yet"; `change confirm` with the change ID saves it, and `change get`
   reads its state and result. A change not confirmed within 15 minutes expires. A repeated confirm returns the first result.
+- A change of the `tap` group with a Preview is not saved by `change confirm`: the Person gets a Telegram card (operator cards,
+  so `T6_OPERATOR_IDS`, the gateway and the main worker must be set up) and it is saved only when that Person taps **Confirm**,
+  within 24 hours. The Person needs a Telegram ID. `change get` shows `waiting_for_tap`, then `done`, `refused`, `declined` or
+  `expired`.
 - Every other write is refused: `ai_agent_tap`, `ai_agent_never`, `ai_agent_not_offered`, `ai_agent_write` (no Preview),
   `ai_agent_confirm` (a confirm token sent by the agent) or `ai_agent_masked`. An agent cannot force an overlapping Booking.
 - Audit and Activity entries show the agent beside the Person, and each finished write keeps a record of verb, Person, agent,

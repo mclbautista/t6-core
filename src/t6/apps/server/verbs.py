@@ -29,6 +29,7 @@ from t6.integrations.frameio.project_folders import LocalFrameioQueue, QueueFram
 from t6.persons.person import AUTO_ACTOR, BAY_SCANNER, SERVICE_PERMISSIONS, SERVICES, People
 from t6.integrations.resolve.agent_jobs import agent_host
 from t6.apps.server.agent_changes import AgentChanges
+from t6.apps.server.agent_taps import AgentTaps, waits_for_tap
 from t6.apps.server.ai_agents import AIAgent
 from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_reply
 from t6.apps.server.app import Request, Response, WebhookApp
@@ -42,6 +43,8 @@ AGENT_ACTIONS = ('claim', 'extend', 'check', 'report', 'fail', 'heartbeat')  # `
 
 _OUTCOME: TypeAdapter[Outcome] = TypeAdapter(Outcome)
 NOT_SAVED = 'Not saved yet. To save it, call change confirm (tool change__confirm) with the change ID.'
+NOT_SAVED_TAP = ('Not saved yet. Call change confirm (tool change__confirm) with the change ID: the Person then gets a Telegram card and '
+                 'the change is saved only when they tap Confirm.')
 
 
 def _previews(entry: Verb) -> bool:
@@ -56,7 +59,9 @@ def _agent_refusal(entry: Verb, masked: bool) -> Refused | None:
     if entry.ai_group == 'never':
         return Refused(rule='ai_agent_never', reason='This is never done through an AI agent')
     if entry.ai_group == 'tap':
-        return Refused(rule='ai_agent_tap', reason="This needs the Person's tap, which AI agents cannot ask for yet")
+        if waits_for_tap(entry):
+            return None
+        return Refused(rule='ai_agent_tap', reason="This needs the Person's tap, which AI agents cannot ask for yet for this command")
     if entry.ai_group != 'alone':
         return Refused(rule='ai_agent_not_offered', reason='This is not offered to AI agents')
     if entry.noun != 'change' and not _previews(entry):
@@ -119,6 +124,9 @@ class VerbAPI:
             raise ValueError('Each API secret must bind to a Person or named service')
         self.people, self.queue, self.secrets, self.open_notion = people, queue, dict(secrets), open_notion
         self.ai_agents = dict(ai_agents or {})
+        self.agent_taps = AgentTaps(self)
+        if tap_app and tap_app._operator:
+            tap_app._operator.agent_changes = self.agent_taps
         self._change_locks: dict[str, threading.Lock] = {}  # one confirm of a change at a time
         self._notion_source: NotionSource | None = notion_source
         self._default_notion_source: NotionSource | None = None
@@ -445,19 +453,21 @@ class VerbAPI:
             return True
         fields = entry.input_model.model_fields
         return (_agent_refusal(entry, masked) is None and not entry.local_only
+                and (entry.noun, entry.verb) != ('vfxprep', 'prepare')  # no data sources of the API's own yet (#959)
                 and not any(name in fields and fields[name].is_required() for name in ('file', 'data_sources')))
 
     def _new_change(self, entry: Verb, data: dict[str, Any], response: Response, actor: str, agent: str, created_at: float) -> Response:
         """Keep the Preview of an AI agent's write and answer its change ID in place of the token."""
+        tap = entry.ai_group == 'tap'
         body = cast(Mapping[str, Any], response.body)
         result = body.get('result')
         job = result.get('job_id') if entry.noun == 'transcript' and body.get('outcome') == 'done' and isinstance(result, Mapping) else None
         if body.get('outcome') != 'preview' and job is None:
             return response
         change = AgentChanges(self.people.registry).create(person=actor, agent=agent, verb=f'{entry.noun} {entry.verb}', inputs=data,
-                                                           token=body.get('token'), job_id=job, created_at=created_at)
+                                                           token=body.get('token'), job_id=job, created_at=created_at, plan=body.get('plan'))
         preview = Preview(plan=body.get('plan') if job is None else {'job_id': job}, change=change,
-                          notice=NOT_SAVED if job is None else f'{NOT_SAVED} The plan is being made: read it with transcript get {job}.')
+                          notice=NOT_SAVED_TAP if tap else NOT_SAVED if job is None else f'{NOT_SAVED} The plan is being made: read it with transcript get {job}.')
         return Response(200, preview.model_dump(mode='json'))
 
     def _change(self, verb: str, inputs: Any, actor: str, seen: dict[str, str]) -> Outcome:
@@ -469,16 +479,20 @@ class VerbAPI:
             return unknown
         if verb == 'get':
             return Done(result={'change': change.id, 'verb': change.verb, 'state': change.state, 'expires_at': change.expires_at, 'result': change.result})
-        with self._change_locks.setdefault(change.id, threading.Lock()):
+        with self.change_lock(change.id):
             change = store.get(change.id)
             assert change is not None
             if change.state == 'expired':
                 return Refused(rule='change_expired', reason='The change was not confirmed in time; preview it again')
             if change.result is not None:
                 return _OUTCOME.validate_python(change.result)
-            entry = next(v for v in self.routes.values() if f'{v.noun} {v.verb}' == change.verb)
+            if change.state == 'waiting_for_tap':
+                return self.agent_taps.waiting()
+            entry = self.entry_of(change.verb)
             if refusal := _agent_refusal(entry, False):
                 return refusal
+            if entry.ai_group == 'tap':
+                return self.agent_taps.ask(change)
             assert change.inputs is not None
             found: Any = None
             token = change.token
@@ -492,6 +506,12 @@ class VerbAPI:
                 found = response.body if response.status == 200 else Refused(rule='input', reason='The kept inputs are no longer valid').model_dump(mode='json')
             store.finish(change, dict(found), ai_group=str(entry.ai_group))
             return _OUTCOME.validate_python(found)
+
+    def entry_of(self, verb: str) -> Verb:
+        return next(v for v in self.routes.values() if f'{v.noun} {v.verb}' == verb)
+
+    def change_lock(self, change: str) -> threading.Lock:
+        return self._change_locks.setdefault(change, threading.Lock())
 
     def _masked_for(self, actor: str, mcp_header: bool) -> bool:
         """Mask unless the secret is bound to a Person who reads unmasked; the `mcp` service is always masked."""
