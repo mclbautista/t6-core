@@ -7,7 +7,7 @@ at module level, because `t6.verbs` imports this module while it loads. Add a ve
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -285,7 +285,9 @@ def _read(call: Callable[['VfxPrepStore'], Any], wrap: Callable[[dict[str, Any]]
     return found if isinstance(found, Refused) else Done(result=wrap(found))
 
 
-def vfxprep_prepare(inputs: VfxPrepPrepareInput, open_notion: Callable[..., Any]) -> 'Outcome':
+def vfxprep_prepare(inputs: VfxPrepPrepareInput, open_notion: Callable[..., Any],
+                    server_sources: Mapping[str, str] | None = None) -> 'Outcome':
+    """`server_sources` are the API's own data sources, for a caller that uploads none."""
     from t6.apps.cli import TOKEN_VARIABLE, _read_data_sources
     from t6.integrations.notion import NotionError
     from t6.integrations.notion.package_specs import PackageSpecReader
@@ -295,12 +297,12 @@ def vfxprep_prepare(inputs: VfxPrepPrepareInput, open_notion: Callable[..., Any]
     store = _store()
     try:
         token = os.environ.get(TOKEN_VARIABLE)
-        if inputs.data_sources is None:
+        sources = server_sources or {} if inputs.data_sources is None else _read_data_sources(inputs.data_sources)
+        if not {'package_specs', 'show_profiles'} <= set(sources):
             return Refused(rule='config', reason='The Package Spec and Show Profiles data sources are required (--data-sources)')
         if _notion_source.get() is None and not token:
             return Refused(rule='credentials', reason=f'set {TOKEN_VARIABLE}')
         notion = _verb_notion_source(open_notion, token or '')
-        sources = _read_data_sources(inputs.data_sources)
         store.packages.specs = PackageSpecReader(notion, sources['package_specs'])
         store.packages.profiles = ShowProfileReader(notion, sources['show_profiles'])
         return store.prepare(inputs.model_dump(exclude={'idempotency_key', 'confirm', 'data_sources'}), actor=_actor.get(),

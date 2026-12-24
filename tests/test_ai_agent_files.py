@@ -1,0 +1,189 @@
+"""An AI agent sends a file's text instead of its path (#959, spec #873): tool call, MCP server, HTTP, test API."""
+import contextlib
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+from t6.apps import cli
+from t6.apps.mcp import MCPServer
+from t6.integrations.notion.testing import FakeNotion, package_spec_properties, show_profile_properties
+from t6.verbs import FILE_TEXT_INPUTS, FILE_TEXT_MAX_BYTES, VERBS
+from test_agent_changes import AgentHarness
+from test_ai_agents import STAFF
+
+DELIVERABLE = 't6v_cut1'
+
+
+class FileHarness(AgentHarness):
+    def __init__(self, test: unittest.TestCase) -> None:
+        super().__init__(test)
+        env = patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'})
+        env.start()
+        test.addCleanup(env.stop)
+        directory = tempfile.TemporaryDirectory()
+        test.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name)
+        fake = FakeNotion()
+        for source, snapshot in (('jobs', 'job_orders'), ('specs', 'package_specs'), ('profiles', 'show_profiles')):
+            fake.add_snapshot_data_source(source, snapshot)
+        for kind, extra in (('Color', ()), ('vfx_prep', ('mise: Notes read',))):
+            fake.add_page('specs', package_spec_properties(package_kind=kind, version='1', advisory_items=extra, blocking_items=('EDL',)))
+        fake.add_page('profiles', show_profile_properties(show='SHW', version='7', frame_rate=25))
+        notion = fake.client()
+        test.addCleanup(notion.close)
+        self.api.open_notion = lambda _: fake.client()
+        self.api.data_sources.update({'job_orders': 'jobs', 'package_specs': 'specs', 'show_profiles': 'profiles'})
+        with self.registry._transaction() as db:
+            db.execute('INSERT INTO deliverables VALUES (?, ?, ?, NULL, NULL, NULL)', (DELIVERABLE, self.project, 'FTR'))
+
+    def brief(self, **more: Any) -> str:
+        return json.dumps({'project_id': self.project, 'name': 'SHOW - AE - JO #1', 'deadline': '2026-11-20', **more})
+
+    def write(self, name: str, text: str) -> str:
+        path = self.directory / name
+        path.write_text(text, encoding='utf-8')
+        return str(path)
+
+    def cli(self, *argv: str) -> dict[str, Any]:
+        out = io.StringIO()
+        with patch.dict(os.environ, {'T6_API_URL': self.url, 'T6_API_SECRET': 'owner-secret'}), contextlib.redirect_stdout(out):
+            cli.main(list(argv))
+        return dict(json.loads(out.getvalue()))
+
+    def package(self, **more: Any) -> dict[str, Any]:
+        return {'deliverable': DELIVERABLE, 'kind': 'Color', 'to': 'Color', 'recipient': STAFF, **more}
+
+
+class FileToolTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.h = FileHarness(self)
+        self.tools = {tool['name']: tool for tool in MCPServer(self.h.client('named-secret')).tools()}
+
+    def test_a_file_tool_takes_the_text_in_place_of_the_path(self) -> None:
+        schema = self.tools['jo__raise']['inputSchema']
+        self.assertEqual(schema['properties']['file_contents']['type'], 'string')
+        self.assertEqual(schema['properties']['file_contents']['maxLength'], FILE_TEXT_MAX_BYTES)
+        self.assertIn(str(FILE_TEXT_MAX_BYTES), schema['properties']['file_contents']['description'])
+        self.assertNotIn('file', schema['properties'])
+        self.assertEqual(self.tools['transcript__speakers']['inputSchema']['properties']['csv']['maxLength'], FILE_TEXT_MAX_BYTES)
+
+    def test_every_verb_that_reads_a_file_has_a_text_field(self) -> None:
+        # `drive mapping propose` writes its `file`; it reads none.
+        reads_a_file = {(v.noun, v.verb) for v in VERBS if 'file' in v.input_model.model_fields} - {('drive', 'mapping propose')}
+        self.assertEqual(reads_a_file, {key for key, field in FILE_TEXT_INPUTS.items() if field == 'file_contents'})
+        for verb in (v for v in VERBS if (v.noun, v.verb) in reads_a_file):
+            schema = MCPServer._write_tool(MCPServer._name(verb.noun, verb.verb), verb)['inputSchema']
+            self.assertIn('file_contents', schema['properties'])
+            self.assertEqual('file_contents' in schema.get('required', []), verb.input_model.model_fields['file'].is_required())
+            self.assertNotIn('file', schema.get('required', []))
+
+    def test_no_tool_offers_a_photo_a_data_source_field_or_a_path(self) -> None:
+        for name, tool in self.tools.items():
+            with self.subTest(name):
+                self.assertEqual({'photo', 'data_sources', 'data_sources_contents', 'registry_db'} & set(tool['inputSchema'].get('properties', {})), set())
+        propose = next(v for v in VERBS if (v.noun, v.verb) == ('drive', 'mapping propose'))
+        self.assertEqual(set(MCPServer._write_tool('drive__mapping__propose', propose)['inputSchema']['properties']), set())
+
+    def test_the_text_gives_the_same_plan_as_the_file_through_the_t6_command(self) -> None:
+        from_file = self.h.cli('jo', 'raise', '--file', self.h.write('brief.json', self.h.brief()))
+        from_text = self.h.tool('named-secret', 'jo__raise', {'file_contents': self.h.brief()})
+        self.assertEqual((from_file['outcome'], from_text['outcome']), ('preview', 'preview'), from_text)
+        self.assertEqual(from_text['plan']['fields'], from_file['plan']['fields'])
+        done = self.h.confirm(from_text['change'])
+        self.assertEqual(done['outcome'], 'done', done)
+
+
+class PathRefusalTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.h = FileHarness(self)
+        self.secret = self.h.write('private.json', self.h.brief(name='Private'))
+
+    def refused(self, name: str, path: str, body: dict[str, Any], rule: str) -> None:
+        opened: list[str] = []
+        read_text = Path.read_text
+
+        def spy(target: Path, *args: Any, **kwargs: Any) -> str:
+            opened.append(str(target))
+            return read_text(target, *args, **kwargs)
+        with patch.object(Path, 'read_text', spy):
+            direct = self.h.post('named-secret', path, body).body
+            through_mcp = self.h.tool('named-secret', name, body)
+        self.assertEqual((direct['outcome'], direct['rule']), ('refused', rule), direct)
+        self.assertEqual(through_mcp['outcome'], 'refused', through_mcp)
+        self.assertNotIn(self.secret, opened)
+
+    def test_a_file_path_is_refused_through_mcp_and_the_api_and_no_file_is_opened(self) -> None:
+        self.refused('jo__raise', '/v1/jo/raise', {'file': self.secret}, 'ai_agent_file_path')
+        self.refused('jo__raise', '/v1/jo/raise', {'file': self.secret, 'file_contents': self.h.brief()}, 'ai_agent_file_path')
+        self.refused('jo__raise', '/v1/jo/raise', {'data_sources': self.secret, 'file_contents': self.h.brief()}, 'ai_agent_file_path')
+        self.refused('package__prepare', '/v1/package/prepare', self.h.package(data_sources=self.secret), 'ai_agent_file_path')
+
+    def test_a_host_path_of_drive_mapping_propose_is_refused(self) -> None:
+        # A one-step write opens to agents with #956; the path rule must hold then too.
+        with patch('t6.apps.server.verbs._agent_refusal', return_value=None):
+            for field in ('workbook', 'tracker', 'file'):
+                with self.subTest(field):
+                    body = self.h.post('named-secret', '/v1/drive/mapping/propose', {field: self.secret}).body
+                    self.assertEqual(body['rule'], 'ai_agent_file_path')
+
+    def test_an_agent_cannot_send_data_source_settings(self) -> None:
+        body = self.h.post('named-secret', '/v1/package/prepare', self.h.package(data_sources_contents='{}')).body
+        self.assertEqual((body['outcome'], body['rule']), ('refused', 'ai_agent_data_sources'))
+
+
+class SizeLimitTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.h = FileHarness(self)
+
+    def test_text_over_the_limit_is_refused_with_the_limit(self) -> None:
+        over = 'é' * (FILE_TEXT_MAX_BYTES // 2 + 1)  # the limit counts bytes
+        for body, path, name in (({'file_contents': over}, '/v1/jo/raise', 'jo__raise'),
+                                 ({'transcript': 't6x', 'csv': over}, '/v1/transcript/speakers', 'transcript__speakers')):
+            for answer in (self.h.post('named-secret', path, body).body, self.h.tool('named-secret', name, body)):
+                with self.subTest(name):
+                    self.assertEqual((answer['outcome'], answer['rule']), ('refused', 'ai_agent_file_size'))
+                    self.assertIn(f'{FILE_TEXT_MAX_BYTES} bytes', answer['reason'])
+
+    def test_text_past_the_request_limit_is_refused_with_the_limit_through_mcp(self) -> None:
+        answer = self.h.tool('named-secret', 'jo__raise', {'file_contents': 'a' * 2_000_000})
+        self.assertEqual(answer['rule'], 'ai_agent_file_size')
+        self.assertIn(f'{FILE_TEXT_MAX_BYTES} bytes', answer['reason'])
+
+    def test_text_at_the_limit_is_taken(self) -> None:
+        text = self.h.brief()
+        answer = self.h.tool('named-secret', 'jo__raise', {'file_contents': text + ' ' * (FILE_TEXT_MAX_BYTES - len(text))})
+        self.assertEqual(answer['outcome'], 'preview', answer)
+
+
+class ServerDataSourceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.h = FileHarness(self)
+
+    def test_an_agent_prepares_a_package_with_no_data_source_settings(self) -> None:
+        preview = self.h.tool('named-secret', 'package__prepare', self.h.package())
+        self.assertEqual(preview['outcome'], 'preview', preview)
+        self.assertEqual(self.h.confirm(preview['change'])['outcome'], 'done')
+
+    def test_the_t6_command_prepares_a_package_with_and_without_data_sources(self) -> None:
+        argv = ('package', 'prepare', DELIVERABLE, 'Color', '--to', 'Color', '--recipient', STAFF)
+        self.assertEqual(self.h.cli(*argv)['outcome'], 'preview')
+        settings = self.h.write('sources.json', json.dumps({'package_specs': 'specs'}))
+        self.h.api.data_sources.pop('package_specs')
+        self.assertEqual(self.h.cli(*argv, '--data-sources', settings)['outcome'], 'preview')
+        refused = self.h.cli(*argv)
+        self.assertEqual((refused['outcome'], refused['rule']), ('refused', 'config'))
+
+    def test_vfxprep_prepare_uses_the_api_settings(self) -> None:
+        argv = ('vfxprep', 'prepare', '--deliverable', DELIVERABLE, '--show', 'SHW')
+        preview = self.h.cli(*argv, '--idempotency-key', 'k')
+        self.assertEqual(preview['outcome'], 'preview', preview)
+        self.assertEqual(self.h.cli(*argv, '--idempotency-key', 'k', '--confirm', preview['token'])['outcome'], 'done')
+
+
+if __name__ == '__main__':
+    unittest.main()

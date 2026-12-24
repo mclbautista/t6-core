@@ -9,14 +9,17 @@ import json
 import math
 import os
 import sys
+import tempfile
 from importlib.metadata import version
+from pathlib import Path
 from typing import Any
 
 from t6.client import APIError, Client, Result, Unavailable
-from t6.verbs import VERBS, Refused, Verb
+from t6.verbs import FILE_TEXT_INPUTS, FILE_TEXT_MAX_BYTES, VERBS, Refused, Verb, oversized_file_text
 
 HIDDEN_WRITE_INPUTS = ('confirm', 'idempotency_key', 'force', 'file', 'data_sources', 'registry_db')
 """Inputs a write tool does not offer: t6 keeps the token and the key, an agent forces nothing and sends no path."""
+HIDDEN_PATHS = {('drive', 'mapping propose'): ('workbook', 'tracker')}  # paths on the API host
 
 
 class MCPServer:
@@ -49,9 +52,36 @@ class MCPServer:
     @staticmethod
     def _write_tool(name: str, verb: Verb) -> dict[str, Any]:
         schema = verb.input_model.model_json_schema()
-        schema['properties'] = {key: value for key, value in schema.get('properties', {}).items() if key not in HIDDEN_WRITE_INPUTS}
+        hidden = HIDDEN_WRITE_INPUTS + HIDDEN_PATHS.get((verb.noun, verb.verb), ())
+        properties = {key: value for key, value in schema.get('properties', {}).items() if key not in hidden}
+        required = [key for key in schema.get('required', []) if key not in hidden]
+        field = FILE_TEXT_INPUTS.get((verb.noun, verb.verb))
+        if field:
+            properties[field] = {'type': 'string', 'maxLength': FILE_TEXT_MAX_BYTES,
+                                 'description': f'The text of the file, not its path; at most {FILE_TEXT_MAX_BYTES} bytes'}
+            if field == 'file_contents' and verb.input_model.model_fields['file'].is_required():
+                required.append(field)
+        schema['properties'] = properties
+        if required:
+            schema['required'] = required
+        else:
+            schema.pop('required', None)
         note = '' if verb.noun == 'change' else ' Saves nothing: returns a Preview and a change ID. Save it with change__confirm.'
         return {'name': name, 'description': f'{verb.description}. {verb.rule}{note}', 'inputSchema': schema}
+
+    def _call(self, verb: Verb, arguments: dict[str, Any]) -> Result:
+        """Call the API. A file's text goes through a file of our own, which the client uploads as it does for the `t6` command."""
+        if self.client is None:
+            raise ValueError('API client is not configured')
+        text = arguments.get('file_contents') if FILE_TEXT_INPUTS.get((verb.noun, verb.verb)) == 'file_contents' else None
+        if text is None:
+            return self.client.call(verb.noun, verb.verb, verb.input_model.model_validate(arguments))
+        if not isinstance(text, str):
+            raise ValueError('file_contents must be a string')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'file'
+            path.write_text(text, encoding='utf-8')
+            return self.client.call(verb.noun, verb.verb, verb.input_model.model_validate({**arguments, 'file': path}))
 
     def handle(self, request: dict[str, Any]) -> dict[str, Any] | None:
         method = request.get('method')
@@ -85,10 +115,7 @@ class MCPServer:
                 elif any(k in arguments for k in ('file', 'data_sources', 'registry_db')):
                     outcome = Refused(rule='no local file reads over MCP', reason='Local file paths are not accepted')
                 else:
-                    inputs = entry.input_model.model_validate(arguments)
-                    if self.client is None:
-                        raise ValueError('API client is not configured')
-                    outcome = self.client.call(entry.noun, entry.verb, inputs)
+                    outcome = oversized_file_text(entry.noun, entry.verb, arguments) or self._call(entry, arguments)
                 value = {'outcome': 'Unavailable', 'reason': outcome.reason} if isinstance(outcome, Unavailable) else outcome.model_dump(mode='json')
                 result = {'content': [{'type': 'text', 'text': json.dumps(value)}]}
             else:
