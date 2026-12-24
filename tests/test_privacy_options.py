@@ -190,6 +190,27 @@ class OptionTests(unittest.TestCase):
                 self.assertEqual(session.leaks("Na-approve na ang offline"), [])  # a reply may use the word
                 self.assertEqual([leak.name for leak in session.leaks("Ang approved it")], ["Ang"])
 
+    def test_ordinary_projects_and_subjects_hide_what_the_presets_leave_readable(self) -> None:
+        import dataclasses
+
+        registry = Registry(projects=[Project("Home"), Project("Ivy"), Project("The Velmora Day", code="TWO"), Project("Quillon Nights")])
+        options = dataclasses.replace(STRICT, ordinary_projects=True, subjects=("The Velmora Day",))
+        text = "Home and Ivy at home; THE VELMORA DAY, Velmora trailer, VELMORA, TWO of two, Day 3, Quillon, TVD"
+        masked, session = pseudonymize(text, registry, (), options)
+        self.assertEqual(masked.text, "[project 1] and [project 2] at home; [project 3], [project 4] trailer, [project 4], "
+                                      "[project 5] of two, Day 3, [project 6], [project 7]")
+        self.assertEqual(session.leaks(masked.text), [])
+        self.assertEqual(session.leaks("Home stretch, Two items, Velmora", reply=True), [])  # guesses: a reply may use them
+        self.assertEqual([k.name for k in session.leaks("the velmora day, Quillon Nights", reply=True)], ["the velmora day", "Quillon Nights"])
+        self.assertEqual([k.name for k in session.leaks("Home")], ["Home"])
+        other = dataclasses.replace(STRICT, ordinary_projects=True)  # of a Project the text is not about: no initials, no ordinary words
+        masked, _ = pseudonymize("QN, Day, Velmora, quillon, Sound Only", Registry(projects=[*registry.projects, Project("Sound of Tamsin")]), (), other)
+        self.assertEqual(masked.text, "QN, Day, [project 1], quillon, Sound Only")
+        quiet = dataclasses.replace(options, subjects=("Quarrel Cove",))
+        self.assertEqual(pseudonymize("QC of Cove", Registry(), (), quiet)[0].text, "QC of [project 1]")  # initials that are a studio term
+        plain, _ = pseudonymize("Home and Velmora", registry, (), STRICT)
+        self.assertEqual(plain.text, "Home and Velmora")  # the presets are unchanged
+
     def test_a_reply_may_start_a_sentence_with_a_filipino_grammar_word(self) -> None:
         _, session = pseudonymize("", Registry(people=[Person("Mirelda Ang"), Person("Nina Orvette")]), (), STRICT)
         for text in ("Ang offline ay locked", "Locked na. Ang QC sa Monday", "• Ang QC", "kina [person 1] at nina [person 2]"):

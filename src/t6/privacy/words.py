@@ -71,6 +71,23 @@ id ids iso yyyy yy mm dd hh ss utc json url uri api llm csv xml html null none b
 """Technical, schema and date-format tokens common in app prompts and JSON schemas."""
 
 
+STUDIO_SHORT_WORDS = frozenset("""
+aaf ac adr am bg cc cg cgi cm cr dcp di dit dm dp edl ep eps eta fx gfx hd hdr im me mt mx ok ot pd pm pp ppm ps psr qa qc
+sc sd sdr sfx st tc tlr tv uhd vfx vo wip xml
+""".split())
+"""Short forms of studio work. A Project's initials that spell one of these are not hidden as its initials."""
+
+
+STUDIO_PLAIN_WORDS = frozenset("""
+archive archival audio awards client colour color conform deadline deliverables delivery director documentary editor episode episodes
+feature festival film grade grading leaves master masters movie music offline online original picture playdate poster premiere
+producer project promo quality render reel review rounds screening season series short shorts sound studio submission subtitles
+teaser test tests title titles trailer version video
+""".split())
+"""Everyday words of studio work. They stay readable where one word of another Project's name would be hidden; a Project
+whose whole name is one of them is still hidden."""
+
+
 def is_ordinary(word: str) -> bool:
     """True if ``word`` is an ordinary English word, a month name, or a technical/date-format token."""
     low = word.casefold()
