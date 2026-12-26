@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import patch
 
-from crm_helper import ADA, manila
+from crm_helper import ADA, BEN, manila
 from test_crm_move import MoveCase
 from test_server_app import notion_request
 from t6.apps.server.testing import FakeClock
@@ -115,6 +115,31 @@ class DownPaymentTests(MomentCase):
         project = self.lead('Running', '🚨 In-Progress')
         self.notion_edit(project, 'Standby')
         self.notion_edit(project, '🚨 In-Progress')
+        self.assertEqual(self.bills(project), {})
+
+    def started_before_stages_were_recorded(self, name: str = 'Night Ferry') -> str:
+        """A Lead started from Standby before #991: resumed, with its Status row in History and no stage recorded."""
+        from t6.integrations.notion.edits import NotionEdits
+        project = self.lead(name, 'Proposal Made')
+        self.notion_edit(project, 'Standby')
+        with patch.object(NotionEdits, '_record_stage'):
+            self.notion_edit(project, '🚨 In-Progress')
+        return project
+
+    def test_a_project_started_from_standby_earlier_gets_none_when_paused_and_resumed(self) -> None:
+        for operator in (False, True):  # the editor's `resume` is refused, then applied
+            if operator:
+                with self.registry._transaction() as db:
+                    db.execute("INSERT INTO person_permissions VALUES (?, 'operator')", (BEN,))
+            project = self.started_before_stages_were_recorded(f'Night Ferry {operator}')
+            self.now += 86400
+            self.notion_edit(project, 'Standby')
+            self.notion_edit(project, '🚨 In-Progress')
+            self.assertEqual(self.bills(project), {}, operator)
+
+    def test_a_project_started_from_standby_earlier_gets_none_when_switched_to_tvc(self) -> None:
+        project = self.started_before_stages_were_recorded()
+        self.notion_edit(project, '📺 In-Progress TVC')
         self.assertEqual(self.bills(project), {})
 
     def test_a_page_created_at_onboarding_gets_them(self) -> None:

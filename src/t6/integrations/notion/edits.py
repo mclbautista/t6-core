@@ -293,11 +293,16 @@ class NotionEdits:
                 if crm_stage(stage_now, old) is not None or (stage_now == 'In-Progress' and crm_stage(None, old) is not None):
                     self._record_stage(page, project.id, status, 'In-Progress', editor, actor, event, old)
                     return {'outcome': 'accepted'}
-                # With no stage recorded, a Status row in History is a Lead's move to Standby or the like: this is its start.
-                # It goes on to `resume`, which lifts the hold that move made.
+                # With no stage recorded, a Status row in History is a Lead's move to Standby or the like: this is its start,
+                # unless it has been In-Progress since that row (a running Project): the last seen Status says so, or the
+                # audit holds a `resume` or a refused In-Progress edit. It goes on to `resume`, which lifts that move's hold.
+                was = ''.join(c for c in str(old or '').lower() if c.isalnum())
                 with self.registry._transaction() as db:
-                    paused = stage_now is None and db.execute(
-                        "SELECT 1 FROM crm_edit_history WHERE project_id = ? AND property = 'Status'", (project.id,)).fetchone()
+                    paused = stage_now is None and was not in ('inprogress', 'inprogresstvc') and db.execute(
+                        "SELECT 1 FROM crm_edit_history h WHERE h.project_id = ? AND h.property = 'Status' AND NOT EXISTS "
+                        "(SELECT 1 FROM audit a WHERE a.project_id = h.project_id AND a.at >= h.at AND (a.action = 'project_resume' "
+                        "OR (a.action = 'notion_state_flagged' AND json_extract(a.after, '$.status') LIKE '%in-progress%')))",
+                        (project.id,)).fetchone()
                 if paused:
                     self._record_stage(page, project.id, status, 'In-Progress', editor, actor, event, old)
             elif stage is not None:
