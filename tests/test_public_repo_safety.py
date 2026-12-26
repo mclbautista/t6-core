@@ -1,5 +1,6 @@
 """Exercise the public-repo safety check through its command line."""
 
+import json
 import os
 from pathlib import Path
 import stat
@@ -111,6 +112,58 @@ class NamesTests(SafetyCheckTestCase):
         self.assertIn("a.txt:1", result.stdout)
         self.assertNotIn("b.txt", result.stdout)
 
+    def test_joined_words_are_found(self) -> None:
+        for index, text in enumerate(
+            ["acme-pictures", "acme_pictures", "test_acme_pictures_final", "ACME__Pictures"]
+        ):
+            self.write(f"joined{index}.txt", f"{text}\n")
+        result = self.check("--skip-secrets", env={"T6_NAMES_DENYLIST": "Acme Pictures"})
+        self.assertEqual(result.returncode, 1)
+        for index in range(4):
+            self.assertIn(f"joined{index}.txt:1\n", result.stdout)
+
+    def test_hyphenated_list_entry_is_found_with_other_joiners(self) -> None:
+        self.write("a.txt", "acme pictures\n")
+        result = self.check("--skip-secrets", env={"T6_NAMES_DENYLIST": "Acme-Pictures"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("a.txt:1\n", result.stdout)
+
+    def test_match_across_line_break_reports_first_line(self) -> None:
+        self.write("a.txt", "Agenda\nCall with Acme\n    Pictures today\n")
+        self.write("b.txt", "acme-\r\npictures\r\n")
+        result = self.check("--skip-secrets", env={"T6_NAMES_DENYLIST": "Acme Pictures"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("a.txt:2\n", result.stdout)
+        self.assertNotIn("a.txt:3", result.stdout)
+        self.assertIn("b.txt:1\n", result.stdout)
+
+    def test_overlapping_names_are_each_reported(self) -> None:
+        self.write("a.txt", "Acme\nPictures Studio\n")
+        result = self.check(
+            "--skip-secrets", env={"T6_NAMES_DENYLIST": "Acme Pictures\nPictures Studio"}
+        )
+        self.assertIn("a.txt:1\n", result.stdout)
+        self.assertIn("a.txt:2\n", result.stdout)
+
+    def test_names_with_punctuation_are_found(self) -> None:
+        self.write("a.txt", "by (Example) Films.\n")
+        self.write("b.txt", "Jane O'Sample_v2\n")
+        self.write("c.txt", "& Daughters\n")
+        result = self.check(
+            "--skip-secrets",
+            env={"T6_NAMES_DENYLIST": "(Example) Films\nJane O'Sample\n& Daughters"},
+        )
+        for path in ["a.txt", "b.txt", "c.txt"]:
+            self.assertIn(f"{path}:1\n", result.stdout)
+
+    def test_names_in_file_paths_are_never_printed(self) -> None:
+        self.write("data/acme-pictures.csv", "Acme Pictures\n")
+        result = self.check("--skip-secrets", env={"T6_NAMES_DENYLIST": "Acme Pictures"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("forbidden path: data/[name].csv", result.stdout)
+        self.assertIn("denied name at data/[name].csv:1", result.stdout)
+        self.assertNotIn("acme", (result.stdout + result.stderr).lower())
+
     def test_names_file_option(self) -> None:
         self.write("a.txt", "Jane Example signed off\n")
         names = Path(self._directory.name) / "names.txt"
@@ -157,6 +210,85 @@ class NamesTests(SafetyCheckTestCase):
         self.git("add", "image.png")
         result = self.check("--skip-secrets", env={"T6_NAMES_DENYLIST": "Acme Pictures"})
         self.assertEqual(result.returncode, 0, result.stdout)
+
+
+class TextItemsTests(SafetyCheckTestCase):
+    NAMES = {"T6_NAMES_DENYLIST": "Acme Pictures\nJane Example"}
+
+    def items(self, *lines: str) -> str:
+        path = Path(self._directory.name) / "items.jsonl"
+        path.write_text("".join(f"{line}\n" for line in lines))
+        return str(path)
+
+    def item(self, loc: str, text: str) -> str:
+        return json.dumps({"loc": loc, "text": text}, ensure_ascii=False)
+
+    def assert_no_names(self, result: subprocess.CompletedProcess[str]) -> None:
+        output = (result.stdout + result.stderr).lower()
+        for word in ["acme", "pictures", "jane"]:
+            self.assertNotIn(word, output)
+
+    def test_each_matching_loc_is_printed_once(self) -> None:
+        items = self.items(
+            self.item("issue 1 body", "acme_pictures and Jane\nExample"),
+            self.item("issue 2 body", "acmepicturesque\u2028clean"),
+            self.item("issue 3 body", "JANE-EXAMPLE"),
+            self.item("issue 1 body", "Acme Pictures"),
+        )
+        result = self.check("--text-items", items, env=self.NAMES)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(
+            result.stdout, "FAIL denied name at issue 1 body\nFAIL denied name at issue 3 body\n"
+        )
+        self.assert_no_names(result)
+
+    def test_no_match_passes_and_runs_only_the_names_check(self) -> None:
+        self.write(".env", "x\n")
+        self.write("a.txt", "Acme Pictures\n")
+        result = self.check(
+            "--text-items",
+            self.items(self.item("comment 1", "all clear")),
+            env={**self.NAMES, "T6_GITLEAKS": "/nonexistent/gitleaks"},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn(".env", result.stdout)
+        self.assertNotIn("secrets", result.stdout)
+        self.assert_no_names(result)
+
+    def test_missing_denylist_fails(self) -> None:
+        result = self.check("--text-items", self.items(self.item("comment 1", "all clear")))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("T6_NAMES_DENYLIST", result.stdout)
+
+    def test_invalid_line_fails_without_echoing_it(self) -> None:
+        for line in [
+            '{"loc": "x", "text": "Acme Pictures"',
+            '["Acme Pictures"]',
+            '{"loc": "Acme Pictures"}',
+            '{"loc": "x", "text": ["Acme Pictures"]}',
+            "",
+        ]:
+            with self.subTest(line=line):
+                items = self.items(self.item("comment 1", "all clear"), line)
+                result = self.check("--text-items", items, env=self.NAMES)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("line 2", result.stdout)
+                self.assertEqual(result.stderr, "")
+                self.assert_no_names(result)
+
+    def test_unreadable_items_file_fails_without_echoing_names(self) -> None:
+        result = self.check("--text-items", "/nonexistent/acme-pictures.jsonl", env=self.NAMES)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("cannot read", result.stdout)
+        self.assertEqual(result.stderr, "")
+        self.assert_no_names(result)
+
+    def test_name_in_loc_is_hidden(self) -> None:
+        items = self.items(self.item("branch acme-pictures/Jane_Example", "Jane Example"))
+        result = self.check("--text-items", items, env=self.NAMES)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL denied name at branch [name]/[name]", result.stdout)
+        self.assert_no_names(result)
 
 
 class SecretScanTests(SafetyCheckTestCase):

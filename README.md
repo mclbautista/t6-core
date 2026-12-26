@@ -1852,7 +1852,10 @@ The `Public repo` workflow runs on every push and pull request. It fails when
 gitleaks finds a likely secret in the new commits, when a tracked file has a
 forbidden path, or when a tracked line contains a name from the denylist. The
 denylist lives only in the `T6_NAMES_DENYLIST` Actions secret (one name per
-line), and the check prints the file and line, never the name. The same job
+line), and the check prints the file and line, never the name. It ignores case
+and finds a name whose words are joined by spaces, a line break, `-` or `_`
+(a match across lines reports the line where it starts). A name inside a longer
+word does not match. A name in a printed path shows as `[name]`. The same job
 installs `t6[notion]` from this repo with no credentials.
 
 Run the same checks locally before pushing (needs
@@ -1883,6 +1886,17 @@ The names check covers all tracked text files, including case files. It warns
 and skips locally when no denylist is configured, but fails in CI when required
 and missing. JSON strings are checked after decoding as well as in raw text.
 Real cases also require masking and human review before entering a repository.
+
+To check text that isn't a tracked file, such as an issue body, write one JSON
+object per line, `{"loc": "...", "text": "..."}`, and pass the file:
+
+```sh
+T6_NAMES_DENYLIST_FILE=~/.t6-names python3 scripts/public_repo_safety.py --text-items items.jsonl
+```
+
+This mode runs only the names check. It prints each `loc` whose text holds a
+denied name once and exits 1, or exits 0 when there is none. It also exits 1
+when no denylist is configured or a line isn't a valid item.
 
 ### Referee
 
