@@ -638,6 +638,12 @@ _MIGRATIONS = (
     CREATE INDEX agent_writes_by_key ON agent_writes (person, idempotency_key)"""),
     # The AI agent whose call queued a job, so the rows written for that job name it too (#873). The previous version ignores it.
     (91, False, """CREATE TABLE job_agents (job_id INTEGER PRIMARY KEY, agent TEXT NOT NULL)"""),
+    # CRM cards (#980): one row per card, with the view it shows, the message it was sent as and the version its buttons carry.
+    (92, False, """CREATE TABLE crm_cards (
+        token TEXT PRIMARY KEY, command_key TEXT NOT NULL UNIQUE, person_id TEXT NOT NULL, chat_id INTEGER NOT NULL, state TEXT NOT NULL,
+        text TEXT NOT NULL, buttons TEXT NOT NULL, version INTEGER NOT NULL, tap_key TEXT, message_ref INTEGER, message_id INTEGER,
+        created_at REAL NOT NULL
+    )"""),
 )
 
 

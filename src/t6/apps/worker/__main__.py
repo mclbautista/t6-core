@@ -966,6 +966,7 @@ def main(
     """`frameio` replaces the Frame.io worker the environment would build (tests pass one on fakes)."""
     environ = os.environ if environ is None else environ
     tick: Callable[[], None] | None = None
+    crm_cards_on = False
     read_api: ThreadingHTTPServer | None = None
     shared_mirror_writer: MirrorWriter | None = None
     try:
@@ -973,6 +974,12 @@ def main(
             settings = WorkerSettings.from_env(environ)
             transport = transport or HttpTransport(settings.server_url)
             if settings.queue == "main":
+                from t6.studios.config import card_settings
+
+                try:
+                    crm_cards_on = card_settings(environ).on  # an unknown name in T6_CRM_LIVE_ROLES stops the start
+                except ValueError as error:
+                    raise ConfigError(str(error)) from error
                 shared_mirror_writer = mirror_writer_from_env(environ)
             table = (
                 handlers
@@ -1087,6 +1094,11 @@ def main(
                 "chat_link_notice": linked.chat_link_notice,
                 "chat_link_reminder": linked.remind_chat_link,
             }
+            from t6.apps.worker.crm_cards import CrmCardDelivery
+
+            card_gateway = GatewayClient(HttpTransport(environ["T6_GATEWAY_URL"]), environ["T6_GATEWAY_SECRET"])
+            queue_handlers = {**queue_handlers,
+                              **CrmCardDelivery(SqliteProjectRegistry(environ["T6_DATABASE"]), card_gateway, on=crm_cards_on).handlers()}
             if environ.get('T6_DRIVE_CUSTODIAN_PERSON_ID') or environ.get('T6_DRIVE_DM_CHAT_ID'):
                 from t6.drives.reminder import MorningReminder
                 from t6.persons.person import People
