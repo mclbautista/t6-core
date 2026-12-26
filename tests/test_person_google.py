@@ -193,6 +193,7 @@ class SetGoogleTests(unittest.TestCase):
         root = logging.getLogger()
         level = root.level
         root.addHandler(handler)
+        self.api.request_log = lambda line: print(line, file=output)
         root.setLevel(logging.DEBUG)
         self.addCleanup(root.setLevel, level)
         self.addCleanup(root.removeHandler, handler)
@@ -204,6 +205,7 @@ class SetGoogleTests(unittest.TestCase):
                              json.dumps({'email': OTHER}).encode()))  # no person_id: a validation error
             self.shown()
             self.remove(ADA)
+        self.assertIn('verb=person.set-google', output.getvalue())  # the request log was on
         self.assertNotIn('example.com', output.getvalue().lower())
 
     def test_the_command_line_takes_the_person_and_an_address_or_remove(self) -> None:

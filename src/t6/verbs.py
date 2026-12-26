@@ -2448,8 +2448,14 @@ class ProjectResolveOutput(BaseModel):
     candidates: list[ProjectCandidate]
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GotContact(ReadContact):
+    google_email: str | None = None
+    """Present only for a caller with `admin`, when the Person has one."""
+
+
 class PersonGetOutput(BaseModel):
-    person: ReadContact
+    person: GotContact
 
 
 class PersonListOutput(BaseModel):
