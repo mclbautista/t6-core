@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>CRM Telegram mockup</title>
+<meta name="claude:search" content="A clickable mockup of a Telegram chat with a bot that tracks leads and bills. Tap buttons, type commands and follow six guided walkthroughs; a side panel shows what the system recorded. Made-up projects only. Also: chat bot prototype, CRM commands demo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1621);--ink:light-dark(#101820,#eef3f7);--mute:light-dark(#566573,#9fb0bf);--line:light-dark(#dbe2e8,#26323f);--blue:light-dark(#1c7fc4,#58aee8);--field:light-dark(#2b8fd6,#12324a);--wall:light-dark(#cfe0ea,#0b131c);--bub:light-dark(#fff,#1c2a38);--me:light-dark(#e2f7cb,#2b5278);--key:light-dark(#4f87ad,#2a3f53);--hot:light-dark(#fff0b8,#4a3d0c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+header{background:var(--field);color:#fff;padding:22px max(4vw,16px)}
+header h1{margin:0 0 4px;font-size:clamp(26px,3.4vw,38px);line-height:1.08;font-weight:700}
+header p{margin:0;max-width:68ch}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,400px) minmax(0,1fr);gap:28px;padding:24px max(4vw,16px) 48px;max-width:1360px;margin:auto;align-items:start}
+h2{font-size:20px;line-height:1.2;margin:0 0 10px}h3{font-size:16px;margin:22px 0 8px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.tabs button,.ev button,.roles button{min-height:44px;padding:6px 13px;border:1px solid var(--line);border-radius:10px;background:none}
+.tabs [aria-selected=true],.roles [aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:light-dark(#fff,#0e1621);font-weight:600}
+.story{margin:0 0 12px;color:var(--mute)}
+ol{list-style:none;margin:0;padding:0}
+ol button{display:block;width:100%;text-align:left;min-height:44px;padding:9px 12px;margin-bottom:6px;border-radius:10px;border:1px solid var(--line);background:none}
+ol button:disabled{color:var(--mute);cursor:default}
+ol .now{background:var(--blue);border-color:var(--blue);color:light-dark(#fff,#0e1621);font-weight:600}
+ol small{display:block;font-size:14px;color:var(--mute);padding:0 12px 12px}
+.ev{display:flex;flex-wrap:wrap;gap:6px}
+label{font-size:14px;color:var(--mute);display:block;margin-bottom:4px}
+select{width:100%;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin-bottom:10px}
+.phone{border-radius:22px;overflow:hidden;border:1px solid var(--line);background:var(--wall);display:flex;flex-direction:column;height:min(760px,calc(100vh - 32px));min-height:520px;position:sticky;top:16px}
+.bar{background:var(--bub);padding:10px 16px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}
+.bar b{display:block;line-height:1.2}.bar span{font-size:14px;color:var(--mute)}
+#chat{flex:1;overflow-y:auto;padding:12px 10px;overscroll-behavior:contain}
+.m{max-width:92%;margin:0 0 10px}.m p{margin:0;background:var(--bub);border-radius:14px 14px 14px 4px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:break-word;font-size:15px;line-height:1.42}
+.m.me{margin-left:auto;width:fit-content}.m.me p{background:var(--me);border-radius:14px 14px 4px 14px}
+.r{display:flex;gap:4px;margin-top:4px}.r button{flex:1;min-height:44px;padding:5px 8px;border:0;border-radius:9px;background:var(--key);color:#fff;font-size:14px;line-height:1.2;font-weight:500;overflow-wrap:break-word}
+.r .hint{box-shadow:0 0 0 3px #ffc629}
+.d{text-align:center;font-size:13px;margin:8px auto;color:var(--mute)}
+.empty{text-align:center;color:var(--mute);padding:80px 24px}
+.toast{background:#101820;color:#fff;font-size:14px;padding:9px 14px;margin:0 10px 8px;border-radius:10px}
+.toast:empty{display:none}
+#allw{max-height:320px;overflow-y:auto}
+form{display:flex;gap:6px;padding:8px;background:var(--bub)}
+form input{flex:1;min-height:44px;border:1px solid var(--line);border-radius:22px;padding:0 14px;background:var(--bg);font-size:16px}
+form button{min-height:44px;border:0;border-radius:22px;padding:0 14px;background:var(--blue);color:light-dark(#fff,#0e1621);font-weight:600}
+form .menu{background:none;color:var(--blue);padding:0 6px}
+#cmds{background:var(--bub);border-top:1px solid var(--line)}#cmds button{display:flex;gap:10px;width:100%;text-align:left;min-height:44px;align-items:center;border:0;background:none;padding:4px 16px;font-size:14px}#cmds b{color:var(--blue);min-width:62px}
+.roles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.last{background:var(--hot);border-radius:12px;padding:10px 14px;margin-bottom:16px}
+dl{margin:0;display:grid;grid-template-columns:9em minmax(0,1fr)}dt,dd{margin:0;padding:6px 8px;border-bottom:1px solid var(--line)}dt{color:var(--mute);padding-left:0}dd.new{background:var(--hot)}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;padding:7px 8px 7px 0;border-bottom:1px solid var(--line);font-weight:400}th{color:var(--mute);font-size:14px}tr.new td{background:var(--hot)}
+td button{border:0;background:none;padding:6px 0;color:var(--blue);text-align:left;min-height:36px}
+@media(max-width:1080px){main{grid-template-columns:minmax(0,1fr) minmax(320px,380px)}#know{grid-column:1/-1}}
+@media(max-width:680px){main{grid-template-columns:minmax(0,1fr);gap:20px}.phone{position:static;height:640px}#outside{order:3}#guide{display:contents}#walk{order:0}.phone{order:1}#know{order:2}ol li:not(.on){display:none}}
+</style></head><body>
+<header><h1>CRM in Telegram</h1><p>Do these few commands and buttons feel right for following leads and bills? Tap through a walkthrough, or use the chat freely. This is a mockup: all projects are made up and nothing is saved in T6.</p></header>
+<main>
+<section id="guide"><div id="walk"><h2>Walkthroughs</h2><div class="tabs" role="tablist" id="tabs"></div><p class="story" id="story"></p><ol id="steps"></ol></div>
+<div id="outside"><h3>Things that happen outside Telegram</h3><label for="who">In Notion, for this project</label><select id="who"></select><div class="ev" id="evp"></div><h3>Time</h3><div class="ev" id="evt"></div></div></section>
+<section class="phone" aria-label="Telegram chat"><div class="bar"><div><b>Sixto</b><span id="as"></span></div><span id="day"></span></div><div id="chat" aria-live="polite"></div><div class="toast" id="toast" role="status"></div><div id="cmds" hidden></div><form id="f"><button type="button" class="menu" id="menu" aria-expanded="false">Menu</button><input id="t" placeholder="Type /leads or a reply" autocomplete="off" aria-label="Message"><button>Send</button></form></section>
+<section id="know"><h2>See the chat as</h2><div class="roles" id="roles"></div><div class="last" id="last"></div><h2 id="pn"></h2><dl id="facts"></dl><h3>Bills</h3><table><tbody id="bills"></tbody></table><h3 id="alln"></h3><div id="allw"><table><tbody id="all"></tbody></table></div></section>
+</main>
+<script>
+// PROTOTYPE for t6-core #838. Throwaway page, but this module is pure: act(state, action) returns a new state. No DOM.
+const CRM = (() => {
+  const COLD = { 'Leads': 28, 'Negotiations': 7, 'Proposal Made': 3, 'Onboarding': 7 };
+  const ORDER = ['Leads', 'Negotiations', 'Proposal Made', 'Onboarding'];
+  const FULL = ['Proxies', 'Offline Prep', 'Offline Edit', 'Online', 'Grading', 'Sound Post', 'Titles', 'Mastering'];
+  const EXTRA = ['VFX', 'DCP', 'KDM', 'Trailer', 'Offline room only', 'Grading room only', 'Subtitles', 'Music'];
+  const TYPES = ['Feature Film', 'Serial TV', 'TVC', 'Short Film', 'Music Video', 'Limited Series'];
+  const LEADTYPES = ['Referral', 'Repeat client', 'Bid invite', 'Inbound', 'Festival or market', 'Other'];
+  const LOST = ['Went quiet', 'Went to another post house', 'Price', 'Timing', 'Project cancelled', 'Other'];
+  const BILLS = ['Down payment', 'Picture lock', 'Final delivery'];
+  const PERIOD = 21 /* made-up example */, SHOW = 5; // never more than 5 projects in one message
+  const NAMES = { you: 'You', lead: 'Ana', pp: 'Post Producer', acct: 'Accountant' };
+  const MENU = {
+    you: ['leads', 'log', 'bills', 'snooze', 'project'], lead: ['leads', 'log', 'snooze'],
+    pp: ['leads', 'log', 'snooze', 'project'], acct: ['bills', 'snooze'] };
+  const HELP = { leads: 'Open leads, and the card of each one', log: 'Log a call, message, meeting or quote', bills: 'Bills to send and bills not paid', snooze: 'Pause my reminders', project: 'Project Code and Start Project (as today)' };
+  const date = d => new Date(Date.UTC(2027, 0, 4 + d));
+  const fmt = d => date(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const wd = d => ((d % 7) + 7) % 7; // 0 = Monday
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const isSeries = p => /Serial|Series/.test(p.type || '');
+
+  const proj = (id, name, o) => ({ id, name, status: 'Leads', stage: '', code: '', owner: 'lead', type: '', leadType: '', lost: '', svc: [], agreed: false, eps: '', playdate: '', limits: '', studio: '', contact: '', last: 0, how: 'message', quote: null, bills: [], rev: 0, started: '', ...o });
+  const MORE = [['Salted Air', 'Leads', 40], ['Little Thunder', 'Leads', 64], ['The Ninth Bus', 'Leads', 12], ['Harvest Moon Radio', 'Leads', 90], ['Bamboo Heart', 'Leads', 33], ['Sunday Boxers', 'Leads', 51], ['Letters to Ilaya', 'Leads', 8], ['Mango Season', 'Leads', 75], ['Second Wind', 'Leads', 29], ['Crooked River', 'Leads', 120], ['The Quiet Floor', 'Leads', 45], ['Neon Saints', 'Leads', 3], ['Dry Dock', 'Leads', 60], ['Four Corners', 'Leads', 36], ['Rain Check', 'Leads', 15], ['House of Paper', 'Leads', 82], ['Golden Hour', 'Leads', 27], ['Last Jeepney', 'Leads', 48], ['Coral Street', 'Leads', 101], ['Tomorrow, Maybe', 'Leads', 21], ['The Understudy', 'Leads', 55], ['Violet Room', 'Leads', 38], ['Ferry Children', 'Negotiations', 4], ['Stone Fruit', 'Negotiations', 13], ['Open Water', 'Negotiations', 2], ['Signal Fire', 'Proposal Made', 1]];
+  const bill = (name, due, state = 'send', sent = null) => ({ name, due, state, sent, paid: null });
+
+  function init() {
+    return {
+      day: 0, n: 0, taps: 0, wrote: null, toast: '', focus: 'ferry', ask: null, msgs: [], snooze: {}, hist: {},
+      projects: [
+        proj('lantern', 'Paper Lanterns', { type: 'Feature Film', leadType: 'Referral', studio: 'Sample Studio', contact: 'Line Producer', last: -31, how: 'call' }),
+        proj('ferry', 'Night Ferry', { status: 'Negotiations', type: 'Limited Series', leadType: 'Inbound', contact: 'Delegate Producer', last: -9 }),
+        proj('glass', 'Glass Harbor', { status: 'Proposal Made', type: 'Feature Film', leadType: 'Repeat client', studio: 'Sample Studio', contact: 'Line Producer', svc: [...FULL], last: -2, how: 'quote', quote: { due: 0, done: false } }),
+        proj('tide', 'Low Tide', { status: 'Onboarding', stage: 'Onboarding', type: 'TVC', leadType: 'Bid invite', svc: ['Online', 'Grading', 'Mastering'], agreed: true, last: -1, how: 'meeting', bills: [bill('Down payment', -1), bill('Picture lock', null), bill('Final delivery', null)] }),
+        proj('kite', 'Red Kite', { status: 'In-Progress', stage: 'Online', code: 'KITE', type: 'Feature Film', studio: 'Sample Studio', contact: 'Line Producer', svc: [...FULL], agreed: true, playdate: 'June 2027', last: -20, bills: [{ ...bill('Down payment', -120, 'paid', -118), paid: -80 }, bill('Picture lock', -42, 'sent', -41), bill('Final delivery', null)] }),
+        ...MORE.map(([name, status, ago], i) => proj('x' + i, name, { status, last: -ago, owner: i % 3 ? 'lead' : 'you', type: TYPES[i % 6], leadType: LEADTYPES[i % 5], studio: i % 2 ? 'Sample Studio' : '', contact: i % 4 ? 'Line Producer' : '' })),
+      ],
+    };
+  }
+
+  const P = (s, id) => s.projects.find(p => p.id === id);
+  const seesLead = (role, p) => role !== 'lead' || p.owner === 'lead';
+  const cold = (s, p) => COLD[p.status] !== undefined && s.day - p.last >= COLD[p.status] && !(p.wait > s.day);
+  const open = (s, role) => s.projects.filter(p => COLD[p.status] !== undefined && seesLead(role, p));
+  const late = (s, b) => s.day - b.sent - PERIOD;
+  const missing = p => [['Studio', p.studio], ['Client contact', p.contact], ['Services', p.svc.length && p.agreed], ['Playdate', p.playdate]].filter(x => !x[1]).map(x => x[0]);
+
+  function send(s, to, view, from = 'bot') { const m = { id: ++s.n, to, from, view, day: s.day }; s.msgs.push(m); draw(s, m); return m; }
+  // After a typed reply the card is sent again at the bottom, so nobody has to scroll up for the next question.
+  function bump(s, m) { s.msgs.splice(s.msgs.indexOf(m), 1); m.id = ++s.n; s.msgs.push(m); }
+  const plain = (s, to, text, rows = []) => send(s, to, { kind: 'plain', text, rows });
+
+  // Every write goes through here, so every write can be undone while nothing newer has touched the project.
+  function write(s, id, label, fn) {
+    const p = P(s, id), before = clone(p); fn(p); p.rev++;
+    const key = 'u' + (++s.n); s.hist[key] = { before, rev: p.rev, label };
+    s.focus = id; s.wrote = { label, taps: s.taps }; s.taps = 0; return key;
+  }
+
+  const btn = (t, d, x = {}) => ({ t, a: { do: d, ...x } });
+  const pairs = (list, size = 2) => list.reduce((r, b, i) => (i % size ? r[r.length - 1].push(b) : r.push([b]), r), []);
+
+  const STEPS = {
+    owner: { q: 'Who is the Lead Owner?', opts: () => ['Ana', 'Ben', 'You'], set: (p, v) => { p.owner = { Ana: 'lead', You: 'you', Ben: 'Ben' }[v]; }, label: 'Lead Owner' },
+    leadType: { q: 'How did this lead come in?', opts: () => LEADTYPES, set: (p, v) => { p.leadType = v; }, label: 'Lead Type' },
+    type: { q: 'What type of project is it?', opts: () => TYPES, set: (p, v) => { p.type = v; }, label: 'Project Type', more: 'More types' },
+    services: { q: 'Which services does the client ask for?', multi: true, label: 'Services' },
+    confirm: { q: 'Is this what we agreed with the client?', multi: true, label: 'Agreed services' },
+    eps: { q: 'How many episodes?', type: 'Reply with a number.', set: (p, v) => { p.eps = v; }, label: 'Eps' },
+    playdate: { q: 'When is the Playdate?', type: 'Reply with a date or a month.', set: (p, v) => { p.playdate = v; }, label: 'Playdate' },
+    limits: { q: 'Any session limits?', type: 'Reply in your own words, for example "3 offline sessions".', set: (p, v) => { p.limits = v; }, label: 'Session limits' },
+    lost: { q: 'Why did we lose it?', opts: () => LOST, set: (p, v) => { p.lost = v; }, label: 'Lost Reason' },
+    code: { q: 'What is the Project Code?', type: 'Reply with the code, for example TIDE.', set: (p, v) => { p.code = v; }, label: 'Project Code', later: true },
+  };
+  const TITLES = { new: 'new lead', proposal: 'Proposal Made', onboarding: 'won, now in Onboarding', lost: 'Lost', handoff: 'started, now In-Progress', fill: 'what is missing' };
+
+  function flow(s, to, kind, id, steps) {
+    s.focus = id;
+    const m = send(s, to, { kind: 'flow', flow: kind, p: id, steps, i: 0, got: [], pick: null, by: null });
+    prep(s, m); return m;
+  }
+  function prep(s, m) { // get the current question ready
+    const v = m.view, p = P(s, v.p), k = v.steps[v.i], st = STEPS[k]; s.ask = null;
+    if (k && st.multi) { v.pick = [...p.svc]; v.tab = ''; }
+    if (k && st.type) s.ask = { msg: m.id, step: k };
+    draw(s, m);
+  }
+  function answered(s, m, role, text, key) { const v = m.view; v.got.push({ label: STEPS[v.steps[v.i]].label, text, key }); v.by = NAMES[role]; v.i++; prep(s, m); }
+
+  function draw(s, m) {
+    const v = m.view; let t = '', r = [];
+    if (v.kind === 'plain') { t = v.text; r = v.rows; }
+    if (v.kind === 'leads') {
+      const list = open(s, v.role), quiet = list.filter(p => cold(s, p)).length;
+      t = `**Open leads: ${list.length}**\n${plural(quiet, 'lead')} quiet too long.\n\nTap a stage, or reply with part of a name.`;
+      r = pairs(ORDER.map(o => [o, list.filter(p => p.status === o).length]).filter(x => x[1]).map(([o, n]) => btn(`${o} (${n})`, 'stagelist', { v: o })));
+    }
+    if (v.kind === 'stagelist') {
+      const list = open(s, v.role).filter(p => p.status === v.stage).sort((a, b) => a.last - b.last), from = v.page * SHOW, part = list.slice(from, from + SHOW);
+      t = `**${v.stage}**, ${from + 1} to ${from + part.length} of ${list.length}\nThe quietest are first.\n\n` + part.map(p => `· ${p.name}, ${plural(s.day - p.last, 'day')}`).join('\n');
+      r = [...pairs(part.map(p => btn(p.name, 'open', { p: p.id }))), [...(v.page ? [btn('Back', 'page', { d: -1 })] : []), ...(from + SHOW < list.length ? [btn(`Next ${Math.min(SHOW, list.length - from - SHOW)}`, 'page', { d: 1 })] : [])]].filter(x => x.length);
+    }
+    if (v.kind === 'found') { t = `**${plural(v.ids.length, 'project')} with "${v.word}"**` + (v.ids.length > SHOW ? `\nHere are the first ${SHOW}. Reply with more of the name.` : ''); r = pairs(v.ids.slice(0, SHOW).map(id => btn(P(s, id).name, v.next, { p: id }))); }
+    if (v.kind === 'more') { const p = P(s, v.p), i = ORDER.indexOf(p.status); t = `**${p.name}** is in ${p.status}.\nMove it to:`; r = pairs([...ORDER, 'In-Progress', 'Lost'].filter((o, j) => o !== p.status && j !== i + 1).map(o => btn(o, 'move', { p: p.id, to: o }))); }
+    if (v.kind === 'lead') {
+      const p = P(s, v.p), i = ORDER.indexOf(p.status), miss = missing(p).filter(x => !(x === 'Services' && (i < 2 || (i === 2 && p.svc.length))) && !(x === 'Playdate' && i < 3));
+      t = `**${p.name}**\n${p.status}, last contact ${plural(s.day - p.last, 'day')} ago (${p.how})\nLead Owner: ${NAMES[p.owner] || p.owner || 'nobody'}` + (p.svc.length ? `\nServices: ${svcText(p.svc)}` : '') + (p.lost ? `\nLost Reason: ${p.lost}` : '') + (miss.length && i >= 0 ? `\nMissing: ${miss.join(', ')}` : '') + '';
+      if (i >= 0) { r = [[btn('Log contact', 'log', { p: p.id })], [i < 3 ? btn(`Move to ${ORDER[i + 1]}`, 'move', { p: p.id, to: ORDER[i + 1] }) : btn('Start: move to In-Progress', 'move', { p: p.id, to: 'In-Progress' })], [...(i === 3 && miss.some(x => x === 'Services' || x === 'Playdate') ? [btn('Fill in what is missing', 'fill', { p: p.id })] : []), btn('Another stage or Lost', 'more', { p: p.id })]]; }
+      else if (p.status === 'Lost') r = [[btn('Move back to Leads', 'move', { p: p.id, to: 'Leads' })]];
+    }
+    if (v.kind === 'logpick') { const list = open(s, v.role).sort((a, b) => b.last - a.last).slice(0, 4); t = '**Log contact**\nReply with part of the project name, or tap a recent one.'; r = pairs(list.map(p => btn(p.name, 'log', { p: p.id }))); }
+    if (v.kind === 'log') { const p = P(s, v.p); t = `**Log contact: ${p.name}**\nTap what happened today, ${fmt(s.day)}. It saves at once.`; r = [[btn('Call', 'logged', { p: p.id, k: 'call' }), btn('Message', 'logged', { p: p.id, k: 'message' }), btn('Meeting', 'logged', { p: p.id, k: 'meeting' })], [btn('Quote sent', 'logged', { p: p.id, k: 'quote' })]]; }
+    if (v.kind === 'done') { t = v.text + (v.undone ? '\n\nUndone.' : ''); r = v.undone ? [] : [...(v.rows || []), [btn('Undo', 'undo', { key: v.key })]]; }
+    if (v.kind === 'flow') {
+      const p = P(s, v.p), k = v.steps[v.i], st = STEPS[k];
+      t = `**${p.name}: ${TITLES[v.flow]}**` + v.got.map(g => `\n${g.label}: ${g.text}`).join('');
+      if (v.flow === 'handoff') t += `\nStill missing: ${[...(p.code ? [] : ['Project Code']), ...missing(p)].join(', ') || 'nothing'}`;
+      if (v.flow === 'handoff' && p.status !== 'In-Progress') { t = `**${p.name}** is back in ${p.status}. Nothing more to do here.`; r = []; }
+      else if (st) {
+        t += `\n\n${st.q}` + (st.type ? `\n${st.type}` : '');
+        if (st.opts) r = pairs(st.opts().map(o => btn(o, 'answer', { v: o })));
+        if (st.multi) {
+          v.pick = v.pick || [...p.svc];
+          const full = FULL.every(x => v.pick.includes(x)), tick = x => btn((v.pick.includes(x) ? '✓ ' : '') + x, 'pick', { v: x });
+          t += `\nChosen: ${v.pick.length ? svcText(v.pick) : 'none yet'}`;
+          const save = btn(k === 'confirm' ? 'Yes, agreed' : 'Save services', 'save');
+          r = v.tab === 'main' ? [...pairs(FULL.map(tick)), [btn('Back', 'tab', { v: '' }), save]] : v.tab === 'extra' ? [...pairs(EXTRA.map(tick)), [btn('Back', 'tab', { v: '' }), save]]
+            : [[btn((full ? '✓ ' : '') + 'Full post', 'full')], [btn('Choose one by one', 'tab', { v: 'main' }), btn('Add extras', 'tab', { v: 'extra' })], ...(v.pick.length ? [[save]] : [])];
+        }
+        if (!(st.multi && v.tab)) r.push([...(v.got.length ? [btn('Back', 'back')] : []), btn(st.later ? 'Later' : 'Skip', 'skip')]);
+      } else {
+        t += v.got.some(g => g.key) ? `\n\nDone, thank you.${v.by && v.by !== 'You' ? ` Answered by ${v.by}.` : ''}` : '\n\nNothing filled in.';
+        if (v.flow === 'handoff') { if (!p.code) t += '\nI will ask for the code again on Monday and Thursday.'; r = [...(!p.code ? [[btn('Set the Project Code', 'again')]] : []), ...(p.started ? [] : [[btn('Start Project (needs an Approval)', 'start', { p: p.id })]])]; if (p.started) t += `\n${p.started}`; }
+        else r = [[btn('Open the card', 'open', { p: p.id })]];
+      }
+    }
+    if (v.kind === 'bills') {
+      const rows = []; s.projects.forEach(p => p.bills.forEach((b, i) => { if (b.state === 'sent' || (b.state === 'send' && b.due !== null && b.due <= s.day)) rows.push([p, b, i]); }));
+      const a = rows.filter(x => x[1].state === 'send'), c = rows.filter(x => x[1].state === 'sent');
+      t = `**Bills**\nTo send: ${a.length}. Not paid: ${c.length}.` + (a.length ? '\n\nTo send\n' + a.map(x => `· ${x[0].name}, ${x[1].name.toLowerCase()}`).join('\n') : '') + (c.length ? '\n\nSent, not paid\n' + c.map(x => `· ${x[0].name}, ${x[1].name.toLowerCase()}: ${unpaid(s, x[1])}`).join('\n') : '');
+      r = [...(rows.length ? [[btn(`Go through them (${rows.length})`, 'billreview')]] : []), [btn('Bills of a project', 'billprojects')]];
+    }
+    if (v.kind === 'billprojects') { t = '**Bills**\nWhich project? Reply with part of its name, or tap a recent one.'; r = pairs(s.projects.filter(p => p.bills.length).slice(-4).map(p => btn(p.name, 'billlist', { p: p.id }))); }
+    if (v.kind === 'billlist') { const p = P(s, v.p); t = `**Bills of ${p.name}**\n` + p.bills.map(b => `· ${b.name}: ${billText(s, b)}`).join('\n'); r = [...p.bills.map((b, i) => [btn(b.name, 'bill', { p: p.id, i })]), [btn('Add a bill', 'addbill', { p: p.id })]]; }
+    if (v.kind === 'bill') {
+      const p = P(s, v.p), b = p.bills[v.i];
+      if (!b) { t = 'This bill was removed.'; }
+      else { t = `**${p.name}, ${b.name.toLowerCase()}**\n${cap(billText(s, b))}`; const x = { p: p.id, i: v.i, rev: p.rev };
+        r = b.state === 'paid' ? [] : [[btn(b.state === 'send' ? 'Sent' : 'Paid', b.state === 'send' ? 'sent' : 'paid', x)], ...(b.state === 'send' ? [[btn('Remind me next week', 'shift', x), btn('Remove this bill', 'drop', x)]] : [])]; }
+      r.push([btn('All bills of this project', 'billlist', { p: p.id })]);
+    }
+    if (v.kind === 'snooze') { const u = s.snooze[v.role]; t = u ? `**Reminders paused until ${fmt(u)}**` : '**Pause my reminders**\nYour leads and reminders go to the Post Producer until then.'; r = u ? [[btn('Turn them back on', 'unsnooze')]] : [[btn('1 week', 'snoozed', { d: 7 }), btn('2 weeks', 'snoozed', { d: 14 }), btn('30 days', 'snoozed', { d: 30 })]]; }
+    if (v.kind === 'dm') {
+      t = `**${v.hello}**`; r = [];
+      for (const h of SEC) {
+        const x = v.items.filter(i => i.sec === h), extra = (v.extra || {})[h] || 0; if (!x.length) continue;
+        t += `\n\n${HEADS[h]}\n` + x.map(i => `· ${i.text}`).join('\n') + (extra ? `\n  and ${extra} more, next weeks` : '');
+        r.push([btn(`${HEADS[h]} (${x.length})`, 'review', { sec: h })]);
+      }
+    }
+    if (v.kind === 'review') {
+      const it = v.items[v.i], did = v.items.filter(x => x.did);
+      t = `**${HEADS[v.sec]}**` + did.map(x => `\n✓ ${x.name}: ${x.did}`).join('');
+      if (it) {
+        const p = P(s, it.p); t += `\n\n${v.i + 1} of ${v.items.length}\n**${it.name}**\n${it.detail}`;
+        r = { cold: [[btn('Call', 'step', { k: 'call' }), btn('Message', 'step', { k: 'message' }), btn('Meeting', 'step', { k: 'meeting' })], [btn('Ask in 2 weeks', 'step', { k: 'two' }), btn('Ask in 6 weeks', 'step', { k: 'six' })]], quote: [[btn('Done', 'step', { k: 'quote' })]], send: [[btn('Sent', 'step', { k: 'sent' })]], sent: [[btn('Paid', 'step', { k: 'paid' })]], code: [[btn('Set the code', 'step', { k: 'code' })]] }[it.sec];
+        r = [...r, [...(v.lastKey ? [btn('Undo last', 'stepundo')] : []), btn('Next', 'step', { k: 'next' })]];
+      } else { t += did.length ? '\n\nThat was the last one.' : '\n\nNothing changed.'; r = v.lastKey ? [[btn('Undo last', 'stepundo')]] : []; }
+    }
+    m.text = t; m.rows = r;
+  }
+  const HEADS = { cold: 'Quiet leads', quote: 'Quotes to follow up', send: 'Bills to send', sent: 'Bills not paid', code: 'No Project Code yet' };
+  const cap = t => t[0].toUpperCase() + t.slice(1);
+  const svcText = l => FULL.every(x => l.includes(x)) ? ['Full post', ...l.filter(x => !FULL.includes(x))].join(' + ') : l.join(', ');
+  const unpaid = (s, b) => late(s, b) > 0 ? `${plural(late(s, b), 'day')} late` : `due in ${plural(-late(s, b), 'day')}`;
+  const billText = (s, b) => b.state === 'paid' ? `paid ${fmt(b.paid)}` : b.state === 'sent' ? `sent ${fmt(b.sent)}, ${unpaid(s, b)}` : b.due === null ? 'not due yet' : b.due <= s.day ? `to send since ${fmt(b.due)}` : `to send on ${fmt(b.due)}`;
+
+  // The 10:00 AM message. Monday: everything. Thursday: things we still have to do.
+  const SEC = ['cold', 'quote', 'send', 'sent', 'code'];
+  const billItem = (s, p, b, i) => ({ sec: b.state, p: p.id, i, name: `${p.name}, ${b.name.toLowerCase()}`, text: `${p.name}, ${b.name.toLowerCase()}${b.state === 'sent' ? ', ' + unpaid(s, b) : ''}`, detail: cap(billText(s, b)) });
+  function digest(s, role) {
+    const mon = wd(s.day) === 0, thu = wd(s.day) === 3, items = []; if (!mon && !thu) return items;
+    const all = role === 'you', billing = all || role === 'acct';
+    for (const p of s.projects) {
+      const mine = all || (role === 'lead' && p.owner === 'lead');
+      if (mon && mine && cold(s, p)) items.push({ sec: 'cold', p: p.id, name: p.name, text: `${p.name}, ${plural(s.day - p.last, 'day')}`, detail: `${p.status}, quiet for ${plural(s.day - p.last, 'day')}. Last contact: ${p.how}.\nTalked to them today?` });
+      if ((all || role === 'pp') && p.quote && !p.quote.done && p.quote.due <= s.day && COLD[p.status] !== undefined) items.push({ sec: 'quote', p: p.id, name: p.name, text: p.name, detail: `Quote reminder since ${fmt(p.quote.due)}.` });
+      if ((mine || role === 'pp') && p.status === 'In-Progress' && !p.code) items.push({ sec: 'code', p: p.id, name: p.name, text: p.name, detail: 'It started without a Project Code.' });
+      if (billing) p.bills.forEach((b, i) => { if ((b.state === 'send' && b.due !== null && b.due <= s.day) || (mon && b.state === 'sent' && late(s, b) > 0)) items.push(billItem(s, p, b, i)); });
+    }
+    return items;
+  }
+  // At most 5 quiet leads a week: later stages first, then those not shown lately, then the quietest.
+  function five(s, items) {
+    const rank = x => { const p = P(s, x.p); return [-ORDER.indexOf(p.status), p.shown ?? -1, p.last]; };
+    const c = items.filter(x => x.sec === 'cold').sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+    return { items: [...c.slice(0, SHOW), ...items.filter(x => x.sec !== 'cold')], extra: { cold: Math.max(0, c.length - SHOW) } };
+  }
+  function morning(s) {
+    for (const r of Object.keys(s.snooze)) if (s.snooze[r] <= s.day) delete s.snooze[r];
+    const shown = [];
+    for (const role of ['you', 'lead', 'pp', 'acct']) {
+      let { items, extra } = five(s, s.snooze[role] ? [] : digest(s, role)); const hello = `Good morning${role === 'lead' ? ', Ana' : ''}. ${fmt(s.day)}`;
+      if (role === 'pp' && s.snooze.lead && !s.snooze.pp) { const a = five(s, digest(s, 'lead')); items = [...a.items.map(x => ({ ...x, text: x.text + ' (for Ana)' })), ...items]; extra = a.extra; }
+      items.filter(x => x.sec === 'cold').forEach(x => shown.push(x.p));
+      if (items.length) send(s, [role], { kind: 'dm', hello, items, extra });
+    }
+    shown.forEach(id => { P(s, id).shown = s.day; });
+  }
+
+  function status(s, id, to, role, where) { // one place for every Status change, from Telegram or Notion
+    const hadBills = P(s, id).bills.length > 0, p = P(s, id), key = write(s, id, `${p.name} moved to ${to}`, q => {
+      q.status = to; if (COLD[to] !== undefined) q.last = s.day, q.how = 'stage change', q.wait = null; if (to !== 'Lost') q.lost = '';
+      if ((to === 'Onboarding' || to === 'In-Progress') && !q.bills.length) q.bills = [bill(BILLS[0], s.day), bill(BILLS[1], null), bill(BILLS[2], null)];
+    });
+    const to2 = where === 'notion' ? (p.owner === 'lead' ? ['you', 'lead'] : ['you']) : [role];
+    if (where !== 'notion') send(s, [role], { kind: 'done', text: `**${p.name}** moved to ${to}. Notion shows it too.${to === 'Onboarding' || (to === 'In-Progress' && !hadBills) ? '\nThe down payment is ready to bill.' : ''}`, key });
+    if (to === 'Proposal Made') flow(s, to2, 'proposal', id, ['services', ...(isSeries(p) ? ['eps'] : [])]);
+    if (to === 'Onboarding') flow(s, to2, 'onboarding', id, ['confirm', 'playdate', 'limits']);
+    if (to === 'Lost') flow(s, to2, 'lost', id, ['lost']);
+    if (to === 'In-Progress') flow(s, ['you', 'pp', ...(p.owner === 'lead' ? ['lead'] : [])], 'handoff', id, p.code ? [] : ['code']);
+  }
+
+  function undo(s, key) {
+    const h = s.hist[key], p = P(s, h.before.id);
+    if (p.rev !== h.rev) { s.toast = `Can't undo: ${p.name} changed after this.`; return false; }
+    Object.assign(p, clone(h.before), { rev: p.rev + 1 }); s.focus = p.id; s.wrote = { label: `Undone: ${h.label}`, taps: s.taps }; s.taps = 0; s.toast = 'Undone.'; s.msgs.filter(m => m.view.flow === 'handoff' && m.view.p === p.id).forEach(m => draw(s, m)); return true;
+  }
+  const billers = ['you', 'acct'];
+  function paidLast(s, p, b) { if (p.bills.every(x => x.state === 'paid') && p.status !== 'Archived') plain(s, ['you'], `**${p.name}**: every bill is paid.\nShall I set Status to Archived in Notion?`, [[btn('Set to Archived', 'notion', { p: p.id, f: 'status', v: 'Archived' }), btn('Not now', 'dismiss')]]); }
+
+  const TAP = {
+    open: (s, m, a, role) => { s.focus = a.p; send(s, [role], { kind: 'lead', p: a.p }); },
+    log: (s, m, a, role) => { s.focus = a.p; send(s, [role], { kind: 'log', p: a.p }); },
+    logged: (s, m, a, role) => {
+      const name = P(s, a.p).name, q = a.k === 'quote';
+      const key = write(s, a.p, `${cap(a.k)} logged for ${name}`, p => { p.last = s.day; p.how = a.k; if (q) p.quote = { due: s.day + 7, done: false }; });
+      m.view = { kind: 'done', key, text: q ? `Logged: quote sent for **${name}**, today.\nI'll remind you from ${fmt(s.day + 7)} until it is done.` : `Logged: ${a.k} with **${name}**, today.\nReply with a note if you want to add one.` };
+      s.ask = q ? null : { msg: m.id, step: 'note', p: a.p }; draw(s, m);
+    },
+    move: (s, m, a, role) => status(s, a.p, a.to, role),
+    fill: (s, m, a, role) => { const p = P(s, a.p); flow(s, [role], 'fill', a.p, [...(p.agreed ? [] : ['confirm']), ...(p.playdate ? [] : ['playdate'])]); },
+    answer: (s, m, a, role) => { const v = m.view, st = STEPS[v.steps[v.i]]; const key = write(s, v.p, `${st.label}: ${a.v}`, p => st.set(p, a.v)); answered(s, m, role, a.v, key); },
+    pick: (s, m, a) => { const v = m.view; v.pick = v.pick.includes(a.v) ? v.pick.filter(x => x !== a.v) : [...v.pick, a.v]; draw(s, m); },
+    full: (s, m) => { const v = m.view, all = FULL.every(x => v.pick.includes(x)); v.pick = all ? v.pick.filter(x => !FULL.includes(x)) : [...new Set([...FULL, ...v.pick])]; draw(s, m); },
+    save: (s, m, a, role) => { const v = m.view, ok = v.steps[v.i] === 'confirm', list = [...v.pick]; if (!list.length) { s.toast = 'Choose at least one service, or tap Skip.'; return; } const key = write(s, v.p, ok ? 'Services agreed' : 'Services saved', p => { p.svc = list; if (ok) p.agreed = true; }); answered(s, m, role, svcText(list), key); },
+    skip: (s, m) => { m.view.got.push({ label: STEPS[m.view.steps[m.view.i]].label, text: 'skipped' }); m.view.i++; prep(s, m); },
+    back: (s, m) => { const v = m.view, g = v.got[v.got.length - 1]; if (!g.key || undo(s, g.key)) { v.got.pop(); v.i--; prep(s, m); } },
+    again: (s, m) => { m.view.steps = ['code']; m.view.i = 0; m.view.got = []; prep(s, m); },
+    start: (s, m, a) => { write(s, a.p, 'Start Project asked for', p => { p.started = 'Start Project: waiting for its Approval.'; }); draw(s, m); s.toast = 'Asked for the Approval, as today.'; },
+    bill: (s, m, a, role) => { s.focus = a.p; send(s, [role], { kind: 'bill', p: a.p, i: a.i }); },
+    billlist: (s, m, a, role) => { s.focus = a.p; send(s, [role], { kind: 'billlist', p: a.p }); },
+    billprojects: (s, m, a, role) => { s.find = { role, next: 'billlist' }; s.ask = null; send(s, [role], { kind: 'billprojects' }); },
+    sent: (s, m, a, role) => billTap(s, m, a, role, 'sent'), paid: (s, m, a, role) => billTap(s, m, a, role, 'paid'),
+    shift: (s, m, a, role) => billTap(s, m, a, role, 'shift'), drop: (s, m, a, role) => billTap(s, m, a, role, 'drop'),
+    addbill: (s, m, a, role) => { const x = plain(s, [role], `**Add a bill to ${P(s, a.p).name}**\nReply with its name, for example "Extra grading day". It is due to send today.`); s.ask = { msg: x.id, step: 'addbill', p: a.p }; },
+    snoozed: (s, m, a, role) => { s.snooze[role] = s.day + a.d; s.wrote = { label: 'Reminders paused', taps: s.taps }; draw(s, m); },
+    unsnooze: (s, m, a, role) => { delete s.snooze[role]; s.wrote = { label: 'Reminders back on', taps: s.taps }; draw(s, m); },
+    undo: (s, m, a) => { if (undo(s, a.key)) { m.view.undone = true; s.ask = null; draw(s, m); } },
+    notion: (s, m, a) => { const p = P(s, a.p); const key = write(s, a.p, `${p.name}: ${a.f === 'stage' ? 'Stage' : 'Status'} set to ${a.v}`, q => { q[a.f] = a.v; }); m.view = { kind: 'done', key, text: `**${p.name}** is now ${a.v} in Notion.` }; draw(s, m); },
+    dismiss: (s, m) => { m.view.rows = []; m.view.text += '\n\nLeft as it is.'; draw(s, m); },
+    review: (s, m, a, role) => { s.taps = 1; const items = clone(m.view.items.filter(x => x.sec === a.sec)); s.focus = items[0].p; send(s, [role], { kind: 'review', sec: a.sec, items, i: 0 }); },
+    billreview: (s, m, a, role) => { const items = []; for (const p of s.projects) p.bills.forEach((b, i) => { if (b.state === 'sent' || (b.state === 'send' && b.due !== null && b.due <= s.day)) items.push(billItem(s, p, b, i)); }); if (!items.length) { s.toast = 'No bills are open.'; return; } items.sort((x, y) => SEC.indexOf(x.sec) - SEC.indexOf(y.sec)); send(s, [role], { kind: 'review', sec: items[0].sec, items, i: 0 }); },
+    step: (s, m, a, role) => {
+      const v = m.view, it = v.items[v.i], p = P(s, it.p), b = p.bills[it.i]; s.focus = it.p; let label = '', fn = null;
+      if (a.k === 'code') { if (p.code) { it.did = `code ${p.code}`; } else { v.i++; draw(s, m); return void flow(s, [role], 'handoff', it.p, ['code']); } }
+      if (['call', 'message', 'meeting'].includes(a.k)) { label = `${a.k} logged`; fn = q => { q.last = s.day; q.how = a.k; q.wait = null; }; }
+      if (a.k === 'two' || a.k === 'six') { const d = a.k === 'two' ? 14 : 42; label = `ask again from ${fmt(s.day + d)}`; fn = q => { q.wait = s.day + d; }; }
+      if (a.k === 'quote') { if (p.quote.done) it.did = 'already done'; else { label = 'quote done'; fn = q => { q.quote.done = true; }; } }
+      if (a.k === 'sent' || a.k === 'paid') { if (!b || b.state !== it.sec) { it.did = b ? billText(s, b) + ', by someone else' : 'removed'; s.toast = 'Nothing saved: someone changed this bill first.'; } else { label = a.k; fn = q => { q.bills[it.i].state = a.k; q.bills[it.i][a.k] = s.day; }; } }
+      if (fn) { v.lastKey = write(s, it.p, `${it.name}: ${label}`, fn); v.lastI = v.i; it.did = label; }
+      v.i++; if (v.items[v.i]) { s.focus = v.items[v.i].p; if (fn) s.focus = it.p; v.sec = v.items[v.i].sec; } draw(s, m);
+      if (a.k === 'paid' && fn) paidLast(s, p, b);
+    },
+    stepundo: (s, m) => { const v = m.view; if (undo(s, v.lastKey)) { v.items[v.lastI].did = null; v.i = v.lastI; v.sec = v.items[v.i].sec; v.lastKey = null; draw(s, m); } },
+    stagelist: (s, m, a, role) => { send(s, [role], { kind: 'stagelist', role, stage: a.v, page: 0 }); },
+    page: (s, m, a) => { m.view.page += a.d; draw(s, m); },
+    more: (s, m, a, role) => { send(s, [role], { kind: 'more', p: a.p }); },
+    tab: (s, m, a) => { m.view.tab = a.v; draw(s, m); },
+  };
+  function billTap(s, m, a, role, k) {
+    const p = P(s, a.p), b = p.bills[a.i];
+    if (p.rev !== a.rev) { s.toast = 'This changed after the card was sent. The card is up to date now.'; draw(s, m); return; }
+    const nm = `${p.name}, ${b.name.toLowerCase()}`;
+    const key = write(s, a.p, `${nm}: ${{ sent: 'sent', paid: 'paid', shift: 'moved a week', drop: 'removed' }[k]}`, q => { const x = q.bills[a.i]; if (k === 'sent') { x.state = 'sent'; x.sent = s.day; } if (k === 'paid') { x.state = 'paid'; x.paid = s.day; } if (k === 'shift') x.due = s.day + 7; if (k === 'drop') q.bills.splice(a.i, 1); });
+    m.view = { kind: 'done', key, text: { sent: `**${nm}**: sent today.\nAfter the payment period I remind you every Monday until it is paid.`, paid: `**${nm}**: paid today.`, shift: `**${nm}**: I'll remind you from ${fmt(s.day + 7)}.`, drop: `**${nm}**: removed.` }[k] };
+    draw(s, m); if (k === 'paid') paidLast(s, p, b);
+  }
+
+  function lookup(s, role, word, next) {
+    const pool = next === 'billlist' ? s.projects.filter(p => p.bills.length) : open(s, role), hit = pool.filter(p => p.name.toLowerCase().includes(word.toLowerCase()));
+    if (!hit.length) return void plain(s, [role], `No ${next === 'billlist' ? 'project with bills' : 'open lead'} has "${word}" in its name. Try another part of it.`);
+    s.taps = 0; if (hit.length > 1) return void send(s, [role], { kind: 'found', word, ids: hit.map(p => p.id), next });
+    s.focus = hit[0].id; send(s, [role], { kind: { open: 'lead', log: 'log', billlist: 'billlist' }[next], p: hit[0].id });
+  }
+  function say(s, role, text) {
+    const raw = text.trim(); if (!raw) return; send(s, [role], { kind: 'plain', text: raw, rows: [] }, 'me');
+    if (raw[0] !== '/' && s.ask) {
+      const a = s.ask, m = s.msgs.find(x => x.id === a.msg);
+      if (m.to.includes(role)) {
+        if (a.step === 'note') { s.ask = null; m.view.text = m.view.text.replace(/\n.*$/, `\nNote: ${raw}`); bump(s, m); draw(s, m); s.wrote = { label: 'Note added', taps: s.taps }; return; }
+        if (a.step === 'addbill') { s.ask = null; const key = write(s, a.p, `Bill added: ${raw}`, p => { p.bills.push(bill(raw, s.day)); }); send(s, [role], { kind: 'done', key, text: `Added **${raw}** to ${P(s, a.p).name}, to send today.` }); return; }
+        if (a.step === 'eps' && !/^\d+$/.test(raw)) return void plain(s, [role], 'Please reply with a number only, for example 8.');
+        let val = raw;
+        if (a.step === 'code') {
+          val = raw.toUpperCase().replace(/^\/PROJECT\s+/, '');
+          if (!/^[A-Z0-9]{2,10}$/.test(val)) return void plain(s, [role], 'A code has 2 to 10 letters or numbers and no spaces. Please try another one.');
+          const held = s.projects.find(p => p.code === val); if (held) return void plain(s, [role], `**${val}** is used by ${held.name}. Please choose another code.`);
+        }
+        const st = STEPS[a.step]; const key = write(s, m.view.p, `${st.label}: ${val}`, p => st.set(p, val)); bump(s, m); answered(s, m, role, val, key); return;
+      }
+    }
+    if (raw[0] !== '/' && s.find && s.find.role === role) { const f = s.find; return void lookup(s, role, raw, f.next); }
+    s.taps = 0; s.wrote = null; s.ask = null; s.find = null;
+    const [c, ...rest] = raw.replace(/^\//, '').toLowerCase().split(/\s+/), word = rest.join(' ');
+    if (raw[0] !== '/' || !HELP[c]) return void plain(s, [role], 'I know these commands:\n' + MENU[role].map(x => `/${x}  ${HELP[x]}`).join('\n'));
+    if (!MENU[role].includes(c)) return void plain(s, [role], c === 'bills' ? 'Bills are only for people with the billing permission.' : `/${c} is not for your role.`);
+    if (c === 'project') return void plain(s, [role], '/project works the same as today, so it is not part of this mockup.');
+    s.find = c === 'log' ? { role, next: 'log' } : c === 'leads' ? { role, next: 'open' } : null;
+    if (word && s.find) return void lookup(s, role, word, s.find.next);
+    send(s, [role], { kind: c === 'log' ? 'logpick' : c, role });
+  }
+
+  const EVENTS = {
+    monday: s => { s.day += 7 - wd(s.day) || 7; morning(s); },
+    thursday: s => { s.day += ((3 - wd(s.day) + 7) % 7) || 7; morning(s); },
+    today: s => morning(s),
+    later: s => { s.day += 35 - wd(s.day); morning(s); },
+    create: s => { const k = s.projects.filter(p => p.id.startsWith('new')).length + 1; const p = proj('new' + k, ['Salt Road', 'Blue Hour', 'Tin Roof'][k - 1] || `New Lead ${k}`, { owner: '', last: s.day, how: 'page created' }); s.projects.push(p); flow(s, ['you'], 'new', p.id, ['owner', 'leadType', 'type']); },
+    status: (s, a) => { if (P(s, a.p).status === a.v) { s.toast = `It is already ${a.v}.`; return; } status(s, a.p, a.v, null, 'notion'); },
+    stage: (s, a) => {
+      const p = P(s, a.p), i = { 'Locked': 1, 'For Drives Turnover': 2 }[a.v]; write(s, a.p, `${p.name}: Stage ${a.v}`, q => { q.stage = a.v; const b = q.bills.find(x => x.name === BILLS[i]); if (b && b.due === null) b.due = s.day; });
+      const b = p.bills.find(x => x.name === BILLS[i]); if (b && b.state === 'send') send(s, billers, { kind: 'bill', p: a.p, i: p.bills.indexOf(b) });
+    },
+    drives: (s, a) => { const p = P(s, a.p), b = p.bills.find(x => x.name === BILLS[2]); if (b && b.state !== 'paid') plain(s, ['you'], `**${p.name}**: the drives are turned over and the final payment is still open.\nShall I set Stage to Waiting for Payment in Notion?`, [[btn('Set the Stage', 'notion', { p: p.id, f: 'stage', v: 'Waiting for Payment' }), btn('Not now', 'dismiss')]]); else s.toast = 'The final bill is paid, so there is nothing to suggest.'; },
+  };
+
+  function act(state, a) {
+    const s = clone(state); s.toast = ''; s.quiet = [];
+    if (a.type === 'say') say(s, a.role, a.text);
+    if (a.type === 'tap') { const m = s.msgs.find(x => x.id === a.msg), b = m && m.rows[a.r] && m.rows[a.r][a.c]; if (b) { s.taps++; TAP[b.a.do](s, m, b.a, a.role); } }
+    if (a.type === 'event') { s.taps = 0; s.wrote = null; EVENTS[a.kind](s, a); if (a.p) s.focus = a.p; }
+    return s;
+  }
+  return { init, act, fmt, cold, missing, billText, svcText, NAMES, MENU, HELP, COLD, P };
+})();
+
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),md=x=>esc(x).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+const ROLES={you:'You (trial: gets everything)',lead:'Ana, Lead Owner',pp:'Post Producer',acct:'Accountant'};
+const ev=(kind,x={})=>({type:'event',kind,...x}),tap=(t,note,role)=>({b:`Tap "${t}"`,tap:t,note,role}),cmd=(t,note,role)=>({b:`Send ${t}`,say:t,note,role}),rep=(t,note)=>({b:`Reply "${t}"`,say:t,note}),go=(b,a,note,role)=>({b,a,note,role}),as=(role,b,note)=>({b,role,note});
+const WALKS=[
+{n:'Monday message',s:'With 30 open leads, the Monday message shows only 5 quiet ones, and one button for each part. You go through them one at a time.',st:[
+ go('Monday, 10:00 AM',ev('today'),'Four buttons, however many leads there are. The other quiet leads come in the next weeks.'),
+ tap('Quiet leads','One card, one lead at a time.'),tap('Call','Saved, and the next lead is already there.'),tap('Ask in 6 weeks','For a slow project. It stays quiet for six weeks.'),
+ tap('Undo last','Taps by mistake are easy to take back.'),tap('Ask in 2 weeks'),tap('Next','Skips this one without saving anything.'),
+ tap('Bills not paid'),tap('Paid','Two taps in total.')]},
+{n:'Finding a lead',s:'You never see all 30 leads as buttons. Pick a stage, or type part of a name.',st:[
+ cmd('/leads','One button for each stage.'),tap('Leads (','Five at a time, the quietest first.'),tap('Next 5'),
+ rep('ferry','Two projects match.'),tap('Night Ferry'),cmd('/log glass','One match opens at once.'),tap('Quote sent','The reminder starts in a week.')]},
+{n:'New lead',s:'Someone adds a project page in Notion. T6 asks for three things, one at a time.',st:[
+ go('A new page is added in Notion',ev('create'),'You never create leads in Telegram.'),tap('Ana'),tap('Referral'),tap('Skip','Every question can be skipped.')]},
+{n:'Winning a lead',s:'A lead moves through the stages from Telegram, and you confirm the services when it is won.',st:[
+ cmd('/leads night'),tap('Move to Proposal Made','It saves at once, with an Undo.'),tap('Full post','One tap chooses eight services.'),tap('Add extras'),tap('VFX'),tap('Save services'),rep('8','It asks for episodes because this is a series.'),
+ tap('Open the card'),tap('Move to Onboarding','Won. The down payment is ready to send.'),tap('Yes, agreed','The same list, now as what was agreed.'),rep('October 2027'),tap('Skip')]},
+{n:'Starting a project',s:'You can now start a project from Telegram, or in Notion as before. Both do the same thing.',st:[
+ cmd('/leads low tide'),tap('Start: move to In-Progress','Notion changes too. The card asks for what is missing.'),
+ rep('KITE','Another project holds this code, so it is refused.'),as('pp','Look at it as the Post Producer','The same card is in their chat.'),
+ rep('TIDE','The Post Producer answers first.'),as('you','Go back to your own chat','The card is closed, and says who answered.'),tap('Start Project','Makes the Frame.io project. Still a separate button with its Approval.')]},
+{n:'Life of a bill',s:'A bill goes from "to send" to "sent" to "paid". This one is paid late.',st:[
+ cmd('/bills','Everything to send or not paid.'),tap('Go through them'),tap('Sent','No reminders during the payment period.'),
+ go('Five weeks later, on a Monday',ev('later'),'Now it is late, so it is in the Monday message with the days.'),tap('Bills not paid'),tap('Paid'),
+ go('Red Kite reaches For Drives Turnover',ev('stage',{p:'kite',v:'For Drives Turnover'}),'The final bill is due to send.'),tap('Sent'),go('The drives of Red Kite are turned over',ev('drives',{p:'kite'}),'T6 only suggests the Stage.'),tap('Set the Stage')]},
+{n:'Tricky cases',s:'A project started by mistake, two people on the same bill, and someone who is away.',st:[
+ cmd('/leads low tide'),tap('Start: move to In-Progress'),tap('Undo','It is back in Onboarding, and the card closes for everyone.'),
+ go('Monday, 10:00 AM',ev('today')),as('acct','Look at it as the Accountant'),tap('Bills not paid'),tap('Paid','The Accountant taps first.'),as('you','Go back to your own chat'),tap('Bills not paid'),tap('Paid','T6 says someone was first, and saves nothing twice.'),
+ as('lead','Look at it as Ana'),cmd('/bills','Ana may not see bills.'),cmd('/snooze'),tap('2 weeks'),go('Next Monday, 10:00 AM',ev('monday')),as('pp','Look at it as the Post Producer','They get Ana\'s quiet leads until Ana is back.')]}
+];
+const PEV=[['Status: Onboarding',p=>ev('status',{p,v:'Onboarding'})],['Status: In-Progress',p=>ev('status',{p,v:'In-Progress'})],['Status: Lost',p=>ev('status',{p,v:'Lost'})],['Status: Archived',p=>ev('status',{p,v:'Archived'})],['Stage: Locked',p=>ev('stage',{p,v:'Locked'})],['Stage: For Drives Turnover',p=>ev('stage',{p,v:'For Drives Turnover'})],['Drives turned over',p=>ev('drives',{p})]];
+const TEV=[['A new project page',ev('create')],['Next Monday, 10 AM',ev('monday')],['Next Thursday, 10 AM',ev('thursday')],['5 weeks later',ev('later')]];
+let u={s:CRM.init(),role:'you',w:0,i:0,prev:null,menu:false,free:false};
+const vis=()=>u.s.msgs.filter(m=>m.to.includes(u.role));
+function find(t){for(const m of vis().reverse())for(let r=0;r<m.rows.length;r++)for(let c=0;c<m.rows[r].length;c++)if(m.rows[r][c].t.startsWith(t))return{type:'tap',msg:m.id,r,c};return null}
+function run(a){u.prev=JSON.parse(JSON.stringify(u.s.projects));u.s=CRM.act(u.s,{role:u.role,...a});paint(a.type!=='tap'||true)}
+function start(w){u={s:CRM.init(),role:'you',w,i:0,prev:null,menu:false};paint()}
+function step(){const x=WALKS[u.w].st[u.i];if(!x)return;if(x.role&&!x.a&&!x.tap&&!x.say){u.role=x.role;u.i++;return paint()}
+ let a=x.a||(x.say?{type:'say',text:x.say}:find(x.tap));if(!a){u.s.toast='This step no longer fits. Restart the walkthrough.';return paint()}u.i++;run(a)}
+function hint(){const x=WALKS[u.w].st[u.i];return x&&x.tap?find(x.tap):null}
+function paint(){
+ const s=u.s,w=WALKS[u.w],h=hint();
+ $('tabs').innerHTML=WALKS.map((x,i)=>`<button role="tab" id="tab${i}" aria-selected="${i===u.w}" data-w="${i}">${esc(x.n)}</button>`).join('');
+ $('story').textContent=w.s;
+ $('steps').innerHTML=w.st.map((x,i)=>`<li class="${i===u.i?'on':''}"><button ${i===u.i?'class="now" data-step':'disabled'}>${i<u.i?'✓ ':''}${esc(x.b)}</button>${i===u.i-1&&x.note?`<small>${esc(x.note)}</small>`:''}</li>`).join('')+(u.i?`<li class="on"><small id="mnote">${esc(w.st[u.i-1].note||'')}</small><button data-w="${u.w}">${u.i>=w.st.length?'Finished. Start this one again':'Start again'}</button></li>`:'');
+ $('mnote')&&($('mnote').hidden=!matchMedia('(max-width:680px)').matches);
+ $('who').innerHTML=s.projects.map(p=>`<option value="${p.id}" ${p.id===s.focus?'selected':''}>${esc(p.name)}</option>`).join('');
+ $('evp').innerHTML=PEV.map((x,i)=>`<button data-p="${i}">${x[0]}</button>`).join('');$('evt').innerHTML=TEV.map((x,i)=>`<button data-t="${i}">${x[0]}</button>`).join('');
+ $('roles').innerHTML=Object.entries(ROLES).map(([k,v])=>`<button data-role="${k}" aria-pressed="${k===u.role}">${v}</button>`).join('');
+ $('as').textContent={you:'your chat',lead:'chat of Ana, Lead Owner',pp:'chat of the Post Producer',acct:'chat of the Accountant'}[u.role];$('day').textContent=CRM.fmt(s.day);
+ let d=null;$('chat').innerHTML=vis().map(m=>`${m.day!==d?(d=m.day,`<div class="d">${CRM.fmt(d)}</div>`):''}<div class="m ${m.from}"><p>${md(m.text)}</p>${m.rows.map((r,i)=>`<div class="r">${r.map((b,c)=>`<button data-m="${m.id}" data-r="${i}" data-c="${c}" ${h&&h.msg===m.id&&h.r===i&&h.c===c?'class="hint"':''}>${esc(b.t)}</button>`).join('')}</div>`).join('')}</div>`).join('')||'<div class="empty">Nothing here yet. Start the walkthrough, or tap Menu to send a command.</div>';
+ $('toast').textContent=s.toast||'';
+ $('cmds').hidden=!u.menu;$('menu').setAttribute('aria-expanded',u.menu);$('cmds').innerHTML=CRM.MENU[u.role].map(c=>`<button data-cmd="/${c}"><b>/${c}</b>${CRM.HELP[c]}</button>`).join('');
+ $('last').innerHTML=s.wrote?`<b>Saved:</b> ${esc(s.wrote.label)}.${s.wrote.taps?` It took ${s.wrote.taps} tap${s.wrote.taps>1?'s':''}.`:''}`:'Nothing saved by the last step.';
+ const p=CRM.P(s,s.focus),o=u.prev&&u.prev.find(x=>x.id===p.id);$('pn').textContent=p.name;
+ const facts=q=>[['Status',q.status],['Stage',q.stage],['Last contact',`${CRM.fmt(q.last)} (${q.how})`],['Lead Owner',CRM.NAMES[q.owner]||q.owner],['Lead Type',q.leadType],['Project Type',q.type+(q.eps?`, ${q.eps} eps`:'')],['Services',q.svc.length?CRM.svcText(q.svc)+(q.agreed?' (agreed)':' (asked for)'):''],['Playdate',q.playdate],['Session limits',q.limits],['Project Code',q.code],['Quote',q.quote?(q.quote.done?'done':'remind from '+CRM.fmt(q.quote.due)):''],...(q.lost?[['Lost Reason',q.lost]]:[])];
+ const was=o&&facts(o);$('facts').innerHTML=facts(p).map((f,i)=>{const y=was&&(was.find(z=>z[0]===f[0])||[])[1];return`<dt>${f[0]}</dt><dd ${was&&y!==f[1]?'class="new"':''}>${esc(f[1])||'<span style="color:var(--mute)">empty</span>'}</dd>`}).join('');
+ $('bills').innerHTML=p.bills.map((b,i)=>`<tr ${o&&JSON.stringify(o.bills[i])!==JSON.stringify(b)?'class="new"':''}><td>${esc(b.name)}</td><td>${CRM.billText(s,b)}</td></tr>`).join('')||'<tr><td>None yet. They are added at Onboarding or In-Progress.</td></tr>';
+ $('alln').textContent=`All ${s.projects.length} projects`;$('all').innerHTML=s.projects.map(q=>`<tr><td><button data-f="${q.id}">${esc(q.name)}</button></td><td>${q.status}${CRM.cold(s,q)?', quiet':''}</td></tr>`).join('');
+ const c=$('chat'),t=h&&c.querySelector('.hint');c.scrollTop=c.scrollHeight;if(t){const m=t.closest('.m');if(m.offsetTop-c.offsetTop<c.scrollTop)c.scrollTop=m.offsetTop-c.offsetTop-8;if(t.offsetTop-c.offsetTop+t.offsetHeight>c.scrollTop+c.clientHeight)c.scrollTop=t.offsetTop-c.offsetTop+t.offsetHeight-c.clientHeight+12}
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.w!==undefined)return start(+d.w);if('step'in d)return step();
+ if(d.p!==undefined)return run(PEV[d.p][1]($('who').value));if(d.t!==undefined)return run(TEV[d.t][1]);
+ if(d.role){u.role=d.role;return paint()}if(d.f){u.s.focus=d.f;u.prev=null;return paint()}
+ if(d.cmd){u.menu=false;return run({type:'say',text:d.cmd})}if(b.id==='menu'){u.menu=!u.menu;return paint()}
+ if(d.m){const h=hint(),same=h&&h.msg==d.m&&h.r==d.r&&h.c==d.c;if(same)u.i++;return run({type:'tap',msg:+d.m,r:+d.r,c:+d.c})}});
+$('f').addEventListener('submit',e=>{e.preventDefault();const t=$('t').value;if(!t.trim())return;$('t').value='';u.menu=false;const x=WALKS[u.w].st[u.i];if(x&&x.say&&x.say.toLowerCase()===t.trim().toLowerCase())u.i++;run({type:'say',text:t})});
+$('who').addEventListener('change',e=>{u.s.focus=e.target.value;u.prev=null;paint()});
+const hot=window.claude&&window.claude.hot,boot=d=>{if(d&&d.s&&d.s.projects)u=d;paint()};
+if(hot&&hot.snapshot)hot.snapshot(()=>u);if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data);
+window.__proto={step,start,u:()=>u,n:WALKS.length,len:i=>WALKS[i].st.length};
+}
+</script></body></html>
