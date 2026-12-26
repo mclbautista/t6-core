@@ -23,6 +23,7 @@ from t6.apps.server.http import PUBLIC_BODY_LIMITS, make_server
 from t6.apps.server.routes import load_routes
 from t6.integrations.notion.testing import FakeNotion, title
 from t6.persons.crm_sessions import CrmSessions
+from t6.persons.person import signin_client
 
 PAGE = 'https://crm.example.com/crm'
 ORIGIN = 'https://crm.example.com'
@@ -331,7 +332,7 @@ class LogTests(CrmWebCase):
 
 class SettingsTests(CrmWebCase):
     def test_without_the_settings_the_page_says_sign_in_is_not_set_up(self) -> None:
-        self.assertIsNone(CrmWebConfig.from_env({}))
+        self.assertIsNone(CrmWebConfig.from_env({}, signin_client({})))
         browser = Browser(self.serve(None))
         page = browser.request('GET', '/crm')
         self.assertEqual(page.status, 200)
@@ -341,20 +342,20 @@ class SettingsTests(CrmWebCase):
 
     def test_part_of_the_settings_or_an_address_that_is_not_https_names_the_setting_only(self) -> None:
         full = {'T6_CRM_PAGE_URL': PAGE, 'T6_GOOGLE_SIGNIN_CLIENT_ID': CLIENT_ID, 'T6_GOOGLE_SIGNIN_CLIENT_SECRET': CLIENT_SECRET}
-        config = CrmWebConfig.from_env(full)
+        config = CrmWebConfig.from_env(full, signin_client(full))
         assert config is not None
         self.assertEqual((config.page_url, config.origin), (PAGE, ORIGIN))
         for name in full:
             for environ in ({name: full[name]}, {**full, name: ''}):
                 with self.subTest(environ=sorted(environ)), self.assertRaises(ValueError) as error:
-                    CrmWebConfig.from_env(environ)
+                    CrmWebConfig.from_env(environ, signin_client(environ))
                 self.assertIn('T6_', str(error.exception))
                 for value in full.values():
                     self.assertNotIn(value, str(error.exception))
         for address in ('http://crm.example.com/crm', 'https://crm.example.com/', 'https://crm.example.com/other/crm',
                         'https://crm.example.com/crm?x=1', 'https:///crm', 'https://crm.example.com:x/crm'):
             with self.subTest(address=address), self.assertRaises(ValueError) as error:
-                CrmWebConfig.from_env({**full, 'T6_CRM_PAGE_URL': address})
+                CrmWebConfig.from_env({**full, 'T6_CRM_PAGE_URL': address}, signin_client(full))
             self.assertIn('T6_CRM_PAGE_URL', str(error.exception))
             self.assertNotIn('example', str(error.exception))
 

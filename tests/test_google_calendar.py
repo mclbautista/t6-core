@@ -257,8 +257,7 @@ class GoogleCredentialTests(unittest.TestCase):
         root = Path(__file__).parents[1] / 'src' / 't6'
         for path in root.rglob('*.py'):
             relative = path.relative_to(root).as_posix()
-            if relative.startswith(('integrations/google/', 'apps/worker/')) or relative in ('bays/bay.py', 'persons/person.py', 'projects/registry/sqlite.py', 'drives/sheets.py', 'integrations/instagantt/schedule_read.py', 'studios/sheet_writer.py', 'studios/config.py', 'deliverables/vfxprep/export.py',
-                                                                      'apps/crm_web/app.py'):  # the API holds the sign-in client (#1018, ADR 0003): setting names only
+            if relative.startswith(('integrations/google/', 'apps/worker/')) or relative in ('bays/bay.py', 'persons/person.py', 'projects/registry/sqlite.py', 'drives/sheets.py', 'integrations/instagantt/schedule_read.py', 'studios/sheet_writer.py', 'studios/config.py', 'deliverables/vfxprep/export.py'):
                 continue
             self.assertNotIn('t6.integrations.google', path.read_text(), relative)
 

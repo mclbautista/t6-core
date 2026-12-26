@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from t6.apps.crm_web.app import CrmWeb, CrmWebConfig
 from t6.apps.ops.operator import ActionStore, OperatorService
 from t6.persons.crm_sessions import CrmSessions
-from t6.persons.person import People
+from t6.persons.person import People, signin_client
 from t6.preview import PreviewTokens
 from t6.projects.registry import SqliteProjectRegistry
 from t6.apps.server.ai_agents import ai_agents_from_env
@@ -95,7 +95,7 @@ def main() -> int:
         inside = InternalJobQueue(registry)
         hand_over_inside_jobs(queue, inside, lambda line: print(line, file=sys.stderr, flush=True))
     ai_agents = ai_agents_from_env(environ)  # a bad entry stops the start
-    crm_web = None if mode == "edge" else CrmWebConfig.from_env(environ)  # part of the settings stops the start
+    crm_web = None if mode == "edge" else CrmWebConfig.from_env(environ, signin_client(environ))  # part of the settings stops the start
     signing_key = environ.get("T6_PREVIEW_SIGNING_KEY") or secrets.token_urlsafe(32)
     operator = None
     if registry is not None and config.operator_ids:

@@ -23,7 +23,6 @@ from urllib.parse import parse_qs, urlsplit
 from t6.apps.crm_web import pages
 from t6.apps.crm_web.google import DISCOVERY_URL, GoogleSignIn, SignInFailed
 from t6.apps.server.app import CRM_PATH, Request, Response
-from t6.integrations.google.config import SIGNIN_CLIENT_ID_VARIABLE, SIGNIN_CLIENT_SECRET_VARIABLE
 
 LOG = logging.getLogger(__name__)
 
@@ -31,7 +30,6 @@ SESSION_COOKIE = '__Host-t6_crm'
 SIGN_IN_COOKIE = '__Host-t6_crm_sign_in'
 SIGN_IN_SECONDS = 600
 MAX_PARAM_CHARS = 4096
-SETTINGS = ('T6_CRM_PAGE_URL', SIGNIN_CLIENT_ID_VARIABLE, SIGNIN_CLIENT_SECRET_VARIABLE)
 
 
 class Sessions(Protocol):
@@ -52,14 +50,16 @@ class CrmWebConfig:
     discovery_url: str = DISCOVERY_URL
 
     @classmethod
-    def from_env(cls, environ: Mapping[str, str]) -> CrmWebConfig | None:
-        """The three settings together; none of them turns sign-in off. An error names a setting, never its value."""
-        values = [(environ.get(name) or '').strip() for name in SETTINGS]
+    def from_env(cls, environ: Mapping[str, str], client: Mapping[str, str]) -> CrmWebConfig | None:
+        """The page address and the sign-in client (`t6.persons.person.signin_client`: id, then secret). The three
+        settings go together; none of them turns sign-in off. An error names a setting, never its value."""
+        settings = {'T6_CRM_PAGE_URL': (environ.get('T6_CRM_PAGE_URL') or '').strip(), **client}
+        values = list(settings.values())
         if not any(values):
             return None
-        missing = [name for name, value in zip(SETTINGS, values) if not value]
+        missing = [name for name, value in settings.items() if not value]
         if missing:
-            raise ValueError(f"{' and '.join(missing)} must be set, or all of {', '.join(SETTINGS)} left unset")
+            raise ValueError(f"{' and '.join(missing)} must be set, or all of {', '.join(settings)} left unset")
         try:
             parts = urlsplit(values[0])
             usable = (parts.scheme == 'https' and bool(parts.hostname) and parts.path == CRM_PATH
