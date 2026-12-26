@@ -223,7 +223,25 @@
             "227a7871-5da4-441b-b797-5884c9e7b8ab",
             "d545f2f9-b111-4ee5-89cb-21e8f79e944e",
             "6ddd781c-2928-4c56-bc18-b8c48a6d5164",
-            "e1a7e919-57a4-4c27-9e67-12249f3c2cf0"
+            "e1a7e919-57a4-4c27-9e67-12249f3c2cf0",
+            "d6cf6fea-b052-4f90-96eb-5648406fc2e4",
+            "27e087f8-51a2-4839-8c08-08c5a94762ac",
+            "4d2be9b4-dc52-4832-806a-15ac821caf54",
+            "bcb05ef5-fb03-427a-a37b-c05ac0df8750",
+            "baee2817-09d5-4bce-9e20-4bb5255a5fe1",
+            "c58a0b5d-7637-4a5c-956e-a4f679f4bf7b",
+            "73a3063b-c297-45c8-8288-a8f6dc54d109",
+            "eb42640f-6b92-49f7-981b-a8a8959b1f09",
+            "4d5d3caa-e87d-400c-9d29-7993df2d3a85",
+            "d4d149cd-b6f8-41d7-89d8-83a79a891938",
+            "82bc181b-38fa-4572-8c89-964e18cff7ad",
+            "c8da041d-e7af-4a85-b5c0-6607326ce32a",
+            "0a59a81f-c30a-4c49-8616-20e573562560",
+            "b0ef40d7-c554-4176-8feb-3d55168fd442",
+            "d894878f-ccba-4c79-8858-1b7c17e2a3dd",
+            "7badb328-4680-45a7-857c-27ee878ad22a",
+            "b9b39b7d-f8cc-4c72-add4-0bf4ba91fa7b",
+            "13d740e0-598a-45a4-92e8-181fdb1fc341"
           ]
         },
         {
@@ -692,8 +710,92 @@
           "name": "Card",
           "type": "formula",
           "id": "%7Clcn"
+        },
+        {
+          "name": "Lead Type",
+          "type": "select",
+          "id": "di%3Ab",
+          "options": [
+            "abf08db3-affb-47a2-9f0f-f138e723cd7b",
+            "c902202e-ac01-4cf6-836b-1698cad213f1",
+            "f6e733f4-32a2-4dc5-8e7f-64eb5ec4d091",
+            "6966bab0-bf5d-40a1-a3b9-a8674942be59",
+            "fbdd28a4-876d-42f1-ae84-021924ff4b60",
+            "d8764b9a-d48c-437f-acf6-f4852d7a50bd"
+          ]
+        },
+        {
+          "name": "Session Limits",
+          "type": "rich_text",
+          "id": "Pkgj"
+        },
+        {
+          "name": "Lost Reason",
+          "type": "select",
+          "id": "TZX%7B",
+          "options": [
+            "2f02c7e3-f887-480f-9105-5f82c0b404a0",
+            "75b5f28f-edb1-449a-a037-985f4e90f963",
+            "b84125eb-d00b-4447-a9a0-92243709a6d5",
+            "62059707-ddb0-402d-8e2b-a4da00a454a0",
+            "d505a2ea-b155-4505-854d-91a896d00903",
+            "755672e9-0682-435d-96a7-be39bcb259ea"
+          ]
         }
-      ]
+      ],
+      "named_options": {
+        "lead_type": {
+          "property": "di%3Ab",
+          "values": {
+            "REFERRAL": "abf08db3-affb-47a2-9f0f-f138e723cd7b",
+            "REPEAT_CLIENT": "c902202e-ac01-4cf6-836b-1698cad213f1",
+            "BID_INVITE": "f6e733f4-32a2-4dc5-8e7f-64eb5ec4d091",
+            "INBOUND": "6966bab0-bf5d-40a1-a3b9-a8674942be59",
+            "FESTIVAL_OR_MARKET": "fbdd28a4-876d-42f1-ae84-021924ff4b60",
+            "OTHER": "d8764b9a-d48c-437f-acf6-f4852d7a50bd"
+          }
+        },
+        "lost_reason": {
+          "property": "TZX%7B",
+          "values": {
+            "WENT_QUIET": "2f02c7e3-f887-480f-9105-5f82c0b404a0",
+            "WENT_TO_ANOTHER_POST_HOUSE": "75b5f28f-edb1-449a-a037-985f4e90f963",
+            "PRICE": "b84125eb-d00b-4447-a9a0-92243709a6d5",
+            "TIMING": "62059707-ddb0-402d-8e2b-a4da00a454a0",
+            "PROJECT_CANCELLED": "d505a2ea-b155-4505-854d-91a896d00903",
+            "OTHER": "755672e9-0682-435d-96a7-be39bcb259ea"
+          }
+        },
+        "main_t6_services": {
+          "property": "LFMd",
+          "values": {
+            "PROXIES": "d6cf6fea-b052-4f90-96eb-5648406fc2e4",
+            "OFFLINE_PREP": "27e087f8-51a2-4839-8c08-08c5a94762ac",
+            "OFFLINE_EDIT": "4d2be9b4-dc52-4832-806a-15ac821caf54",
+            "ONLINE": "bcb05ef5-fb03-427a-a37b-c05ac0df8750",
+            "GRADING": "v;@I",
+            "SOUND_POST": "0717d1f7-6483-4867-a38d-8a4870c6ba28",
+            "TITLES": "baee2817-09d5-4bce-9e20-4bb5255a5fe1",
+            "MASTERING": "?fH`",
+            "VFX": "fdea037d-bc40-4b63-9f2f-2458ef7490ee",
+            "DCP": "8c0c3d91-867e-46ef-8e60-b170ff2d84c7",
+            "KDM": "c58a0b5d-7637-4a5c-956e-a4f679f4bf7b",
+            "OFFLINE_ROOM_ONLY": "73a3063b-c297-45c8-8288-a8f6dc54d109",
+            "ONLINE_ROOM_ONLY": "eb42640f-6b92-49f7-981b-a8a8959b1f09",
+            "GRADING_ROOM_ONLY": "4d5d3caa-e87d-400c-9d29-7993df2d3a85",
+            "SOUND_ROOM_ONLY": "d4d149cd-b6f8-41d7-89d8-83a79a891938",
+            "TRAILER": "82bc181b-38fa-4572-8c89-964e18cff7ad",
+            "TEASER": "c8da041d-e7af-4a85-b5c0-6607326ce32a",
+            "IMF": "07b6b413-ba5e-4c65-b04b-35be78b41d8c",
+            "SUBTITLE_ENCODING": "0a59a81f-c30a-4c49-8616-20e573562560",
+            "LIVE_SOUND_RECORDING": "b0ef40d7-c554-4176-8feb-3d55168fd442",
+            "MUSIC": "d894878f-ccba-4c79-8858-1b7c17e2a3dd",
+            "DIT": "7badb328-4680-45a7-857c-27ee878ad22a",
+            "POST_SUPERVISION": "b9b39b7d-f8cc-4c72-add4-0bf4ba91fa7b",
+            "PROMO_EDITOR": "13d740e0-598a-45a4-92e8-181fdb1fc341"
+          }
+        }
+      }
     },
     "contacts": {
       "title": "Contacts",
