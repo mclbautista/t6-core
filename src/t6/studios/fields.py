@@ -140,12 +140,26 @@ class CrmFields:
                 with self.registry._transaction() as db:
                     db.execute('DELETE FROM crm_actions WHERE id = ?', (action_id,))
             return NotSaved(answer.message if isinstance(answer, Rejected) else answer.detail)
-        with self.registry._transaction() as db:
-            db.execute('UPDATE crm_actions SET after = ? WHERE id = ?', (json.dumps({**after_record, 'saved': True}), action_id))
+        self._keep_after(action_id, {**after_record, 'saved': True})
         return saved
 
+    def capture(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str) -> Saved | NotSaved:
+        """`write` for a fact that a person gave: a Playdate range in Notion is never written over, also not on a later try."""
+        record = self._record(key)
+        if 'playdate' in changes and (record is None or not record[4]['saved']):
+            try:
+                facts = self.read(project_id)
+            except NotionError as error:
+                return NotSaved(str(error))
+            if facts.playdate_end is not None:
+                raise EntryRefused('input', 'The Playdate has an end date. Change it in Notion.')
+        return self.write(project_id, changes, actor=actor, key=key)
+
     def undo(self, action_id: str, *, actor: str, request: Request) -> Saved | NotSaved:
-        """Put back exactly the values a write changed. Only its maker can, and only while the Project still holds what it set."""
+        """Put back exactly the values a write changed. Only its maker can, and only while the Project still holds what it set.
+
+        An attempt is recorded before it is sent: only then may a Project that already holds the values before count as undone.
+        """
         with self.registry._transaction() as db:
             previous = db.execute('SELECT fingerprint FROM verb_requests WHERE idempotency_key = ?', (request.key,)).fetchone()
             row = db.execute("SELECT actor, before, after, undone_at FROM crm_actions WHERE id = ? AND kind = 'fields'",
@@ -159,6 +173,7 @@ class CrmFields:
         before, record = json.loads(row[1])['values'], json.loads(row[2])
         project_id, after = record['project_id'], record['values']
         done = Saved(action_id, after, {name: before[name] for name in after})
+        tried = record.get('undoing', False)
         if row[3] is None:
             try:
                 facts = self.read(project_id)
@@ -170,17 +185,24 @@ class CrmFields:
                 values = self._to_write({name: _from_kept(name, before[name]) for name in after})
                 if 'services' in after:
                     values[_SERVICES] = self._service_options(values[_SERVICES])
+                self._keep_after(action_id, {**record, 'undoing': True})
                 answer = update_row(self.notion, ProjectsRow, self._page(project_id), values)
                 if isinstance(answer, (Rejected, Ambiguous)):
+                    if isinstance(answer, Rejected) and not tried:  # nothing was written, now or before
+                        self._keep_after(action_id, record)
                     return NotSaved(answer.message if isinstance(answer, Rejected) else answer.detail)
             # Already as it was: an earlier Undo reached Notion and its answer was lost.
-            elif held != {name: _compared(name, before[name]) for name in after}:
+            elif not tried or ranged or held != {name: _compared(name, before[name]) for name in after}:
                 raise EntryRefused('changed', CHANGED)
         with self.registry._transaction() as db:
             db.execute('UPDATE crm_actions SET undone_at = coalesce(undone_at, ?) WHERE id = ?', (self.registry._clock(), action_id))
             db.execute('INSERT OR IGNORE INTO verb_requests VALUES (?, ?, ?)',
                        (request.key, request.fingerprint, json.dumps({'action': action_id})))
         return done
+
+    def _keep_after(self, action_id: str, record: Mapping[str, Any]) -> None:
+        with self.registry._transaction() as db:
+            db.execute('UPDATE crm_actions SET after = ? WHERE id = ?', (json.dumps(record), action_id))
 
     def is_fields(self, action_id: str) -> bool:
         with self.registry._transaction() as db:

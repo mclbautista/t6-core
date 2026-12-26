@@ -184,6 +184,24 @@ class NewLeadTests(AskCase):
         self.tap_card('Back', OWN)
         self.assertIn('Who is the Lead Owner', self.text())
 
+    def test_a_new_answer_after_undo_passes_over_the_other_filled_fields(self) -> None:
+        self.created()
+        self.answer('dee', OWN)
+        self.tap_card('Referral', OWN)
+        self.tap_card('Film', OWN)
+        self.tap_card('Undo Lead Owner', OWN)
+        self.answer('ada', OWN)
+        self.assertIn('That is all', self.text())
+
+    def test_skip_after_back_passes_over_questions_already_answered(self) -> None:
+        self.created()
+        self.tap_card('Skip', OWN)
+        self.tap_card('Referral', OWN)
+        self.tap_card('Back', OWN)
+        self.tap_card('Back', OWN)
+        self.tap_card('Skip', OWN)
+        self.assertIn('What type of Project', self.text())
+
     def test_project_type_offers_the_six_used_most_then_more_at_most_eight(self) -> None:
         for number, name in enumerate(('Web', 'Web', 'Web', 'Game', 'Game', 'Art')):
             self.lead(f'Show {number}', **self.typed_as(name))
@@ -328,6 +346,24 @@ class SavingTests(AskCase):
         self.assertIn('Saved: Playdate 1 June 2027.', self.text())
         self.assertIn('first day', self.text())
 
+    def test_a_playdate_range_added_in_notion_is_not_overwritten(self) -> None:
+        project = self.onboarding()
+        self.notion.update_page(self.page(project), {'Playdate': date('2027-03-01', '2027-03-05')})
+        self.answer('June 2027', CAL)
+        self.assertIn('The Playdate has an end date. Change it in Notion.', self.text())
+        self.assertNotIn('Saved: Playdate', self.text())
+        self.assertEqual(str(self.held(project, 'playdate')), '2027-03-01')
+
+    def test_try_again_does_not_overwrite_a_playdate_range_added_meanwhile(self) -> None:
+        project = self.onboarding()
+        self.notion.fail_next(500, after=2)  # the write itself, after the two reads
+        self.answer('June 2027', CAL)
+        self.assertIn(NOT_SAVED, self.text())
+        self.notion.update_page(self.page(project), {'Playdate': date('2027-03-01', '2027-03-05')})
+        self.tap_card('Try again', CAL)
+        self.assertIn('The Playdate has an end date', self.text())
+        self.assertEqual(str(self.held(project, 'playdate')), '2027-03-01')
+
     def test_undo_clears_the_answer_and_asks_again(self) -> None:
         page = self.created()
         self.tap_card('Skip', OWN)
@@ -345,6 +381,37 @@ class SavingTests(AskCase):
         self.tap_card('Undo Lead Type', OWN)
         self.assertIn("Changed after this, so I can't undo it.", self.text())
         self.assertEqual(self.held(page, 'lead_type'), 'Inbound')
+
+    def test_undo_is_refused_when_notion_already_holds_the_value_before(self) -> None:
+        page = self.created()
+        self.tap_card('Skip', OWN)
+        self.tap_card('Referral', OWN)
+        self.notion.update_page(page, {'Lead Type': {'select': None}})
+        self.tap_card('Undo Lead Type', OWN)
+        self.assertIn("Changed after this, so I can't undo it.", self.text())
+        self.assertNotIn('Undone.', self.text())
+
+    def test_undo_whose_answer_was_lost_is_done_when_tried_again(self) -> None:
+        page = self.created()
+        self.tap_card('Skip', OWN)
+        self.tap_card('Referral', OWN)
+        self.notion.lose_response_next(after=1)
+        self.tap_card('Undo Lead Type', OWN)
+        self.assertIn(NOT_SAVED, self.text())
+        self.assertIsNone(self.held(page, 'lead_type'))
+        self.tap_card('Try again', OWN)
+        self.assertIn('Undone.', self.text())
+
+    def test_undo_that_notion_refused_leaves_no_uncertain_attempt(self) -> None:
+        page = self.created()
+        self.tap_card('Skip', OWN)
+        self.tap_card('Referral', OWN)
+        self.notion.fail_next(400, after=1)
+        self.tap_card('Undo Lead Type', OWN)
+        self.assertIn(NOT_SAVED, self.text())
+        self.notion.update_page(page, {'Lead Type': {'select': None}})
+        self.tap_card('Try again', OWN)
+        self.assertIn("Changed after this, so I can't undo it.", self.text())
 
     def test_undo_with_no_answer_from_notion_can_be_tried_again(self) -> None:
         page = self.created()
@@ -412,6 +479,11 @@ class VerbTests(AskCase):
         self.assertEqual(self.capture(project, 'playdate', 'July 2027')['rule'], 'idempotency_key')
         self.assertEqual(self.undo_verb(first['result']['action'])['outcome'], 'done')
         self.assertIsNone(self.held(project, 'playdate'))
+
+    def test_lead_capture_does_not_write_over_a_playdate_range(self) -> None:
+        project = self.lead('Night Ferry', Playdate=date('2027-03-01', '2027-03-05'))
+        self.assertEqual(self.capture(project, 'playdate', 'June 2027')['rule'], 'input')
+        self.assertEqual(str(self.held(project, 'playdate')), '2027-03-01')
 
     def test_lead_capture_reads_names_and_options_and_refuses_what_it_cannot(self) -> None:
         project = self.lead('Night Ferry')

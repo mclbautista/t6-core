@@ -24,7 +24,7 @@ def _show(api: VerbAPI, card: Card, state: Mapping[str, Any], key: str, notice: 
 
 
 def _advance(api: VerbAPI, state: dict[str, Any]) -> dict[str, Any]:
-    """The next question whose field is still empty in Notion. A question this card answered is shown again."""
+    """The next question whose field is still empty in Notion, also one this card answered before Back or Undo."""
     state = {name: value for name, value in state.items() if name not in ('pending', 'found', 'page')}
     questions, at = state['questions'], state['at'] + 1
     trail = [*state.get('trail', []), state['at']]
@@ -32,8 +32,7 @@ def _advance(api: VerbAPI, state: dict[str, Any]) -> dict[str, Any]:
         facts = CrmFields(api.notion_source, api.people.registry).read(state['project'])
     except NotionError:
         facts = None
-    while facts is not None and at < len(questions) and not state.get('done', {}).get(questions[at]) \
-            and getattr(facts, questions[at]) not in (None, (), ''):
+    while facts is not None and at < len(questions) and getattr(facts, questions[at]) not in (None, (), ''):
         at += 1
     return {**state, 'at': at, 'trail': trail}
 
@@ -44,7 +43,7 @@ def _save(api: VerbAPI, card: Card, pending: dict[str, Any], key: str) -> Respon
     if question == 'playdate':
         value = date.fromisoformat(value)
     try:
-        answer = CrmFields(api.notion_source, api.people.registry).write(card.state['project'], {question: value},
+        answer = CrmFields(api.notion_source, api.people.registry).capture(card.state['project'], {question: value},
                                                                          actor=card.person_id, key=pending['key'])
     except EntryRefused as error:
         if error.rule == 'idempotency_key':  # another button of the same card was tapped first

@@ -848,9 +848,7 @@ def lead_capture(inputs: LeadCaptureInput, open_notion: Callable[..., Any]) -> O
         project = _crm_project(inputs.project)
         value, note = _capture_value(inputs.field, inputs.value, open_notion, token)
         fields = CrmFields(_verb_notion_source(open_notion, token), registry)
-        if inputs.field == 'playdate' and fields.read(project).playdate_end is not None:
-            return Refused(rule='input', reason='The Playdate has an end date. Change it in Notion.')
-        saved = fields.write(project, {inputs.field: value}, actor=_actor.get(), key=key)
+        saved = fields.capture(project, {inputs.field: value}, actor=_actor.get(), key=key)
     except EntryRefused as error:
         return Refused(rule=error.rule, reason=error.reason)
     except ValueError as error:
