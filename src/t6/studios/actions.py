@@ -12,11 +12,9 @@ import uuid
 from dataclasses import dataclass, replace
 
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.studios.entries import CANCELLED, Entry, EntryRefused, LogEntries, Request, Values
+from t6.studios.entries import CANCELLED, CHANGED, NOT_YOURS, Entry, EntryRefused, LogEntries, Request, Values
+from t6.studios.bills import Bills
 from t6.studios.moves import undo_move
-
-CHANGED = "Changed after this, so I can't undo it."
-NOT_YOURS = 'Only the Person who made the change can undo it.'
 
 
 @dataclass(frozen=True)
@@ -97,7 +95,7 @@ class Actions:
                 before, after = db.execute('SELECT before, after FROM crm_actions WHERE id = ?', (action_id,)).fetchone()
                 now = self.registry._clock()
                 if not undo_move(db, action_id, json.loads(before), json.loads(after), status_now, actor=actor,
-                                 editor=editor or actor, source=source, now=now):
+                                 editor=editor or actor, source=source, now=now, bills=Bills(self.registry)):
                     raise EntryRefused('changed', CHANGED)
                 db.execute('UPDATE crm_actions SET undone_at = ? WHERE id = ?', (now, action_id))
                 action = replace(action, undone=True)

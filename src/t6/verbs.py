@@ -769,7 +769,8 @@ def lead_move(inputs: LeadMoveInput, open_notion: Callable[..., Any]) -> Outcome
             shown = moves.read_shown(_verb_notion_source(open_notion, token or ''), moves.page_of(registry, project))
         else:
             shown = moves.Shown(None, None, False, {})  # the key has moved: `move` answers it again and reads nothing
-        result = moves.move(registry, project, to, shown, actor=actor, editor=_actor_name(open_notion) or actor, source='api', key=key)
+        result = moves.move(registry, project, to, shown, actor=actor, editor=_actor_name(open_notion) or actor, source='api', key=key,
+                            bills_on=card_settings(os.environ).bills_on)
     except (EntryRefused, moves.MoveRefused) as error:
         return Refused(rule=error.rule, reason=error.reason)
     except NotionError as error:

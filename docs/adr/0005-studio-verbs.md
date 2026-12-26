@@ -205,6 +205,8 @@ and the verbs `bill add`, `bill update`, `bill remove` and `bill undo` that do t
 - Each write and each tap has a key, so a retry changes nothing.
 - The `bill` write verbs are `alone` for an AI agent (owner, 2026-12-26).
 - While `/bills` is on, `crm log`, `crm update` and the CRM Sheet's Import make no new billing reminder ("Use /bills for this").
+- t6 itself adds and dates the three stage bills, from a move and from the Notion `Stage` (#991). `lead undo` of a move takes back those
+  it added that nobody changed since.
 
 ## Amendment, 2026-12-23: AI agents change data through the API (#873)
 
