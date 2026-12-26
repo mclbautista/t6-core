@@ -2,6 +2,7 @@
 
 The API with a temporary database, the fake Notion and the main worker. All names are made up."""
 import os
+import threading
 import unittest
 import unittest.mock
 from datetime import datetime, timezone
@@ -21,6 +22,9 @@ from t6.ids import EntityKind, T6Id
 from t6.integrations.notion.generated import ProjectsRow
 from t6.integrations.notion.source import NotionSource
 from t6.integrations.notion.testing import date, relation, select, title
+from t6.studios import asks
+from t6.studios.cards import CrmCards
+from t6.studios.fields import CrmFields
 
 ASK_ENV = {'T6_NOTION_TOKEN': 'fake', 'T6_NOTION_PROJECTS_DATA_SOURCE': 'projects', 'T6_NOTION_CONTACTS_DATA_SOURCE': 'contacts',
            'T6_CRM_DEFAULT_OWNER_PERSON_ID': OWN}
@@ -432,6 +436,71 @@ class SavingTests(AskCase):
         self.assertEqual(self.answer('5 June 2027', CAL, key='first'), {'outcome': 'already_handled'})
         self.assertIsNone(self.held(project, 'playdate'))
         self.assertEqual(len([r for r in self.notion.requests if r.method == 'PATCH']), writes)
+
+    def during(self, method: str, then: Any) -> None:
+        """Run `then` once, while the next call of `CrmFields.<method>` is in flight."""
+        real = getattr(CrmFields, method)
+
+        def held(*args: Any, **kwargs: Any) -> Any:
+            patched.stop()
+            found = real(*args, **kwargs)
+            then()
+            return found
+
+        patched = unittest.mock.patch.object(CrmFields, method, held)
+        patched.start()
+        self.addCleanup(unittest.mock.patch.stopall)
+
+    def meanwhile(self, request: Any) -> tuple[threading.Thread, list[dict[str, Any]]]:
+        """Start `request` on a second server thread and give it time to finish, or to wait its turn."""
+        answers: list[dict[str, Any]] = []
+        thread = threading.Thread(target=lambda: answers.append(request()))
+        thread.start()
+        thread.join(1)
+        return thread, answers
+
+    def test_skip_during_a_typed_write_waits_and_the_reply_counts_once(self) -> None:
+        project = self.onboarding()
+        skip = next(b['payload'] for b in self.card()[1] if b['text'] == 'Skip')
+        second: list[tuple[threading.Thread, list[dict[str, Any]]]] = []
+        self.during('capture', lambda: second.append(self.meanwhile(lambda: self.tap_card('Skip', CAL, data=skip))))
+        self.assertEqual(self.answer('June 2027', CAL, key='first'), {'outcome': 'saved'})
+        ((thread, answers),) = second
+        thread.join()
+        self.assertEqual(answers, [{'outcome': 'already_handled'}])
+        self.assertIn('Saved: Playdate 1 June 2027.', self.text())
+        self.assertIn('Undo Playdate', self.buttons())
+        writes = len([r for r in self.notion.requests if r.method == 'PATCH'])
+        self.assertEqual(self.answer('June 2027', CAL, key='first'), {'outcome': 'saved'})  # the card shows it already
+        self.assertEqual(len([r for r in self.notion.requests if r.method == 'PATCH']), writes)
+        self.assertIsNone(self.held(project, 'session_limits'))
+
+    def test_a_reply_that_waited_for_skip_is_not_saved_to_the_next_question(self) -> None:
+        project = self.onboarding()
+        second: list[tuple[threading.Thread, list[dict[str, Any]]]] = []
+        self.during('read', lambda: second.append(self.meanwhile(lambda: self.answer('June 2027', CAL, key='late'))))
+        self.tap_card('Skip', CAL)
+        ((thread, answers),) = second
+        thread.join()
+        self.assertEqual(answers, [{'outcome': 'already_handled'}])
+        self.assertEqual(self.answer('June 2027', CAL, key='late'), {'outcome': 'already_handled'})
+        self.assertIsNone(self.held(project, 'session_limits'))
+
+    def test_a_reply_counts_once_when_the_card_changed_during_its_write(self) -> None:
+        project = self.onboarding()
+        cards = CrmCards(self.registry)
+
+        def move_on() -> None:
+            """What another process does: the card gets a new view while the write is in flight."""
+            card = cards.by_ref(TELEGRAM[CAL], self.newest()[0])
+            assert card is not None
+            cards.show(card, *asks.render({**card.state, 'at': 1, 'trail': [0]}), '')
+
+        self.during('capture', move_on)
+        self.assertEqual(self.answer('June 2027', CAL, key='first'), {'outcome': 'already_handled'})
+        self.assertEqual(str(self.held(project, 'playdate')), '2027-06-01')
+        self.assertEqual(self.answer('June 2027', CAL, key='first'), {'outcome': 'already_handled'})
+        self.assertIsNone(self.held(project, 'session_limits'))
 
     def test_a_tap_pushed_twice_writes_once(self) -> None:
         self.created()

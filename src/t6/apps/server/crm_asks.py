@@ -1,11 +1,13 @@
 """The taps and typed answers of a card of questions (#985). Each answer is written to Notion before the card says saved."""
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import replace
+from collections import defaultdict
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from datetime import date
 from typing import TYPE_CHECKING, Any
 import json
+import threading
 
 from t6.apps.server.app import Response
 from t6.integrations.notion.errors import NotionError
@@ -16,6 +18,16 @@ from t6.studios.fields import CrmFields, NotSaved
 
 if TYPE_CHECKING:
     from t6.apps.server.verbs import VerbAPI
+
+_CARD_LOCKS: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
+
+
+@contextmanager
+def _in_turn(api: VerbAPI, card: Card) -> Iterator[Card | None]:
+    """One tap or reply at a time on a card, so that none changes it during another's write. None when it changed while this one waited."""
+    with _CARD_LOCKS[card.token]:
+        current = CrmCards(api.people.registry).get(card.token)
+        yield current if current is not None and current.version == card.version else None
 
 
 def _show(api: VerbAPI, card: Card, state: Mapping[str, Any], key: str, notice: str = '', outcome: str = 'shown') -> Response:
@@ -85,6 +97,11 @@ def _answer(question: str, value: Any, shown: str, key: str, note: str = '') -> 
 
 def tap(api: VerbAPI, card: Card, choice: str, key: str) -> Response:
     """A button of the card's current view, tapped by its Person."""
+    with _in_turn(api, card) as current:
+        return Response(200, {'outcome': 'already_handled'}) if current is None else _tapped(api, current, choice, key)
+
+
+def _tapped(api: VerbAPI, card: Card, choice: str, key: str) -> Response:
     state, write_key = dict(card.state), f'crm-ask:{card.token}:{card.version}'
     if choice == 'qr':
         pending = state['pending']
@@ -110,11 +127,16 @@ def tap(api: VerbAPI, card: Card, choice: str, key: str) -> Response:
 
 def reply(api: VerbAPI, card: Card, text: str, key: str) -> Response:
     """A typed answer to the question on the card. One that cannot be read is asked again."""
-    # A reply counts once, also after Undo gave the card a new version. Only its gateway key is kept, never its text.
-    taken = card.state.get('replies', [])
-    if key in taken:
+    # A reply counts once, also after Undo or a lost card update, so its key is kept before anything is written.
+    if not CrmCards(api.people.registry).take_reply(card.token, key):
         return Response(200, {'outcome': 'already_handled'})
-    card = replace(card, state={**card.state, 'replies': [*taken, key]})
+    with _in_turn(api, card) as current:
+        if current is None or 'ask' not in current.state:  # it answers a question the card no longer shows
+            return Response(200, {'outcome': 'already_handled'})
+        return _typed(api, current, text, key)
+
+
+def _typed(api: VerbAPI, card: Card, text: str, key: str) -> Response:
     question, write_key = card.state['ask'], f'crm-ask:{card.token}:{card.version}'
     state = {name: value for name, value in card.state.items() if name not in ('pending', 'found')}
     if question == 'lead_owner':

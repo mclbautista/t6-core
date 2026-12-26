@@ -667,11 +667,13 @@ _MIGRATIONS = (
         PRIMARY KEY (project_id, revision)
     )"""),
     # The moments of a Lead that may need questions (#985): a new Lead, or a move that asks for facts. `actor` is NULL for a change
-    # made in Notion; `closed` when the move was taken back; `dispatched` once a `crm.ask` job is queued.
+    # made in Notion; `closed` when the move was taken back; `dispatched` once a `crm.ask` job is queued. `crm_card_replies` holds the
+    # gateway keys of the typed replies a question card took, never their text.
     (96, False, """CREATE TABLE crm_asks (
         id INTEGER PRIMARY KEY, cause TEXT NOT NULL UNIQUE, project_id TEXT NOT NULL, moment TEXT NOT NULL, actor TEXT, action_id TEXT,
         closed INTEGER NOT NULL DEFAULT 0, dispatched INTEGER NOT NULL DEFAULT 0
-    )"""),
+    );
+    CREATE TABLE crm_card_replies (token TEXT NOT NULL, reply_key TEXT NOT NULL, PRIMARY KEY (token, reply_key))"""),
 )
 
 

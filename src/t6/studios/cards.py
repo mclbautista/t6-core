@@ -93,6 +93,11 @@ class CrmCards:
                                  (json.dumps(state), text, _payloads(card.token, version, buttons), version, tap_key, card.token, card.version)).rowcount
         return version if changed else None
 
+    def take_reply(self, token: str, key: str) -> bool:
+        """Keep the gateway key of a typed reply, before anything is written for it. False when the card already took it."""
+        with self.registry._transaction() as db:
+            return bool(db.execute('INSERT OR IGNORE INTO crm_card_replies (token, reply_key) VALUES (?, ?)', (token, key)).rowcount)
+
     def queued(self, token: str, message_ref: int) -> None:
         """Keep the gateway's ref as soon as it has one, so a typed answer finds its card."""
         with self.registry._transaction() as db:

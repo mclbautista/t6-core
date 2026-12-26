@@ -212,7 +212,8 @@ Lead Owner, Lead Type, Project Type, Eps, Playdate, session limits or Lost Reaso
 refused when the field no longer holds what was written; a field that already holds the value before counts as undone only
 after an earlier Undo that got no answer. A Playdate with an end date is never written over. `lead capture` does not check that
 the Project is a Lead. `lead capture` needs an idempotency key and is `alone` for an AI agent. A typed answer counts once per
-card, also after Undo: the card keeps the gateway keys of the replies it took, never their text.
+card, also after Undo: the gateway key of a reply, never its text, is kept before anything is written. The API server handles the
+taps and replies of one question card one at a time, and drops one whose card changed while it waited.
 
 ## Amendment, 2026-12-23: AI agents change data through the API (#873)
 
