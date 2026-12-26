@@ -44,6 +44,8 @@ def is_not_a_person(actor: str) -> bool:
     return actor in SERVICES or actor in INTERNAL_ACTORS
 
 
+EMAIL = re.compile(r"[a-z0-9!#$%&'*+/=?^_`{|}~.-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}")
+"""An address in lower case. Only the shape is checked: whether Google knows it shows at the first sign-in."""
 PERMISSIONS = frozenset({"operator", "coordinator", "bookings", "drives", "admin", "llm", "unmasked", "fleet", "bays_edit", "minutes", "bay_scan", "project_links", "agent_usage", "pipeline"})
 SERVICE_PERMISSIONS = PERMISSIONS - {"pipeline"}
 """What `T6_API_SERVICE_PERMISSIONS` may grant a service. The pipeline page shows billing, so only Persons get `pipeline` (ADR 0005)."""
@@ -80,6 +82,12 @@ class People:
             project_roles = [dict(project_id=r[0], role=r[1]) for r in db.execute('SELECT project_id, role FROM project_person_roles WHERE person_id = ? ORDER BY project_id, role', (person_id,))]
             permissions = [r[0] for r in db.execute("SELECT permission FROM person_permissions WHERE person_id = ? ORDER BY permission", (person_id,))]
         return dict(project_roles=project_roles, shift=dict(pattern=shift[0], start=shift[1], end=shift[2]) if shift else None, permissions=permissions, id=row[0], kind=row[1], departments=json.loads(row[2]), roles=json.loads(row[3]), telegram_id=row[4], master_brief=bool(row[5]), active=bool(row[6]), bindings=[dict(page_id=b[0], active=bool(b[1])) for b in bindings])
+
+    def google_email(self, person_id: str) -> str | None:
+        """The address this Person signs in to the CRM web app with. Only a caller with `admin` may be shown it."""
+        with self.registry._transaction() as db:
+            row = db.execute('SELECT email FROM person_google WHERE person_id = ?', (person_id,)).fetchone()
+        return str(row[0]) if row else None
 
     def by_telegram(self, telegram_id: int) -> str | None:
         """The ID of the active Person holding this Telegram ID."""
@@ -262,7 +270,7 @@ class People:
                 if db.execute("SELECT 1 FROM bindings WHERE system = 'notion' AND page_id = ?", (page,)).fetchone():
                     return Refused(rule='binding', reason='Page is already bound')
                 person_id = None
-            elif verb in ('set-telegram', 'rebind', 'shift', 'classify', 'master-brief', 'grant', 'revoke', 'assign', 'unassign'):
+            elif verb in ('set-google', 'set-telegram', 'rebind', 'shift', 'classify', 'master-brief', 'grant', 'revoke', 'assign', 'unassign'):
                 person_id = values.get('person_id')
                 target = db.execute('SELECT active FROM persons WHERE id = ?', (person_id,)).fetchone()
                 if not target:
@@ -334,7 +342,23 @@ class People:
                 holder = db.execute('SELECT id FROM persons WHERE active = 1 AND telegram_id = ? AND id != ?', (telegram, person_id or '')).fetchone()
                 if holder:
                     return Refused(rule='telegram_id', reason=f'Telegram ID is held by {holder[0]}')
+            if verb == 'set-google':
+                email, remove = values.get('email'), values.get('remove', False)
+                if (email is None) != bool(remove):
+                    return Refused(rule='input', reason='Give an address, or say remove, not both')
+                if email is not None:
+                    email = email.strip().lower()
+                    if len(email) > 254 or not EMAIL.fullmatch(email):
+                        return Refused(rule='email', reason='Not an email address')
+                    if not target[0]:
+                        return Refused(rule='person', reason='Only an active Person can sign in')
+                    holder = db.execute('SELECT person_id FROM person_google WHERE email = ? AND person_id != ?', (email, person_id)).fetchone()
+                    if holder:
+                        return Refused(rule='google_email', reason=f'The address is held by {holder[0]}')
+                held = db.execute('SELECT email FROM person_google WHERE person_id = ?', (person_id,)).fetchone()
             plan = {'action': verb, **values, 'idempotency_key': key}
+            if verb == 'set-google':
+                plan = {'action': verb, 'person_id': person_id, 'previous_email': held[0] if held else None, 'email': email, 'idempotency_key': key}
             if nonce is None:
                 preview = self.tokens.create(f'person {verb}', actor, inputs, plan)
                 if verb in ('assign', 'unassign'):
@@ -343,7 +367,16 @@ class People:
                     db.execute('INSERT INTO jo_state_previews VALUES (?, ?)', (preview_nonce, relation_snapshot))
                 return preview
             now = self.registry._clock()
-            if verb == 'add':
+            history: dict[str, Any] | None = values  # None: nothing changed
+            if verb == 'set-google':
+                before, history = None, None
+                if plan['previous_email'] != email:
+                    # A new row has no account ID: the next sign-in stores it again.
+                    db.execute('DELETE FROM person_google WHERE person_id = ?', (person_id,))
+                    if email is not None:
+                        db.execute('INSERT INTO person_google (person_id, email) VALUES (?, ?)', (person_id, email))
+                    history = {'changed': 'Google sign-in address'}  # that it changed, never what it is
+            elif verb == 'add':
                 person_id = str(T6Id.mint(EntityKind.PERSON))
                 db.execute('INSERT INTO persons VALUES (?, ?, ?, ?, ?, ?, ?)', (person_id, values['kind'], json.dumps(values.get('departments', [])), json.dumps(values.get('roles', [])), telegram, int(values.get('master_brief', False)), int(values.get('active', True))))
                 db.execute("INSERT INTO bindings (system, page_id, project_id, bound_at, active) VALUES ('notion', ?, ?, ?, 1)", (page, person_id, now))
@@ -396,7 +429,8 @@ class People:
                 db.execute('UPDATE persons SET telegram_id = ? WHERE id = ?', (telegram, person_id))
             result = {**plan, 'person_id': person_id}
             assert isinstance(person_id, str)
-            _audit(db, person_id, 'person_' + verb.replace('-', '_'), actor, now, before, values)
+            if history is not None:
+                _audit(db, person_id, 'person_' + verb.replace('-', '_'), actor, now, before, history)
             db.execute('INSERT INTO used_preview_tokens VALUES (?)', (nonce,))
             db.execute('INSERT INTO verb_requests VALUES (?, ?, ?)', (key, fingerprint, json.dumps(result)))
             return Done(result=result)

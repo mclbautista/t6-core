@@ -633,6 +633,18 @@ Two places do not use the permission: the reminders in the daily DM, notes inclu
 the roles below, who can finish them with its buttons, and the `Log` tab shows all
 entries to whoever can open the Sheet.
 
+### Google accounts for signing in
+
+The owner sets the Google address a Person signs in to the CRM web app with,
+and nobody else can (`admin`; no AI agent). Each command previews first; run it
+again with the preview's `--idempotency-key` and `--confirm` to save.
+
+    t6 person set-google PERSON_ID --email ADDRESS
+    t6 person set-google PERSON_ID --remove
+
+`person get` shows the address as `google_email` to a caller with `admin`.
+The address on the Notion Contact is not used. No sign-in exists yet (#1018).
+
 ### Daily CRM DM
 
 At 10:00 Manila the main worker sends each Lead Owner one Telegram DM through

@@ -444,6 +444,12 @@ staff, freelancer, client or vendor.
 - **Client**: a person at the client of a Project.
 - **Vendor**: a person at an outside supplier.
 
+A Person can have one **Google account** for signing in to the CRM web app: its
+address, set by the owner with `person set-google`, and Google's permanent
+account ID, empty until the first sign-in. Changing or removing the address
+clears the ID. An address belongs to one Person, in any letter case. The email
+on the Notion Contact is not this address and does not change it.
+
 ## Delivery links and the staff role
 
 A **Delivery link** is how a Delivery reaches the client: its carrier, one of a
