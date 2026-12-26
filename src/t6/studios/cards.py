@@ -86,6 +86,13 @@ class CrmCards:
         assert card is not None
         return card
 
+    def reserve(self, card: Card, choice: str) -> bool:
+        """Keep this version of the card for `choice`, before anything is saved. False when another button of it has it."""
+        key = f'crm-tap:{card.token}:{card.version}'
+        with self.registry._transaction() as db:
+            db.execute("INSERT OR IGNORE INTO verb_requests VALUES (?, ?, '{}')", (key, choice))
+            return bool(db.execute('SELECT fingerprint FROM verb_requests WHERE idempotency_key = ?', (key,)).fetchone()[0] == choice)
+
     def show(self, card: Card, state: dict[str, Any], text: str, buttons: Buttons, tap_key: str) -> int | None:
         """Put a new view on the card. The new version, or None when the card changed since `card` was read."""
         version = card.version + 1

@@ -410,7 +410,9 @@ def _answer(api: VerbAPI, settings: CardSettings, card: Card, choice: str) -> tu
 
 
 def _review(api: VerbAPI, settings: CardSettings, card: Card, choice: str, key: str) -> Response:
-    """A button of the review card. Each answer is keyed by the button's card version, so a repeated tap writes nothing more."""
+    """A button of the review card. One button of a card version counts, and its write is keyed by that version."""
+    if not CrmCards(api.people.registry).reserve(card, choice):
+        return Response(200, {'outcome': 'already_handled'})
     state = dict(card.state)
     try:
         if choice == 'n':

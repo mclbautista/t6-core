@@ -188,7 +188,7 @@ A tap on a CRM card saves at once, with no preview (owner, #838): **Call**, **Me
 - `lead undo` puts back what that action changed: for a logged contact it cancels the entry, as `crm cancel` does, and nothing is
   deleted. Only the Person who made the change can undo it, and there is no time limit. It is refused once anything newer changed
   the entry ("Changed after this, so I can't undo it.").
-- Each write and each tap has a key, so a retry changes nothing. A tap's key is its card and version, so one button saves once.
+- Each write and each tap has a key, so a retry changes nothing. A tap's key is its card and version, so one button saves once. A version of the review card (#987) also counts only the first button tapped, so two buttons tapped together save once.
 - `lead undo` is `alone` for an AI agent (owner, 2026-12-26).
 
 **Moving a Lead (#982).** `lead move` and the card's move buttons apply at once too. A move adds its stage history row and queues

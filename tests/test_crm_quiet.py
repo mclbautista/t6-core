@@ -241,6 +241,33 @@ class ReviewTests(QuietCase):
         self.assertEqual(self.press('', ADA, data=data, key='tap-2'), {'outcome': 'already_handled'})
         self.assertEqual(len(self.entries()), 1)
 
+    def test_of_two_competing_taps_on_one_review_card_version_only_one_saves(self) -> None:
+        """The second tap arrives while the first reads the Leads, after both have seen the same version of the card."""
+        third = self.lead('Gamma', 'Leads', '2026-09-01', ADA)
+        self.open_review()
+        self.press('Call', ADA)
+        undo, call = (next(b['payload'] for b in self.card()[1] if b['text'] == label) for label in ('Undo last', 'Call'))
+        message_id = 1000 + max(i for i, (path, _) in enumerate(self.gateway.calls, 1) if path == '/notify')
+        source = self.api.notion_source
+        query = source.query_data_source
+        answers: list[dict[str, Any]] = []
+
+        def push(data: str) -> dict[str, Any]:
+            return self.push({'data': data, 'chat': 701, 'message_id': message_id}, 701)
+
+        def reading(*args: Any, **kwargs: Any) -> Any:
+            patched.stop()
+            answers.append(push(undo))
+            return query(*args, **kwargs)
+
+        patched = unittest.mock.patch.object(source, 'query_data_source', reading)
+        patched.start()
+        answers.append(push(call))
+        self.assertEqual(answers, [{'outcome': 'already_handled'}, {'outcome': 'shown'}])
+        self.assertEqual([entry.cancelled for entry in self.entries()], [False, False])
+        self.assertIn('3 of 3', self.card()[0])
+        self.assertNotIn(third, [entry.values.project_id for entry in self.entries()])
+
     def test_next_reaches_the_end(self) -> None:
         self.open_review()
         self.press('Next', ADA)
