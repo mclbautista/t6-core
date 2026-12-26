@@ -602,6 +602,7 @@ The Leads side of a Project, before it is In-Progress (spec #705).
 
 - **Snooze**: a person pauses their own CRM DMs through a date (Manila, inclusive,
   at most 30 days). Their items go to the Post Producers, then the default owner.
+  `/snooze` offers 1 week, 2 weeks or 30 days, and turning them back on.
 
 - **Log entry**: one contact, quote, bill or reminder on a Project, held in the
   t6 database (#925): Project, date, kind (call, message, meeting, proposal,
