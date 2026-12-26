@@ -4,8 +4,9 @@
 the results back with its service account.
 
 - **Import** records every new or changed row. An edit of a row that is behind goes in when nobody else changed the same field, and the row
-  then shows every field of the current version. Otherwise nothing of the row is saved and `Result` names the field. Each row gets a `Result`; a row that cannot go in stays as typed with the reason. Pressing it
-  twice is harmless. Ticking `Done` on several reminders and pressing Import finishes them together.
+  then shows every field of the current version. Otherwise nothing of the row is saved and `Result` names the field. Each row gets a
+  `Result`; a row that cannot go in stays as typed with the reason. Pressing it twice is harmless. Ticking `Done` on several reminders and
+  pressing Import finishes them together.
 - **Refresh** shows the current version of every row you have not edited, and adds entries logged elsewhere. An edit you have not imported
   stays. If Import refused it with "Changed since your last refresh: ...", Refresh shows the current version and keeps your text in `Result`.
 - You can keep working while t6 fills the tab. It finds a row that moved. If you typed in a row meanwhile, your text stays and `Result` says

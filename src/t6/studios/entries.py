@@ -142,7 +142,7 @@ class LogEntries:
 
     def change(self, entry_id: str, *, actor: str, source: str, seen: int | None = None, request: Request | None = None,
                button: bool = False, merge: bool = False, **changes: Any) -> Entry:
-        """Add a version with `changes`. `seen` is the revision the editor read; an outdated one is refused.
+        """Add a version with `changes`. `seen` is the revision the editor read; an outdated one is refused, with the exceptions below.
 
         With `merge`, an outdated edit goes in on top of the current version unless somebody else changed one of its fields.
 
