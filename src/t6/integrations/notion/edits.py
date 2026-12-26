@@ -293,6 +293,13 @@ class NotionEdits:
                 if crm_stage(stage_now, old) is not None or (stage_now == 'In-Progress' and crm_stage(None, old) is not None):
                     self._record_stage(page, project.id, status, 'In-Progress', editor, actor, event, old)
                     return {'outcome': 'accepted'}
+                # With no stage recorded, a Status row in History is a Lead's move to Standby or the like: this is its start.
+                # It goes on to `resume`, which lifts the hold that move made.
+                with self.registry._transaction() as db:
+                    paused = stage_now is None and db.execute(
+                        "SELECT 1 FROM crm_edit_history WHERE project_id = ? AND property = 'Status'", (project.id,)).fetchone()
+                if paused:
+                    self._record_stage(page, project.id, status, 'In-Progress', editor, actor, event, old)
             elif stage is not None:
                 self._record_stage(page, project.id, status, stage.value, editor, actor, event, old)
                 return {'outcome': 'accepted'}

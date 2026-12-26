@@ -103,6 +103,20 @@ class DownPaymentTests(MomentCase):
             self.assertEqual(self.bills(here), {'down_payment': self.due(), **BOTH_WAIT}, status)
             self.assertEqual(self.bills(there), self.bills(here), status)
 
+    def test_a_lead_started_from_standby_in_notion_gets_them(self) -> None:
+        unrecorded, recorded = self.lead('Night Ferry', 'Proposal Made'), self.lead('Glass Gate', 'Negotiations')
+        self.notion_edit(recorded, 'Proposal Made')
+        for project in (unrecorded, recorded):
+            self.notion_edit(project, 'Standby')
+            self.notion_edit(project, '🚨 In-Progress')
+            self.assertEqual(self.bills(project), {'down_payment': self.due(), **BOTH_WAIT})
+
+    def test_a_running_project_resumed_from_standby_in_notion_gets_none(self) -> None:
+        project = self.lead('Running', '🚨 In-Progress')
+        self.notion_edit(project, 'Standby')
+        self.notion_edit(project, '🚨 In-Progress')
+        self.assertEqual(self.bills(project), {})
+
     def test_a_page_created_at_onboarding_gets_them(self) -> None:
         page = str(self.notion.add_page('projects', {'Name': {'type': 'title', 'title': []}})['id'])
         from t6.integrations.notion.edits import NotionEdits
@@ -120,6 +134,7 @@ class DownPaymentTests(MomentCase):
     def test_back_and_forward_in_notion_changes_nothing(self) -> None:
         project = self.lead('Night Ferry', 'Proposal Made')
         self.notion_edit(project, 'Onboarding')
+        self.assertEqual(self.bills(project), {'down_payment': self.due(), **BOTH_WAIT})
         versions = self.bill_versions()
         self.notion_edit(project, 'Proposal Made')
         self.notion_edit(project, 'Onboarding')
@@ -155,15 +170,21 @@ class StageTests(MomentCase):
 
     def test_a_skipped_locked_stage_still_makes_picture_lock_due(self) -> None:
         for number, stage in enumerate(('Online', 'Quality Control', 'Mastering', 'Festival Rounds', 'Archiving')):
+            self.now = manila('2026-12-01T10:00')
             project = self.started(f'Show {number}')
+            self.now = manila('2026-12-05T10:00')
             self.set_stage(project, stage)
-            self.assertEqual(self.bills(project), {'down_payment': self.due(), 'picture_lock': self.due(), 'final_delivery': NONE}, stage)
+            self.assertEqual(self.bills(project), {'down_payment': self.due(), 'picture_lock': self.due('2026-12-05'),
+                                                   'final_delivery': NONE}, stage)
 
     def test_for_drives_turnover_or_waiting_for_payment_make_both_due(self) -> None:
         for number, stage in enumerate(('For Drives Turnover', 'Waiting for Payment')):
+            self.now = manila('2026-12-01T10:00')
             project = self.started(f'Show {number}')
+            self.now = manila('2026-12-05T10:00')
             self.set_stage(project, stage)
-            self.assertEqual(self.bills(project), dict.fromkeys(('down_payment', 'picture_lock', 'final_delivery'), self.due()), stage)
+            self.assertEqual(self.bills(project), {'down_payment': self.due(), 'picture_lock': self.due('2026-12-05'),
+                                                   'final_delivery': self.due('2026-12-05')}, stage)
 
     def test_a_stage_is_dated_only_the_first_time(self) -> None:
         project = self.started()
@@ -227,6 +248,7 @@ class UndoTests(MomentCase):
 
     def test_undo_removes_the_untouched_bills(self) -> None:
         project, action = self.moved()
+        self.assertEqual(self.bills(project), {'down_payment': self.due(), **BOTH_WAIT})
         self.assertEqual(self.undo_verb(action)['outcome'], 'done')
         self.assertEqual(self.bills(project), {})
         versions = self.bill_versions()
@@ -254,6 +276,7 @@ class UndoTests(MomentCase):
     def test_undo_removes_a_bill_that_only_the_stage_dated(self) -> None:
         project, action = self.moved()
         self.set_stage(project, 'Locked')
+        self.assertEqual(self.bills(project)['picture_lock'], self.due())
         self.undo_verb(action)
         self.assertEqual(self.bills(project), {})
 
@@ -261,6 +284,7 @@ class UndoTests(MomentCase):
         project = self.lead('Night Ferry', 'Proposal Made', owner=ADA)
         self.open_card()
         self.press('Move to Onboarding', ADA)
+        self.assertEqual(self.bills(project), {'down_payment': self.due(), **BOTH_WAIT})
         self.press('Undo', ADA)
         self.assertEqual(self.bills(project), {})
 
@@ -273,6 +297,7 @@ class UndoTests(MomentCase):
     def test_a_move_replaced_by_notion_leaves_no_bills(self) -> None:
         project = self.lead('Night Ferry', 'Proposal Made')
         self.move(project, 'Onboarding', drain=False)
+        self.assertEqual(self.bills(project), {'down_payment': self.due(), **BOTH_WAIT})
         self.notion_edit(project, 'Standby', 'somebody-unknown', deliver=False)
         self.drain()
         self.assertEqual(self.bills(project), {})
