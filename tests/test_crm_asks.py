@@ -356,7 +356,7 @@ class SavingTests(AskCase):
 
     def test_try_again_does_not_overwrite_a_playdate_range_added_meanwhile(self) -> None:
         project = self.onboarding()
-        self.notion.fail_next(500, after=2)  # the write itself, after the two reads
+        self.notion.fail_next(500, after=1)  # the write itself, after the read
         self.answer('June 2027', CAL)
         self.assertIn(NOT_SAVED, self.text())
         self.notion.update_page(self.page(project), {'Playdate': date('2027-03-01', '2027-03-05')})
@@ -484,6 +484,22 @@ class VerbTests(AskCase):
         project = self.lead('Night Ferry', Playdate=date('2027-03-01', '2027-03-05'))
         self.assertEqual(self.capture(project, 'playdate', 'June 2027')['rule'], 'input')
         self.assertEqual(str(self.held(project, 'playdate')), '2027-03-01')
+
+    def test_lead_capture_checks_the_range_on_the_read_that_keeps_the_value_before(self) -> None:
+        project = self.lead('Night Ferry')
+        start = len(self.notion.requests)
+        self.assertEqual(self.capture(project, 'playdate', 'June 2027')['outcome'], 'done')
+        page = self.page(project).replace('-', '')
+        methods = [r.method for r in self.notion.requests[start:] if r.url.path.replace('-', '').endswith('/pages/' + page)]
+        # A second read before the write could see a range that the check did not.
+        self.assertEqual(methods[:methods.index('PATCH')], ['GET'])
+
+    def test_lead_capture_refuses_the_key_of_a_move(self) -> None:
+        project = self.lead('Night Ferry')
+        self.assertEqual(self.move(project, 'Lost', key='shared')['outcome'], 'done')
+        for field, value in (('playdate', 'June 2027'), ('eps', '2')):
+            self.assertEqual(self.capture(project, field, value, 'shared')['rule'], 'idempotency_key')
+        self.assertIsNone(self.held(project, 'playdate'))
 
     def test_lead_capture_reads_names_and_options_and_refuses_what_it_cannot(self) -> None:
         project = self.lead('Night Ferry')

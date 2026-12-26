@@ -103,20 +103,37 @@ class CrmFields:
             lead_owner=row.lead_owner,
         )
 
-    def write(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str) -> Saved | NotSaved:
-        """Set the given fields; `None`, or nothing chosen, clears one. A key already saved writes nothing more."""
+    def write(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str,
+              keep_range: bool = False) -> Saved | NotSaved:
+        """Set the given fields; `None`, or nothing chosen, clears one. A key already saved writes nothing more.
+
+        With `keep_range`, a Playdate that has an end date in Notion is refused, on the same read that keeps the values before.
+        """
         values = self._to_write(changes)
         after = {name: _kept(value) for name, value in changes.items()}
         if 'services' in after:
             after['services'] = [str(service) for service in values[_SERVICES]]
             values[_SERVICES] = self._service_options(values[_SERVICES])
         page_id = self._page(project_id)
+        asked = ('fields', actor, project_id, after)
+
+        def same_request(found: tuple[str, str, str, dict[str, Any], dict[str, Any]]) -> None:
+            _, kind, by, _, kept = found
+            if (kind, by, kept.get('project_id'), kept.get('values')) != asked:
+                raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
+
         record, first_try = self._record(key), False
-        if record is None:
+        if record is not None:
+            same_request(record)  # before anything that only a record of this kind holds
+        guarded = keep_range and 'playdate' in changes and (record is None or not record[4]['saved'])
+        if record is None or guarded:
             try:
                 facts = self.read(project_id)
             except NotionError as error:
                 return NotSaved(str(error))
+            if guarded and facts.playdate_end is not None:
+                raise EntryRefused('input', 'The Playdate has an end date. Change it in Notion.')
+        if record is None:
             before = {name: _kept(getattr(facts, name)) for name in changes}
             if 'playdate' in changes:
                 before['playdate_end'] = _kept(facts.playdate_end)
@@ -128,9 +145,8 @@ class CrmFields:
                             json.dumps({'project_id': project_id, 'values': after, 'saved': False}))).rowcount == 1
             record = self._record(key)
             assert record is not None
-        action_id, kind, by, before_record, after_record = record
-        if (kind, by, after_record.get('project_id'), after_record.get('values')) != ('fields', actor, project_id, after):
-            raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
+            same_request(record)
+        action_id, _, _, before_record, after_record = record
         saved = Saved(action_id, before_record['values'], after)
         if after_record['saved']:
             return saved
@@ -145,15 +161,7 @@ class CrmFields:
 
     def capture(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str) -> Saved | NotSaved:
         """`write` for a fact that a person gave: a Playdate range in Notion is never written over, also not on a later try."""
-        record = self._record(key)
-        if 'playdate' in changes and (record is None or not record[4]['saved']):
-            try:
-                facts = self.read(project_id)
-            except NotionError as error:
-                return NotSaved(str(error))
-            if facts.playdate_end is not None:
-                raise EntryRefused('input', 'The Playdate has an end date. Change it in Notion.')
-        return self.write(project_id, changes, actor=actor, key=key)
+        return self.write(project_id, changes, actor=actor, key=key, keep_range=True)
 
     def undo(self, action_id: str, *, actor: str, request: Request) -> Saved | NotSaved:
         """Put back exactly the values a write changed. Only its maker can, and only while the Project still holds what it set.
