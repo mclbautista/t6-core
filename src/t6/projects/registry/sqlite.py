@@ -666,6 +666,11 @@ _MIGRATIONS = (
         project_id TEXT NOT NULL, revision INTEGER NOT NULL, days INTEGER, actor TEXT NOT NULL, at REAL NOT NULL, source TEXT NOT NULL,
         PRIMARY KEY (project_id, revision)
     )"""),
+    # The Google account a Person signs in to the CRM web app with (#1017). `email` is in lower case; `account_id` is Google's
+    # permanent ID, empty until the first sign-in.
+    (96, False, """CREATE TABLE person_google (
+        person_id TEXT PRIMARY KEY REFERENCES persons(id), email TEXT NOT NULL UNIQUE, account_id TEXT UNIQUE
+    )"""),
 )
 
 
