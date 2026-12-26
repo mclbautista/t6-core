@@ -283,6 +283,12 @@ class TextItemsTests(SafetyCheckTestCase):
         self.assertEqual(result.stderr, "")
         self.assert_no_names(result)
 
+    def test_empty_items_argument_does_not_run_the_other_checks(self) -> None:
+        result = self.check("--text-items", "", env=self.NAMES)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("cannot read", result.stdout)
+        self.assertNotIn("forbidden paths", result.stdout)
+
     def test_name_in_loc_is_hidden(self) -> None:
         items = self.items(self.item("branch acme-pictures/Jane_Example", "Jane Example"))
         result = self.check("--text-items", items, env=self.NAMES)
@@ -326,6 +332,31 @@ class SecretScanTests(SafetyCheckTestCase):
         self.assertFalse(
             any(argument.startswith("--log-opts") for argument in record.read_text().splitlines())
         )
+
+    def test_name_in_upstream_branch_is_never_printed(self) -> None:
+        self.commit()
+        self.git("remote", "add", "origin", "/nonexistent/origin.git")
+        self.git("update-ref", "refs/remotes/origin/acme-pictures", "HEAD")
+        self.git("branch", "-q", "--set-upstream-to=origin/acme-pictures")
+        for exit_code in [0, 1]:
+            with self.subTest(exit_code=exit_code):
+                scanner, record = self.fake_gitleaks(exit_code)
+                # Like real gitleaks, which quotes the range in git errors.
+                scanner.write_text(
+                    f'#!/bin/sh\nprintf "%s\\n" "$@" > "{record}"\n'
+                    f'echo "out $*"\necho "err $*" >&2\nexit {exit_code}\n'
+                )
+                result = self.check(
+                    env={"T6_GITLEAKS": str(scanner), "T6_NAMES_DENYLIST": "Acme Pictures"}
+                )
+                self.assertEqual(result.returncode, exit_code, result.stdout + result.stderr)
+                self.assertIn(
+                    "--log-opts=origin/acme-pictures..HEAD", record.read_text().splitlines()
+                )
+                self.assertIn("in origin/[name]..HEAD", result.stdout)
+                self.assertIn("out git", result.stdout)
+                self.assertIn("err git", result.stderr)
+                self.assertNotIn("acme", (result.stdout + result.stderr).lower())
 
 
 if __name__ == "__main__":

@@ -218,7 +218,7 @@ def default_range(root: Path) -> str | None:
     return f"{result.stdout.strip()}..HEAD"
 
 
-def scan_secrets(root: Path, log_range: str | None) -> bool:
+def scan_secrets(root: Path, log_range: str | None, matcher: NameMatcher) -> bool:
     gitleaks = os.environ.get("T6_GITLEAKS") or shutil.which("gitleaks")
     if not gitleaks or not Path(gitleaks).exists():
         print(
@@ -230,8 +230,14 @@ def scan_secrets(root: Path, log_range: str | None) -> bool:
     if log_range:
         command.append(f"--log-opts={log_range}")
     command.append(str(root))
-    scope = log_range or "full history"
-    if subprocess.run(command, cwd=root).returncode != 0:
+    scope = matcher.hide(log_range or "full history")
+    # gitleaks quotes the range in git errors, so its output is masked too.
+    result = subprocess.run(
+        command, cwd=root, capture_output=True, encoding="utf-8", errors="replace"
+    )
+    print(matcher.hide(result.stdout), end="", flush=True)
+    print(matcher.hide(result.stderr), end="", file=sys.stderr, flush=True)
+    if result.returncode != 0:
         print(f"FAIL secrets: gitleaks found likely secrets in {scope}. Rotate them, then remove them.")
         return False
     print(f"ok   secrets: gitleaks found nothing in {scope}")
@@ -279,7 +285,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         Path(arguments.names_file).resolve().is_relative_to(root.resolve())
     )
 
-    if arguments.text_items:
+    if arguments.text_items is not None:
         if names_file_inside:
             print("FAIL names: the denylist file must be outside the repository")
             return 1
@@ -319,7 +325,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if not arguments.skip_secrets:
         log_range = None if arguments.full_history else arguments.range or default_range(root)
-        passed = scan_secrets(root, log_range) and passed
+        passed = scan_secrets(root, log_range, matcher) and passed
 
     return 0 if passed else 1
 

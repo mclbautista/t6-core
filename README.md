@@ -1855,7 +1855,8 @@ denylist lives only in the `T6_NAMES_DENYLIST` Actions secret (one name per
 line), and the check prints the file and line, never the name. It ignores case
 and finds a name whose words are joined by spaces, a line break, `-` or `_`
 (a match across lines reports the line where it starts). A name inside a longer
-word does not match. A name in a printed path shows as `[name]`. The same job
+word does not match. A name in a printed path, branch range or gitleaks output
+shows as `[name]`. The same job
 installs `t6[notion]` from this repo with no credentials.
 
 Run the same checks locally before pushing (needs
