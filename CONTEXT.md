@@ -581,13 +581,18 @@ words, ignoring emoji, case and spaces.
 The Leads side of a Project, before it is In-Progress (spec #705).
 
 - **Lead**: a Project in a CRM stage other than Lost. It is a Project, not a
-  separate record.
+  separate record. It becomes a started Project when its Status becomes
+  In-Progress or In-Progress TVC, set in Notion or with a move from t6 (#982).
 - **CRM stage**: Leads, Negotiations, Proposal Made, Onboarding or Lost
   (`t6.domain.CrmStage`). The t6 database owns it; the Notion Status shows it.
   The stage options are read and written by their saved Notion option ID (the
   `projects` `named_options` in the schema snapshot), so a renamed option is
   still found. Nothing blocks a move: any stage to any other, Lost from any
-  stage, Lost back to Leads reopens. In-Progress ends the CRM part.
+  stage, Lost back to Leads reopens. In-Progress ends the CRM part. A stage is
+  changed in Notion, on a CRM card or with `lead move` (#982); a Project started
+  from t6 gets In-Progress TVC when its Project Type is TVC, else In-Progress.
+  If somebody changes the Status in Notion before t6 has written it, theirs is
+  kept.
 - **Stage history**: one append-only row per change (who, when, from, to), in
   `project_stage_history`. The newest row is the current stage; the days in
   stage count from its time. A change by a known Person is accepted and shows
@@ -632,13 +637,15 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   quietest first, and one Lead's facts. `/leads` or `/log` with part of a name
   finds any open Lead. `/log` and a Lead's **Log contact** button write a Log
   entry for today in one tap: a call, message, meeting or quote. A quote has a
-  reminder seven days later.
+  reminder seven days later. A Lead's card moves it in one tap: the next stage
+  first, and under **More** every other stage, In-Progress and Lost.
 - **Typed answer**: what a person types while their CRM card asks: a Lead name
   that finds a Lead and is not kept, or the note of the entry just logged. A
   command closes the question (ADR 0007).
 - **Undo record**: one row for each change made from a CRM card: who, when and
   the values before and after. `lead undo` takes it back: only its maker, at any
-  time, and not after a newer change. Undoing a log entry cancels it.
+  time, and not after a newer change. Undoing a log entry cancels it; undoing a
+  move puts back the stage and the Status.
 - **Quiet Lead**: on a CRM card, a Lead with no contact for 28 days (Leads), 7
   (Negotiations), 3 (Proposal Made) or 7 (Onboarding). The daily DM still uses 2
   for Onboarding.

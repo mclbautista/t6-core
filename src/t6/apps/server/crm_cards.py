@@ -1,4 +1,4 @@
-"""`/leads`, `/log`, `/snooze` (#983), the taps on a CRM card and its typed answers, pushed to `POST /tap` (#980, #981). Core decides who may use them.
+"""`/leads`, `/log`, `/snooze` (#983), the taps on a CRM card and its typed answers, pushed to `POST /tap` (#980, #981, #982). Core decides who may use them.
 
 The API computes what a card shows; the main worker sends or edits it (`crm.deliver`). What a person types is used to find a Lead
 or kept as the note of a log entry, and is stored nowhere else (ADR 0007).
@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 import json
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -23,6 +24,7 @@ from t6.studios import snooze
 from t6.studios.config import CardSettings
 from t6.studios.entries import EntryRefused, LogEntries, Request, Values
 from t6.studios.leads import OpenLead, found, open_leads, recent, view
+from t6.studios import moves
 from t6.studios.snooze import Snoozes
 
 if TYPE_CHECKING:
@@ -204,13 +206,52 @@ def _log_contact(api: VerbAPI, card: Card, access: _Access, choice: str, key: st
     return _move(api, card, state, text, [[('Undo', 'u')]], key)
 
 
+def _move_lead(api: VerbAPI, card: Card, access: _Access, choice: str, key: str) -> Response:
+    """One tap moves the Lead. Like a logged contact, the move is keyed by the button's card version."""
+    lead = next((lead for lead in access.every if lead.project_id == card.state['lead']), None)
+    if lead is None:
+        return _move(api, card, {}, 'This is no longer an open Lead.', [], key)
+    registry = api.people.registry
+    name = f'<b>{html.escape(lead.name, quote=False)}</b>'
+    try:
+        shown = moves.read_shown(api.notion_source, moves.page_of(registry, lead.project_id))
+        made = moves.move(registry, lead.project_id, moves.TARGETS[int(choice[1:])], shown, actor=card.person_id,
+                          editor=access.names.get(card.person_id, card.person_id), source='telegram', key=f'crm-card:{card.token}:{card.version}')
+    except moves.MoveRefused as error:
+        if error.rule == 'idempotency_key':  # another button of the same card was tapped first
+            return Response(200, {'outcome': 'already_handled'})
+        return _move(api, card, {}, f'{name}\n{error.reason}', [], key)
+    assert api.tap_app is not None
+    api.tap_app._dispatch_sync()
+    return _move(api, card, {'action': made.action_id}, f'Moved {name} from {made.from_stage} to {made.status}.', [[('Undo', 'u')]], key)
+
+
+def show_replaced(registry: Any, inside: Any, action_ids: Sequence[str]) -> None:
+    """Say on the card of each replaced move that Notion's Status was kept, and take its Undo away."""
+    cards = CrmCards(registry)
+    for action_id in action_ids:
+        for card in cards.by_action(action_id):
+            version = cards.show(card, {}, f'{card.text}\n\n{moves.REPLACED}', [], card.tap_key or '')
+            if version is not None:
+                inside.submit(MAIN_QUEUE, JobKind.CRM_DELIVER.value, f'crm.deliver:{card.token}:{version}', {'token': card.token})
+
+
 def _undo(api: VerbAPI, card: Card, key: str) -> Response:
     """Undo has no time limit and needs no open Lead: it is the Person's own change."""
     action_id = card.state['action']
     request = Request(f'crm-card:{card.token}:{card.version}', json.dumps({'verb': 'lead undo', 'actor': card.person_id, 'action': action_id}))
     text = card.text.replace(f'\n{NOTE_PROMPT}', '')
     try:
-        Actions(api.people.registry).undo(action_id, actor=card.person_id, source='telegram', request=request)
+        registry = api.people.registry
+        moved = moves.project_of(registry, action_id)
+        status_now = None if moved is None else moves.read_shown(api.notion_source, moved[1]).status_id
+        names = {} if moved is None else _read_leads(api)[1]
+        Actions(registry).undo(action_id, actor=card.person_id, source='telegram', request=request, status_now=status_now,
+                               editor=names.get(card.person_id))
+        assert api.tap_app is not None
+        api.tap_app._dispatch_sync()
+    except moves.MoveRefused as error:
+        return _move(api, card, {}, f'{text}\n\n{error.reason}', [], key)
     except EntryRefused as error:
         return _move(api, card, {}, f'{text}\n\n{error.reason}', [], key)
     return _move(api, card, {}, f'{text}\n\nUndone.', [], key)
@@ -251,7 +292,8 @@ def tap(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: in
         return Response(200, {'outcome': 'shown'})
     if int(version) != card.version:
         return Response(200, {'outcome': 'already_handled'})
-    writes = choice in KINDS or choice == 'u'
+    moving = choice[:1] == 'v' and choice[1:] in map(str, range(len(moves.TARGETS)))
+    writes = choice in KINDS or choice == 'u' or moving
     if writes and api.people.authorize(card.person_id, 'staff'):
         return _rejected(api, telegram, detail)
     if choice == 'u':
@@ -259,6 +301,9 @@ def tap(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: in
     access = _access(api, settings, card.person_id, telegram)
     if access is None:
         return _rejected(api, telegram, detail)
+    if moving:
+        offered = card.state.get('view') in ('card', 'more')
+        return _move_lead(api, card, access, choice, key) if offered else _rejected(api, telegram, detail)
     if choice in KINDS:
         return _log_contact(api, card, access, choice, key) if card.state.get('view') == 'log' else _rejected(api, telegram, detail)
     shown = view(access.own, access.every, card.state, choice, _today(api))

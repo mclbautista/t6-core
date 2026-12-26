@@ -650,6 +650,11 @@ _MIGRATIONS = (
         id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL,
         before TEXT NOT NULL, after TEXT NOT NULL, undone_at REAL
     )"""),
+    # The Notion Status writes of the moves made in t6 (#982): the option the write expects to find and the one it sets.
+    (94, False, """CREATE TABLE crm_status_intents (
+        intent_id INTEGER PRIMARY KEY REFERENCES sync_intents(id), action_id TEXT NOT NULL REFERENCES crm_actions(id),
+        expected TEXT, target TEXT, replaced INTEGER NOT NULL DEFAULT 0
+    )"""),
 )
 
 
@@ -1059,7 +1064,7 @@ class SqliteProjectRegistry:
     # -- sync and reconciliation ---------------------------------------------
 
     def undispatched_sync(self) -> tuple[SyncIntent, ...]:
-        return self._intents("done_at IS NULL AND dispatched_at IS NULL AND id NOT IN (SELECT intent_id FROM status_sync_intents) AND id NOT IN (SELECT intent_id FROM jo_sync_intents) AND id NOT IN (SELECT intent_id FROM deliverable_sync_intents)")
+        return self._intents("done_at IS NULL AND dispatched_at IS NULL AND id NOT IN (SELECT intent_id FROM status_sync_intents) AND id NOT IN (SELECT intent_id FROM jo_sync_intents) AND id NOT IN (SELECT intent_id FROM deliverable_sync_intents) AND id NOT IN (SELECT intent_id FROM crm_status_intents)")
 
     def _intents(self, where: str) -> tuple[SyncIntent, ...]:
         with self._transaction() as db:
@@ -1112,6 +1117,9 @@ class SqliteProjectRegistry:
 
     def undispatched_status_sync(self) -> tuple[SyncIntent, ...]:
         return self._intents("done_at IS NULL AND dispatched_at IS NULL AND id IN (SELECT intent_id FROM status_sync_intents)")
+
+    def undispatched_crm_status(self) -> tuple[SyncIntent, ...]:
+        return self._intents("done_at IS NULL AND dispatched_at IS NULL AND id IN (SELECT intent_id FROM crm_status_intents)")
 
     def status_sync_state(self, intent_id: int) -> dict[str, Any] | None:
         with self._transaction() as db:
@@ -1173,7 +1181,7 @@ class SqliteProjectRegistry:
     ) -> RegisteredProject | None:
         now = self._clock()
         with self._transaction() as db:
-            covered = "project_id = ? AND done_at IS NULL AND revision <= ? AND id NOT IN (SELECT intent_id FROM status_sync_intents) AND id NOT IN (SELECT intent_id FROM jo_sync_intents) AND id NOT IN (SELECT intent_id FROM deliverable_sync_intents)"
+            covered = "project_id = ? AND done_at IS NULL AND revision <= ? AND id NOT IN (SELECT intent_id FROM status_sync_intents) AND id NOT IN (SELECT intent_id FROM jo_sync_intents) AND id NOT IN (SELECT intent_id FROM deliverable_sync_intents) AND id NOT IN (SELECT intent_id FROM crm_status_intents)"
             if ok:
                 db.execute(f"UPDATE sync_intents SET done_at = ? WHERE {covered}", (now, project_id, revision))
             else:

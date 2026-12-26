@@ -30,7 +30,7 @@ GROUPS = {
         'deliverable: milestone record, miss, delay, deliver, rebind; meeting-notes: trash, mark-sent;'
         'person: add, create, master-brief, assign, unassign; machine: edit;'
         'project: link-chat, unlink-chat, start, archive, hold, resume; queue: dismiss; package: check, handoff, accept, reject;'
-        'jo: close, cancel; vfxprep: prepare, export, mark, nest, rename, check, undo'),
+        'jo: close, cancel; vfxprep: prepare, export, mark, nest, rename, check, undo; lead: move'),
     'never': _group('abang: accept; approval: grant, deny; person: rebind, set-telegram, classify, grant, revoke; vfxprep: restore'),
     'not_offered': _group(
         'list: import; drive: capture, capture undo, capture photo, reference-photo; movement: photo-add, photo-get, photo-delete;'

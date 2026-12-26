@@ -157,8 +157,12 @@ class NotionEdits:
         with self.registry._transaction() as db:
             recorded = latest_stages(db, project_id).get(project_id)
             before = recorded[0] if recorded else (str(old) if old else None)
-            added = db.execute('INSERT OR IGNORE INTO project_stage_history (project_id, at, actor, field, from_value, to_value, event) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                               (project_id, now, actor, 'crm_stage', before, to, 'notion:' + event)).rowcount
+            last = db.execute('SELECT event FROM project_stage_history WHERE project_id = ? ORDER BY id DESC LIMIT 1', (project_id,)).fetchone()
+            # A move from t6 may already have recorded where this edit put the stage (#982): the same start, or a replaced move.
+            known = before == to and (to == 'In-Progress' or (last is not None and last[0].startswith(('move-replaced:', 'move-reverted:'))))
+            added = 0 if known else db.execute(
+                'INSERT OR IGNORE INTO project_stage_history (project_id, at, actor, field, from_value, to_value, event) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                (project_id, now, actor, 'crm_stage', before, to, 'notion:' + event)).rowcount
             if added:
                 _audit(db, project_id, 'crm_stage_changed', actor, now, {'crm_stage': before}, {'crm_stage': to},
                        summary=f'CRM stage {before or "none"} to {to}, set in Notion by {editor}')
@@ -253,7 +257,9 @@ class NotionEdits:
             if stage is None and normalized in ('inprogress', 'inprogresstvc'):
                 with self.registry._transaction() as db:
                     recorded = latest_stages(db, project.id).get(project.id)
-                if crm_stage(recorded[0] if recorded else None, old) is not None:
+                stage_now = recorded[0] if recorded else None
+                # t6 may have recorded this start already, in a move, before the webhook for it arrived (#982).
+                if crm_stage(stage_now, old) is not None or (stage_now == 'In-Progress' and crm_stage(None, old) is not None):
                     self._record_stage(page, project.id, status, 'In-Progress', editor, actor, event, old)
                     return {'outcome': 'accepted'}
             elif stage is not None:

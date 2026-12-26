@@ -32,7 +32,7 @@ AGENT_WRITE_TOOLS = [
 AGENT_TAP_TOOLS = [
     'abang__cancel', 'abang__request', 'approval__request', 'booking__cancel', 'deliverable__delay', 'deliverable__deliver',
     'deliverable__milestone__record', 'deliverable__miss', 'deliverable__rebind', 'drive__mapping__apply', 'drive__recycle', 'drive__reload', 'drive__retire',
-    'frameio__project__link', 'frameio__project__unlink', 'jo__cancel', 'jo__close', 'list__close', 'list__owner', 'list__up', 'machine__edit', 'media__link', 'meeting-notes__mark-sent',
+    'frameio__project__link', 'frameio__project__unlink', 'jo__cancel', 'jo__close', 'lead__move', 'list__close', 'list__owner', 'list__up', 'machine__edit', 'media__link', 'meeting-notes__mark-sent',
     'meeting-notes__trash', 'package__accept',
     'package__check', 'package__handoff', 'package__reject', 'person__add', 'person__assign', 'person__create', 'person__master-brief',
     'person__unassign', 'project__archive', 'project__hold', 'project__link-chat', 'project__resume', 'project__start', 'project__unlink-chat', 'queue__dismiss', 'timeline__link', 'timeline__restamp',
