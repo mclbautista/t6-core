@@ -682,9 +682,10 @@ server needs the `server` extra (`cryptography`, to check Google's signature).
 Who gets in: an active Person with the `pipeline` permission (`admin` alone is
 not enough) whose Google address is set as above. The first sign-in stores
 Google's account ID, and from then on only that ID decides. A session lasts 14
-days from the sign-in. It ends sooner at sign-out, when the Google address is
-changed or removed, or when the Person becomes inactive; the permission is
-checked on every request. Each sign-in is in the history of the Person
+days from the sign-in. It ends sooner at sign-out and when the Google address is
+changed or removed. The permission and whether the Person is active are checked
+on every request: an inactive Person gets nothing, and that request deletes their
+sessions. Each sign-in is in the history of the Person
 (`crm_sign_in`, with the time). No address, token, code or cookie is logged.
 `/crm/data` and `/crm/sign-out` take only requests whose `Origin` is the page's.
 Every answer under `/crm` is `no-store`, cannot be framed, and allows no script

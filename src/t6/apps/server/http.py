@@ -14,7 +14,7 @@ import json
 import threading
 
 from t6.apps.crm_web.pages import SECURITY_HEADERS
-from t6.apps.server.app import CONCERNS_EXPORT_PUSH_PATH, CRM_PATH, Request, Response, WebhookApp
+from t6.apps.server.app import CONCERNS_EXPORT_PUSH_PATH, CRM_PATH, Request, Response, WebhookApp, is_crm_path
 
 MAX_BODY_BYTES = 1_000_000
 CATALOG_SNAPSHOT_PATH = "/v1/drive/catalog-snapshot"
@@ -69,8 +69,7 @@ def make_server(
 
         def end_headers(self) -> None:
             # Every answer under the CRM web app carries its headers, also the ones this class makes itself (413, 501).
-            path = getattr(self, "path", "").split("?", 1)[0]
-            if path == CRM_PATH or path.startswith(CRM_PATH + "/"):
+            if is_crm_path(getattr(self, "path", "")):
                 for name, value in SECURITY_HEADERS:
                     self.send_header(name, value)
             super().end_headers()

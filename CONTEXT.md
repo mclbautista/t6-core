@@ -453,7 +453,7 @@ not change it.
 
 A **session** is one browser signed in to the CRM web app. It runs for 14 days
 from the sign-in, and ends sooner at sign-out, when the Google address is changed
-or removed, or when the Person becomes inactive.
+or removed, or once the Person is found to be inactive.
 
 ## Delivery links and the staff role
 

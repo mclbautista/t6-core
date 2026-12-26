@@ -104,6 +104,12 @@ CRM_PATH = "/crm"
 """The CRM web app (spec #978) and everything under it, served on the public listener once `mount_crm_web` is called."""
 
 
+def is_crm_path(target: str) -> bool:
+    """Whether a request target, as received, is the CRM web app's to answer."""
+    path = urlsplit(target).path
+    return path == CRM_PATH or path.startswith(CRM_PATH + "/")
+
+
 @dataclass(frozen=True, slots=True)
 class Request:
     method: str
@@ -296,7 +302,7 @@ class WebhookApp:
 
     def public(self, request: Request) -> Response:
         path = urlsplit(request.path).path
-        if self._crm_web is not None and (path == CRM_PATH or path.startswith(CRM_PATH + "/")):
+        if self._crm_web is not None and is_crm_path(request.path):
             return self._crm_web(request)
         if self._panel is not None and (path == PANEL_PATH or path.startswith(PANEL_PATH + "/")):
             return self._panel(request)

@@ -282,6 +282,12 @@ class SessionTests(CrmWebCase):
                 self.assertEqual((policy['default-src'], policy['frame-ancestors']), ("'none'", "'none'"))
                 self.assertRegex(policy['script-src'], r"^'sha256-[A-Za-z0-9+/=]+'$")
 
+    def test_an_unusual_spelling_of_the_address_keeps_the_headers(self) -> None:
+        for target in ('/crm#part', 'http://crm.example.com/crm'):
+            answer = self.browser.request('GET', target)
+            with self.subTest(target=target):
+                self.assertEqual((answer.status, answer.headers['Cache-Control']), (200, 'no-store'))
+
     def test_the_page_runs_the_one_script_the_policy_allows(self) -> None:
         page = self.browser.request('GET', '/crm')
         for tag, directive in (('script', 'script-src'), ('style', 'style-src')):
