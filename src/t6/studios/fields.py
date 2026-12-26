@@ -10,7 +10,7 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from t6.domain import LeadType, LostReason, Service
@@ -22,11 +22,14 @@ from t6.integrations.notion.schema import load_snapshot
 from t6.integrations.notion.source import NotionSource, as_source
 from t6.integrations.notion.sync import NotionClient
 from t6.integrations.notion.writes import Ambiguous, Rejected, update_row
+from t6.projects.registry.core import normalize_page_id
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.studios.entries import EntryRefused
+from t6.studios.actions import CHANGED, NOT_YOURS
+from t6.studios.entries import EntryRefused, Request
 
 _SERVICES = 'main_t6_services'
-_ATTRIBUTES = {name: name for name in ('lead_type', 'lost_reason', 'session_limits', 'eps', 'playdate', 'project_type')} | {'services': _SERVICES}
+_ATTRIBUTES = {name: name for name in ('lead_owner', 'lead_type', 'lost_reason', 'session_limits', 'eps', 'playdate', 'project_type')} \
+    | {'services': _SERVICES}
 """The name of each field here to its `ProjectsRow` attribute."""
 
 
@@ -50,6 +53,8 @@ class Facts:
     playdate: date | None
     playdate_end: date | None
     project_type: Option | None
+    lead_owner: tuple[str, ...] = ()
+    """Contact page IDs."""
 
 
 @dataclass(frozen=True)
@@ -95,15 +100,16 @@ class CrmFields:
             playdate=playdate,
             playdate_end=end,
             project_type=Option(project_type['id'], project_type['name']) if project_type else None,
+            lead_owner=row.lead_owner,
         )
 
     def write(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str) -> Saved | NotSaved:
-        """Set the given fields; `None`, or no services, clears one. A key already saved writes nothing more."""
+        """Set the given fields; `None`, or nothing chosen, clears one. A key already saved writes nothing more."""
         values = self._to_write(changes)
         after = {name: _kept(value) for name, value in changes.items()}
         if 'services' in after:
             after['services'] = [str(service) for service in values[_SERVICES]]
-            values[_SERVICES] = tuple(named.to_option(self.snapshot, 'projects', _SERVICES, s) for s in values[_SERVICES])
+            values[_SERVICES] = self._service_options(values[_SERVICES])
         page_id = self._page(project_id)
         record, first_try = self._record(key), False
         if record is None:
@@ -138,6 +144,51 @@ class CrmFields:
             db.execute('UPDATE crm_actions SET after = ? WHERE id = ?', (json.dumps({**after_record, 'saved': True}), action_id))
         return saved
 
+    def undo(self, action_id: str, *, actor: str, request: Request) -> Saved | NotSaved:
+        """Put back exactly the values a write changed. Only its maker can, and only while the Project still holds what it set."""
+        with self.registry._transaction() as db:
+            previous = db.execute('SELECT fingerprint FROM verb_requests WHERE idempotency_key = ?', (request.key,)).fetchone()
+            row = db.execute("SELECT actor, before, after, undone_at FROM crm_actions WHERE id = ? AND kind = 'fields'",
+                             (action_id,)).fetchone()
+        if previous is not None and previous[0] != request.fingerprint:
+            raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
+        if row is None:
+            raise EntryRefused('action', 'There is no such change to undo.')
+        if row[0] != actor:
+            raise EntryRefused('person', NOT_YOURS)
+        before, record = json.loads(row[1])['values'], json.loads(row[2])
+        project_id, after = record['project_id'], record['values']
+        done = Saved(action_id, after, {name: before[name] for name in after})
+        if row[3] is None:
+            try:
+                facts = self.read(project_id)
+            except NotionError as error:
+                return NotSaved(str(error))
+            held = {name: _compared(name, _kept(getattr(facts, name))) for name in after}
+            ranged = 'playdate' in after and facts.playdate_end is not None
+            if held == {name: _compared(name, value) for name, value in after.items()} and not ranged:
+                values = self._to_write({name: _from_kept(name, before[name]) for name in after})
+                if 'services' in after:
+                    values[_SERVICES] = self._service_options(values[_SERVICES])
+                answer = update_row(self.notion, ProjectsRow, self._page(project_id), values)
+                if isinstance(answer, (Rejected, Ambiguous)):
+                    return NotSaved(answer.message if isinstance(answer, Rejected) else answer.detail)
+            # Already as it was: an earlier Undo reached Notion and its answer was lost.
+            elif held != {name: _compared(name, before[name]) for name in after}:
+                raise EntryRefused('changed', CHANGED)
+        with self.registry._transaction() as db:
+            db.execute('UPDATE crm_actions SET undone_at = coalesce(undone_at, ?) WHERE id = ?', (self.registry._clock(), action_id))
+            db.execute('INSERT OR IGNORE INTO verb_requests VALUES (?, ?, ?)',
+                       (request.key, request.fingerprint, json.dumps({'action': action_id})))
+        return done
+
+    def is_fields(self, action_id: str) -> bool:
+        with self.registry._transaction() as db:
+            return db.execute("SELECT 1 FROM crm_actions WHERE id = ? AND kind = 'fields'", (action_id,)).fetchone() is not None
+
+    def _service_options(self, services: Any) -> tuple[Any, ...]:
+        return tuple(named.to_option(self.snapshot, 'projects', _SERVICES, s) for s in services)
+
     def _page(self, project_id: str) -> str:
         project = self.registry.get(project_id)
         page = None if project is None else project.notion_page
@@ -166,10 +217,28 @@ class CrmFields:
                     value = named.to_option(self.snapshot, 'projects', name, member)
                 elif name == 'project_type' and value is not None:
                     value = OptionId(value)
+                elif name == 'lead_owner':
+                    value = tuple(value or ())
                 values[_ATTRIBUTES[name]] = value
         except ValueError as error:
             raise EntryRefused('input', str(error)) from error
         return values
+
+
+def _compared(name: str, value: Any) -> Any:
+    """A kept value as two reads of it can be compared: Notion may write a page ID with or without hyphens."""
+    if name == 'lead_owner':
+        return sorted(map(normalize_page_id, value or ()))
+    if name == 'services':
+        return sorted(value or ())
+    return value
+
+
+def _from_kept(name: str, value: Any) -> Any:
+    """What `write` takes for a value as the record holds it."""
+    if name == 'playdate' and value is not None:
+        return date.fromisoformat(value) if len(value) == 10 else datetime.fromisoformat(value)
+    return value
 
 
 def _kept(value: Any) -> Any:

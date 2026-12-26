@@ -1097,11 +1097,13 @@ def main(
                 "chat_link_notice": linked.chat_link_notice,
                 "chat_link_reminder": linked.remind_chat_link,
             }
+            from t6.apps.worker.crm_asks import CrmAsks
             from t6.apps.worker.crm_cards import CrmCardDelivery
 
             card_gateway = GatewayClient(HttpTransport(environ["T6_GATEWAY_URL"]), environ["T6_GATEWAY_SECRET"])
-            queue_handlers = {**queue_handlers,
-                              **CrmCardDelivery(SqliteProjectRegistry(environ["T6_DATABASE"]), card_gateway, on=crm_cards_on).handlers()}
+            card_registry = SqliteProjectRegistry(environ["T6_DATABASE"])
+            card_delivery = CrmCardDelivery(card_registry, card_gateway, on=crm_cards_on)
+            queue_handlers = {**queue_handlers, **card_delivery.handlers(), **CrmAsks(card_registry, card_delivery, environ).handlers()}
             if environ.get('T6_DRIVE_CUSTODIAN_PERSON_ID') or environ.get('T6_DRIVE_DM_CHAT_ID'):
                 from t6.drives.reminder import MorningReminder
                 from t6.persons.person import People

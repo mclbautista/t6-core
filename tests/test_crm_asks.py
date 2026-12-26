@@ -1,0 +1,449 @@
+"""The questions of a new, proposed, won or lost Lead (#985): one card, one question at a time, each answer saved to the fake Notion.
+
+The API with a temporary database, the fake Notion and the main worker. All names are made up."""
+import os
+import unittest
+import unittest.mock
+from datetime import datetime, timezone
+from typing import Any
+
+from crm_helper import ADA, BEN
+from test_crm_cards import CAL, DEE, OWN, TELEGRAM
+from test_crm_move import MoveCase
+from test_server_app import notion_request
+from t6.apps.server.testing import FakeClock
+from t6.apps.worker import Worker
+from t6.apps.worker.crm_asks import CrmAsks
+from t6.apps.worker.crm_cards import CrmCardDelivery
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalQueueClient
+from t6.ids import EntityKind, T6Id
+from t6.integrations.notion.generated import ProjectsRow
+from t6.integrations.notion.source import NotionSource
+from t6.integrations.notion.testing import date, relation, select, title
+
+ASK_ENV = {'T6_NOTION_TOKEN': 'fake', 'T6_NOTION_PROJECTS_DATA_SOURCE': 'projects', 'T6_NOTION_CONTACTS_DATA_SOURCE': 'contacts',
+           'T6_CRM_DEFAULT_OWNER_PERSON_ID': OWN}
+NOT_SAVED = 'Not saved yet. Notion did not answer.'
+TYPES = ('Serial TV', 'Film', 'TVC', 'Music Video', 'Short', 'Trailer', 'Documentary', 'Web', 'Corporate', 'Event', 'Game', 'Stage',
+         'Audio', 'Art', 'Pilot', 'Other')
+
+
+class AskCase(MoveCase):
+    def setUp(self) -> None:
+        super().setUp()
+        properties = self.notion._data_sources['projects']['properties']
+        properties['Project Type']['select']['options'] = [{'id': f'type-{number}', 'name': name} for number, name in enumerate(TYPES)]
+        for person, name in ((CAL, 'Cal Post'), (OWN, 'Olive Owner'), (DEE, 'Dee Staff')):
+            page = self.notion.add_page('contacts', {'Name': title(name)})['id']
+            self.registry.bind_entity('notion', page, T6Id.parse(person, EntityKind.PERSON), actor='setup')
+            self.contacts[person] = page
+        self.environ = {**self.ENVIRON, **ASK_ENV}
+        self.boot(self.environ)
+
+    def boot(self, environ: dict[str, str]) -> None:
+        """The server and main worker of `MoveCase`, with `crm.ask` as the worker runs it."""
+        self.start(environ)
+        client = self.notion.client()
+        self.addCleanup(client.close)
+        delivery = CrmCardDelivery(self.registry, GatewayClient(self.gateway, 'secret'), on=environ.get('T6_CRM_CARDS') == '1')
+        asking = CrmAsks(self.registry, delivery, environ, NotionSource(client))
+        handlers = {**self.worker._handlers, **asking.handlers()}
+        self.worker = Worker(InternalQueueClient(self.jobs), 'main', handlers)
+        self.webhooks = Worker(self.webhooks._clients[0], 'main', handlers)
+
+    def created(self, name: str = 'Paper Kite', **properties: Any) -> str:
+        """A Projects page made in Notion, and its `page.created` webhook."""
+        page = str(self.notion.add_page('projects', {'Name': title(name), **properties})['id'])
+        self.events += 1
+        event = {'id': f'created-{self.events}', 'timestamp': datetime.fromtimestamp(self.now, timezone.utc).isoformat(),
+                 'type': 'page.created', 'entity': {'id': page, 'type': 'page'}, 'authors': [{'id': 'user-1', 'name': 'Ben'}], 'data': {}}
+        self.assertEqual(self.app.public(notion_request(FakeClock(self.now), event)).status, 200)
+        self.drain()
+        return page
+
+    def asked(self) -> list[tuple[int, str]]:
+        """(chat, text) of every question card sent."""
+        return [(payload['to'], payload['text']) for path, payload in self.gateway.calls if path == '/notify']
+
+    def newest(self) -> tuple[int, dict[str, Any]]:
+        """The ref of the newest card sent, and what Telegram shows on it now."""
+        ref = self.cards_sent()[-1]
+        shown = [payload for number, (path, payload) in enumerate(self.gateway.calls, 1)
+                 if number == ref or (path == '/edit' and payload['message_ref'] == ref)]
+        return ref, shown[-1]
+
+    def card(self) -> tuple[str, list[dict[str, str]]]:
+        payload = self.newest()[1]
+        return payload['text'], [button for row in payload['buttons'] for button in row]
+
+    def text(self) -> str:
+        return str(self.card()[0])
+
+    def tap_card(self, label: str, person: str, *, data: str | None = None, key: str | None = None) -> dict[str, Any]:
+        """Tap a button of the newest card sent."""
+        if data is None:
+            data = next(b['payload'] for b in self.card()[1] if b['text'].startswith(label))
+        self.assertLessEqual(len(data.encode()), 53, data)
+        telegram = TELEGRAM[person]
+        answer = self.push({'data': data, 'chat': telegram, 'message_id': 1000 + self.newest()[0]}, telegram, key)
+        self.drain()
+        return answer
+
+    def answer(self, text: str, person: str, **more: Any) -> dict[str, Any]:
+        answer = self.type(text, person, **more)
+        self.drain()
+        return answer
+
+    def held(self, project_or_page: str, attribute: str) -> Any:
+        page = self.page(project_or_page) if project_or_page.startswith('t6p_') else project_or_page
+        return getattr(ProjectsRow.from_page(self.notion.page(page)), attribute)
+
+    def typed_as(self, project_type: str) -> dict[str, Any]:
+        return {'Project Type': select(project_type)}
+
+    def silence(self) -> None:
+        self.notion.fail_next(500, times=50)
+
+    def speak(self) -> None:
+        self.notion._failures.clear()
+
+    def onboarding(self, name: str = 'Night Ferry', **more: Any) -> str:
+        """A Lead moved to Onboarding on the Post Producer's card."""
+        project = self.lead(name, 'Proposal Made', owner=BEN, **more)
+        self.command('leads', CAL, name)
+        self.tap_card('Move to Onboarding', CAL)
+        return project
+
+
+class NewLeadTests(AskCase):
+    def known(self, project_type: str | None = None) -> dict[str, Any]:
+        """The properties of a page that already has its Lead Type and Lead Owner."""
+        found: dict[str, Any] = {'Lead Type': select('Referral'), 'Lead Owner': relation(self.contacts[ADA])}
+        if project_type:
+            found['Project Type'] = select(project_type)
+        return found
+
+    def test_a_page_made_in_notion_asks_the_default_owner_three_questions(self) -> None:
+        for number, owner in enumerate((BEN, BEN, ADA)):
+            self.lead(f'Show {number}', owner=owner)
+        page = self.created()
+        ((chat, text),) = self.asked()
+        self.assertEqual(chat, TELEGRAM[OWN])
+        self.assertIn('<b>Paper Kite</b>\nNew Lead', text)
+        self.assertEqual(self.buttons(), ['Ben Lead', 'Ada Lead', 'Skip'])
+        self.tap_card('Ada', OWN)
+        self.assertEqual(self.held(page, 'lead_owner'), (self.contacts[ADA],))
+        self.assertIn('Saved: Lead Owner Ada Lead.', self.text())
+        self.assertEqual(self.buttons()[-3:], ['Back', 'Skip', 'Undo Lead Owner'])
+        self.tap_card('Referral', OWN)
+        self.assertEqual(self.held(page, 'lead_type'), 'Referral')
+        self.tap_card('Film', OWN)
+        self.assertEqual(self.held(page, 'project_type'), 'Film')
+        self.assertIn('That is all', self.text())
+        self.assertEqual(self.buttons(), ['Undo Lead Owner', 'Undo Lead Type', 'Undo Project Type'])
+
+    def test_filled_fields_are_not_asked_and_a_card_with_nothing_to_ask_is_not_sent(self) -> None:
+        self.created('Half Known', **self.known())
+        self.assertIn('What type of Project', self.text())
+        self.assertEqual(self.buttons()[-1], 'Skip')
+        self.gateway.calls.clear()
+        self.created('All Known', **self.known('Film'))
+        self.assertEqual(self.asked(), [])
+
+    def test_a_page_made_already_started_or_lost_asks_nothing(self) -> None:
+        for status in ('🚨 In-Progress', 'Lost'):
+            self.created(status, Status=select(status))
+        self.assertEqual(self.asked(), [])
+
+    def test_skip_and_back_go_through_the_questions_and_write_nothing(self) -> None:
+        page = self.created()
+        self.tap_card('Skip', OWN)
+        self.assertIn('What type of Lead', self.text())
+        self.tap_card('Back', OWN)
+        self.assertIn('Who is the Lead Owner', self.text())
+        self.assertNotIn('Back', self.buttons())
+        for _ in range(3):
+            self.tap_card('Skip', OWN)
+        self.assertIn('That is all', self.text())
+        self.assertEqual((self.held(page, 'lead_owner'), self.held(page, 'lead_type'), self.held(page, 'project_type')), ((), None, None))
+
+    def test_lead_owner_offers_at_most_five_who_own_open_leads_the_most_first(self) -> None:
+        for number, owner in enumerate((CAL, CAL, CAL, DEE, DEE, ADA, BEN, OWN, ADA, ADA, ADA)):
+            self.lead(f'Show {number}', owner=owner)
+        with self.registry._transaction() as db:
+            db.execute('UPDATE persons SET active = 0 WHERE id = ?', (BEN,))
+        self.created()
+        self.assertEqual(self.buttons(), ['Ada Lead', 'Cal Post', 'Dee Staff', 'Olive Owner', 'Skip'])
+
+    def test_back_does_not_return_to_a_question_filled_in_notion_meanwhile(self) -> None:
+        page = self.created()
+        self.notion.update_page(page, {'Lead Type': select('Referral')})
+        self.tap_card('Skip', OWN)
+        self.assertIn('What type of Project', self.text())
+        self.tap_card('Back', OWN)
+        self.assertIn('Who is the Lead Owner', self.text())
+
+    def test_project_type_offers_the_six_used_most_then_more_at_most_eight(self) -> None:
+        for number, name in enumerate(('Web', 'Web', 'Web', 'Game', 'Game', 'Art')):
+            self.lead(f'Show {number}', **self.typed_as(name))
+        page = self.created(**self.known())
+        self.assertEqual(self.buttons(), ['Web', 'Game', 'Art', 'Serial TV', 'Film', 'TVC', 'More types', 'Skip'])
+        self.tap_card('More types', OWN)
+        self.assertEqual(self.buttons()[:8], ['Music Video', 'Short', 'Trailer', 'Documentary', 'Corporate', 'Event', 'Stage', 'Audio'])
+        self.assertEqual(self.buttons()[8:], ['More types', 'Back', 'Skip'])
+        self.tap_card('More types', OWN)
+        self.assertEqual(self.buttons(), ['Pilot', 'Other', 'Back', 'Skip'])
+        self.tap_card('Back', OWN)
+        self.tap_card('Stage', OWN)
+        self.assertEqual(self.held(page, 'project_type'), 'Stage')
+
+    def test_a_typed_name_finds_any_active_staff_person(self) -> None:
+        page = self.created()
+        self.assertTrue(self.asks())
+        self.answer('nobody at all', OWN)
+        self.assertIn('No staff name has that', self.text())
+        self.answer('lead', OWN)
+        self.assertEqual(self.buttons()[:2], ['Ada Lead', 'Ben Lead'])
+        self.answer('dee', OWN)
+        self.assertEqual(self.held(page, 'lead_owner'), (self.contacts[DEE],))
+        self.assertNotIn('nobody at all', self.stored())
+
+    def test_an_answer_from_somebody_else_is_refused_and_its_text_is_not_kept(self) -> None:
+        page = self.created()
+        card = self.cards_sent()[-1]
+        data = next(b['payload'] for b in self.card()[1] if b['text'] == 'Skip')
+        self.assertEqual(self.answer('zebra pancake', ADA, ref=card), {'outcome': 'rejected'})
+        self.assertEqual(self.tap_card('Skip', ADA, data=data), {'outcome': 'rejected'})
+        self.assertNotIn('zebra pancake', self.stored())
+        self.assertEqual(self.held(page, 'lead_owner'), ())
+
+
+class MomentTests(AskCase):
+    def test_a_move_in_telegram_asks_the_person_who_moved_it(self) -> None:
+        project = self.onboarding()
+        chat, text = self.asked()[-1]
+        self.assertEqual(chat, TELEGRAM[CAL])
+        self.assertIn('<b>Night Ferry</b>\nOnboarding', text)
+        self.assertIn('When is the Playdate', text)
+        self.answer('5 June 2027', CAL)
+        self.assertEqual(str(self.held(project, 'playdate')), '2027-06-05')
+        self.answer('two weeks of grading', CAL)
+        self.assertEqual(self.held(project, 'session_limits'), 'two weeks of grading')
+        self.assertIn('Saved: Session limits.', self.text())
+        self.assertNotIn('two weeks', self.text())
+
+    def test_lead_move_asks_the_person_who_ran_it(self) -> None:
+        project = self.lead('Night Ferry', owner=BEN)
+        self.move(project, 'Lost', secret='ben-secret')
+        chat, text = self.asked()[-1]
+        self.assertEqual(chat, TELEGRAM[BEN])
+        self.assertIn('Why was it lost', text)
+        self.tap_card('Price', BEN)
+        self.assertEqual(self.held(project, 'lost_reason'), 'Price')
+
+    def test_a_proposal_from_a_card_and_an_onboarding_in_notion_ask_too(self) -> None:
+        series = self.lead('Soap', 'Negotiations', owner=BEN, **self.typed_as('Serial TV'))
+        self.command('leads', CAL, 'soap')
+        self.tap_card('Move to Proposal Made', CAL)
+        self.assertEqual(self.asked()[-1][0], TELEGRAM[CAL])
+        self.assertIn('How many episodes', self.text())
+        self.notion_edit(series, 'Onboarding')
+        self.assertEqual(self.asked()[-1][0], TELEGRAM[BEN])
+        self.assertIn('When is the Playdate', self.text())
+
+    def test_a_move_replaced_by_notion_closes_its_card_and_asks_for_theirs(self) -> None:
+        project = self.lead('Night Ferry', owner=ADA)
+        self.move(project, 'Lost', secret='ben-secret', drain=False)
+        self.notion.client().update_page(self.page(project), {'properties': {'Status': {'select': {'name': 'Onboarding'}}}})
+        self.drain()
+        self.assertEqual([chat for chat, _ in self.asked()], [TELEGRAM[ADA]])
+        self.assertIn('When is the Playdate', self.text())
+
+    def test_a_move_in_notion_asks_the_lead_owner_else_the_default_owner(self) -> None:
+        owned, ownerless = self.lead('Night Ferry', owner=ADA), self.lead('Glass Night')
+        self.notion_edit(owned, 'Lost')
+        self.notion_edit(ownerless, 'Lost')
+        self.assertEqual([chat for chat, _ in self.asked()], [TELEGRAM[ADA], TELEGRAM[OWN]])
+
+    def test_an_owner_with_no_telegram_is_passed_over(self) -> None:
+        with self.registry._transaction() as db:
+            db.execute('UPDATE persons SET telegram_id = 0 WHERE id = ?', (ADA,))
+        self.notion_edit(self.lead('Night Ferry', owner=ADA), 'Lost')
+        self.assertEqual([chat for chat, _ in self.asked()], [TELEGRAM[OWN]])
+
+    def test_eps_is_asked_only_for_a_series_and_takes_a_whole_number_of_one_or_more(self) -> None:
+        film = self.lead('Long Film', 'Negotiations', owner=ADA, **self.typed_as('Film'))
+        self.notion_edit(film, 'Proposal Made')
+        self.assertEqual(self.asked(), [])
+        series = self.lead('Soap', 'Negotiations', owner=ADA, **self.typed_as('Serial TV'))
+        self.notion_edit(series, 'Proposal Made')
+        self.assertIn('How many episodes', self.text())
+        for unreadable in ('0', '2.5', 'ten'):
+            self.answer(unreadable, ADA)
+            self.assertIn("I couldn't read that.", self.text())
+            self.assertIn('How many episodes', self.text())
+            self.assertTrue(self.asks())
+        self.answer('12', ADA)
+        self.assertEqual(self.held(series, 'eps'), 12)
+
+    def test_a_month_is_saved_as_its_first_day_and_the_card_says_so(self) -> None:
+        project = self.onboarding()
+        self.answer('next June', CAL)
+        self.assertIn("I couldn't read that.", self.text())
+        self.answer('June 2027', CAL)
+        self.assertEqual(str(self.held(project, 'playdate')), '2027-06-01')
+        self.assertIn('Saved: Playdate 1 June 2027.', self.text())
+        self.assertIn('You gave a month, so it was saved as its first day.', self.text())
+
+    def test_a_filled_playdate_is_not_asked(self) -> None:
+        self.onboarding(Playdate=date('2027-03-01'))
+        self.assertIn('session limits', self.text())
+        self.assertNotIn('Back', self.buttons())
+
+    def test_skipping_session_limits_leaves_it_empty(self) -> None:
+        project = self.onboarding()
+        self.tap_card('Skip', CAL)
+        self.tap_card('Skip', CAL)
+        self.assertIsNone(self.held(project, 'session_limits'))
+
+    def test_a_field_filled_in_notion_meanwhile_is_not_asked(self) -> None:
+        project = self.onboarding()
+        self.notion.update_page(self.page(project), {'Session Limits': {'rich_text': [{'plain_text': 'ten', 'text': {'content': 'ten'}}]}})
+        self.tap_card('Skip', CAL)
+        self.assertIn('That is all', self.text())
+
+
+class SavingTests(AskCase):
+    def test_not_saved_yet_offers_try_again_and_saves_once_notion_answers(self) -> None:
+        project = self.onboarding()
+        self.silence()
+        self.answer('June 2027', CAL)
+        self.assertIn(NOT_SAVED, self.text())
+        self.assertNotIn('Saved: Playdate', self.text())
+        self.assertIn('Try again', self.buttons())
+        self.speak()
+        self.tap_card('Try again', CAL)
+        self.assertEqual(str(self.held(project, 'playdate')), '2027-06-01')
+        self.assertIn('Saved: Playdate 1 June 2027.', self.text())
+        self.assertIn('first day', self.text())
+
+    def test_undo_clears_the_answer_and_asks_again(self) -> None:
+        page = self.created()
+        self.tap_card('Skip', OWN)
+        self.tap_card('Referral', OWN)
+        self.tap_card('Undo Lead Type', OWN)
+        self.assertIsNone(self.held(page, 'lead_type'))
+        self.assertIn('Undone.', self.text())
+        self.assertIn('What type of Lead', self.text())
+
+    def test_undo_after_a_change_in_notion_is_refused(self) -> None:
+        page = self.created()
+        self.tap_card('Skip', OWN)
+        self.tap_card('Referral', OWN)
+        self.notion.update_page(page, {'Lead Type': select('Inbound')})
+        self.tap_card('Undo Lead Type', OWN)
+        self.assertIn("Changed after this, so I can't undo it.", self.text())
+        self.assertEqual(self.held(page, 'lead_type'), 'Inbound')
+
+    def test_undo_with_no_answer_from_notion_can_be_tried_again(self) -> None:
+        page = self.created()
+        self.tap_card('Skip', OWN)
+        self.tap_card('Referral', OWN)
+        self.silence()
+        self.tap_card('Undo Lead Type', OWN)
+        self.assertIn(NOT_SAVED, self.text())
+        self.speak()
+        self.tap_card('Try again', OWN)
+        self.assertIsNone(self.held(page, 'lead_type'))
+
+    def test_a_tap_pushed_twice_writes_once(self) -> None:
+        self.created()
+        self.tap_card('Skip', OWN)
+        data = next(b['payload'] for b in self.card()[1] if b['text'] == 'Referral')
+        self.tap_card('Referral', OWN, data=data, key='same')
+        writes = len([r for r in self.notion.requests if r.method == 'PATCH'])
+        self.tap_card('', OWN, data=data, key='same')
+        self.tap_card('', OWN, data=data, key='other')
+        self.assertEqual(len([r for r in self.notion.requests if r.method == 'PATCH']), writes)
+
+
+class MoveUndoTests(AskCase):
+    def test_undo_of_a_move_closes_the_question_card(self) -> None:
+        project = self.lead('Night Ferry', 'Proposal Made', owner=BEN)
+        self.command('leads', CAL, 'night')
+        self.tap_card('Move to Onboarding', CAL)
+        ask_ref = self.cards_sent()[-1]
+        data = next(b['payload'] for _, payload in reversed(self.gateway.calls) for row in payload['buttons'] for b in row if b['text'] == 'Undo')
+        self.push({'data': data, 'chat': TELEGRAM[CAL], 'message_id': 1000 + self.cards_sent()[0]}, TELEGRAM[CAL])
+        self.drain()
+        self.assertEqual(self.status(project), 'opt-prop')
+        closed = next(payload for path, payload in reversed(self.gateway.calls) if path == '/edit' and payload['message_ref'] == ask_ref)
+        self.assertIn("The move was taken back, so I've stopped asking.", closed['text'])
+        self.assertEqual((closed['buttons'], closed['expects_answer']), ([], False))
+        self.assertEqual(self.answer('June 2027', CAL, ref=ask_ref), {'outcome': 'rejected'})
+
+    def test_undo_by_the_verb_closes_it_too(self) -> None:
+        project = self.lead('Night Ferry')
+        action = self.move(project, 'Lost')['result']['action']
+        self.undo_verb(action)
+        self.assertIn('stopped asking', self.text())
+
+    def test_a_move_undone_before_the_card_is_opened_sends_none(self) -> None:
+        project = self.lead('Night Ferry')
+        action = self.move(project, 'Lost', drain=False)['result']['action']
+        with unittest.mock.patch.dict(os.environ, {'T6_CRM_CARDS': '1'}):
+            self.call('/v1/lead/undo', {'action': action, 'idempotency_key': 'u'})
+        self.drain()
+        self.assertEqual(self.asked(), [])
+
+
+class VerbTests(AskCase):
+    def capture(self, project: str, field: str, value: str, key: str = 'c1') -> dict[str, Any]:
+        with unittest.mock.patch.dict(os.environ, {**ASK_ENV, 'T6_CRM_CARDS': '1'}):
+            return self.call('/v1/lead/capture', {'project': project, 'field': field, 'value': value, 'idempotency_key': key})
+
+    def test_lead_capture_writes_once_and_lead_undo_takes_it_back(self) -> None:
+        project = self.lead('Night Ferry')
+        first = self.capture(project, 'playdate', 'June 2027')
+        self.assertEqual(first['outcome'], 'done', first)
+        self.assertIn('first day', first['result']['message'])
+        self.assertEqual(self.capture(project, 'playdate', 'June 2027'), first)
+        self.assertEqual(self.capture(project, 'playdate', 'July 2027')['rule'], 'idempotency_key')
+        self.assertEqual(self.undo_verb(first['result']['action'])['outcome'], 'done')
+        self.assertIsNone(self.held(project, 'playdate'))
+
+    def test_lead_capture_reads_names_and_options_and_refuses_what_it_cannot(self) -> None:
+        project = self.lead('Night Ferry')
+        for number, (field, value) in enumerate((('lead_owner', 'dee'), ('project_type', 'film'), ('lead_type', 'referral'))):
+            self.assertEqual(self.capture(project, field, value, f'k{number}')['outcome'], 'done')
+        self.assertEqual((self.held(project, 'lead_owner'), self.held(project, 'project_type'), self.held(project, 'lead_type')),
+                         ((self.contacts[DEE],), 'Film', 'Referral'))
+        for number, (field, value) in enumerate((('eps', '0'), ('lead_owner', 'lead'), ('services', 'DIT'))):
+            self.assertEqual(self.capture(project, field, value, f'r{number}')['rule'], 'input')
+
+
+class OffTests(AskCase):
+    def test_with_the_switch_unset_nothing_is_asked_and_the_verb_is_refused(self) -> None:
+        self.boot({name: value for name, value in self.environ.items() if name != 'T6_CRM_CARDS'})
+        self.created()
+        self.notion_edit(self.lead('Night Ferry'), 'Lost')
+        self.assertEqual(self.gateway.calls, [])
+        with unittest.mock.patch.dict(os.environ, {'T6_CRM_CARDS': ''}):
+            answer = self.call('/v1/lead/capture', {'project': 'x', 'field': 'eps', 'value': '1', 'idempotency_key': 'k'})
+        self.assertEqual((answer['outcome'], answer['rule']), ('refused', 'crm_cards_off'))
+
+
+class TrialTests(AskCase):
+    def test_during_the_trial_only_the_trial_person_is_messaged(self) -> None:
+        self.boot({**self.environ, 'T6_CRM_DM_TRIAL_PERSON_ID': CAL})
+        self.notion_edit(self.lead('Night Ferry', owner=ADA), 'Lost')
+        self.created()
+        self.assertEqual([chat for chat, _ in self.asked()], [TELEGRAM[CAL], TELEGRAM[CAL]])
+
+
+del MoveCase
+
+
+if __name__ == '__main__':
+    unittest.main()

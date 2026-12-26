@@ -10,6 +10,7 @@ from t6.job_orders.job_order import JobOrderStore
 from t6.integrations.notion import named
 from t6.integrations.notion.schema import load_snapshot
 from t6.preview import PreviewTokens
+from t6.studios import asks
 from t6.persons.person import NOTION_ACTOR, People
 from t6.projects.registry import normalize_page_id
 from t6.projects.registry import PageAlreadyBound, Registered
@@ -168,6 +169,8 @@ class NotionEdits:
                        summary=f'CRM stage {before or "none"} to {to}, set in Notion by {editor}')
                 db.execute('INSERT OR IGNORE INTO crm_edit_history (project_id, at, property, from_value, to_value, actor, event) VALUES (?, ?, ?, ?, ?, ?, ?)',
                            (project_id, now, 'Status', before or '', to, editor, 'notion:' + event))
+                if before != to:
+                    asks.record(db, 'notion:' + event, project_id, to)
             _close_review(db, 'notion_project_status', page, now)
             db.execute("INSERT INTO notion_last_seen VALUES (?, 'project_status', ?) ON CONFLICT(page_id, property) DO UPDATE SET value=excluded.value", (page, json.dumps(status)))
 
@@ -205,6 +208,8 @@ class NotionEdits:
                                (project_id, now, actor, 'crm_stage', None, stage.value, 'notion:' + event + ':created'))
                     _audit(db, project_id, 'crm_stage_changed', actor, now, {'crm_stage': None}, {'crm_stage': stage.value},
                            summary=f'CRM stage none to {stage.value}, page created in Notion')
+                    if is_lead(stage):
+                        asks.record(db, 'notion:' + event + ':created', project_id, asks.NEW)
                 # The Status shown now is the baseline, so reading it later is not an edit.
                 db.execute("INSERT INTO notion_last_seen VALUES (?, 'project_status', ?) ON CONFLICT(page_id, property) DO UPDATE SET value=excluded.value", (page, json.dumps(status)))
                 for label, names in (relations or {}).items():

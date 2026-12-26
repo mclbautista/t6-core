@@ -18,7 +18,8 @@ from t6.domain.studio_time import MANILA
 from t6.projects.registry.sqlite import _audit
 from t6.apps.server.app import Response
 from t6.apps.server.queue import MAIN_QUEUE
-from t6.studios import bill_cards
+from t6.apps.server import crm_asks
+from t6.studios import asks, bill_cards
 from t6.studios.actions import Actions
 from t6.studios.bills import Bills
 from t6.studios.cards import Buttons, Card, CrmCards, choices
@@ -385,6 +386,10 @@ def tap(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: in
         if _bills_refusal(api, settings, person, telegram):
             return _rejected(api, telegram, detail)
         return _bill_tap(api, settings, card, choice, key) or _rejected(api, telegram, detail)
+    if card.state.get('card') == asks.CARD:
+        if api.people.authorize(card.person_id, 'staff'):
+            return _rejected(api, telegram, detail)
+        return crm_asks.tap(api, card, choice, key)
     moving = choice[:1] == 'v' and choice[1:] in map(str, range(len(moves.TARGETS)))
     writes = choice in KINDS or choice == 'u' or moving
     if writes and api.people.authorize(card.person_id, 'staff'):
@@ -431,6 +436,8 @@ def reply(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: 
         return _bill_answer(api, settings, card, text.strip(), ask, key)
     if ask is None or not isinstance(text, str) or not text.strip() or api.people.authorize(person, 'staff'):
         return _rejected(api, telegram, refused)
+    if card.state.get('card') == asks.CARD:
+        return crm_asks.reply(api, card, text.strip(), key)
     access = _access(api, settings, person, telegram)
     if access is None:
         return _rejected(api, telegram, refused)

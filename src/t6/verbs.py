@@ -725,6 +725,20 @@ class LeadUndoInput(BaseModel):
     idempotency_key: str | None = None
 
 
+class LeadCaptureInput(BaseModel):
+    project: str
+    field: str
+    value: str
+    idempotency_key: str | None = None
+
+
+class LeadCaptureOutput(BaseModel):
+    action: str
+    project_id: str
+    field: str
+    message: str
+
+
 class LeadUndoOutput(BaseModel):
     action: str
     entry_id: str | None = None
@@ -778,8 +792,79 @@ def lead_move(inputs: LeadMoveInput, open_notion: Callable[..., Any]) -> Outcome
                                       stage=result.to_stage, status=result.status, message=f'Moved to {result.status}.').model_dump())
 
 
+def _capture_value(field: str, value: str, open_notion: Callable[..., Any], token: str) -> tuple[Any, str]:
+    """What `lead capture` writes for `value`, and a note to the caller; a value that cannot be read is refused."""
+    from t6.studios import ask_reads, asks
+
+    text, note = value.strip(), ''
+    found: Any = None
+    if field == 'lead_owner':
+        source = os.environ.get('T6_NOTION_CONTACTS_DATA_SOURCE')
+        if not source:
+            raise ValueError('set T6_NOTION_CONTACTS_DATA_SOURCE')
+        names = ask_reads.staff(_people(), _verb_notion_source(open_notion, token), source)
+        matches = [names[text]] if text in names else asks.matching(list(names.values()), text)
+        found = (matches[0][0],) if len(matches) == 1 else None
+    elif field == 'project_type':
+        source = os.environ.get('T6_NOTION_PROJECTS_DATA_SOURCE')
+        if not source:
+            raise ValueError('set T6_NOTION_PROJECTS_DATA_SOURCE')
+        options = ask_reads.project_types(_verb_notion_source(open_notion, token), source, ())
+        found = next((option for option, name in options if text in (option, name) or text.casefold() == name.casefold()), None)
+    elif field in ('lead_type', 'lost_reason'):
+        from t6.domain import LeadType, LostReason
+        members = LeadType if field == 'lead_type' else LostReason
+        found = next((member.value for member in members if member.value.casefold() == text.casefold()), None)
+    elif field == 'playdate':
+        if (playdate := asks.parse_playdate(text)) is not None:
+            found, note = playdate[0], f' {asks.MONTH_NOTE}' if playdate[1] else ''
+    elif field == 'eps':
+        found = asks.parse_eps(text)
+    elif field == 'session_limits':
+        found = asks.parse_session_limits(text)
+    else:
+        raise ValueError(f'The field must be one of {", ".join(asks.LABELS)}')
+    if found is None:
+        raise ValueError(f'That value cannot be read as {asks.LABELS[field]}')
+    return found, note
+
+
+def lead_capture(inputs: LeadCaptureInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Set one fact that the CRM asks about a Lead, in Notion. Taken back with `lead undo`."""
+    from t6.integrations.notion import NotionError
+    from t6.studios import asks
+    from t6.studios.config import card_settings
+    from t6.studios.entries import EntryRefused
+    from t6.studios.fields import CrmFields, NotSaved
+
+    if not card_settings(os.environ).on:
+        return Refused(rule='crm_cards_off', reason='CRM cards are off.')
+    registry = _people().registry
+    token = os.environ.get('T6_NOTION_TOKEN') or ''
+    if _notion_source.get() is None and not token:
+        return Refused(rule='credentials', reason='set T6_NOTION_TOKEN')
+    try:
+        key = _crm_request('lead capture', inputs).key
+        project = _crm_project(inputs.project)
+        value, note = _capture_value(inputs.field, inputs.value, open_notion, token)
+        fields = CrmFields(_verb_notion_source(open_notion, token), registry)
+        if inputs.field == 'playdate' and fields.read(project).playdate_end is not None:
+            return Refused(rule='input', reason='The Playdate has an end date. Change it in Notion.')
+        saved = fields.write(project, {inputs.field: value}, actor=_actor.get(), key=key)
+    except EntryRefused as error:
+        return Refused(rule=error.rule, reason=error.reason)
+    except ValueError as error:
+        return Refused(rule='input', reason=str(error))
+    except NotionError as error:
+        return Refused(rule='notion', reason=str(error))
+    if isinstance(saved, NotSaved):
+        return Refused(rule='notion', reason=asks.NOT_SAVED)
+    return Done(result=LeadCaptureOutput(action=saved.action_id, project_id=project, field=inputs.field,
+                                         message=f'Saved {asks.LABELS[inputs.field]}.{note}').model_dump())
+
+
 def lead_undo(inputs: LeadUndoInput, open_notion: Callable[..., Any]) -> Outcome:
-    """Take back one change made from a CRM card. A logged contact is cancelled, never deleted; a move goes back."""
+    """Take back one change made from a CRM card. A logged contact is cancelled, never deleted; a move or a fact goes back."""
     from t6.integrations.notion import NotionError
     from t6.studios import moves
     from t6.studios.actions import Actions
@@ -791,13 +876,22 @@ def lead_undo(inputs: LeadUndoInput, open_notion: Callable[..., Any]) -> Outcome
     registry = _people().registry
     try:
         request = _crm_request('lead undo', inputs)
+        token = os.environ.get('T6_NOTION_TOKEN') or ''
+        from t6.studios.fields import CrmFields, NotSaved
+        fields = CrmFields(_verb_notion_source(open_notion, token), registry)
+        if fields.is_fields(inputs.action):
+            if _notion_source.get() is None and not token:
+                return Refused(rule='credentials', reason='set T6_NOTION_TOKEN')
+            undone = fields.undo(inputs.action, actor=_actor.get(), request=request)
+            if isinstance(undone, NotSaved):
+                return Refused(rule='notion', reason='Not saved yet. Notion did not answer.')
+            return Done(result=LeadUndoOutput(action=inputs.action, message='Undone.').model_dump())
         moved = moves.project_of(registry, inputs.action)
         status_now = editor = None
         if moved is not None:
-            token = os.environ.get('T6_NOTION_TOKEN')
             if _notion_source.get() is None and not token:
                 return Refused(rule='credentials', reason='set T6_NOTION_TOKEN')
-            status_now = moves.read_shown(_verb_notion_source(open_notion, token or ''), moved[1]).status_id
+            status_now = moves.read_shown(_verb_notion_source(open_notion, token), moved[1]).status_id
             editor = _actor_name(open_notion)
         action = Actions(registry).undo(inputs.action, actor=_actor.get(), source='api', request=request, status_now=status_now, editor=editor)
     except (EntryRefused, moves.MoveRefused) as error:
@@ -4582,6 +4676,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("person", "get", "Get a Person", (), PersonGetInput, PersonGetOutput, "reader", "Read a Person.", person_get, read_only=True),
     Verb("lead", "list", "List the open Leads with CRM stage and client roles", (), LeadListInput, LeadListOutput, "reader", "Read the Projects in a CRM stage other than Lost.", api_read, read_only=True),
     Verb("lead", "move", "Move a Lead to another CRM stage, or start its Project (In-Progress)", (), LeadMoveInput, LeadMoveOutput, "staff", "Applies at once and can be undone with lead undo. Sets the Notion Status; a TVC started gets In-Progress TVC.", lead_move, ai_group='tap'),
+    Verb("lead", "capture", "Set one fact about a Lead that the CRM asks for", (), LeadCaptureInput, LeadCaptureOutput, "staff", "Applies at once and can be undone with lead undo. Fields: lead_owner, lead_type, project_type, eps, playdate, session_limits, lost_reason. A month given as the Playdate is saved as its first day.", lead_capture, ai_group='alone'),
     Verb("lead", "undo", "Take back one of your own changes from a CRM card", (), LeadUndoInput, LeadUndoOutput, "staff", "Applies at once. Only the Person who made the change can; refused after a newer change. There is no time limit.", lead_undo, ai_group='alone'),
     Verb("bill", "list", "List the bills to send, sent and paid", (), BillListInput, BillListOutput, "pipeline", "Needs the pipeline permission. Removed bills are included. Off without the CRM cards or the payment period.", bill_list, read_only=True),
     Verb("bill", "add", "Add a bill to a Project", (), BillAddInput, BillWriteOutput, "pipeline", "Applies at once. Kinds: down_payment, picture_lock, final_delivery (one of each on a Project) or other, which is due today unless a date is given. `bill undo` takes it back.", bill_add, ai_group='alone'),

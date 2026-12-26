@@ -666,6 +666,12 @@ _MIGRATIONS = (
         project_id TEXT NOT NULL, revision INTEGER NOT NULL, days INTEGER, actor TEXT NOT NULL, at REAL NOT NULL, source TEXT NOT NULL,
         PRIMARY KEY (project_id, revision)
     )"""),
+    # The moments of a Lead that may need questions (#985): a new Lead, or a move that asks for facts. `actor` is NULL for a change
+    # made in Notion; `closed` when the move was taken back; `dispatched` once a `crm.ask` job is queued.
+    (96, False, """CREATE TABLE crm_asks (
+        id INTEGER PRIMARY KEY, cause TEXT NOT NULL UNIQUE, project_id TEXT NOT NULL, moment TEXT NOT NULL, actor TEXT, action_id TEXT,
+        closed INTEGER NOT NULL DEFAULT 0, dispatched INTEGER NOT NULL DEFAULT 0
+    )"""),
 )
 
 

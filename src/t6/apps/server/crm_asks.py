@@ -1,0 +1,136 @@
+"""The taps and typed answers of a card of questions (#985). Each answer is written to Notion before the card says saved."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import date
+from typing import TYPE_CHECKING, Any
+import json
+
+from t6.apps.server.app import Response
+from t6.integrations.notion.errors import NotionError
+from t6.studios import ask_reads, asks
+from t6.studios.cards import Card, CrmCards
+from t6.studios.entries import EntryRefused, Request
+from t6.studios.fields import CrmFields, NotSaved
+
+if TYPE_CHECKING:
+    from t6.apps.server.verbs import VerbAPI
+
+
+def _show(api: VerbAPI, card: Card, state: Mapping[str, Any], key: str, notice: str = '', outcome: str = 'shown') -> Response:
+    from t6.apps.server.crm_cards import _move
+
+    return _move(api, card, *asks.render(state, notice), key, outcome)
+
+
+def _advance(api: VerbAPI, state: dict[str, Any]) -> dict[str, Any]:
+    """The next question whose field is still empty in Notion. A question this card answered is shown again."""
+    state = {name: value for name, value in state.items() if name not in ('pending', 'found', 'page')}
+    questions, at = state['questions'], state['at'] + 1
+    trail = [*state.get('trail', []), state['at']]
+    try:
+        facts = CrmFields(api.notion_source, api.people.registry).read(state['project'])
+    except NotionError:
+        facts = None
+    while facts is not None and at < len(questions) and not state.get('done', {}).get(questions[at]) \
+            and getattr(facts, questions[at]) not in (None, (), ''):
+        at += 1
+    return {**state, 'at': at, 'trail': trail}
+
+
+def _save(api: VerbAPI, card: Card, pending: dict[str, Any], key: str) -> Response:
+    """Write one answer. `pending` holds it, and the write's key, until Notion has it."""
+    question, value = pending['question'], pending['value']
+    if question == 'playdate':
+        value = date.fromisoformat(value)
+    try:
+        answer = CrmFields(api.notion_source, api.people.registry).write(card.state['project'], {question: value},
+                                                                         actor=card.person_id, key=pending['key'])
+    except EntryRefused as error:
+        if error.rule == 'idempotency_key':  # another button of the same card was tapped first
+            return Response(200, {'outcome': 'already_handled'})
+        return _show(api, card, card.state, key, error.reason)
+    if isinstance(answer, NotSaved):
+        return _show(api, card, {**card.state, 'pending': pending}, key, asks.NOT_SAVED)
+    done = dict(card.state.get('done', {}))
+    done[question] = [*done.get(question, []), [answer.action_id, pending['shown']]]
+    return _show(api, card, _advance(api, {**card.state, 'done': done}), key, pending.get('note', ''), 'saved')
+
+
+def _undo(api: VerbAPI, card: Card, number: int, request_key: str, key: str) -> Response:
+    question = card.state['questions'][number]
+    done = dict(card.state['done'])
+    action_id = done[question][-1][0]
+    request = Request(request_key, json.dumps({'verb': 'lead undo', 'actor': card.person_id, 'action': action_id}))
+    try:
+        answer = CrmFields(api.notion_source, api.people.registry).undo(action_id, actor=card.person_id, request=request)
+    except EntryRefused as error:
+        return _show(api, card, card.state, key, error.reason)
+    if isinstance(answer, NotSaved):
+        return _show(api, card, {**card.state, 'pending': {'undo': number, 'key': request_key}}, key, asks.NOT_SAVED)
+    done[question] = done[question][:-1]
+    state = {name: value for name, value in card.state.items() if name not in ('pending', 'found', 'page')}
+    state['done'] = {name: stack for name, stack in done.items() if stack}
+    if not state.get('closed'):
+        state['at'] = number
+        state['trail'] = [at for at in state.get('trail', []) if at < number]
+    return _show(api, card, state, key, 'Undone.')
+
+
+def _answer(question: str, value: Any, shown: str, key: str, note: str = '') -> dict[str, Any]:
+    if question == 'lead_owner':
+        value = [value]
+    return {'question': question, 'value': value, 'shown': shown, 'key': key, 'note': note}
+
+
+def tap(api: VerbAPI, card: Card, choice: str, key: str) -> Response:
+    """A button of the card's current view, tapped by its Person."""
+    state, write_key = dict(card.state), f'crm-ask:{card.token}:{card.version}'
+    if choice == 'qr':
+        pending = state['pending']
+        if 'undo' in pending:
+            return _undo(api, card, pending['undo'], pending['key'], key)
+        return _save(api, card, pending, key)
+    if choice.startswith('qu'):
+        return _undo(api, card, int(choice[2:]), write_key, key)
+    if choice == 'qs':
+        return _show(api, card, _advance(api, state), key)
+    if choice == 'qm':
+        return _show(api, card, {**state, 'page': state.get('page', 0) + 1}, key)
+    if choice == 'qb':
+        state.pop('pending', None)
+        state.pop('found', None)
+        if state.get('page'):
+            return _show(api, card, {**state, 'page': state['page'] - 1}, key)
+        # The question shown before this one: one filled in Notion was passed over and stays so.
+        return _show(api, card, {**state, 'at': state['trail'][-1], 'trail': state['trail'][:-1]}, key)
+    value, label = asks.options(state)[int(choice[2:])]
+    return _save(api, card, _answer(state['questions'][state['at']], value, label, write_key), key)
+
+
+def reply(api: VerbAPI, card: Card, text: str, key: str) -> Response:
+    """A typed answer to the question on the card. One that cannot be read is asked again."""
+    question, write_key = card.state['ask'], f'crm-ask:{card.token}:{card.version}'
+    state = {name: value for name, value in card.state.items() if name not in ('pending', 'found')}
+    if question == 'lead_owner':
+        try:
+            names = ask_reads.staff(api.people, api.notion_source, api.data_sources['contacts'])
+        except NotionError:
+            return _show(api, card, state, key, 'Notion did not answer. Send the name again.')
+        matches = asks.matching(sorted(names.values(), key=lambda pair: pair[1]), text)
+        if len(matches) == 1:
+            return _save(api, card, _answer(question, *matches[0], write_key), key)
+        if not matches:
+            return _show(api, card, state, key, 'No staff name has that. Try another part of it.')
+        notice = f'{len(matches)} names match. Tap one, or reply with more of the name.'
+        return _show(api, card, {**state, 'found': matches[:asks.NAMES_SHOWN]}, key, notice)
+    if question == 'playdate' and (playdate := asks.parse_playdate(text)) is not None:
+        day, month = playdate
+        note = asks.MONTH_NOTE if month else ''
+        return _save(api, card, _answer(question, day.isoformat(), asks.shown_day(day), write_key, note), key)
+    if question == 'eps' and (eps := asks.parse_eps(text)) is not None:
+        return _save(api, card, _answer(question, eps, str(eps), write_key), key)
+    if question == 'session_limits' and (limits := asks.parse_session_limits(text)) is not None:
+        # The card does not repeat the typed text: it is kept only as the value it sets.
+        return _save(api, card, _answer(question, limits, '', write_key), key)
+    return _show(api, card, state, key, asks.UNREADABLE)

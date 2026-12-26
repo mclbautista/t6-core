@@ -142,6 +142,7 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity (and AI agent, #953) for the last 12 weeks, from the verb-call table (kept 90 days); `include_outcomes` adds `by_outcome`, split by outcome (#910). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
 | `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` (#925) | `staff` | Any active staff Person. A billing entry exists only for a Person with `pipeline`: for anyone else it is not listed, and changing it answers "Entry not found". Anyone may log one. `project crm-links` and `project links` leave out billing links, and `project activity` leaves out the history of billing entries, in the same way. A `project links` lookup by chat never shows billing links. Without `pipeline` a note is left out of every `crm` answer and `note_hidden` says there is one, except a note the caller sent in that request. |
 | `lead move` (#982) | `staff` | Any active staff Person. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
+| `lead capture` (#985) | `staff` | Any active staff Person. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `lead undo` (#981) | `staff` | Any active staff Person, and only for a change they made themselves. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `bill list`, `bill add`, `bill update`, `bill remove`, `bill undo` (#990) | `pipeline` | Only holders of `pipeline`; `admin` does not include it. Anyone else gets the same refusal whether or not a bill exists. `bill undo` takes back only the caller's own change. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset, and `bills_off` without `T6_CRM_BILL_PAYMENT_DAYS`. |
 | `vfxprep plan` (#936) | `staff` | The owner, or a staff Person with a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
@@ -205,6 +206,10 @@ and the verbs `bill add`, `bill update`, `bill remove` and `bill undo` that do t
 - Each write and each tap has a key, so a retry changes nothing.
 - The `bill` write verbs are `alone` for an AI agent (owner, 2026-12-26).
 - While `/bills` is on, `crm log`, `crm update` and the CRM Sheet's Import make no new billing reminder ("Use /bills for this").
+
+**Capturing a fact (#985).** `lead capture` and the answers on a question card set one Notion field of a Lead at once, with no preview:
+Lead Owner, Lead Type, Project Type, Eps, Playdate, session limits or Lost Reason. `lead undo` puts back the value before, and is
+refused when the field no longer holds what was written. `lead capture` needs an idempotency key and is `alone` for an AI agent.
 
 ## Amendment, 2026-12-23: AI agents change data through the API (#873)
 

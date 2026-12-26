@@ -23,7 +23,9 @@ class CrmCardDelivery:
     def deliver(self, job: WorkerJob) -> JsonValue:
         if not self._on:
             return {'skipped': 'CRM cards are off'}
-        token = str(job.payload['token'])
+        return self.send(str(job.payload['token']))
+
+    def send(self, token: str) -> JsonValue:
         card = self._cards.get(token)
         if card is None:
             return {'skipped': 'no such card'}

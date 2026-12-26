@@ -107,7 +107,7 @@ class EveryVerbTests(unittest.TestCase):
         self.assertLessEqual(AI_WRITES_NOTHING, set(NO_KEY))
         covered = {('list', verb) for verb in ('make', 'add', 'tick', 'untick', 'drop', 'copy', 'sync', 'resync', 'detach')}
         covered |= {('crm', verb) for verb in ('log', 'update', 'done', 'cancel')}
-        covered.add(('lead', 'undo'))
+        covered |= {('lead', 'capture'), ('lead', 'undo')}
         covered |= {('bill', verb) for verb in ('add', 'update', 'remove', 'undo')}
         covered |= {('bay', 'stamps refresh'), ('vfxprep', 'plan'), ('drive', 'approve'), ('drive', 'approve undo'), ('meeting-notes', 'append')}
         self.assertEqual(set(ONE_STEP), covered | set(NO_KEY))
@@ -267,6 +267,17 @@ class CrmToolTests(ListFixture):
                              other={'bill': bill, 'revision': 1, 'invoice': 'INV-0001'})['result']
             self.once('bill__undo', {'action': sent['action']}, bills, other={'action': added['action']})
             self.once('bill__remove', {'bill': bill, 'revision': 3}, bills, other={'bill': bill, 'revision': 1})
+
+    def test_lead_capture_works_as_one_call_and_writes_once(self) -> None:
+        notion = FakeNotion()
+        notion.add_snapshot_data_source('projects', 'projects')
+        page = notion.add_page('projects', {})['id']
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO bindings (page_id, project_id, system, active, bound_at) VALUES (?, 'p1', 'notion', 1, 0)", (page,))
+        self.api.open_notion = lambda _: notion.client()
+        with patch.dict(os.environ, {'T6_CRM_CARDS': '1', 'T6_NOTION_TOKEN': 'fake'}):
+            self.once('lead__capture', {'project': 'ABC123', 'field': 'eps', 'value': '3'}, lambda: notion.page(page),
+                      other={'project': 'ABC123', 'field': 'eps', 'value': '4'})
 
     def test_a_repeat_is_checked_against_what_the_person_may_see_today(self) -> None:
         with self.registry._transaction() as db:
