@@ -67,6 +67,25 @@ queue. The main worker runs it when it has `T6_NOTION_TOKEN`, `T6_READ_PRIVACY_R
 same volume), reads Notion and replaces the file in one step. The job holds no name, and its result
 and logs hold counts only. A main worker without those variables leaves the job queued.
 
+To check a public repository for the same names, print a plain denylist from
+an existing file:
+
+```
+t6 admin privacy-registry --denylist-from /path/to/privacy_registry.json > /path/outside/the/repo/denylist.txt
+```
+
+It reads only that file (either format), with no Notion call and no
+`T6_NOTION_TOKEN` or `T6_READ_DATA_SOURCES`. Stdout holds each person's and
+studio's name, aliases and handles (without the leading `@`) and each project
+name, one per line, once each (case ignored), spaces collapsed and sorted; this
+is the form `scripts/public_repo_safety.py --names-file` reads. Left out: names
+shorter than 4 characters, names made only of ordinary words
+(`t6.privacy.words.is_ordinary`; words are split at spaces, `-` and `_`), all
+project codes, and `ids`. Stderr holds only the counts, kept and left out for
+each reason. A missing or damaged file, or an empty list, exits with status 2
+and prints nothing to stdout; a shell redirect still creates the empty file, so
+check the status. `--denylist-from` cannot be combined with `--output`.
+
 `departments` and `standing-cc` do not contain client names and do not require this file.
 
 A masked answer does not say that it is masked. A caller that must not pass masked names on (the

@@ -295,7 +295,7 @@ def _log_contact(api: VerbAPI, card: Card, access: _Access, choice: str, key: st
     return _move(api, card, state, text, [[('Undo', 'u')]], key)
 
 
-def _move_lead(api: VerbAPI, card: Card, access: _Access, choice: str, key: str) -> Response:
+def _move_lead(api: VerbAPI, settings: CardSettings, card: Card, access: _Access, choice: str, key: str) -> Response:
     """One tap moves the Lead. Like a logged contact, the move is keyed by the button's card version."""
     lead = next((lead for lead in access.every if lead.project_id == card.state['lead']), None)
     if lead is None:
@@ -305,7 +305,8 @@ def _move_lead(api: VerbAPI, card: Card, access: _Access, choice: str, key: str)
     try:
         shown = moves.read_shown(api.notion_source, moves.page_of(registry, lead.project_id))
         made = moves.move(registry, lead.project_id, moves.TARGETS[int(choice[1:])], shown, actor=card.person_id,
-                          editor=access.names.get(card.person_id, card.person_id), source='telegram', key=f'crm-card:{card.token}:{card.version}')
+                          editor=access.names.get(card.person_id, card.person_id), source='telegram', key=f'crm-card:{card.token}:{card.version}',
+                          bills_on=settings.bills_on)
     except moves.MoveRefused as error:
         if error.rule == 'idempotency_key':  # another button of the same card was tapped first
             return Response(200, {'outcome': 'already_handled'})
@@ -396,7 +397,7 @@ def tap(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: in
         return _rejected(api, telegram, detail)
     if moving:
         offered = card.state.get('view') in ('card', 'more')
-        return _move_lead(api, card, access, choice, key) if offered else _rejected(api, telegram, detail)
+        return _move_lead(api, settings, card, access, choice, key) if offered else _rejected(api, telegram, detail)
     if choice in KINDS:
         return _log_contact(api, card, access, choice, key) if card.state.get('view') == 'log' else _rejected(api, telegram, detail)
     shown = view(access.own, access.every, card.state, choice, _today(api))

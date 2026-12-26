@@ -6,6 +6,8 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Added
 
+- `t6 admin privacy-registry --denylist-from FILE` prints the names of an existing `privacy_registry.json` as a plain denylist for `scripts/public_repo_safety.py`, one per line, with no Notion call and no token (#1015).
+- CRM bills appear by themselves: a move to Onboarding or In-Progress, in Telegram or Notion, adds the down payment (due that day), picture lock and final delivery bills once; the Notion `Stage` (read by option ID) makes the last two due. Undo of a move removes the ones nobody touched. Only while bills are on (#991, spec #977). Migration 96.
 - CRM bills: `/bills` shows how many bills are to send and not paid, goes through them, and shows one Project's bills; **Sent**, **Paid**, **Remind me next week**, **Remove**, **Add a bill** and **Undo**. New verbs `bill list`, `bill add`, `bill update`, `bill remove` and `bill undo`, for holders of `pipeline`. New setting `T6_CRM_BILL_PAYMENT_DAYS` (no default; without it bills are off). While bills are on, `crm log`, `crm update` and the Sheet's Import make no new billing reminder (#990, spec #977). Off until `T6_CRM_CARDS=1`. Migration 95.
 - CRM: a Lead's card moves it in one tap (the next stage first; **More** for every other stage, In-Progress and Lost), with **Undo**. New verb `lead move` (`staff`, `tap` for an AI agent). A move to In-Progress starts the Project: a TVC gets In-Progress TVC. The Notion Status is written by option ID by the main worker, and a Status changed in Notion meanwhile is kept (#982, spec #977). Off until `T6_CRM_CARDS=1`. Migration 94.
 - CRM: `/leads night` and `/log night` find an open Lead by part of its name; `/log`, and the **Log contact** button on a Lead's card, log a call, message, meeting or quote for today in one tap, with a typed note and **Undo**. New verb `lead undo` and the Undo record behind it. Typed answers come in on `POST /tap` as `reply` items; the gateway needs `crm_commands: true` (#981, spec #977). Off until `T6_CRM_CARDS=1`. Migration 93.
@@ -24,7 +26,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Changed
 
-- CRM Sheet: one **Sync** button replaces Import and Refresh (#1011, spec #977). `POST /webhook/sheets/crm` takes the action `sync`; `import` and `refresh` still work for the script that is live until it is replaced. "Press Import" texts now say "Press the CRM button again". Migration 96.
+- CRM Sheet: one **Sync** button replaces Import and Refresh (#1011, spec #977). `POST /webhook/sheets/crm` takes the action `sync`; `import` and `refresh` still work for the script that is live until it is replaced. "Press Import" texts now say "Press the CRM button again". Migration 97.
 - Written down: an AI agent may send a NAS folder path as the `ref` of `media link`, and only there (ADR 0005, amendment of 2026-12-24, #974). No change in behaviour.
 - CRM: `crm update` and the CRM Sheet Import no longer refuse an outdated edit unless somebody else changed the same field (#1010, spec #977). The refusal names the field, as in `Changed since your last refresh: Note.`, and a Sheet row that went in on top of other changes shows every field of the current version. `crm done`, `crm cancel`, the DM buttons and `lead undo` are unchanged.
 - `concern observe` accepts up to 1500 `unavailable` pairs, up from 100 (#961): the three sources for up to 500 Projects, so a run that could not read them is no longer refused. Each Project is looked up once per call.

@@ -6,12 +6,15 @@ from datetime import date, datetime, time, timedelta
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any
 
 from t6.domain.events import JobKind, JsonValue
 from t6.domain.studio_time import MANILA
 from t6.integrations.notion.reads import ContactReader, ProjectReader, StudioReader
 from t6.integrations.notion.source import NotionSource
+from t6.privacy import Registry
+from t6.privacy.words import is_ordinary
 from t6.apps.server.queue import MAIN_QUEUE
 from t6.apps.worker.internal_queue import InternalJobQueue
 
@@ -78,6 +81,31 @@ def write(path: Path, payload: dict[str, Any]) -> None:
         file.write(json.dumps(payload, ensure_ascii=False) + "\n")
     os.chmod(temporary, 0o600)  # a leftover .tmp keeps its old mode through O_CREAT
     os.replace(temporary, path)
+
+
+def denylist(registry: Registry) -> tuple[list[str], dict[str, int]]:
+    """The names for `scripts/public_repo_safety.py`, and how many were left out for each reason."""
+    names: dict[str, str] = {}
+    codes: set[str] = set()
+    for kind, name, _ in registry.terms():
+        if kind == "person":
+            collapsed = " ".join(name.split())
+            names.setdefault(collapsed.casefold(), collapsed)
+    for project in registry.projects:
+        collapsed = " ".join(project.name.split())
+        names.setdefault(collapsed.casefold(), collapsed)
+        if project.code:
+            codes.add(project.code)
+    kept: list[str] = []
+    left_out = {"shorter than 4 characters": 0, "only ordinary words": 0, "project codes": len(codes)}
+    for name in sorted(names.values()):
+        if len(name) < 4:
+            left_out["shorter than 4 characters"] += 1
+        elif all(is_ordinary(word) for word in re.split(r"[\s_-]+", name) if word):  # words as the safety script joins them
+            left_out["only ordinary words"] += 1
+        else:
+            kept.append(name)
+    return kept, left_out
 
 
 class Rebuild:

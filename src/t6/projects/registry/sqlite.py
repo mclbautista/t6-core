@@ -666,9 +666,14 @@ _MIGRATIONS = (
         project_id TEXT NOT NULL, revision INTEGER NOT NULL, days INTEGER, actor TEXT NOT NULL, at REAL NOT NULL, source TEXT NOT NULL,
         PRIMARY KEY (project_id, revision)
     )"""),
+    # The production Stage edits seen in Notion (#991), one row for each event: the option ID shown, NULL when blank.
+    (96, False, """CREATE TABLE project_production_stage_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id), at REAL NOT NULL, actor TEXT NOT NULL,
+        option_id TEXT, event TEXT NOT NULL, UNIQUE (project_id, event)
+    )"""),
     # What was typed in a refused CRM Sheet row, and the press that first refused it, so Sync can tell a refusal the person has seen
     # (#1011). Nullable, so the previous version's inserts still work after a rollback.
-    (96, False, """ALTER TABLE crm_import_failures ADD COLUMN typed TEXT;
+    (97, False, """ALTER TABLE crm_import_failures ADD COLUMN typed TEXT;
     ALTER TABLE crm_import_failures ADD COLUMN click TEXT"""),
 )
 
@@ -733,6 +738,11 @@ def _migrate(db: sqlite3.Connection) -> None:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER crm_log_versions_no_{operation.lower()} BEFORE {operation} ON crm_log_versions "
                                "BEGIN SELECT RAISE(ABORT, 'CRM log versions are append-only'); END")
+            if version == 96:
+                for operation in ("UPDATE", "DELETE"):
+                    db.execute(f"CREATE TRIGGER project_production_stage_history_no_{operation.lower()} BEFORE {operation} "
+                               "ON project_production_stage_history "
+                               "BEGIN SELECT RAISE(ABORT, 'production stage history is append-only'); END")
             if version == 95:
                 for table in ("crm_bill_versions", "crm_bill_periods"):
                     for operation in ("UPDATE", "DELETE"):
