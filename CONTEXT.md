@@ -638,10 +638,13 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   final delivery too. It is the Notion `Stage`, not the CRM stage, read by
   option ID, and each edit is kept once. A Stage edit adds no bill. Undo of a
   move takes back the bills it added that nobody touched.
-- **Import**: the CRM Sheet button that records the new and changed rows of the
-  Log tab. A row that cannot go in stays in the tab with a reason.
-- **Refresh**: the CRM Sheet button that shows the current version of each row
-  not edited since, and adds entries logged elsewhere.
+- **Sync**: the CRM Sheet button, Import and then Refresh in one press. A row it
+  refuses stays as typed; if nobody changes it, the next Sync shows its current
+  version and keeps the refused text in Result.
+- **Import**: the half of Sync that records the new and changed rows of the Log
+  tab. A row that cannot go in stays in the tab with a reason.
+- **Refresh**: the half of Sync that shows the current version of each row not
+  edited since, and adds entries logged elsewhere.
 - **Pipeline page**: the view-only staff page of open Leads, due quotes and
   billing, and Log rows that need fixing. Its access list is the `pipeline`
   permission.
