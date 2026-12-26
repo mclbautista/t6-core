@@ -36,7 +36,7 @@ class LedgerTests(test_lists.ListCase):
         self.notion = FakeNotion()
         self.notion.add_snapshot_data_source('contacts', 'contacts')
         self.notion.add_data_source('pages')
-        self.people = {MAKER: self.notion.add_page('contacts', {'Name': title('Cyril')})['id'], OTHER: self.notion.add_page('contacts', {'Name': title('Jam')})['id']}
+        self.people = {MAKER: self.notion.add_page('contacts', {'Name': title('Cyril')})['id'], OTHER: self.notion.add_page('contacts', {'Name': title('Wynn')})['id']}
         self.deliverable_page = self.notion.add_page('pages', {}, str(uuid.uuid4()))['id']
         self.project_page = self.notion.add_page('pages', {}, str(uuid.uuid4()))['id']
         for entity, page in (('t6v_trailer', self.deliverable_page), ('p1', self.project_page), (MAKER, self.people[MAKER]), (OTHER, self.people[OTHER])):
@@ -114,7 +114,7 @@ class LedgerTests(test_lists.ListCase):
             '2 of 3 done · closed early', f'T6 list {list_id}'])
         self.assertTrue(header['paragraph']['rich_text'][0]['annotations']['bold'])
         self.assertEqual([(text_of(item), item['to_do']['checked']) for item in items],
-                         [('shot a · Jam, 25 Nov', True), ('shot b', False), ('shot c · Jam, 25 Nov', True)])
+                         [('shot a · Wynn, 25 Nov', True), ('shot b', False), ('shot c · Wynn, 25 Nov', True)])
         self.assertEqual((attached['type'], attached['file']['name']), ('file', 'history-tlr-vfx-shots.csv'))
         self.assertEqual(self.notion.file_content(attached), ListHistory(self.registry, self.notion.client()).csv(list_id).content)  # type: ignore[union-attr]
         self.assertEqual(self.notion.file_upload_count(), 1)
@@ -130,7 +130,7 @@ class LedgerTests(test_lists.ListCase):
         (original,) = self.originals()
         header, *items, _ = self.content(original)
         self.assertEqual(text_of(header).split('\n')[3], '2 of 2 done')
-        self.assertEqual([text_of(item) for item in items], ['shot a · Jam, 24 Nov', 'timeline shot · Jam, 24 Nov · 01:00:05:12'])
+        self.assertEqual([text_of(item) for item in items], ['shot a · Wynn, 24 Nov', 'timeline shot · Wynn, 24 Nov · 01:00:05:12'])
 
     def test_an_imported_timeline_item_shows_its_timecode_once(self) -> None:
         self.stamped()
@@ -254,7 +254,7 @@ class LedgerTests(test_lists.ListCase):
                 mine = [block for block in self.originals() if list_id in text_of(self.content(block)[0])]
                 self.assertEqual((len(mine), len(self.originals()) - before), (1, 1))
                 header, first, second, attached = self.content(mine[0])
-                self.assertEqual([text_of(first), text_of(second)], ['a · Jam, 25 Nov', 'b'])
+                self.assertEqual([text_of(first), text_of(second)], ['a · Wynn, 25 Nov', 'b'])
                 self.assertEqual(attached['type'], 'file')
                 (heading,) = self.notion.block_children(self.project_page)
                 copies = [block for block in self.notion.block_children(heading['id']) if block['synced_block']['synced_from']['block_id'] == mine[0]['id']]

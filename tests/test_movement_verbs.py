@@ -81,7 +81,7 @@ class MovementTests(reload_tests.DriveReloadFixture):
             'Swing Drives': [HEADER, ['Synthetic tracker label', 'SAMPLE-EXISTING', 'Other synthetic brand', '8TB',
                                      None, None, None, 'DEFECTIVE'], ['Synthetic swing', 'SAMPLE-SWING']],
             'Archive HD': [HEADER, ['Synthetic archive', 'SAMPLE-ARCHIVE', None, None, None, None, None, 'DEAD DRIVE']],
-            'Released Viva HDs': [['DATE: March 2, 2026'], ['LABEL', 'SERIAL #', 'HD DESCRIPTION', 'QUANTITY'],
+            'Released Studio HDs': [['DATE: March 2, 2026'], ['LABEL', 'SERIAL #', 'HD DESCRIPTION', 'QUANTITY'],
                                   ['SYNTHETIC GROUP', None, None, 2], ['Synthetic released', 'SAMPLE-RELEASED']],
         })
         values = {'workbook': str(self.path), 'tracker': tracker, 'idempotency_key': 'inventory'}
