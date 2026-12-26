@@ -161,7 +161,7 @@ def close_questions(api: VerbAPI, settings: CardSettings, body: dict[str, Any], 
     """Any command from a person ends the waiting for their typed answer. A command pushed again keeps the card it opened."""
     if settings.on and body.get('chat') == telegram:
         cards = CrmCards(api.people.registry)
-        if not isinstance(key, str) or cards.by_command(key) is None:
+        if isinstance(key, str) and key and cards.by_command(key) is None:
             cards.close_questions(telegram)
 
 
@@ -234,6 +234,8 @@ def tap(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: in
         _deliver(api, card.token, card.version)
         return Response(200, {'outcome': 'shown'})
     _, version, choice = parsed
+    if int(version) == card.version and all(button['payload'] != data for row in card.buttons for button in row):
+        return _rejected(api, telegram, detail)  # not a button of this view
     if card.state.get('card') == snooze.CARD:
         with _PAUSING:
             card = cards.get(card.token)
@@ -269,16 +271,16 @@ def reply(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: 
     """A typed answer. It counts only while its card asks, from the Person the card was sent to."""
     if not settings.on:
         return Response(200, {'outcome': 'ignored'})
+    refused = {'reason': 'no_question'}
     if not isinstance(key, str) or not key:
-        return Response(200, {'outcome': 'rejected'})
+        return _rejected(api, telegram, refused)
     cards = CrmCards(api.people.registry)
     made = cards.by_command(key)  # a name answered before: the card it opened
-    if made is not None and made.chat_id == telegram:
+    if made is not None and made.chat_id == telegram == body.get('chat'):
         _deliver(api, made.token, made.version)
         return Response(200, {'outcome': 'shown'})
     card = cards.by_ref(telegram, body.get('reply_to_message_ref'))
     person = api.people.by_telegram(telegram)
-    refused = {'reason': 'no_question'}
     if card is None or person != card.person_id or body.get('chat') != telegram:
         return _rejected(api, telegram, refused)
     if key == card.tap_key:  # the gateway pushed the same note again
@@ -287,11 +289,11 @@ def reply(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: 
     text, ask = body.get('text'), card.state.get('ask')
     if ask is None or not isinstance(text, str) or not text.strip() or api.people.authorize(person, 'staff'):
         return _rejected(api, telegram, refused)
-    if ask == 'note':
-        return _note(api, card, text.strip(), key)
     access = _access(api, settings, person, telegram)
     if access is None:
         return _rejected(api, telegram, refused)
+    if ask == 'note':
+        return _note(api, card, text.strip(), key)
     answered = cards.create(key, person, telegram, *found(access.every, text, card.state['mode'], _today(api)))
     cards.close_questions(telegram, token=card.token)
     _deliver(api, answered.token, answered.version)
