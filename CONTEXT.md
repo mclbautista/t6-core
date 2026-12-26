@@ -630,7 +630,8 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   most one of each on a Project that was not removed) or other. Its state is
   waiting (no due date yet), to send, sent, paid or removed. It is late once the
   payment period has passed since it was sent. Every change adds a version;
-  nothing is deleted. Only holders of `pipeline` see that a bill exists.
+  nothing is deleted. The bills of Projects that already started are loaded from
+  a file with `t6 admin bills import` (#993). Only holders of `pipeline` see that a bill exists.
 - **Import**: the CRM Sheet button that records the new and changed rows of the
   Log tab. A row that cannot go in stays in the tab with a reason.
 - **Refresh**: the CRM Sheet button that shows the current version of each row
