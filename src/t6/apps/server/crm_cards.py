@@ -287,11 +287,11 @@ def reply(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: 
     text, ask = body.get('text'), card.state.get('ask')
     if ask is None or not isinstance(text, str) or not text.strip() or api.people.authorize(person, 'staff'):
         return _rejected(api, telegram, refused)
-    if ask == 'note':
-        return _note(api, card, text.strip(), key)
     access = _access(api, settings, person, telegram)
     if access is None:
         return _rejected(api, telegram, refused)
+    if ask == 'note':
+        return _note(api, card, text.strip(), key)
     answered = cards.create(key, person, telegram, *found(access.every, text, card.state['mode'], _today(api)))
     cards.close_questions(telegram, token=card.token)
     _deliver(api, answered.token, answered.version)

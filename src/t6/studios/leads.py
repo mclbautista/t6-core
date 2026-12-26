@@ -181,7 +181,7 @@ def view(own: Sequence[OpenLead], every: Sequence[OpenLead], state: Mapping[str,
         number, _, page = rest.partition('.')
         if number.isdecimal() and page.isdecimal() and int(number) < len(STAGES):
             return _list(own, int(number), int(page))
-    if kind == 'o' and rest.isdecimal() and int(rest) < len(state.get('ids', ())):
+    if kind == 'o' and 'view' not in state and rest.isdecimal() and int(rest) < len(state.get('ids', ())):
         chosen = {key: value for key, value in state.items() if key != 'ask'}
         open_lead = _log if state.get('mode') == 'log' else _card
         return open_lead(leads, chosen, state['ids'][int(rest)], today)
