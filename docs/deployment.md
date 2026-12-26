@@ -643,7 +643,52 @@ again with the preview's `--idempotency-key` and `--confirm` to save.
     t6 person set-google PERSON_ID --remove
 
 `person get` shows the address as `google_email` to a caller with `admin`.
-The address on the Notion Contact is not used. No sign-in exists yet (#1018).
+The address on the Notion Contact is not used.
+
+### CRM web app (spec #978)
+
+The API in full mode serves the web app on its public listener, under `/crm`. A
+person signs in with Google; the page shows their name and **Sign out**. The CRM
+data comes with #1019. The Telegram lists panel does not use it.
+
+| Path | Method | What it does |
+| --- | --- | --- |
+| `/crm` | GET | The page. It holds no data. Without a session it shows the sign-in screen. |
+| `/crm/sign-in` | GET | Sends the browser to Google. |
+| `/crm/callback` | GET | Google sends the browser back here. |
+| `/crm/data` | POST | What the page shows: today the signed-in Person's name. 401 without a session. |
+| `/crm/sign-out` | POST | Ends the session. |
+
+The web server must route all five to the API. The edge server
+(`T6_SERVER_MODE=edge`) does not serve them, and `load_routes` refuses a route
+file that names `/crm` or a path under it. The web server also sets the limits on
+the number of requests.
+
+Settings of the API:
+
+| Setting | Value |
+| --- | --- |
+| `T6_CRM_PAGE_URL` | The full `https` address of the page, ending in `/crm`, for example `https://crm.example.com/crm`. |
+| `T6_GOOGLE_SIGNIN_CLIENT_ID` | The client ID of the Google sign-in client (type "Web application"). |
+| `T6_GOOGLE_SIGNIN_CLIENT_SECRET` | Its secret (ADR 0003). |
+
+Register the page address plus `/callback` as the authorized redirect address of
+the Google client. The API reaches Google at the addresses of its
+[discovery document](https://developers.google.com/identity/openid-connect/openid-connect).
+With none of the three settings the page says "Sign-in is not set up." With only
+some of them, or an address that is not `https`, the API does not start. The
+server needs the `server` extra (`cryptography`, to check Google's signature).
+
+Who gets in: an active Person with the `pipeline` permission (`admin` alone is
+not enough) whose Google address is set as above. The first sign-in stores
+Google's account ID, and from then on only that ID decides. A session lasts 14
+days from the sign-in. It ends sooner at sign-out, when the Google address is
+changed or removed, or when the Person becomes inactive; the permission is
+checked on every request. Each sign-in is in the history of the Person
+(`crm_sign_in`, with the time). No address, token, code or cookie is logged.
+`/crm/data` and `/crm/sign-out` take only requests whose `Origin` is the page's.
+Every answer under `/crm` is `no-store`, cannot be framed, and allows no script
+from elsewhere.
 
 ### Daily CRM DM
 

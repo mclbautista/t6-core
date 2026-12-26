@@ -373,6 +373,7 @@ class People:
                 if plan['previous_email'] != email:
                     # A new row has no account ID: the next sign-in stores it again.
                     db.execute('DELETE FROM person_google WHERE person_id = ?', (person_id,))
+                    db.execute('DELETE FROM crm_sessions WHERE person_id = ?', (person_id,))
                     if email is not None:
                         db.execute('INSERT INTO person_google (person_id, email) VALUES (?, ?)', (person_id, email))
                     history = {'changed': 'Google sign-in address'}  # that it changed, never what it is

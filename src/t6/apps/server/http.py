@@ -13,7 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import threading
 
-from t6.apps.server.app import CONCERNS_EXPORT_PUSH_PATH, Request, Response, WebhookApp
+from t6.apps.crm_web.pages import SECURITY_HEADERS
+from t6.apps.server.app import CONCERNS_EXPORT_PUSH_PATH, CRM_PATH, Request, Response, WebhookApp
 
 MAX_BODY_BYTES = 1_000_000
 CATALOG_SNAPSHOT_PATH = "/v1/drive/catalog-snapshot"
@@ -31,6 +32,7 @@ TAILNET_BODY_LIMITS = {CATALOG_SNAPSHOT_PATH: CATALOG_BODY_BYTES, PHOTO_ADD_PATH
 
 PUBLIC_BODY_LIMITS = {"/panel": 0, "/panel/open": 8_000, "/panel/act": 8_000, "/panel/pipeline": 0, "/panel/pipeline/open": 8_000}
 """The lists panel (#749) takes small bodies on the public listener (see `t6.apps.server.panel.PANEL_BODY_BYTES`): the page is a GET with none, the two calls carry initData."""
+PUBLIC_BODY_LIMITS.update({CRM_PATH: 0, CRM_PATH + "/sign-in": 0, CRM_PATH + "/callback": 0, CRM_PATH + "/data": 8_000, CRM_PATH + "/sign-out": 8_000})
 
 __all__ = ["PUBLIC_BODY_LIMITS", "make_server"]
 
@@ -58,10 +60,20 @@ def make_server(
             self.send_response(answer.status)
             self.send_header("Content-Type", answer.content_type)
             self.send_header("Content-Length", str(len(payload)))
+            for name, value in answer.headers:
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(payload)
 
         do_GET = do_POST = do_PUT = do_DELETE = _respond  # noqa: N815
+
+        def end_headers(self) -> None:
+            # Every answer under the CRM web app carries its headers, also the ones this class makes itself (413, 501).
+            path = getattr(self, "path", "").split("?", 1)[0]
+            if path == CRM_PATH or path.startswith(CRM_PATH + "/"):
+                for name, value in SECURITY_HEADERS:
+                    self.send_header(name, value)
+            super().end_headers()
 
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002
             return  # request lines can carry ids; log nothing by default
