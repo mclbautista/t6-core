@@ -308,6 +308,13 @@ class VerbTests(MoveCase):
         self.assertEqual(self.status(project), 'opt-prop')
         self.assertEqual([row[3] for row in self.history(project)], ['Negotiations', 'Proposal Made'])
 
+    def test_undo_of_the_second_of_two_waiting_moves_leaves_the_status_of_the_first(self) -> None:
+        project = self.lead('Night Ferry')
+        self.move(project, 'Negotiations', key='a', drain=False)
+        action = self.move(project, 'Proposal Made', key='b', drain=False)['result']['action']
+        self.assertEqual(self.undo_verb(action)['outcome'], 'done')
+        self.assertEqual((self.status(project), self.history(project)[-1][2:]), ('opt-neg', ('Proposal Made', 'Negotiations')))
+
     def test_undo_is_refused_after_a_later_edit_in_notion(self) -> None:
         for number, (status, editor, deliver) in enumerate((('Proposal Made', 'user-1', True), ('Standby', 'user-1', True),
                                                             ('Proposal Made', 'user-1', False))):

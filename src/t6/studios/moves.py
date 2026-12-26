@@ -165,7 +165,9 @@ def move(registry: SqliteProjectRegistry, project_id: str, to: str, shown: Shown
         if target is None:
             raise MoveRefused('status', f'Notion has no Status option {to}.')
         action_id, now = 'act_' + uuid.uuid4().hex, registry._clock()
-        before = {'project_id': project_id, 'stage': stage.value, 'status_id': shown.status_id}
+        pending = _pending(db, project_id)
+        earlier = pending[-1][3] if pending else shown.status_id  # a waiting write is not yet on the page
+        before = {'project_id': project_id, 'stage': stage.value, 'status_id': earlier}
         after = {'project_id': project_id, 'stage': to, 'status': status, 'status_id': target}
         db.execute("INSERT INTO crm_actions (id, idempotency_key, kind, actor, at, before, after) VALUES (?, ?, 'move', ?, ?, ?, ?)",
                    (action_id, key, actor, now, json.dumps(before), json.dumps(after)))
