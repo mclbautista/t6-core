@@ -299,8 +299,27 @@ def _migrate_bays(args: argparse.Namespace, open_notion: Callable[..., Any]) -> 
     return 0
 
 
+def _privacy_denylist(path: Path) -> int:
+    from t6.apps.ops.privacy_build import denylist
+    from t6.apps.server.verbs import parse_privacy_registry
+    try:
+        registry = parse_privacy_registry(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as error:  # none of these messages quotes the file's content
+        return _fail(str(error))
+    names, left_out = denylist(registry)
+    print(f"{len(names)} names kept; left out: {', '.join(f'{count} {reason}' for reason, count in left_out.items())}", file=sys.stderr)
+    if not names:
+        return _fail("the denylist is empty")
+    print("\n".join(names))
+    return 0
+
+
 def _privacy_registry(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     import re
+    if args.denylist_from:
+        return _privacy_denylist(args.denylist_from)
+    if args.data_sources is None:
+        args.usage_error("the following arguments are required: --data-sources")
     from t6.integrations.notion import NotionError
     from t6.apps.ops.privacy_build import build, write
     token = os.environ.get(TOKEN_VARIABLE)
@@ -886,11 +905,15 @@ def _build_parser() -> argparse.ArgumentParser:
     privacy_registry = admin_commands.add_parser(
         "privacy-registry", help="Build privacy_registry.json, the names that masked reads and LLM calls hide (T6_READ_PRIVACY_REGISTRY)",
         description="Run in the API container. Reads every Studio name and alias, every Contact (when 'contacts' is a data source) and every Project, and writes "
-        "{people, projects, ids} as JSON (to --output, atomically, or to stdout). Prints only counts to stderr.")
+        "{people, projects, ids} as JSON (to --output, atomically, or to stdout). Prints only counts to stderr. "
+        "With --denylist-from it reads such a file instead, with no Notion call.")
+    privacy_registry.set_defaults(usage_error=privacy_registry.error)
     privacy_registry.add_argument("--data-sources", type=Path, default=os.environ.get("T6_READ_DATA_SOURCES"),
-                                  required="T6_READ_DATA_SOURCES" not in os.environ,
                                   help="JSON object of database key to data source ID, with 'studios' and 'projects'; default T6_READ_DATA_SOURCES")
-    privacy_registry.add_argument("--output", type=Path, help="write the file here (atomically) instead of stdout")
+    privacy_output = privacy_registry.add_mutually_exclusive_group()
+    privacy_output.add_argument("--output", type=Path, help="write the file here (atomically) instead of stdout")
+    privacy_output.add_argument("--denylist-from", type=Path, metavar="FILE",
+                                help="print the names in this privacy_registry.json, one per line, for scripts/public_repo_safety.py")
     drive = admin_commands.add_parser("drive", help="Drive administration")
     drive_commands = drive.add_subparsers(dest="drive_command", required=True)
 
