@@ -28,6 +28,7 @@ from t6.studios.actions import CHANGED, NOT_YOURS
 from t6.studios.entries import EntryRefused, Request
 
 _SERVICES = 'main_t6_services'
+ANSWER_CHANGED = 'Changed in Notion after this was first sent, so I did not save over it.'
 _ATTRIBUTES = {name: name for name in ('lead_owner', 'lead_type', 'lost_reason', 'session_limits', 'eps', 'playdate', 'project_type')} \
     | {'services': _SERVICES}
 """The name of each field here to its `ProjectsRow` attribute."""
@@ -107,6 +108,8 @@ class CrmFields:
               keep_range: bool = False) -> Saved | NotSaved:
         """Set the given fields; `None`, or nothing chosen, clears one. A key already saved writes nothing more.
 
+        A later try of a write whose outcome is not known first reads Notion: what it asked for is saved already, the values
+        before are sent again, and anything else is a newer edit, which is refused.
         With `keep_range`, a Playdate that has an end date in Notion is refused, on the same read that keeps the values before.
         """
         values = self._to_write(changes)
@@ -125,13 +128,13 @@ class CrmFields:
         record, first_try = self._record(key), False
         if record is not None:
             same_request(record)  # before anything that only a record of this kind holds
-        guarded = keep_range and 'playdate' in changes and (record is None or not record[4]['saved'])
-        if record is None or guarded:
+        unsure = record is not None and not record[4]['saved']
+        if record is None or unsure:
             try:
                 facts = self.read(project_id)
             except NotionError as error:
                 return NotSaved(str(error))
-            if guarded and facts.playdate_end is not None:
+            if keep_range and 'playdate' in changes and facts.playdate_end is not None:
                 raise EntryRefused('input', 'The Playdate has an end date. Change it in Notion.')
         if record is None:
             before = {name: _kept(getattr(facts, name)) for name in changes}
@@ -150,6 +153,12 @@ class CrmFields:
         saved = Saved(action_id, before_record['values'], after)
         if after_record['saved']:
             return saved
+        if unsure:
+            if _holds(facts, after):
+                self._keep_after(action_id, {**after_record, 'saved': True})
+                return saved
+            if not _holds(facts, before_record['values']):
+                raise EntryRefused('changed', ANSWER_CHANGED)
         answer = update_row(self.notion, ProjectsRow, page_id, values)
         if isinstance(answer, (Rejected, Ambiguous)):
             if isinstance(answer, Rejected) and first_try:  # nothing was written, now or before
@@ -162,6 +171,25 @@ class CrmFields:
     def capture(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str) -> Saved | NotSaved:
         """`write` for a fact that a person gave: a Playdate range in Notion is never written over, also not on a later try."""
         return self.write(project_id, changes, actor=actor, key=key, keep_range=True)
+
+    def settle(self, key: str) -> str | None:
+        """The change made under `key`, when it is in Notion; one whose answer was lost is marked saved. Writes nothing to Notion.
+
+        None when there is no such change, Notion does not hold it, or Notion does not answer.
+        """
+        record = self._record(key)
+        if record is None:
+            return None
+        action_id, _, _, _, after_record = record
+        if not after_record['saved']:
+            try:
+                facts = self.read(after_record['project_id'])
+            except (NotionError, EntryRefused):
+                return None
+            if not _holds(facts, after_record['values']):
+                return None
+            self._keep_after(action_id, {**after_record, 'saved': True})
+        return action_id
 
     def undo(self, action_id: str, *, actor: str, request: Request) -> Saved | NotSaved:
         """Put back exactly the values a write changed. Only its maker can, and only while the Project still holds what it set.
@@ -253,6 +281,13 @@ class CrmFields:
         except ValueError as error:
             raise EntryRefused('input', str(error)) from error
         return values
+
+
+def _holds(facts: Facts, values: Mapping[str, Any]) -> bool:
+    """Whether Notion holds `values`, as a record keeps them. A Playdate that t6 sets has no end date."""
+    if 'playdate' in values:
+        values = {'playdate_end': None, **values}
+    return all(_compared(name, _kept(getattr(facts, name))) == _compared(name, value) for name, value in values.items())
 
 
 def _compared(name: str, value: Any) -> Any:

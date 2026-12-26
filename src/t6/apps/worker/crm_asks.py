@@ -14,7 +14,7 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.studios import ask_reads, asks
-from t6.studios.cards import CrmCards
+from t6.studios.cards import Card, CrmCards
 from t6.studios.config import CardSettings, card_settings
 from t6.studios.fields import CrmFields, Facts
 from t6.apps.worker.client import WorkerJob
@@ -46,9 +46,7 @@ class CrmAsks:
         if ask.closed:
             if card is None:
                 return {'skipped': 'the move was taken back'}
-            if not card.state.get('closed'):
-                state = {name: value for name, value in card.state.items() if name != 'pending'}
-                self.cards.show(card, *asks.render({**state, 'closed': True}), card.tap_key or '')
+            card = self._close(card)
         elif card is None:
             missing = [name for name in _NEEDED if not self.environ.get(name)]
             if missing:
@@ -58,6 +56,18 @@ class CrmAsks:
                 return {'skipped': 'nothing to ask'}
             card = self.cards.create(key, *made)
         return self.delivery.send(card.token)
+
+    def _close(self, card: Card) -> Card:
+        """Close the card. The server may change it meanwhile, so the latest view is closed, until one is."""
+        while not card.state.get('closed'):
+            state = dict(card.state)
+            if 'pending' in state:
+                state = asks.settle(state, CrmFields(self._notion or self._connect(), self.registry))
+            self.cards.show(card, *asks.render({**state, 'closed': True}), card.tap_key or '')
+            latest = self.cards.get(card.token)
+            assert latest is not None
+            card = latest
+        return card
 
     def _open(self, ask: asks.Ask, settings: CardSettings, notion: NotionSource) -> tuple[str, int, dict[str, Any], str, list[list[tuple[str, str]]]] | None:
         """The recipient, chat, state, text and buttons of a new card; None when every field is filled or the page is gone."""

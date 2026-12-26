@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING, Any
 import json
@@ -30,19 +31,35 @@ def _in_turn(api: VerbAPI, card: Card) -> Iterator[Card | None]:
         yield current if current is not None and current.version == card.version else None
 
 
-def _show(api: VerbAPI, card: Card, state: Mapping[str, Any], key: str, notice: str = '', outcome: str = 'shown') -> Response:
-    from t6.apps.server.crm_cards import _move
+def _fields(api: VerbAPI) -> CrmFields:
+    return CrmFields(api.notion_source, api.people.registry)
 
-    return _move(api, card, *asks.render(state, notice), key, outcome)
+
+def _show(api: VerbAPI, card: Card, state: Mapping[str, Any], key: str, notice: str = '', outcome: str = 'shown') -> Response:
+    """Put `state` on the card. When the worker closed the card meanwhile, it is put there closed, so no saved answer is lost."""
+    from t6.apps.server.crm_cards import _deliver
+
+    cards = CrmCards(api.people.registry)
+    while (version := cards.show(card, *asks.render(state, notice), key)) is None:
+        latest = cards.get(card.token)
+        if latest is None or not latest.state.get('closed'):
+            return Response(200, {'outcome': 'already_handled'})
+        if 'pending' in state:
+            state, notice = asks.settle(state, _fields(api)), ''
+        card, state = latest, {**state, 'closed': True}
+    _deliver(api, card.token, version)
+    return Response(200, {'outcome': outcome})
 
 
 def _advance(api: VerbAPI, state: dict[str, Any]) -> dict[str, Any]:
     """The next question whose field is still empty in Notion, also one this card answered before Back or Undo."""
-    state = {name: value for name, value in state.items() if name not in ('pending', 'found', 'page')}
+    if 'pending' in state:
+        state = asks.settle(state, _fields(api))
+    state = {name: value for name, value in state.items() if name not in ('found', 'page')}
     questions, at = state['questions'], state['at'] + 1
     trail = [*state.get('trail', []), state['at']]
     try:
-        facts = CrmFields(api.notion_source, api.people.registry).read(state['project'])
+        facts = _fields(api).read(state['project'])
     except NotionError:
         facts = None
     while facts is not None and at < len(questions) and getattr(facts, questions[at]) not in (None, (), ''):
@@ -56,12 +73,14 @@ def _save(api: VerbAPI, card: Card, pending: dict[str, Any], key: str) -> Respon
     if question == 'playdate':
         value = date.fromisoformat(value)
     try:
-        answer = CrmFields(api.notion_source, api.people.registry).capture(card.state['project'], {question: value},
-                                                                         actor=card.person_id, key=pending['key'])
+        answer = _fields(api).capture(card.state['project'], {question: value}, actor=card.person_id, key=pending['key'])
     except EntryRefused as error:
         if error.rule == 'idempotency_key':  # another button of the same card was tapped first
             return Response(200, {'outcome': 'already_handled'})
-        return _show(api, card, card.state, key, error.reason)
+        state = dict(card.state)
+        if error.rule == 'changed':  # Notion holds a newer value: it is not to be tried again
+            state.pop('pending', None)
+        return _show(api, card, state, key, error.reason)
     if isinstance(answer, NotSaved):
         return _show(api, card, {**card.state, 'pending': pending}, key, asks.NOT_SAVED)
     done = dict(card.state.get('done', {}))
@@ -71,17 +90,19 @@ def _save(api: VerbAPI, card: Card, pending: dict[str, Any], key: str) -> Respon
 
 def _undo(api: VerbAPI, card: Card, number: int, request_key: str, key: str) -> Response:
     question = card.state['questions'][number]
-    done = dict(card.state['done'])
-    action_id = done[question][-1][0]
+    action_id = card.state['done'][question][-1][0]
+    # An answer that waits for Try again is dropped below, so it is looked up first.
+    settled = asks.settle(card.state, _fields(api))
     request = Request(request_key, json.dumps({'verb': 'lead undo', 'actor': card.person_id, 'action': action_id}))
     try:
-        answer = CrmFields(api.notion_source, api.people.registry).undo(action_id, actor=card.person_id, request=request)
+        answer = _fields(api).undo(action_id, actor=card.person_id, request=request)
     except EntryRefused as error:
         return _show(api, card, card.state, key, error.reason)
     if isinstance(answer, NotSaved):
-        return _show(api, card, {**card.state, 'pending': {'undo': number, 'key': request_key}}, key, asks.NOT_SAVED)
-    done[question] = done[question][:-1]
-    state = {name: value for name, value in card.state.items() if name not in ('pending', 'found', 'page')}
+        return _show(api, card, {**settled, 'pending': {'undo': number, 'key': request_key}}, key, asks.NOT_SAVED)
+    done = dict(settled['done'])
+    done[question] = [entry for entry in done[question] if entry[0] != action_id]
+    state = {name: value for name, value in settled.items() if name not in ('found', 'page')}
     state['done'] = {name: stack for name, stack in done.items() if stack}
     if not state.get('closed'):
         state['at'] = number
@@ -115,7 +136,7 @@ def _tapped(api: VerbAPI, card: Card, choice: str, key: str) -> Response:
     if choice == 'qm':
         return _show(api, card, {**state, 'page': state.get('page', 0) + 1}, key)
     if choice == 'qb':
-        state.pop('pending', None)
+        state = asks.settle(state, _fields(api))
         state.pop('found', None)
         if state.get('page'):
             return _show(api, card, {**state, 'page': state['page'] - 1}, key)
@@ -138,7 +159,9 @@ def reply(api: VerbAPI, card: Card, text: str, key: str) -> Response:
 
 def _typed(api: VerbAPI, card: Card, text: str, key: str) -> Response:
     question, write_key = card.state['ask'], f'crm-ask:{card.token}:{card.version}'
-    state = {name: value for name, value in card.state.items() if name not in ('pending', 'found')}
+    state = asks.settle(card.state, _fields(api))
+    state.pop('found', None)
+    card = replace(card, state=state)  # the answer is added to what is kept here
     if question == 'lead_owner':
         try:
             names = ask_reads.staff(api.people, api.notion_source, api.data_sources['contacts'])

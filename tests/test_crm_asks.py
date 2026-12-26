@@ -119,6 +119,20 @@ class AskCase(MoveCase):
         self.tap_card('Move to Onboarding', CAL)
         return project
 
+    def during(self, method: str, then: Any) -> None:
+        """Run `then` once, while the next call of `CrmFields.<method>` is in flight."""
+        real = getattr(CrmFields, method)
+
+        def held(*args: Any, **kwargs: Any) -> Any:
+            patched.stop()
+            found = real(*args, **kwargs)
+            then()
+            return found
+
+        patched = unittest.mock.patch.object(CrmFields, method, held)
+        patched.start()
+        self.addCleanup(unittest.mock.patch.stopall)
+
 
 class NewLeadTests(AskCase):
     def known(self, project_type: str | None = None) -> dict[str, Any]:
@@ -437,20 +451,6 @@ class SavingTests(AskCase):
         self.assertIsNone(self.held(project, 'playdate'))
         self.assertEqual(len([r for r in self.notion.requests if r.method == 'PATCH']), writes)
 
-    def during(self, method: str, then: Any) -> None:
-        """Run `then` once, while the next call of `CrmFields.<method>` is in flight."""
-        real = getattr(CrmFields, method)
-
-        def held(*args: Any, **kwargs: Any) -> Any:
-            patched.stop()
-            found = real(*args, **kwargs)
-            then()
-            return found
-
-        patched = unittest.mock.patch.object(CrmFields, method, held)
-        patched.start()
-        self.addCleanup(unittest.mock.patch.stopall)
-
     def meanwhile(self, request: Any) -> tuple[threading.Thread, list[dict[str, Any]]]:
         """Start `request` on a second server thread and give it time to finish, or to wait its turn."""
         answers: list[dict[str, Any]] = []
@@ -513,6 +513,124 @@ class SavingTests(AskCase):
         self.assertEqual(len([r for r in self.notion.requests if r.method == 'PATCH']), writes)
 
 
+class CloseRaceTests(AskCase):
+    """The move is taken back, by the worker's `crm.ask` job, while the server changes the same card."""
+
+    def moved(self) -> tuple[str, str]:
+        """An Onboarding Lead moved by Ada, who is asked, and the move's action."""
+        project = self.lead('Night Ferry', 'Proposal Made', owner=BEN)
+        return project, self.move(project, 'Onboarding')['result']['action']
+
+    def take_back(self, action: str) -> None:
+        self.undo_verb(action)  # it runs the worker's jobs
+
+    def assert_closed_with(self, *buttons: str) -> None:
+        self.assertIn('stopped asking', self.text())
+        self.assertEqual(self.buttons(), list(buttons))
+        self.assertFalse(self.asks())
+
+    def test_a_close_during_a_write_keeps_the_undo_of_the_answer(self) -> None:
+        project, action = self.moved()
+        self.during('capture', lambda: self.take_back(action))
+        self.assertEqual(self.answer('5 June 2027', ADA), {'outcome': 'saved'})
+        self.assert_closed_with('Undo Playdate')
+        self.tap_card('Undo Playdate', ADA)
+        self.assertIsNone(self.held(project, 'playdate'))
+
+    def test_a_close_during_a_write_that_fails_offers_no_try_again(self) -> None:
+        _, action = self.moved()
+        self.notion.fail_next(500, after=1)
+        self.during('capture', lambda: self.take_back(action))
+        self.answer('5 June 2027', ADA)
+        self.assert_closed_with()
+
+    def test_an_answer_saved_while_the_worker_closes_is_kept_and_the_card_closes(self) -> None:
+        project, action = self.moved()
+        real = CrmCards.show
+
+        def late(*args: Any) -> int | None:
+            if args[2].get('closed'):
+                patched.stop()
+                self.type('5 June 2027', ADA)  # after the worker read the card, before it shows it closed
+            return real(*args)
+
+        patched = unittest.mock.patch.object(CrmCards, 'show', late)
+        patched.start()
+        self.addCleanup(unittest.mock.patch.stopall)
+        self.take_back(action)
+        self.assertEqual(str(self.held(project, 'playdate')), '2027-06-05')
+        self.assert_closed_with('Undo Playdate')
+
+    def test_a_close_during_an_undo_keeps_the_card_closed(self) -> None:
+        project, action = self.moved()
+        self.answer('5 June 2027', ADA)
+        self.during('undo', lambda: self.take_back(action))
+        self.tap_card('Undo Playdate', ADA)
+        self.assertIsNone(self.held(project, 'playdate'))
+        self.assertIn('Undone.', self.text())
+        self.assert_closed_with()
+
+    def test_a_close_keeps_the_undo_of_an_answer_whose_reply_was_lost(self) -> None:
+        project, action = self.moved()
+        self.notion.lose_response_next(after=1)
+        self.answer('5 June 2027', ADA)
+        self.take_back(action)
+        self.assert_closed_with('Undo Playdate')
+        self.tap_card('Undo Playdate', ADA)
+        self.assertIsNone(self.held(project, 'playdate'))
+
+
+class LostAnswerTests(AskCase):
+    """Notion saved an answer and its reply was lost."""
+
+    def lost_lead_type(self) -> str:
+        page = self.created()
+        self.tap_card('Skip', OWN)
+        self.notion.lose_response_next(after=1)
+        self.tap_card('Referral', OWN)
+        self.assertIn(NOT_SAVED, self.text())
+        self.assertEqual(self.held(page, 'lead_type'), 'Referral')
+        return page
+
+    def writes(self) -> int:
+        return len([r for r in self.notion.requests if r.method == 'PATCH'])
+
+    def test_try_again_keeps_an_edit_made_in_notion_meanwhile(self) -> None:
+        page = self.lost_lead_type()
+        self.notion.update_page(page, {'Lead Type': select('Inbound')})
+        writes = self.writes()
+        self.tap_card('Try again', OWN)
+        self.assertEqual((self.held(page, 'lead_type'), self.writes()), ('Inbound', writes))
+        self.assertIn('Changed in Notion', self.text())
+        self.assertNotIn('Try again', self.buttons())
+        self.assertNotIn('Saved: Lead Type', self.text())
+
+    def test_try_again_finds_the_answer_saved_and_does_not_write_it_again(self) -> None:
+        page = self.lost_lead_type()
+        writes = self.writes()
+        self.tap_card('Try again', OWN)
+        self.assertEqual(self.writes(), writes)
+        self.assertIn('Saved: Lead Type Referral.', self.text())
+        self.tap_card('Undo Lead Type', OWN)
+        self.assertIsNone(self.held(page, 'lead_type'))
+
+    def test_skip_keeps_the_undo_of_an_answer_that_reached_notion(self) -> None:
+        page = self.lost_lead_type()
+        self.tap_card('Skip', OWN)
+        self.assertIn('What type of Project', self.text())
+        self.tap_card('Undo Lead Type', OWN)
+        self.assertIsNone(self.held(page, 'lead_type'))
+
+    def test_skip_after_a_write_that_did_not_reach_notion_saves_nothing(self) -> None:
+        page = self.created()
+        self.tap_card('Skip', OWN)
+        self.notion.fail_next(500, after=1)
+        self.tap_card('Referral', OWN)
+        self.tap_card('Skip', OWN)
+        self.assertIsNone(self.held(page, 'lead_type'))
+        self.assertNotIn('Undo Lead Type', self.buttons())
+
+
 class MoveUndoTests(AskCase):
     def test_undo_of_a_move_closes_the_question_card(self) -> None:
         project = self.lead('Night Ferry', 'Proposal Made', owner=BEN)
@@ -557,6 +675,14 @@ class VerbTests(AskCase):
         self.assertEqual(self.capture(project, 'playdate', 'July 2027')['rule'], 'idempotency_key')
         self.assertEqual(self.undo_verb(first['result']['action'])['outcome'], 'done')
         self.assertIsNone(self.held(project, 'playdate'))
+
+    def test_lead_capture_tried_again_keeps_an_edit_made_in_notion_meanwhile(self) -> None:
+        project = self.lead('Night Ferry')
+        self.notion.lose_response_next(after=1)
+        self.assertEqual(self.capture(project, 'eps', '6')['rule'], 'notion')
+        self.notion.update_page(self.page(project), {'Eps': {'number': 10}})
+        self.assertEqual(self.capture(project, 'eps', '6')['rule'], 'changed')
+        self.assertEqual(self.held(project, 'eps'), 10)
 
     def test_lead_capture_does_not_write_over_a_playdate_range(self) -> None:
         project = self.lead('Night Ferry', Playdate=date('2027-03-01', '2027-03-05'))

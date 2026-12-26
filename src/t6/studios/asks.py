@@ -12,11 +12,14 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from t6.domain import CrmStage, LeadType, LostReason
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.studios.cards import Buttons
+
+if TYPE_CHECKING:
+    from t6.studios.fields import CrmFields
 
 CARD = 'ask'
 NEW = 'new'
@@ -149,6 +152,19 @@ def matching(names: Sequence[tuple[str, str]], term: str) -> list[tuple[str, str
 
 
 # The card
+
+def settle(state: Mapping[str, Any], fields: CrmFields) -> dict[str, Any]:
+    """`state` without what waits for Try again. An answer that did reach Notion is kept as saved, so that it keeps its Undo."""
+    kept = dict(state)
+    pending = kept.pop('pending', None)
+    if pending is not None and 'undo' not in pending and (action := fields.settle(pending['key'])) is not None:
+        done = dict(kept.get('done', {}))
+        saved = done.get(pending['question'], [])
+        if action not in (made for made, _ in saved):
+            done[pending['question']] = [*saved, [action, pending['shown']]]
+        kept['done'] = done
+    return kept
+
 
 def options(state: Mapping[str, Any]) -> list[tuple[Any, str]]:
     """The (value, label) choices of the question a card is on, as its buttons number them."""
