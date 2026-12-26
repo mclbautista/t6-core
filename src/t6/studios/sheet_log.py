@@ -1,13 +1,15 @@
-"""Import and Refresh of the CRM Sheet's Log tab (#925), applied by the main worker as job kind `sheets.crm_log`.
+"""Sync, Import and Refresh of the CRM Sheet's Log tab (#925), applied by the main worker as job kind `sheets.crm_log`.
 
 The edge verifies the signed POST to `/webhook/sheets/crm` and queues its JSON body unchanged:
 
-    {"id": "<unique per click>", "email": "<clicker's Google email>", "action": "import" | "refresh"}
+    {"id": "<unique per click>", "email": "<clicker's Google email>", "action": "sync" | "import" | "refresh"}
 
 The job reads the tab itself and finds rows by the Apps Script's hidden `Row key`. Import applies the rows that carry one; each gets
 its result, and a row that cannot go in stays as typed with the reason. A row edited against an outdated revision is refused only when
 somebody else changed a field it changes; otherwise it goes in on top, and the row shows every field of the new version.
 Refresh shows the current version of every row the person has not edited, and adds the entries that are not in the tab.
+Sync is one press: Import, then Refresh on a new read. A row it refuses or leaves stays as typed; a refused row that nobody changed
+is shown in its current version by the next Sync.
 
 People keep working in the tab while the job runs, and Sheets has no write that checks first. So the job reads the tab again right before
 its one write. A row that moved is found by its `Row key`; what someone typed since the first read is left alone, and the row says so.
@@ -17,6 +19,7 @@ The actor is `sheet:<email>`. A redelivered job writes nothing twice: a `Row key
 """
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from collections.abc import Callable, Mapping
@@ -36,7 +39,8 @@ KIND = 'sheets.crm_log'
 TAB = 'Log'
 ACTOR_PREFIX = 'sheet:'
 SOURCE = 'sheet'
-CHANGED = 'This row changed while t6 was working. Press Import'
+CHANGED = 'This row changed while t6 was working. Press the CRM button again'
+REPLACED = 'Current version shown. Your refused edit was: '
 REPEATED = 'This row repeats an entry that is already in the log. Delete the row'
 COLUMNS = ('Date', 'Project', 'Kind', 'Note', 'Link', 'By', 'Remind on', 'Done', 'Result', 'Entry ID', 'Revision', 'Row key')
 _DATA = COLUMNS[:8]
@@ -70,6 +74,11 @@ def _serial(day: date | None) -> int | str:
 
 def _text(value: Any) -> str | None:
     return None if value is None else str(value).strip() or None
+
+
+def _typed(cells: Mapping[str, Any]) -> str:
+    """What a person typed in a row, to tell whether anybody changed it since."""
+    return json.dumps([cells[name] for name in _DATA], default=str)
 
 
 class _Tab:
@@ -123,10 +132,17 @@ class CrmSheetLog:
 
     def handle(self, job: WorkerJob) -> JsonValue:
         email, action = job.payload.get('email'), job.payload.get('action')
-        if not isinstance(email, str) or '@' not in email or action not in ('import', 'refresh'):
-            raise JobRefused('A CRM Sheet request needs the clicker email and the action import or refresh')
+        if not isinstance(email, str) or '@' not in email or action not in ('sync', 'import', 'refresh'):
+            raise JobRefused('A CRM Sheet request needs the clicker email and the action sync, import or refresh')
         tab = _Tab(self._source())
-        return self._import(tab, ACTOR_PREFIX + email.strip().lower()) if action == 'import' else self._refresh(tab)
+        if action == 'refresh':
+            return self._refresh(tab)
+        actor, click = ACTOR_PREFIX + email.strip().lower(), str(job.payload.get('id'))
+        if action == 'import':
+            failed, _ = self._import(tab, actor, click)
+            return {'failed': failed}
+        failed, held = self._import(tab, actor, click, redelivered=job.attempt > 1)
+        return {'failed': failed, **self._refresh(_Tab(self._source()), held)}
 
     def _write(self, tab: _Tab, new: list[tuple[str, Entry]]) -> tuple[set[str], int]:
         """Write what `tab` collected, and the `new` rows by Row key. Returns the Row keys whose row was left as typed, and the rows added."""
@@ -198,9 +214,12 @@ class CrmSheetLog:
         with self._registry._transaction() as db:
             return {str(row[0]) for row in db.execute('SELECT id FROM projects')}
 
-    def _import(self, tab: _Tab, actor: str) -> JsonValue:
+    def _import(self, tab: _Tab, actor: str, click: str, *, redelivered: bool = False) -> tuple[int, dict[str, str | None]]:
+        """Returns how many rows were refused, and by Row key the rows this press must not show another version of: what was typed in a
+        row whose refusal the person had already seen, which may be replaced while it stays typed that way, else None."""
         known = self._known()
         failures: list[tuple[int, dict[str, Any], str]] = []
+        held: dict[str, str | None] = {}
         for number, cells in tab.rows.items():
             key = _text(cells['Row key'])
             if key is None or not tab.filled(number):
@@ -222,19 +241,25 @@ class CrmSheetLog:
                 tab.changes[number] = self._shown(tab, entry, result, cells['Project'])
                 tab.merged[number] = {label for name, label in FIELDS.items() if getattr(entry.values, name) != getattr(values, name)}
             else:
-                tab.set(number, 'Result', result)
+                if not (redelivered and result == 'Unchanged' and str(cells['Result']).startswith(REPLACED)):  # the only copy of the refused text
+                    tab.set(number, 'Result', result)
                 tab.set(number, 'Entry ID', entry.entry_id)
                 tab.set(number, 'Revision', entry.revision)
         now = self._registry._clock()
         with self._registry._transaction() as db:
+            refused = {str(key): (typed, str(first)) for key, typed, first in db.execute('SELECT row_key, typed, click FROM crm_import_failures')}
             db.execute('DELETE FROM crm_import_failures')  # every Import judges every row in the tab, so this is the whole list
             for number, cells, reason in failures:
-                day = _day(cells['Date'])
-                db.execute('INSERT INTO crm_import_failures (row, row_key, day, project, kind, note, reason, actor, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                           (number, _text(cells['Row key']), day.isoformat() if day else _text(cells['Date']), _text(cells['Project']), _text(cells['Kind']),
-                            _text(cells['Note']), reason, actor, now))
-        self._write(tab, [])
-        return {'failed': len(failures)}
+                day, key, typed = _day(cells['Date']), _text(cells['Row key']) or '', _typed(cells)
+                before = refused.get(key)
+                first = before[1] if before and before[0] == typed else click  # the press that first refused this text
+                held[key] = typed if first != click and str(cells['Result']).startswith(STALE) else None
+                db.execute('INSERT INTO crm_import_failures (row, row_key, day, project, kind, note, reason, actor, at, typed, click) '
+                           'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                           (number, key, day.isoformat() if day else _text(cells['Date']), _text(cells['Project']), _text(cells['Kind']),
+                            _text(cells['Note']), reason, actor, now, typed, first))
+        left, _ = self._write(tab, [])
+        return len(failures), {**held, **dict.fromkeys(left)}
 
     def _apply(self, entry: Entry | None, seen: int, values: Values, actor: str, key: str) -> tuple[Entry, str]:
         if entry is None:
@@ -251,7 +276,8 @@ class CrmSheetLog:
         changed = self._entries.change(entry.entry_id, actor=actor, source=SOURCE, seen=seen, merge=True, **changes)
         return changed, 'Unchanged' if changed.revision == entry.revision else 'Updated'
 
-    def _refresh(self, tab: _Tab) -> JsonValue:
+    def _refresh(self, tab: _Tab, held: Mapping[str, str | None] | None = None) -> dict[str, JsonValue]:
+        held = held or {}
         known = self._known()
         shown: set[str] = set()
         updated: set[str] = set()  # Row keys
@@ -260,7 +286,10 @@ class CrmSheetLog:
             if entry is None:
                 continue
             shown.add(entry.entry_id)
-            if seen == entry.revision or tab.copied(number) or number not in tab.places[_text(cells['Row key']) or '']:
+            key = _text(cells['Row key']) or ''
+            if key in held and held[key] != _typed(cells):
+                continue
+            if seen == entry.revision or tab.copied(number) or number not in tab.places[key]:
                 continue
             base = self._entries.get(entry.entry_id, seen)
             try:
@@ -270,13 +299,13 @@ class CrmSheetLog:
             if base is not None and typed == base.values:
                 result = 'Cancelled' if entry.cancelled else 'Updated'
             elif str(cells['Result']).startswith(STALE):  # the person has seen the refusal: show the current version and keep what they typed in view
-                result = 'Current version shown. Your refused edit was: ' + '; '.join(
+                result = REPLACED + '; '.join(
                     f'{name}: {(name in ("Date", "Remind on") and _day(cells[name])) or cells[name]}'
                     for name in _DATA if cells[name] not in (None, ''))
             else:
                 continue  # an edit not imported yet stays; Import judges it
             tab.changes[number] = self._shown(tab, entry, result, cells['Project'])
-            updated.add(_text(cells['Row key']) or '')
+            updated.add(key)
         new = [(str(uuid.uuid4()), entry) for entry in self._entries.current() if entry.entry_id not in shown and not entry.cancelled]
         with self._registry._transaction() as db:
             db.executemany('INSERT INTO crm_log_row_keys (row_key, entry_id) VALUES (?, ?)', [(key, entry.entry_id) for key, entry in new])

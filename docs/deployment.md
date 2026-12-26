@@ -548,7 +548,7 @@ The Sheet writer signs in with the service account only, with the
 `spreadsheets.readonly`. t6 writes values only. Cyril sets up these tabs once
 by hand (netops #185):
 
-- `Log`: people type here, then press Import. Its Project column has a
+- `Log`: people type here, then press Sync. Its Project column has a
   data-validation dropdown from the list in `Projects!A:A`. Columns `Date`,
   `Project`, `Kind`, `Note`, `Link`, `By`, `Remind on`, `Done`; the Apps Script
   adds `Result`, `Entry ID`, `Revision` and `Row key`.
@@ -577,13 +577,13 @@ property) in `crm_edit_history`; Contact and Studio names are read from Notion a
 the time of the edit, and By is the Notion editor's name. A Project that is not
 in a CRM stage is ignored. From is blank for a relation t6 has not seen before.
 
-### CRM log, Import and Refresh
+### CRM log, Sync
 
 The record of contacts, quotes, bills and reminders is the CRM log in the t6
 database (#925), not the Sheet. Entries are written with `crm log`, `crm update`,
 `crm done` and `crm cancel` (any active staff Person; each applies at once and
 adds an append-only version), read with `crm entries PROJECT`, or recorded from
-the `Log` tab with its Import button. `project crm-links PROJECT` (operator), the
+the `Log` tab with its Sync button. `project crm-links PROJECT` (operator), the
 links card, last contact and the reminders all read the database.
 
 The buttons are `apps-script/crm-sheet/` (see its README). Each press is a signed
@@ -591,16 +591,17 @@ POST to `/webhook/sheets/crm`: add the route to the edge's routes file (verifier
 `sheets_hmac`, secret from `T6_CRM_SHEET_SUBMIT_SECRET`, job kind
 `sheets.crm_log`, queue `main`; see [edge-routes.example.yaml](edge-routes.example.yaml)).
 Signing is as for the Concerns sheet above. The body is
-`{"id": "<unique per click>", "email": "<clicker's Google email>", "action": "import" | "refresh"}`.
+`{"id": "<unique per click>", "email": "<clicker's Google email>", "action": "sync" | "import" | "refresh"}`.
+`sync` is `import` and then `refresh` in one job; the other two stay for the script that sends them.
 The main worker (`T6_DATABASE`, `T6_CRM_SHEET_ID` and the service account key)
 reads the tab, applies the rows as actor `sheet:<email>` and writes `Result`,
 `Entry ID` and `Revision` back; for a row put on top of others' changes it writes
 every field of the new version. It reads the tab again right before writing: a
-row is found by its `Row key`, and text typed meanwhile is left as it is. A Refresh can still overwrite text typed
+row is found by its `Row key`, and text typed meanwhile is left as it is. A Sync can still overwrite text typed
 in the moment between that read and the write, because Google Sheets cannot
 check and write in one step.
 
-After the first deploy of #925, press Import once. Until then the database holds
+After the first deploy of #925, press the CRM button once. Until then the database holds
 none of the rows already typed in the tab, so last contact, links and reminders
 do not see them.
 

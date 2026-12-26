@@ -1,5 +1,5 @@
 /**
- * CRM Sheet, Log tab (t6-core #925): the Import and Refresh buttons. Bound to the sheet; pushed with clasp.
+ * CRM Sheet, Log tab (t6-core #925): the Sync button. Bound to the sheet; pushed with clasp.
  * It holds no rules and writes no results: it gives each row a key, sends a signed request, and t6 fills the tab.
  *
  * Script Properties (Project Settings): WEBHOOK_URL, SUBMIT_SECRET.
@@ -17,14 +17,11 @@ var SPARE_ROWS = 500;  // t6 adds rows below the last one, and cannot grow the g
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('CRM')
-    .addItem('Import', 'importLog')
-    .addItem('Refresh', 'refreshLog')
+    .addItem('Sync', 'syncLog')
     .addToUi();
 }
 
-function importLog() { send_('import'); }
-
-function refreshLog() { send_('refresh'); }
+function syncLog() { send_('sync'); }
 
 function property_(name) {
   var value = PropertiesService.getScriptProperties().getProperty(name);

@@ -650,6 +650,10 @@ _MIGRATIONS = (
         id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL,
         before TEXT NOT NULL, after TEXT NOT NULL, undone_at REAL
     )"""),
+    # What was typed in a refused CRM Sheet row, and the press that first refused it, so Sync can tell a refusal the person has seen
+    # (#1011). Nullable, so the previous version's inserts still work after a rollback.
+    (94, False, """ALTER TABLE crm_import_failures ADD COLUMN typed TEXT;
+    ALTER TABLE crm_import_failures ADD COLUMN click TEXT"""),
 )
 
 

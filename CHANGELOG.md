@@ -22,6 +22,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Changed
 
+- CRM Sheet: one **Sync** button replaces Import and Refresh (#1011, spec #977). `POST /webhook/sheets/crm` takes the action `sync`; `import` and `refresh` still work for the script that is live until it is replaced. "Press Import" texts now say "Press the CRM button again". Migration 94.
 - Written down: an AI agent may send a NAS folder path as the `ref` of `media link`, and only there (ADR 0005, amendment of 2026-12-24, #974). No change in behaviour.
 - CRM: `crm update` and the CRM Sheet Import no longer refuse an outdated edit unless somebody else changed the same field (#1010, spec #977). The refusal names the field, as in `Changed since your last refresh: Note.`, and a Sheet row that went in on top of other changes shows every field of the current version. `crm done`, `crm cancel`, the DM buttons and `lead undo` are unchanged.
 - `concern observe` accepts up to 1500 `unavailable` pairs, up from 100 (#961): the three sources for up to 500 Projects, so a run that could not read them is no longer refused. Each Project is looked up once per call.
