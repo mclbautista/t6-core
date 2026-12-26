@@ -649,11 +649,13 @@ def _crm_write(verb: str, inputs: BaseModel, write: Callable[[Any, Any], Any]) -
 
     A repeated request is answered before `write` looks anything up, so a Project code changed since then does not matter.
     """
+    from t6.studios.config import card_settings
     from t6.studios.entries import EntryRefused, LogEntries
 
     try:
         allowed = _sees_billing()
-        entries, request = LogEntries(_people().registry, billing=allowed), _crm_request(verb, inputs)
+        entries = LogEntries(_people().registry, billing=allowed, bills_on=card_settings(os.environ).bills_on)
+        request = _crm_request(verb, inputs)
         entry = entries.repeated(request) or write(entries, request)
         sent = getattr(inputs, 'note', None)
         notes = allowed or (sent is not None and _crm_text(sent) == entry.values.note)  # a note the caller sent is no news to them
@@ -803,6 +805,145 @@ def lead_undo(inputs: LeadUndoInput, open_notion: Callable[..., Any]) -> Outcome
     except NotionError as error:
         return Refused(rule='notion', reason=str(error))
     return Done(result=LeadUndoOutput(action=action.action_id, entry_id=action.entry_id, message='Undone.').model_dump())
+
+
+class BillListInput(BaseModel):
+    project: str | None = None
+
+
+class BillRead(BaseModel):
+    bill: str
+    revision: int
+    project_id: str
+    kind: str
+    name: str
+    state: str
+    due: str | None
+    sent_on: str | None
+    invoice: str | None
+    payment_days: int
+    days_late: int
+
+
+class BillListOutput(BaseModel):
+    bills: list[BillRead]
+
+
+class BillAddInput(BaseModel):
+    project: str
+    name: str | None = None
+    kind: str = 'other'
+    due: str | None = None
+    idempotency_key: str | None = None
+
+
+class BillUpdateInput(BaseModel):
+    bill: str | None = None
+    revision: int | None = None
+    state: str | None = None
+    due: str | None = None
+    invoice: str | None = None
+    project: str | None = None
+    payment_days: int | None = None
+    idempotency_key: str | None = None
+
+
+class BillRemoveInput(BaseModel):
+    bill: str
+    revision: int
+    idempotency_key: str | None = None
+
+
+class BillUndoInput(BaseModel):
+    action: str
+    idempotency_key: str | None = None
+
+
+class BillWriteOutput(BaseModel):
+    action: str
+    project_id: str
+    bill: BillRead | None = None
+    payment_days: int | None = None
+
+
+def _bill_read(bills: Any, bill: Any, periods: Mapping[str, int], default: int) -> BillRead:
+    period = periods.get(bill.project_id, default)
+    return BillRead(bill=bill.bill_id, revision=bill.revision, project_id=bill.project_id, kind=bill.kind, name=bill.name, state=bill.state,
+                    due=bill.due and bill.due.isoformat(), sent_on=bill.sent_on and bill.sent_on.isoformat(), invoice=bill.invoice,
+                    payment_days=period, days_late=bill.days_late(period, bills.today()))
+
+
+def _bill_call(run: Callable[[Any, int], BaseModel]) -> Outcome:
+    """Run a `bill` verb with the store and the default payment period. Off without the CRM cards or the payment period (#990)."""
+    from t6.studios.bills import Bills
+    from t6.studios.config import card_settings
+    from t6.studios.entries import EntryRefused
+
+    settings = card_settings(os.environ)
+    if not settings.on:
+        return Refused(rule='crm_cards_off', reason='CRM cards are off.')
+    if settings.bill_days is None:
+        return Refused(rule='bills_off', reason='Bills are off: the payment period is not set.')
+    try:
+        return Done(result=run(Bills(_people().registry), settings.bill_days).model_dump(mode='json'))
+    except EntryRefused as error:
+        return Refused(rule=error.rule, reason=error.reason)
+
+
+def _bill_write(write: Callable[[Any], Any]) -> Outcome:
+    def run(bills: Any, default: int) -> BaseModel:
+        change = write(bills)
+        read = None if change.bill is None else _bill_read(bills, change.bill, bills.periods(), default)
+        return BillWriteOutput(action=change.action_id, project_id=change.project_id, bill=read, payment_days=change.days)
+
+    return _bill_call(run)
+
+
+def bill_list(inputs: BillListInput, open_notion: Callable[..., Any]) -> Outcome:
+    """The bills, of one Project or all, removed ones included."""
+    def run(bills: Any, default: int) -> BaseModel:
+        project = None if inputs.project is None else _crm_project(inputs.project)
+        periods = bills.periods()
+        return BillListOutput(bills=[_bill_read(bills, bill, periods, default) for bill in bills.current(project)])
+
+    return _bill_call(run)
+
+
+def bill_add(inputs: BillAddInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Add a bill to a Project."""
+    return _bill_write(lambda bills: bills.add(
+        _crm_project(inputs.project), kind=inputs.kind.strip().lower(), name=inputs.name,
+        due=None if _crm_text(inputs.due) is None else _crm_day(str(inputs.due), 'due'),
+        actor=_actor.get(), source='api', request=_crm_request('bill add', inputs)))
+
+
+def bill_update(inputs: BillUpdateInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Change a bill (`bill` and the `revision` read), or a Project's payment period (`project` and `payment_days`)."""
+    from t6.studios.entries import EntryRefused
+
+    def write(bills: Any) -> Any:
+        request = _crm_request('bill update', inputs)
+        of_bill = (inputs.bill, inputs.revision, inputs.state, inputs.due, inputs.invoice)
+        if inputs.project is not None and inputs.payment_days is not None and all(value is None for value in of_bill):
+            return bills.set_period(_crm_project(inputs.project), inputs.payment_days, actor=_actor.get(), source='api', request=request)
+        if inputs.project is not None or inputs.payment_days is not None or inputs.bill is None or inputs.revision is None:
+            raise EntryRefused('input', 'Give a bill and its revision, or a project and its payment_days')
+        return bills.update(inputs.bill, seen=inputs.revision, state=None if inputs.state is None else inputs.state.strip().lower(),
+                            due=None if inputs.due is None else _crm_day(inputs.due, 'due'), invoice=inputs.invoice,
+                            actor=_actor.get(), source='api', request=request)
+
+    return _bill_write(write)
+
+
+def bill_remove(inputs: BillRemoveInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Remove a bill. It stays in the history."""
+    return _bill_write(lambda bills: bills.update(inputs.bill, seen=inputs.revision, remove=True, actor=_actor.get(), source='api',
+                                                  request=_crm_request('bill remove', inputs)))
+
+
+def bill_undo(inputs: BillUndoInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Take back one of your own changes to a bill or a payment period."""
+    return _bill_write(lambda bills: bills.undo(inputs.action, actor=_actor.get(), source='api', request=_crm_request('bill undo', inputs)))
 
 
 class PersonAddInput(BaseModel):
@@ -4442,6 +4583,11 @@ VERBS: tuple[Verb, ...] = (
     Verb("lead", "list", "List the open Leads with CRM stage and client roles", (), LeadListInput, LeadListOutput, "reader", "Read the Projects in a CRM stage other than Lost.", api_read, read_only=True),
     Verb("lead", "move", "Move a Lead to another CRM stage, or start its Project (In-Progress)", (), LeadMoveInput, LeadMoveOutput, "staff", "Applies at once and can be undone with lead undo. Sets the Notion Status; a TVC started gets In-Progress TVC.", lead_move, ai_group='tap'),
     Verb("lead", "undo", "Take back one of your own changes from a CRM card", (), LeadUndoInput, LeadUndoOutput, "staff", "Applies at once. Only the Person who made the change can; refused after a newer change. There is no time limit.", lead_undo, ai_group='alone'),
+    Verb("bill", "list", "List the bills to send, sent and paid", (), BillListInput, BillListOutput, "pipeline", "Needs the pipeline permission. Removed bills are included. Off without the CRM cards or the payment period.", bill_list, read_only=True),
+    Verb("bill", "add", "Add a bill to a Project", (), BillAddInput, BillWriteOutput, "pipeline", "Applies at once. Kinds: down_payment, picture_lock, final_delivery (one of each on a Project) or other, which is due today unless a date is given. `bill undo` takes it back.", bill_add, ai_group='alone'),
+    Verb("bill", "update", "Mark a bill Sent or Paid, set its date or invoice number, or a Project's payment period", (), BillUpdateInput, BillWriteOutput, "pipeline", "Applies at once and adds a version. Give a bill with the revision you read, or a project with payment_days. An outdated revision is refused: Changed since your last refresh.", bill_update, ai_group='alone'),
+    Verb("bill", "remove", "Remove a bill", (), BillRemoveInput, BillWriteOutput, "pipeline", "Applies at once. Nothing is deleted. An outdated revision is refused.", bill_remove, ai_group='alone'),
+    Verb("bill", "undo", "Take back one of your own changes to a bill", (), BillUndoInput, BillWriteOutput, "pipeline", "Applies at once. Only the Person who made the change can; refused after a newer change. There is no time limit.", bill_undo, ai_group='alone'),
     Verb("crm", "snooze", "Snooze your CRM reminders until a date", (), CrmSnoozeInput, CrmSnoozeOutput, "reader", "Your own CRM DMs pause through the end date (at most 30 days); your Leads and reminders go to the Post Producer, then the default owner.", crm_snooze, ai_group='alone'),
     Verb("crm", "unsnooze", "End your CRM snooze early", (), CrmUnsnoozeInput, CrmUnsnoozeOutput, "reader", "Your CRM DMs resume at the next 10:00 Manila.", crm_unsnooze, ai_group='alone'),
     Verb("crm", "log", "Log a contact, quote, bill or reminder on a Project", (), CrmLogInput, CrmEntryOutput, "staff", "Applies at once. Kinds: call, message, meeting, proposal, quote, billing, other; dates are yyyy-mm-dd and default to today in Manila.", crm_log, ai_group='alone'),

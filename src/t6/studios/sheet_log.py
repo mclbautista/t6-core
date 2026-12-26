@@ -114,9 +114,10 @@ class _Tab:
 class CrmSheetLog:
     """`source` opens a fresh read of the CRM Sheet each time it is called."""
 
-    def __init__(self, registry: SqliteProjectRegistry, source: Callable[[], SheetSource], writer: CellWriter) -> None:
+    def __init__(self, registry: SqliteProjectRegistry, source: Callable[[], SheetSource], writer: CellWriter, *,
+                 bills_on: bool = False) -> None:
         self._registry, self._source, self._writer = registry, source, writer
-        self._entries = LogEntries(registry)
+        self._entries = LogEntries(registry, bills_on=bills_on)
 
     def handlers(self) -> dict[str, Handler]:
         return {KIND: self.handle}

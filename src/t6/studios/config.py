@@ -57,6 +57,7 @@ def crm_roles(environ: Mapping[str, str]) -> CrmRoles:
 
 
 LIVE_ROLES = ('post_producer', 'lead_owner', 'accountant')
+BILL_DAYS_VARIABLE = 'T6_CRM_BILL_PAYMENT_DAYS'
 
 
 @dataclass(frozen=True)
@@ -66,14 +67,22 @@ class CardSettings:
     roles: CrmRoles = CrmRoles()
     trial_person: str | None = None  # while set, only this Person, and people in a live role, get commands and cards
     live_roles: frozenset[str] = frozenset()  # the roles that have left the trial
+    bill_days: int | None = None  # the payment period of a bill; bills are off without it (#990)
+
+    @property
+    def bills_on(self) -> bool:
+        return self.on and self.bill_days is not None
 
 
 def card_settings(environ: Mapping[str, str]) -> CardSettings:
-    """A ValueError names a bad Telegram ID or an unknown name in `T6_CRM_LIVE_ROLES`."""
+    """A ValueError names a bad Telegram ID, an unknown name in `T6_CRM_LIVE_ROLES` or a bad `T6_CRM_BILL_PAYMENT_DAYS`."""
     live = [name.strip() for name in (environ.get('T6_CRM_LIVE_ROLES') or '').split(',') if name.strip()]
     for name in live:
         if name not in LIVE_ROLES:
             raise ValueError(f'T6_CRM_LIVE_ROLES: unknown role "{name}"; the roles are {", ".join(LIVE_ROLES)}')
     on = (environ.get('T6_CRM_CARDS') or '').strip() == '1'
+    days = (environ.get(BILL_DAYS_VARIABLE) or '').strip() if on else ''
+    if days and not days.isdecimal():
+        raise ValueError(f'{BILL_DAYS_VARIABLE} must be a whole number of days')
     return CardSettings(on, crm_roles(environ) if on else CrmRoles(),
-                        (environ.get('T6_CRM_DM_TRIAL_PERSON_ID') or '').strip() or None, frozenset(live))
+                        (environ.get('T6_CRM_DM_TRIAL_PERSON_ID') or '').strip() or None, frozenset(live), int(days) if days else None)
