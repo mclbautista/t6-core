@@ -21,6 +21,8 @@ BILLING = 'billing'
 KINDS = ('call', 'message', 'meeting', 'proposal', 'quote', BILLING, 'other')
 STALE = 'Changed since your last refresh'
 CANCELLED = 'This entry was cancelled'
+# The fields a person edits, `Values` name to the name shown, in the order a clash lists them.
+FIELDS = {'day': 'Date', 'project_id': 'Project', 'kind': 'Kind', 'note': 'Note', 'link': 'Link', 'by': 'By', 'remind_on': 'Remind on', 'done': 'Done'}
 _COLUMNS = 'entry_id, revision, project_id, day, kind, note, link, by_name, remind_on, done, cancelled'
 
 
@@ -139,8 +141,10 @@ class LogEntries:
         self._write(db, entry, actor, source)
 
     def change(self, entry_id: str, *, actor: str, source: str, seen: int | None = None, request: Request | None = None,
-               button: bool = False, **changes: Any) -> Entry:
-        """Add a version with `changes`. `seen` is the revision the editor read; an outdated one is refused.
+               button: bool = False, merge: bool = False, **changes: Any) -> Entry:
+        """Add a version with `changes`. `seen` is the revision the editor read; an outdated one is refused, with the exceptions below.
+
+        With `merge`, an outdated edit goes in on top of the current version unless somebody else changed one of its fields.
 
         A `button` of the DM is not outdated by the actor's own earlier ticks, so the Undo button sent with a Done button still
         works after it, and a second tap is harmless. A change that leaves the entry as it is writes no version.
@@ -151,9 +155,12 @@ class LogEntries:
                 raise EntryRefused('entry', 'Entry not found')
             if current.cancelled:
                 raise EntryRefused('cancelled', CANCELLED)
+            edits = changes
             if seen is not None and seen != current.revision and not (button and self._only_own_ticks(db, current, seen, actor)):
-                raise EntryRefused('stale', STALE)
-            values = replace(current.values, **changes)
+                if not merge:
+                    raise EntryRefused('stale', STALE)
+                edits = self._merge(db, current, seen, changes)
+            values = replace(current.values, **edits)
             if values == current.values:
                 return current, current.values.kind == BILLING
             self._check(values)
@@ -177,6 +184,21 @@ class LogEntries:
             return entry, current.values.kind == BILLING
 
         return self._once(request, write)
+
+    def _merge(self, db: sqlite3.Connection, current: Entry, seen: int, changes: dict[str, Any]) -> dict[str, Any]:
+        """The `changes` that differ from revision `seen`, which is what the editor edited.
+
+        Refused when `seen` is unknown, or one of those fields now holds a third value.
+        """
+        base = self._read(db, current.entry_id, seen)
+        if base is None:
+            raise EntryRefused('stale', STALE)
+        edits = {name: value for name, value in changes.items() if value != getattr(base.values, name)}
+        clashes = [label for name, label in FIELDS.items()
+                   if name in edits and getattr(current.values, name) not in (getattr(base.values, name), edits[name])]
+        if clashes:
+            raise EntryRefused('stale', f'{STALE}: {", ".join(clashes)}.')
+        return edits
 
     def _only_own_ticks(self, db: sqlite3.Connection, current: Entry, seen: int, actor: str) -> bool:
         """Whether all that happened after revision `seen` is `actor` ticking or unticking `done`."""

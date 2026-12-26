@@ -5,7 +5,8 @@ The edge verifies the signed POST to `/webhook/sheets/crm` and queues its JSON b
     {"id": "<unique per click>", "email": "<clicker's Google email>", "action": "import" | "refresh"}
 
 The job reads the tab itself and finds rows by the Apps Script's hidden `Row key`. Import applies the rows that carry one; each gets
-its result, and a row that cannot go in stays as typed with the reason. A row edited against an outdated revision is refused.
+its result, and a row that cannot go in stays as typed with the reason. A row edited against an outdated revision is refused only when
+somebody else changed a field it changes; otherwise it goes in on top, and the row shows every field of the new version.
 Refresh shows the current version of every row the person has not edited, and adds the entries that are not in the tab.
 
 People keep working in the tab while the job runs, and Sheets has no write that checks first. So the job reads the tab again right before
@@ -26,7 +27,7 @@ from typing import Any, Protocol
 from t6.domain.events import JsonValue
 from t6.drives.sheets import SheetSource
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.studios.entries import CANCELLED, STALE, Entry, EntryRefused, LogEntries, Values
+from t6.studios.entries import CANCELLED, FIELDS, STALE, Entry, EntryRefused, LogEntries, Values
 from t6.apps.worker.client import WorkerJob
 from t6.apps.worker.runner import Handler
 from t6.apps.worker.runner import Refused as JobRefused
@@ -95,6 +96,7 @@ class _Tab:
                 (self.places if self.filled(number) else blank).setdefault(key, []).append(number)
         self.places = {**blank, **self.places}  # a cleared row keeps its key, but does not count beside a filled one
         self.changes: dict[int, dict[str, object]] = {}  # what to write, by the row number of this read
+        self.merged: dict[int, set[str]] = {}  # rows Import put on top of others' changes, with the columns those changed
 
     def set(self, number: int, name: str, value: object) -> None:
         self.changes.setdefault(number, {})[name] = value
@@ -136,7 +138,12 @@ class CrmSheetLog:
             before = tab.rows[number]
             key = _text(before['Row key']) or ''
             places = now.places.get(key, [])
-            if len(places) != 1 or any(now.rows[places[0]][name] != before[name] for name in _DATA):
+            typed = set() if len(places) != 1 else {name for name in _DATA if now.rows[places[0]][name] != before[name]}
+            if number in tab.merged and typed and not typed & tab.merged[number]:
+                # The others' changes still reach the cells nobody typed in, so the next Import does not take the old ones for an edit.
+                left.add(key)
+                changes = {name: value for name, value in changes.items() if name not in typed} | {'Result': CHANGED}
+            elif len(places) != 1 or typed:
                 left.add(key)
                 # An imported row still learns its Entry ID and Revision, because the newer text was typed over the text that went in.
                 learned = {} if len(places) != 1 or 'Date' in changes else {name: changes[name] for name in ('Entry ID', 'Revision') if name in changes}
@@ -211,9 +218,13 @@ class CrmSheetLog:
                 tab.set(number, 'Result', reason)
                 failures.append((number, cells, reason))
                 continue
-            tab.set(number, 'Result', result)
-            tab.set(number, 'Entry ID', entry.entry_id)
-            tab.set(number, 'Revision', entry.revision)
+            if entry.revision != seen and entry.values != values:  # put on top of others' changes: the row's old values would undo them
+                tab.changes[number] = self._shown(tab, entry, result, cells['Project'])
+                tab.merged[number] = {label for name, label in FIELDS.items() if getattr(entry.values, name) != getattr(values, name)}
+            else:
+                tab.set(number, 'Result', result)
+                tab.set(number, 'Entry ID', entry.entry_id)
+                tab.set(number, 'Revision', entry.revision)
         now = self._registry._clock()
         with self._registry._transaction() as db:
             db.execute('DELETE FROM crm_import_failures')  # every Import judges every row in the tab, so this is the whole list
@@ -237,7 +248,8 @@ class CrmSheetLog:
         if entry.cancelled:
             raise EntryRefused('cancelled', CANCELLED)
         changes = {name: getattr(values, name) for name in values.__dataclass_fields__}
-        return self._entries.change(entry.entry_id, actor=actor, source=SOURCE, seen=seen, **changes), 'Updated'
+        changed = self._entries.change(entry.entry_id, actor=actor, source=SOURCE, seen=seen, merge=True, **changes)
+        return changed, 'Unchanged' if changed.revision == entry.revision else 'Updated'
 
     def _refresh(self, tab: _Tab) -> JsonValue:
         known = self._known()
@@ -257,7 +269,7 @@ class CrmSheetLog:
                 typed = None
             if base is not None and typed == base.values:
                 result = 'Cancelled' if entry.cancelled else 'Updated'
-            elif cells['Result'] == STALE:  # the person has seen the refusal: show the current version and keep what they typed in view
+            elif str(cells['Result']).startswith(STALE):  # the person has seen the refusal: show the current version and keep what they typed in view
                 result = 'Current version shown. Your refused edit was: ' + '; '.join(
                     f'{name}: {(name in ("Date", "Remind on") and _day(cells[name])) or cells[name]}'
                     for name in _DATA if cells[name] not in (None, ''))
