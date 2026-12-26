@@ -32,6 +32,7 @@ __all__ = [
     "Camera",
     "Contact",
     "CrmStage",
+    "ProductionStage",
     "Deliverable",
     "Department",
     "Episode",
@@ -230,6 +231,22 @@ class CrmStage(StrEnum):
     PROPOSAL_MADE = "Proposal Made"
     ONBOARDING = "Onboarding"
     LOST = "Lost"
+
+
+class ProductionStage(StrEnum):
+    """The values of the Notion `Stage` of a production that t6 acts on (#991). Not a CRM stage.
+
+    Each makes the picture lock bill due: Locked, and every later one in case Locked was skipped.
+    """
+
+    LOCKED = "Locked"
+    ONLINE = "Online"
+    QUALITY_CONTROL = "Quality Control"
+    MASTERING = "Mastering"
+    FESTIVAL_ROUNDS = "Festival Rounds"
+    ARCHIVING = "Archiving"
+    WAITING_FOR_PAYMENT = "Waiting for Payment"
+    FOR_DRIVES_TURNOVER = "For Drives Turnover"
 
 
 class LeadType(StrEnum):

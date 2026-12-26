@@ -20,6 +20,8 @@ from t6.studios.log import CrmLog, LogRow
 BILLING = 'billing'
 KINDS = ('call', 'message', 'meeting', 'proposal', 'quote', BILLING, 'other')
 STALE = 'Changed since your last refresh'
+CHANGED = "Changed after this, so I can't undo it."
+NOT_YOURS = 'Only the Person who made the change can undo it.'
 CANCELLED = 'This entry was cancelled'
 USE_BILLS = 'Use /bills for this'
 # The fields a person edits, `Values` name to the name shown, in the order a clash lists them.
