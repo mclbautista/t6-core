@@ -62,21 +62,27 @@ class Actions:
                        (action_id, key, actor, self.registry._clock(), _values(entry)))
             return Action(action_id, actor, entry.entry_id, entry.revision, False)
 
-    def add_note(self, action_id: str, note: str, *, actor: str, source: str) -> None:
-        """Put the typed note on the action's entry, as part of the same action, so Undo still takes it back."""
+    def add_answer(self, action_id: str, *, note: str | None, link: str | None = None, what: str = 'the note',
+                   actor: str, source: str) -> Entry:
+        """Put a typed answer on the action's entry, as part of the same action, so Undo still takes it back.
+
+        `what` names the answer in a refusal.
+        """
         with self.registry._transaction() as db:
             action = self._read(db, 'id', action_id)
             assert action is not None and action.entry_id is not None
             entry = self.entries.read_in(db, action.entry_id)
             if entry.cancelled:
                 raise EntryRefused('cancelled', CANCELLED)
-            if entry.values.note == note:
-                return
+            values = replace(entry.values, note=note, link=link)
+            if values == entry.values:
+                return entry
             if entry.revision != action.revision:
-                raise EntryRefused('stale', 'This entry changed after you logged it, so I did not add the note.')
-            noted = Entry(entry.entry_id, entry.revision + 1, replace(entry.values, note=note))
-            self.entries.write_in(db, noted, actor=actor, source=source)
-            db.execute('UPDATE crm_actions SET after = ? WHERE id = ?', (_values(noted), action_id))
+                raise EntryRefused('stale', f'This entry changed after you logged it, so I did not add {what}.')
+            answered = Entry(entry.entry_id, entry.revision + 1, values)
+            self.entries.write_in(db, answered, actor=actor, source=source)
+            db.execute('UPDATE crm_actions SET after = ? WHERE id = ?', (_values(answered), action_id))
+            return answered
 
     def undo(self, action_id: str, *, actor: str, source: str, request: Request, status_now: str | None = None,
              editor: str | None = None) -> Action:

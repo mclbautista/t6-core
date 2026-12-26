@@ -637,11 +637,12 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   quietest first, and one Lead's facts. `/leads` or `/log` with part of a name
   finds any open Lead. `/log` and a Lead's **Log contact** button write a Log
   entry for today in one tap: a call, message, meeting or quote. A quote has a
-  reminder seven days later. A Lead's card moves it in one tap: the next stage
+  reminder seven days later, and its card asks for a link, a note, or both. A Lead's card moves it in one tap: the next stage
   first, and under **More** every other stage, In-Progress and Lost.
 - **Typed answer**: what a person types while their CRM card asks: a Lead name
-  that finds a Lead and is not kept, or the note of the entry just logged. A
-  command closes the question (ADR 0007).
+  that finds a Lead and is not kept, the note of the entry just logged, or, after
+  Quote sent, its link and note: the first `http` or `https` address is the link
+  and the other words are the note. A command closes the question (ADR 0007).
 - **Undo record**: one row for each change made from a CRM card: who, when and
   the values before and after. `lead undo` takes it back: only its maker, at any
   time, and not after a newer change. Undoing a log entry cancels it; undoing a

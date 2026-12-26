@@ -181,6 +181,7 @@ cancelled entry are still refused. The Sheet row then shows every field of the n
 
 A tap on a CRM card saves at once, with no preview (owner, #838): **Call**, **Message**, **Meeting** and **Quote sent** (#981) write a
 `crm log` entry. Every saved card has **Undo**, which calls `lead undo`. Both apply at once. Nothing leaves the studio.
+The typed answer after **Quote sent** (#1004) puts a link, a note, or both on that entry, at once and as part of the same action.
 
 - Each action has one row in `crm_actions`: who, when, and the values before and after. A note is not among them (ADR 0007).
 - `lead undo` puts back what that action changed: for a logged contact it cancels the entry, as `crm cancel` does, and nothing is

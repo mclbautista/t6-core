@@ -219,6 +219,9 @@ from the Person the card was sent to (answers `shown`, `saved` or `rejected`). T
 `crm_commands: true`. Any pushed command closes the open questions of that chat. A card's Undo
 button calls the same code as `lead undo`.
 
+After **Quote sent** the card asks for a link, a note, or both (#1004). The first `http` or `https` address of the answer
+becomes the entry's link and the other words its note. The worker then shows both, read from the entry.
+
 A Lead's card also moves it (#982): **Move to** the next stage, or **More** for the others. A tap runs the same code as
 `lead move`. The main worker writes the Notion Status (`project.status_sync`); if somebody changed it in Notion first, the
 card is edited to say that the move was replaced.
