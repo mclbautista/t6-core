@@ -177,7 +177,7 @@ class ImportTests(SheetCase):
         self.done('update', {'entry': entry, 'revision': 1, 'note': 'from Sixto'})
         self.tab.set(row, note='from the tab')
         self.press()
-        self.assertEqual((self.tab.get(row, 'result'), self.tab.get(row, 'note'), self.tab.get(row, 'revision')), (STALE, 'from the tab', 1))
+        self.assertEqual((self.tab.get(row, 'result'), self.tab.get(row, 'note'), self.tab.get(row, 'revision')), (STALE + ': Note.', 'from the tab', 1))
         self.assertEqual([e.note for e in self.entries()], ['from Sixto'])
 
     def test_an_untouched_old_row_is_not_a_conflict(self) -> None:
@@ -255,7 +255,7 @@ class RefreshTests(SheetCase):
         self.press('refresh')
         self.assertEqual((self.tab.get(kept, 'note'), self.tab.get(stale, 'note'), self.tab.get(stale, 'revision')), ('my edit', 'my other edit', 1))
         self.press()
-        self.assertEqual((self.tab.get(kept, 'result'), self.tab.get(stale, 'result')), ('Updated', STALE))
+        self.assertEqual((self.tab.get(kept, 'result'), self.tab.get(stale, 'result')), ('Updated', STALE + ': Note.'))
         self.press('refresh')  # after the refusal, Refresh shows the current version and says what it replaced
         self.assertEqual((self.tab.get(stale, 'note'), self.tab.get(stale, 'revision')), ('elsewhere', 2))
         self.assertIn('my other edit', self.tab.get(stale, 'result'))
@@ -281,6 +281,112 @@ class RefreshTests(SheetCase):
         self.tab.set(row, note='again')
         self.press()
         self.assertEqual((self.tab.get(row, 'result'), self.entries()), ('This entry was cancelled', []))
+
+
+class SameFieldTests(SheetCase):
+    """#1010: an outdated row is refused only when somebody else changed a field that it changes."""
+
+    def imported(self, **cells: Any) -> tuple[int, str]:
+        row = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='quote', note='first', remind_on=SERIAL_DEC_1, **cells)
+        self.press()
+        return row, self.tab.get(row, 'entry_id')
+
+    def shown(self, row: int, *names: str) -> list[Any]:
+        return [self.tab.get(row, name) for name in names]
+
+    def current(self) -> list[tuple[Any, ...]]:
+        return [(e.note, e.done, e.link, e.revision) for e in self.entries()]
+
+    def tap_done(self, entry: str, revision: int) -> None:
+        data = f'crm-done:{entry}:{revision}'
+        answer = self.call('/tap', {'data': data, 'from': {'id': 701}}, 'gateway-secret',
+                           **{'X-Telegram-User-Id': '701', 'Idempotency-Key': data})
+        self.assertEqual(answer['outcome'], 'accepted')
+
+    def test_done_in_telegram_and_a_note_in_the_tab_are_both_kept(self) -> None:
+        row, entry = self.imported()
+        self.tap_done(entry, 1)
+        self.tab.set(row, note='from the tab')
+        self.press()
+        self.assertEqual(self.current(), [('from the tab', True, None, 3)])
+        self.assertEqual(self.shown(row, 'note', 'done', 'revision', 'result'), ['from the tab', True, 3, 'Updated'])
+        self.press()  # the row shows the whole result, so the next press undoes nothing
+        self.assertEqual((self.tab.get(row, 'result'), self.current()), ('Unchanged', [('from the tab', True, None, 3)]))
+
+    def test_a_note_in_the_tab_then_done_in_telegram_are_both_kept(self) -> None:
+        row, entry = self.imported()
+        self.tab.set(row, note='from the tab')
+        self.press()
+        self.tap_done(entry, 2)
+        self.press()
+        self.assertEqual(self.current(), [('from the tab', True, None, 3)])
+
+    def test_done_in_the_tab_and_a_note_elsewhere_are_both_kept(self) -> None:
+        row, entry = self.imported()
+        self.done('update', {'entry': entry, 'revision': 1, 'note': 'from Sixto'})
+        self.tab.set(row, done=True)
+        self.press()
+        self.assertEqual(self.current(), [('from Sixto', True, None, 3)])
+        self.assertEqual(self.shown(row, 'note', 'done', 'revision', 'result'), ['from Sixto', True, 3, 'Updated'])
+        self.press()
+        self.assertEqual((self.tab.get(row, 'result'), self.current()), ('Unchanged', [('from Sixto', True, None, 3)]))
+
+    def test_every_field_of_the_new_version_is_shown(self) -> None:
+        row, entry = self.imported()
+        other = self.project('page-2')
+        self.done('update', {'entry': entry, 'revision': 1, 'project': other, 'kind': 'proposal', 'date': '2026-11-30',
+                             'link': 'https://example.invalid/q', 'by': 'Casey', 'remind_on': ''})
+        self.tab.set(row, note='from the tab')
+        self.press()
+        self.assertEqual(self.shown(row, 'date', 'project', 'kind', 'note', 'link', 'by', 'remind_on', 'done', 'revision'),
+                         [SERIAL_DEC_1 - 1, other, 'proposal', 'from the tab', 'https://example.invalid/q', 'Casey', '', False, 3])
+        self.press()
+        self.assertEqual((self.tab.get(row, 'result'), len(self.versions(entry))), ('Unchanged', 3))
+
+    def test_an_equal_note_is_not_a_clash_and_the_row_still_gets_the_rest(self) -> None:
+        row, entry = self.imported()
+        self.done('update', {'entry': entry, 'revision': 1, 'note': 'same', 'by': 'Casey'})
+        self.tab.set(row, note='same')
+        self.press()
+        self.assertEqual(self.shown(row, 'note', 'by', 'revision', 'result'), ['same', 'Casey', 2, 'Unchanged'])
+        self.assertEqual(len(self.versions(entry)), 2)
+
+    def test_a_clash_names_the_field_saves_nothing_and_refresh_shows_both(self) -> None:
+        row, entry = self.imported()
+        self.done('update', {'entry': entry, 'revision': 1, 'note': 'from Sixto'})
+        self.tab.set(row, note='from the tab', link='https://example.invalid/tab')
+        self.press()
+        self.assertEqual(self.shown(row, 'note', 'link', 'revision', 'result'),
+                         ['from the tab', 'https://example.invalid/tab', 1, STALE + ': Note.'])
+        self.assertEqual(self.current(), [('from Sixto', False, None, 2)])
+        self.press('refresh')
+        self.assertEqual(self.shown(row, 'note', 'link', 'revision'), ['from Sixto', '', 2])
+        self.assertIn('from the tab', self.tab.get(row, 'result'))
+
+    def test_every_clashing_field_is_named(self) -> None:
+        row, entry = self.imported()
+        self.done('update', {'entry': entry, 'revision': 1, 'note': 'from Sixto', 'date': '2026-11-30'})
+        self.tab.set(row, note='from the tab', date=SERIAL_DEC_1 - 2)
+        self.press()
+        self.assertEqual(self.tab.get(row, 'result'), STALE + ': Date, Note.')
+
+    def test_text_typed_meanwhile_stays_and_the_others_changes_still_reach_the_row(self) -> None:
+        row, entry = self.imported()
+        self.tap_done(entry, 1)
+        self.tab.set(row, note='second')
+        self.press_while(lambda: self.tab.set(row, note='third'))
+        self.assertEqual(self.shown(row, 'note', 'done', 'revision', 'result'), ['third', True, 3, CHANGED])
+        self.press()
+        self.assertEqual(self.current(), [('third', True, None, 4)])
+
+    def test_typing_meanwhile_over_a_field_somebody_else_changed_is_refused(self) -> None:
+        row, entry = self.imported()
+        self.done('update', {'entry': entry, 'revision': 1, 'link': 'https://example.invalid/sixto'})
+        self.tab.set(row, note='second')
+        self.press_while(lambda: self.tab.set(row, link='https://example.invalid/tab'))
+        self.assertEqual(self.shown(row, 'link', 'revision', 'result'), ['https://example.invalid/tab', 1, CHANGED])
+        self.press()
+        self.assertEqual(self.tab.get(row, 'result'), STALE + ': Link.')
 
 
 class MeanwhileTests(SheetCase):
@@ -354,7 +460,7 @@ class MeanwhileTests(SheetCase):
         self.assertEqual([self.tab.get(row, name) for name in ('note', 'revision', 'result')], ['mine', 1, CHANGED])
         self.assertEqual(result, {'updated': 0, 'added': 0})
         self.press()
-        self.assertEqual(self.tab.get(row, 'result'), STALE)
+        self.assertEqual(self.tab.get(row, 'result'), STALE + ': Note.')
         self.assertEqual([e.note for e in self.entries()], ['from Sixto'])
 
     def test_refresh_adds_below_a_row_typed_meanwhile(self) -> None:

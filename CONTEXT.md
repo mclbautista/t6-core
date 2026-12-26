@@ -608,8 +608,13 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   t6 database (#925): Project, date, kind (call, message, meeting, proposal,
   quote, billing, other), note, link, by, remind-on date and done flag. Every
   change adds a version with who, when and from where; versions are append-only.
-  An entry is **cancelled**, never deleted. An edit made against an outdated
-  version is refused with "Changed since your last refresh". Its note shows only
+  An entry is **cancelled**, never deleted. An edit changes the fields (date,
+  project, kind, note, link, by, remind-on date and done flag) that differ from
+  the version it started from. A `crm update` or CRM Sheet edit made against an
+  outdated version goes in on top of the current one, unless one of its fields
+  was changed to another value since: then it is refused whole with "Changed
+  since your last refresh: Note." The Done button, `crm done` and `crm cancel`
+  refuse any newer change. Its note shows only
   to the `pipeline` permission, because it can hold client names.
 - **Import**: the CRM Sheet button that records the new and changed rows of the
   Log tab. A row that cannot go in stays in the tab with a reason.

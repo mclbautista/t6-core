@@ -170,6 +170,12 @@ refused: a DM button is not outdated by the same person's own earlier Done and U
 current entry, or that nobody edited, imports as "Unchanged" and writes nothing. Each write and each DM tap needs an idempotency key
 (`verb_requests`), so a retry changes nothing.
 
+Changed 2026-12-26 (owner, #1010): `crm update` and a row of the CRM Sheet refuse an outdated revision only when the same field changed.
+An edit changes the fields that differ from the version it started from. It goes in on top of the current version unless one of those was
+changed to another value since; then the whole edit is refused (`stale`) and the reason names the field. An unknown starting version and a
+cancelled entry are still refused. The Sheet row then shows every field of the new version. `crm done`, `crm cancel`, the DM buttons and
+`lead undo` still refuse any newer change.
+
 ## Exception, 2026-12-26: a CRM card saves on one tap, and `lead undo` takes it back
 
 A tap on a CRM card saves at once, with no preview (owner, #838): **Call**, **Message**, **Meeting** and **Quote sent** (#981) write a

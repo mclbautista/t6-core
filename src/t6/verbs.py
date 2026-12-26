@@ -654,8 +654,10 @@ def _crm_write(verb: str, inputs: BaseModel, write: Callable[[Any, Any], Any]) -
     try:
         allowed = _sees_billing()
         entries, request = LogEntries(_people().registry, billing=allowed), _crm_request(verb, inputs)
-        notes = allowed or getattr(inputs, 'note', None) is not None  # a note the caller sent is no news to them
-        return Done(result={'entry': (entries.repeated(request) or write(entries, request)).as_json(notes=notes)})
+        entry = entries.repeated(request) or write(entries, request)
+        sent = getattr(inputs, 'note', None)
+        notes = allowed or (sent is not None and _crm_text(sent) == entry.values.note)  # a note the caller sent is no news to them
+        return Done(result={'entry': entry.as_json(notes=notes)})
     except EntryRefused as error:
         return Refused(rule=error.rule, reason=error.reason)
 
@@ -675,7 +677,7 @@ def crm_log(inputs: CrmLogInput, open_notion: Callable[..., Any]) -> Outcome:
 
 
 def crm_update(inputs: CrmUpdateInput, open_notion: Callable[..., Any]) -> Outcome:
-    """Change an entry. The revision is the one the editor read; an outdated one is refused."""
+    """Change an entry. The revision is the one the editor read; an outdated edit is refused if a field it changes was changed since."""
     def write(entries: Any, request: Any) -> Any:
         changes: dict[str, Any] = {name: _crm_text(value) for name, value in (('note', inputs.note), ('link', inputs.link), ('by', inputs.by))
                                    if value is not None}
@@ -687,7 +689,7 @@ def crm_update(inputs: CrmUpdateInput, open_notion: Callable[..., Any]) -> Outco
             changes['day'] = _crm_day(inputs.date, 'date')
         if inputs.remind_on is not None:
             changes['remind_on'] = None if _crm_text(inputs.remind_on) is None else _crm_day(inputs.remind_on, 'remind_on')
-        return entries.change(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, request=request, **changes)
+        return entries.change(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, request=request, merge=True, **changes)
 
     return _crm_write('crm update', inputs, write)
 
@@ -4381,7 +4383,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("crm", "snooze", "Snooze your CRM reminders until a date", (), CrmSnoozeInput, CrmSnoozeOutput, "reader", "Your own CRM DMs pause through the end date (at most 30 days); your Leads and reminders go to the Post Producer, then the default owner.", crm_snooze, ai_group='alone'),
     Verb("crm", "unsnooze", "End your CRM snooze early", (), CrmUnsnoozeInput, CrmUnsnoozeOutput, "reader", "Your CRM DMs resume at the next 10:00 Manila.", crm_unsnooze, ai_group='alone'),
     Verb("crm", "log", "Log a contact, quote, bill or reminder on a Project", (), CrmLogInput, CrmEntryOutput, "staff", "Applies at once. Kinds: call, message, meeting, proposal, quote, billing, other; dates are yyyy-mm-dd and default to today in Manila.", crm_log, ai_group='alone'),
-    Verb("crm", "update", "Change a CRM log entry", (), CrmUpdateInput, CrmEntryOutput, "staff", "Applies at once and adds a version. An outdated revision is refused: Changed since your last refresh.", crm_update, ai_group='alone'),
+    Verb("crm", "update", "Change a CRM log entry", (), CrmUpdateInput, CrmEntryOutput, "staff", "Applies at once and adds a version. An outdated revision is refused only if a field it changes was changed since: Changed since your last refresh: <field>.", crm_update, ai_group='alone'),
     Verb("crm", "done", "Finish a CRM reminder, or undo that", (), CrmDoneInput, CrmEntryOutput, "staff", "Applies at once; undo reopens the reminder. An outdated revision is refused: Changed since your last refresh.", crm_done, ai_group='alone'),
     Verb("crm", "cancel", "Cancel a CRM log entry", (), CrmCancelInput, CrmEntryOutput, "staff", "An entry is cancelled, never deleted.", crm_cancel, ai_group='alone'),
     Verb("crm", "entries", "Read a Project's CRM log entries", (), CrmEntriesInput, CrmEntriesOutput, "staff", "Current revisions, cancelled entries included. Billing entries and notes need the pipeline permission; `note_hidden` marks a note left out.", crm_entries, read_only=True),

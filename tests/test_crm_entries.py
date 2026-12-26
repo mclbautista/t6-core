@@ -55,7 +55,7 @@ class LogEntryTests(CrmCase):
         self.now = manila('2026-12-01T11:00')
         self.assertEqual(self.done('update', {'entry': entry, 'revision': 1, 'note': 'second'}, 'ben-secret')['entry']['revision'], 2)
         refused = self.call('/v1/crm/update', {'entry': entry, 'revision': 1, 'note': 'overwrite'})
-        self.assertEqual((refused['outcome'], refused['reason']), ('refused', STALE))
+        self.assertEqual((refused['outcome'], refused['rule'], refused['reason']), ('refused', 'stale', STALE + ': Note.'))
         self.assertEqual([v[:3] + (v[4],) for v in self.versions(entry)],
                          [(1, ADA, manila('2026-12-01T10:00'), 'first'), (2, BEN, manila('2026-12-01T11:00'), 'second')])
 
@@ -115,10 +115,40 @@ class LogEntryTests(CrmCase):
         job = next(job for job in claimed if job.kind == 'chat.reply')  # the reason, in the tapper's own DM
         self.assertEqual((job.payload['chat'], job.payload['text']), (701, STALE))
 
-    def test_an_outdated_update_or_cancel_is_refused_even_if_it_would_change_nothing(self) -> None:
+    def test_an_outdated_update_goes_in_on_top_when_no_field_of_it_clashes(self) -> None:
         entry = self.done('log', {'project': self.project(), 'kind': 'call', 'note': 'first'})['entry']['entry_id']
         self.done('update', {'entry': entry, 'revision': 1, 'note': 'second'}, 'ben-secret')
-        self.assertEqual(self.call('/v1/crm/update', {'entry': entry, 'revision': 1, 'note': 'second'})['reason'], STALE)
+        changed = self.done('update', {'entry': entry, 'revision': 1, 'link': 'https://example.invalid/q'})['entry']
+        self.assertEqual((changed['link'], changed['revision'], self.versions(entry)[-1][4]), ('https://example.invalid/q', 3, 'second'))
+        for note in ('second', 'first'):  # the same value as now, or the value it started from: nothing to write
+            self.assertEqual(self.done('update', {'entry': entry, 'revision': 1, 'note': note})['entry']['revision'], 3)
+        self.assertEqual([v[4] for v in self.versions(entry)], ['first', 'second', 'second'])
+
+    def test_an_update_with_one_clashing_field_saves_neither(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'call', 'note': 'first'})['entry']['entry_id']
+        self.done('update', {'entry': entry, 'revision': 1, 'note': 'second'}, 'ben-secret')
+        refused = self.call('/v1/crm/update', {'entry': entry, 'revision': 1, 'note': 'mine', 'by': 'Casey'})
+        self.assertEqual((refused['rule'], refused['reason']), ('stale', STALE + ': Note.'))
+        self.assertEqual(len(self.versions(entry)), 2)
+
+    def test_an_update_from_an_unknown_revision_is_refused(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'call'})['entry']['entry_id']
+        for revision in (0, 2):
+            with self.subTest(revision=revision):
+                refused = self.call('/v1/crm/update', {'entry': entry, 'revision': revision, 'note': 'x'})
+                self.assertEqual((refused['rule'], refused['reason']), ('stale', STALE))
+
+    def test_a_merged_update_shows_no_note_to_someone_who_may_not_read_it(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'call', 'note': 'first'})['entry']['entry_id']
+        self.done('update', {'entry': entry, 'revision': 1, 'note': 'from Ben'}, 'ben-secret')
+        clash = self.call('/v1/crm/update', {'entry': entry, 'revision': 1, 'note': 'mine'})
+        self.assertEqual(clash['reason'], STALE + ': Note.')
+        changed = self.done('update', {'entry': entry, 'revision': 1, 'note': 'first', 'by': 'Casey'})['entry']
+        self.assertEqual((changed['note'], changed['note_hidden'], changed['by']), (None, True, 'Casey'))
+
+    def test_an_outdated_cancel_is_refused_even_if_it_would_change_nothing(self) -> None:
+        entry = self.done('log', {'project': self.project(), 'kind': 'call'})['entry']['entry_id']
+        self.done('update', {'entry': entry, 'revision': 1, 'note': 'second'}, 'ben-secret')
         self.done('cancel', {'entry': entry, 'revision': 2}, 'ben-secret')
         self.assertEqual(self.call('/v1/crm/cancel', {'entry': entry, 'revision': 2})['reason'], STALE)
         self.assertEqual(len(self.versions(entry)), 3)
