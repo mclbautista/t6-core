@@ -150,7 +150,8 @@ that the edge route file and the API need.
 | `T6_SHEET_SUBMIT_SECRET` | VPS server (edge mode): the secret of the Concerns sheet's Submit route, named by `secret_env` in the routes file (see `docs/edge-routes.example.yaml`). The route `/webhook/sheets/concerns` is refused with 401 unless `X-T6-Sheet-Signature` is the HMAC-SHA256 of `{X-T6-Sheet-Timestamp}:{body}` and the timestamp is within five minutes (signing format in `docs/deployment.md`). Also needs `T6_CONCERNS_EXPORT_URL` and `T6_CONCERNS_EXPORT_PUSH_SECRET` on the main worker to push the fresh export after a Submit (empty turns it off), with `T6_DATABASE` and `T6_PREVIEW_SIGNING_KEY` (without the key the worker does not run the job) and `T6_NOTION_TOKEN` for the Project and Person names in the export (without it they are blank). Private config only |
 | `T6_CRM_SHEET_ID` | The CRM Google Sheet ID, read by the API and the main worker with `GOOGLE_APPLICATION_CREDENTIALS` (the Sheet is shared with the service account; the main worker runs the `Log` tab's Import and Refresh and needs `T6_DATABASE`). Unset turns the CRM DM and the Sheet features off; the `crm` verbs and the CRM log in the t6 database work without it |
 | `T6_CRM_SHEET_SUBMIT_SECRET` | VPS server (edge mode): the secret of the CRM Sheet's Import and Refresh route `/webhook/sheets/crm`, named by `secret_env` in the routes file (see `docs/edge-routes.example.yaml`). Signed like the Concerns sheet, with its own secret. Private config only |
-| `T6_CRM_CARDS` | `1` turns on the CRM cards, `/leads`, `/log`, `/snooze`, typed answers and `lead undo`, read by the API and the main worker (with `T6_DATABASE`, the gateway settings and the Notion projects, contacts and studios data sources). Unset is off: the commands are ignored and `lead undo` is refused (`crm_cards_off`). The gateway module needs `crm_commands: true` |
+| `T6_CRM_CARDS` | `1` turns on the CRM cards, `/leads`, `/log`, `/bills`, `/snooze`, typed answers, `lead move`, `lead undo` and the `bill` verbs, read by the API and the main worker (with `T6_DATABASE`, the gateway settings and the Notion projects, contacts and studios data sources). Unset is off: the commands are ignored and `lead move`, `lead undo` and the `bill` verbs are refused (`crm_cards_off`). The gateway module needs `crm_commands: true` |
+| `T6_CRM_BILL_PAYMENT_DAYS` | Days a sent bill has to be paid before it is late, a whole number with no default; one Project can have its own (`bill update`). Read by the API and the main worker, only with `T6_CRM_CARDS=1`; a bad value stops the start. Unset: bills are off (`/bills` says so, the `bill` verbs are refused with `bills_off`, the main worker says so at start, and billing reminders can still be logged) |
 | `T6_CRM_LIVE_ROLES` | Comma list of the roles that have left the trial: `post_producer`, `lead_owner`, `accountant`. Empty by default. Read by the API and the main worker; an unknown name stops the start |
 | `T6_CRM_DM_TRIAL_PERSON_ID` | Trial run of the CRM: this Person gets every item of the daily DM, each with who it is for, and nobody else gets a DM. The API reads it too: while it is set only this Person, and people in a role listed in `T6_CRM_LIVE_ROLES`, get the CRM commands and cards. An active Person with a Telegram ID, else the main worker stops at startup. Unset for normal use |
 | `T6_CRM_DEFAULT_OWNER_PERSON_ID` | The Person who gets Leads with a blank Lead Owner in the daily CRM DM (10:00 Manila, main worker; needs `T6_CRM_SHEET_ID`, the gateway settings, `T6_NOTION_TOKEN` and `T6_NOTION_PROJECTS_DATA_SOURCE`). Must be an active Person with a Telegram ID, like `T6_DRIVE_CUSTODIAN_PERSON_ID`. Unset turns the DM off |
@@ -1852,7 +1853,11 @@ The `Public repo` workflow runs on every push and pull request. It fails when
 gitleaks finds a likely secret in the new commits, when a tracked file has a
 forbidden path, or when a tracked line contains a name from the denylist. The
 denylist lives only in the `T6_NAMES_DENYLIST` Actions secret (one name per
-line), and the check prints the file and line, never the name. The same job
+line), and the check prints the file and line, never the name. It ignores case
+and finds a name whose words are joined by spaces, a line break, `-` or `_`
+(a match across lines reports the line where it starts). A name inside a longer
+word does not match. A name in a printed path, branch range or gitleaks output
+shows as `[name]`. The same job
 installs `t6[notion]` from this repo with no credentials.
 
 Run the same checks locally before pushing (needs
@@ -1883,6 +1888,17 @@ The names check covers all tracked text files, including case files. It warns
 and skips locally when no denylist is configured, but fails in CI when required
 and missing. JSON strings are checked after decoding as well as in raw text.
 Real cases also require masking and human review before entering a repository.
+
+To check text that isn't a tracked file, such as an issue body, write one JSON
+object per line, `{"loc": "...", "text": "..."}`, and pass the file:
+
+```sh
+T6_NAMES_DENYLIST_FILE=~/.t6-names python3 scripts/public_repo_safety.py --text-items items.jsonl
+```
+
+This mode runs only the names check. It prints each `loc` whose text holds a
+denied name once and exits 1, or exits 0 when there is none. It also exits 1
+when no denylist is configured or a line isn't a valid item.
 
 ### Referee
 

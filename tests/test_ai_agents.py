@@ -32,14 +32,14 @@ AGENT_WRITE_TOOLS = [
 AGENT_TAP_TOOLS = [
     'abang__cancel', 'abang__request', 'approval__request', 'booking__cancel', 'deliverable__delay', 'deliverable__deliver',
     'deliverable__milestone__record', 'deliverable__miss', 'deliverable__rebind', 'drive__mapping__apply', 'drive__recycle', 'drive__reload', 'drive__retire',
-    'frameio__project__link', 'frameio__project__unlink', 'jo__cancel', 'jo__close', 'list__close', 'list__owner', 'list__up', 'machine__edit', 'media__link', 'meeting-notes__mark-sent',
+    'frameio__project__link', 'frameio__project__unlink', 'jo__cancel', 'jo__close', 'lead__move', 'list__close', 'list__owner', 'list__up', 'machine__edit', 'media__link', 'meeting-notes__mark-sent',
     'meeting-notes__trash', 'package__accept',
     'package__check', 'package__handoff', 'package__reject', 'person__add', 'person__assign', 'person__create', 'person__master-brief',
     'person__unassign', 'project__archive', 'project__hold', 'project__link-chat', 'project__resume', 'project__start', 'project__unlink-chat', 'queue__dismiss', 'timeline__link', 'timeline__restamp',
     'version__lock', 'vfxprep__check', 'vfxprep__export', 'vfxprep__mark', 'vfxprep__nest', 'vfxprep__prepare', 'vfxprep__rename', 'vfxprep__undo']
 # And the "alone" verbs without a Preview, which save at once (#956); `jo format` takes its file's text (#959).
 AGENT_ONE_STEP_TOOLS = [
-    'bay__stamps__refresh', 'crm__cancel', 'crm__done', 'crm__log', 'crm__snooze', 'crm__unsnooze', 'crm__update', 'drive__approve',
+    'bay__stamps__refresh', 'bill__add', 'bill__remove', 'bill__undo', 'bill__update', 'crm__cancel', 'crm__done', 'crm__log', 'crm__snooze', 'crm__unsnooze', 'crm__update', 'drive__approve',
     'drive__approve__undo', 'drive__mapping__propose', 'jo__draft', 'jo__format', 'lead__undo', 'list__add', 'list__copy', 'list__detach', 'list__drop', 'list__make',
     'list__resync', 'list__sync', 'list__tick', 'list__untick', 'meeting-notes__append', 'vfxprep__job', 'vfxprep__plan']
 

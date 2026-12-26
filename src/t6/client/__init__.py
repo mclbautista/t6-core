@@ -20,6 +20,7 @@ from t6.deliverables.lists.models import (
 from t6.deliverables.vfxprep.verbs import (VfxPrepActivityInput, VfxPrepCheckInput, VfxPrepExportInput, VfxPrepJobInput, VfxPrepListInput, VfxPrepMarkInput, VfxPrepNestInput,
                               VfxPrepPackageInput, VfxPrepPlanInput, VfxPrepPrepareInput, VfxPrepReadInput, VfxPrepRecoveryInput, VfxPrepRenameInput)
 from t6.verbs import (
+    BillAddInput, BillListInput, BillRemoveInput, BillUndoInput, BillUpdateInput,
     null_fields_of,
     Ambiguous, Done, NeedsPerson, Outcome, Preview, Refused,
     AbangRequestInput, AbangCancelInput, AbangAcceptInput,
@@ -41,7 +42,7 @@ from t6.verbs import (
     JoAssignInput, JoFormatInput, JoGetInput, JoNoteInput, JoRaiseInput, JoReassignInput,
     LLMDecideInput, LLMFilterInput, LLMRunInput, PersonAddInput, PersonCreateInput, PersonFindInput,
     PersonGetInput, PersonProjectRoleInput, PersonPermissionInput, PersonRebindInput, PersonShiftInput, PersonClassifyInput, PersonMasterBriefInput,
-    CrmCancelInput, CrmDoneInput, CrmEntriesInput, CrmLogInput, CrmPipelineInput, CrmSnoozeInput, CrmUnsnoozeInput, CrmUpdateInput, ScheduleSnapshotInput, LeadListInput, LeadUndoInput, PersonTelegramInput, ProjectChatInput, ProjectCrmLinksInput, ProjectHoldInput, ProjectLinksInput, ProjectResolveInput, ProjectResumeInput, ProjectStartInput,
+    CrmCancelInput, CrmDoneInput, CrmEntriesInput, CrmLogInput, CrmPipelineInput, CrmSnoozeInput, CrmUnsnoozeInput, CrmUpdateInput, ScheduleSnapshotInput, LeadListInput, LeadMoveInput, LeadUndoInput, PersonTelegramInput, ProjectChatInput, ProjectCrmLinksInput, ProjectHoldInput, ProjectLinksInput, ProjectResolveInput, ProjectResumeInput, ProjectStartInput,
 )
 
 
@@ -678,8 +679,26 @@ class Client:
     def project_links(self, inputs: ProjectLinksInput) -> Result:
         return self.call('project', 'links', inputs)
 
+    def lead_move(self, inputs: LeadMoveInput) -> Result:
+        return self.call('lead', 'move', inputs)
+
     def lead_undo(self, inputs: LeadUndoInput) -> Result:
         return self.call('lead', 'undo', inputs)
+
+    def bill_list(self, inputs: BillListInput) -> Result:
+        return self.call('bill', 'list', inputs)
+
+    def bill_add(self, inputs: BillAddInput) -> Result:
+        return self.call('bill', 'add', inputs)
+
+    def bill_update(self, inputs: BillUpdateInput) -> Result:
+        return self.call('bill', 'update', inputs)
+
+    def bill_remove(self, inputs: BillRemoveInput) -> Result:
+        return self.call('bill', 'remove', inputs)
+
+    def bill_undo(self, inputs: BillUndoInput) -> Result:
+        return self.call('bill', 'undo', inputs)
 
     def crm_log(self, inputs: CrmLogInput) -> Result:
         return self.call('crm', 'log', inputs)

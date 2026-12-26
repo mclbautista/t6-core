@@ -219,11 +219,19 @@ from the Person the card was sent to (answers `shown`, `saved` or `rejected`). T
 `crm_commands: true`. Any pushed command closes the open questions of that chat. A card's Undo
 button calls the same code as `lead undo`.
 
+A Lead's card also moves it (#982): **Move to** the next stage, or **More** for the others. A tap runs the same code as
+`lead move`. The main worker writes the Notion Status (`project.status_sync`); if somebody changed it in Notion first, the
+card is edited to say that the move was replaced.
+
 `/snooze` is pushed the same way, with `"command": "snooze"`. Its card shows **1 week**, **2 weeks**
 and **30 days** (pause through 7, 14 or 30 days from today in Manila), or while paused the end date
 and **Turn them back on**. A tap runs `crm snooze` or `crm unsnooze` for the Person. It is for active
 staff who are the owner, a Lead Owner of an open Lead, a Post Producer or an Accountant
 (`T6_CRM_ACCOUNTANT_TELEGRAM_IDS`), with the same trial rule.
+
+`/bills` (#990) is pushed the same way and takes a part of a Project name in `args`. It needs the `pipeline` permission; anyone else gets
+one line in reply, and so does everyone while `T6_CRM_BILL_PAYMENT_DAYS` is unset. During the trial only the trial Person, or an
+Accountant once `accountant` is a live role, gets it. Its buttons call the same code as the `bill` verbs.
 
 ## Drafting a Job Order (`/jo`)
 

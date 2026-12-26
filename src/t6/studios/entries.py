@@ -21,6 +21,7 @@ BILLING = 'billing'
 KINDS = ('call', 'message', 'meeting', 'proposal', 'quote', BILLING, 'other')
 STALE = 'Changed since your last refresh'
 CANCELLED = 'This entry was cancelled'
+USE_BILLS = 'Use /bills for this'
 # The fields a person edits, `Values` name to the name shown, in the order a clash lists them.
 FIELDS = {'day': 'Date', 'project_id': 'Project', 'kind': 'Kind', 'note': 'Note', 'link': 'Link', 'by': 'By', 'remind_on': 'Remind on', 'done': 'Done'}
 _COLUMNS = 'entry_id, revision, project_id, day, kind, note, link, by_name, remind_on, done, cancelled'
@@ -74,10 +75,13 @@ def _entry(row: tuple[Any, ...]) -> Entry:
 
 
 class LogEntries:
-    """The log as one reader sees it. Without `billing`, a billing entry is as if it did not exist."""
+    """The log as one reader sees it. Without `billing`, a billing entry is as if it did not exist.
 
-    def __init__(self, registry: SqliteProjectRegistry, *, billing: bool = True) -> None:
-        self.registry, self.billing = registry, billing
+    With `bills_on`, `/bills` follows up bills (#990), so no write may make a new billing reminder.
+    """
+
+    def __init__(self, registry: SqliteProjectRegistry, *, billing: bool = True, bills_on: bool = False) -> None:
+        self.registry, self.billing, self.bills_on = registry, billing, bills_on
 
     def _hidden(self, entry: Entry) -> bool:
         return entry.values.kind == BILLING and not self.billing
@@ -116,6 +120,7 @@ class LogEntries:
                     first = self._read(db, str(found[0]), 1)
                     assert first is not None
                     return first, False
+            self._no_new_bill_reminder(values)
             entry = Entry('crm_' + uuid.uuid4().hex, 1, values)
             if row_key is not None:
                 db.execute('INSERT INTO crm_log_row_keys (row_key, entry_id) VALUES (?, ?)', (row_key, entry.entry_id))
@@ -164,6 +169,7 @@ class LogEntries:
             if values == current.values:
                 return current, current.values.kind == BILLING
             self._check(values)
+            self._no_new_bill_reminder(values, current.values)
             entry = Entry(entry_id, current.revision + 1, values)
             self._write(db, entry, actor, source)
             return entry, current.values.kind == BILLING
@@ -239,6 +245,14 @@ class LogEntries:
         if made['was_billing'] and not self.billing:  # the write itself would be refused now
             raise EntryRefused('entry', 'Entry not found')
         return self._read(db, made['entry_id'], made['revision'])
+
+    def _no_new_bill_reminder(self, values: Values, before: Values | None = None) -> None:
+        """A billing entry that had a reminder keeps it; no other entry gets one while `/bills` is on."""
+        def reminds(v: Values) -> bool:
+            return v.kind == BILLING and v.remind_on is not None
+
+        if self.bills_on and reminds(values) and (before is None or not reminds(before)):
+            raise EntryRefused('bills', USE_BILLS)
 
     @staticmethod
     def _check(values: Values) -> None:

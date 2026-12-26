@@ -62,6 +62,12 @@ class CrmCards:
             row = db.execute('SELECT token FROM crm_cards WHERE chat_id = ? AND message_ref = ?', (chat_id, message_ref)).fetchone()
         return None if row is None else self.get(str(row[0]))
 
+    def by_action(self, action_id: str) -> Sequence[Card]:
+        """The cards that show the Undo of `action_id`."""
+        with self.registry._transaction() as db:
+            rows = db.execute("SELECT token FROM crm_cards WHERE json_extract(state, '$.action') = ?", (action_id,)).fetchall()
+        return [card for (token,) in rows if (card := self.get(str(token))) is not None]
+
     def close_questions(self, chat_id: int, *, token: str | None = None) -> None:
         """Stop waiting for a typed answer on the cards of `chat_id`, or only on the card `token`."""
         with self.registry._transaction() as db:
