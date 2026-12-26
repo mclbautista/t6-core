@@ -6,6 +6,7 @@ import os
 import socket
 import tempfile
 import unittest
+from datetime import date as day_of
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -30,6 +31,8 @@ from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Registry
 from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.studios.actions import Actions
+from t6.studios.entries import Values
 from t6.verbs import AI_WRITES_NOTHING, VERBS
 
 HELPER = 'helper-secret'
@@ -104,6 +107,7 @@ class EveryVerbTests(unittest.TestCase):
         self.assertLessEqual(AI_WRITES_NOTHING, set(NO_KEY))
         covered = {('list', verb) for verb in ('make', 'add', 'tick', 'untick', 'drop', 'copy', 'sync', 'resync', 'detach')}
         covered |= {('crm', verb) for verb in ('log', 'update', 'done', 'cancel')}
+        covered.add(('lead', 'undo'))
         covered |= {('bay', 'stamps refresh'), ('vfxprep', 'plan'), ('drive', 'approve'), ('drive', 'approve undo'), ('meeting-notes', 'append')}
         self.assertEqual(set(ONE_STEP), covered | set(NO_KEY))
 
@@ -239,6 +243,13 @@ class CrmToolTests(ListFixture):
                          other={'entry': entry, 'revision': changed['revision'], 'undo': True})['result']['entry']
         self.once('crm__cancel', {'entry': entry, 'revision': done['revision']}, self.entries, other={'entry': entry, 'revision': 1})
         self.assertEqual({(a.actor, a.agent) for a in self.registry.audit('p1') if a.action == 'crm_log'}, {(list_tests.MAKER, 'helper')})
+
+    def test_lead_undo_works_as_one_call_and_writes_once(self) -> None:
+        actions = Actions(self.registry)
+        first, second = (actions.log(Values('p1', day_of(2026, 1, 1), 'call'), actor=list_tests.MAKER, source='telegram', key=key).action_id
+                         for key in ('one', 'two'))
+        with patch.dict(os.environ, {'T6_CRM_CARDS': '1'}):
+            self.once('lead__undo', {'action': first}, self.entries, other={'action': second})
 
     def test_a_repeat_is_checked_against_what_the_person_may_see_today(self) -> None:
         with self.registry._transaction() as db:

@@ -716,6 +716,32 @@ def crm_entries(inputs: CrmEntriesInput, open_notion: Callable[..., Any]) -> Out
     return Done(result={'entries': [entry.as_json(notes=allowed) for entry in LogEntries(_people().registry, billing=allowed).current(project)]})
 
 
+class LeadUndoInput(BaseModel):
+    action: str
+    idempotency_key: str | None = None
+
+
+class LeadUndoOutput(BaseModel):
+    action: str
+    entry_id: str
+    message: str
+
+
+def lead_undo(inputs: LeadUndoInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Take back one change made from a CRM card. A logged contact is cancelled, never deleted."""
+    from t6.studios.actions import Actions
+    from t6.studios.config import card_settings
+    from t6.studios.entries import EntryRefused
+
+    if not card_settings(os.environ).on:
+        return Refused(rule='crm_cards_off', reason='CRM cards are off.')
+    try:
+        action = Actions(_people().registry).undo(inputs.action, actor=_actor.get(), source='api', request=_crm_request('lead undo', inputs))
+    except EntryRefused as error:
+        return Refused(rule=error.rule, reason=error.reason)
+    return Done(result=LeadUndoOutput(action=action.action_id, entry_id=action.entry_id, message='Undone.').model_dump())
+
+
 class PersonAddInput(BaseModel):
     page_id: str
     kind: str
@@ -4351,6 +4377,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("person", "unassign", "Remove a Project role", (), PersonProjectRoleInput, PersonWriteOutput, "coordinator", "Remove a Person from a Project role.", person_unassign, ai_group='tap'),
     Verb("person", "get", "Get a Person", (), PersonGetInput, PersonGetOutput, "reader", "Read a Person.", person_get, read_only=True),
     Verb("lead", "list", "List the open Leads with CRM stage and client roles", (), LeadListInput, LeadListOutput, "reader", "Read the Projects in a CRM stage other than Lost.", api_read, read_only=True),
+    Verb("lead", "undo", "Take back one of your own changes from a CRM card", (), LeadUndoInput, LeadUndoOutput, "staff", "Applies at once. Only the Person who made the change can; refused after a newer change. There is no time limit.", lead_undo, ai_group='alone'),
     Verb("crm", "snooze", "Snooze your CRM reminders until a date", (), CrmSnoozeInput, CrmSnoozeOutput, "reader", "Your own CRM DMs pause through the end date (at most 30 days); your Leads and reminders go to the Post Producer, then the default owner.", crm_snooze, ai_group='alone'),
     Verb("crm", "unsnooze", "End your CRM snooze early", (), CrmUnsnoozeInput, CrmUnsnoozeOutput, "reader", "Your CRM DMs resume at the next 10:00 Manila.", crm_unsnooze, ai_group='alone'),
     Verb("crm", "log", "Log a contact, quote, bill or reminder on a Project", (), CrmLogInput, CrmEntryOutput, "staff", "Applies at once. Kinds: call, message, meeting, proposal, quote, billing, other; dates are yyyy-mm-dd and default to today in Manila.", crm_log, ai_group='alone'),

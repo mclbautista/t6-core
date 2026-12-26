@@ -41,7 +41,7 @@ from t6.verbs import (
     JoAssignInput, JoFormatInput, JoGetInput, JoNoteInput, JoRaiseInput, JoReassignInput,
     LLMDecideInput, LLMFilterInput, LLMRunInput, PersonAddInput, PersonCreateInput, PersonFindInput,
     PersonGetInput, PersonProjectRoleInput, PersonPermissionInput, PersonRebindInput, PersonShiftInput, PersonClassifyInput, PersonMasterBriefInput,
-    CrmCancelInput, CrmDoneInput, CrmEntriesInput, CrmLogInput, CrmPipelineInput, CrmSnoozeInput, CrmUnsnoozeInput, CrmUpdateInput, ScheduleSnapshotInput, LeadListInput, PersonTelegramInput, ProjectChatInput, ProjectCrmLinksInput, ProjectHoldInput, ProjectLinksInput, ProjectResolveInput, ProjectResumeInput, ProjectStartInput,
+    CrmCancelInput, CrmDoneInput, CrmEntriesInput, CrmLogInput, CrmPipelineInput, CrmSnoozeInput, CrmUnsnoozeInput, CrmUpdateInput, ScheduleSnapshotInput, LeadListInput, LeadUndoInput, PersonTelegramInput, ProjectChatInput, ProjectCrmLinksInput, ProjectHoldInput, ProjectLinksInput, ProjectResolveInput, ProjectResumeInput, ProjectStartInput,
 )
 
 
@@ -677,6 +677,9 @@ class Client:
 
     def project_links(self, inputs: ProjectLinksInput) -> Result:
         return self.call('project', 'links', inputs)
+
+    def lead_undo(self, inputs: LeadUndoInput) -> Result:
+        return self.call('lead', 'undo', inputs)
 
     def crm_log(self, inputs: CrmLogInput) -> Result:
         return self.call('crm', 'log', inputs)

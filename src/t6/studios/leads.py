@@ -1,4 +1,4 @@
-"""What `/leads` shows (#980): the open Leads by stage, five at a time, and one Lead's card. Reads only."""
+"""What `/leads` and `/log` show (#980, #981): the open Leads by stage, five at a time, a search by name, and one Lead's cards. Reads only."""
 from __future__ import annotations
 
 import html
@@ -72,6 +72,40 @@ def _pairs(buttons: Sequence[tuple[str, str]]) -> Buttons:
     return [list(buttons[start:start + 2]) for start in range(0, len(buttons), 2)]
 
 
+def search(leads: Sequence[OpenLead], term: str) -> list[OpenLead]:
+    """The open Leads with `term` in their name, ignoring case and extra spaces."""
+    wanted = ' '.join(term.split()).casefold()
+    return [lead for lead in leads if wanted in ' '.join(lead.name.split()).casefold()]
+
+
+def _choose(leads: Sequence[OpenLead]) -> Buttons:
+    return _pairs([(lead.name[:BUTTON_TEXT], f'o{index}') for index, lead in enumerate(leads)])
+
+
+def found(leads: Sequence[OpenLead], term: str, mode: str, today: date) -> tuple[dict[str, Any], str, Buttons]:
+    """What a typed name finds. `mode` `log` opens the log buttons of a Lead, `leads` its card."""
+    matches = search(leads, term)
+    state: dict[str, Any] = {'mode': mode, 'found': True}
+    if len(matches) == 1:
+        open_lead = _log if mode == 'log' else _card
+        return open_lead(matches, state, matches[0].project_id, today)
+    shown = matches[:PAGE]
+    state['ids'] = [lead.project_id for lead in shown]
+    if not matches:
+        return {**state, 'ask': 'name'}, 'No open Lead has that in its name. Try another part of it.', []
+    text = f'<b>{len(matches)} open Leads match.</b>'
+    if len(matches) > PAGE:
+        return {**state, 'ask': 'name'}, f'{text}\nHere are the first {PAGE}. Reply with more of the name.', _choose(shown)
+    return state, f'{text}\nTap one.', _choose(shown)
+
+
+def recent(leads: Sequence[OpenLead]) -> tuple[dict[str, Any], str, Buttons]:
+    """`/log` alone: the Leads contacted most recently, and a question for a name."""
+    shown = sorted(leads, key=lambda lead: (lead.days is None, lead.days or 0, lead.name))[:PAGE]
+    state = {'mode': 'log', 'found': True, 'ids': [lead.project_id for lead in shown], 'ask': 'name'}
+    return state, '<b>Log contact</b>\nReply with part of the project name, or tap a recent one.', _choose(shown)
+
+
 def _menu(leads: Sequence[OpenLead]) -> tuple[dict[str, Any], str, Buttons]:
     quiet = sum(lead.quiet for lead in leads)
     counts = [(number, stage, sum(lead.stage is stage for lead in leads)) for number, stage in enumerate(STAGES)]
@@ -89,17 +123,26 @@ def _list(leads: Sequence[OpenLead], number: int, page: int) -> tuple[dict[str, 
     shown = chosen[start:start + PAGE]
     text = '\n'.join([f'<b>{STAGES[number].value}</b>, {start + 1} to {start + len(shown)} of {len(chosen)}', 'The quietest are first.', '',
                       *(f'· {_escape(lead.name)}, {_days(lead.days)}' for lead in shown)])
-    buttons = _pairs([(lead.name[:BUTTON_TEXT], f'o{index}') for index, lead in enumerate(shown)])
+    buttons = _choose(shown)
     buttons.append([('Back', f'l{number}.{page - 1}' if page else 'm'),
                     *([('Next', f'l{number}.{page + 1}')] if start + PAGE < len(chosen) else [])])
     return {'stage': number, 'page': page, 'ids': [lead.project_id for lead in shown]}, text, buttons
 
 
-def _card(leads: Sequence[OpenLead], state: Mapping[str, Any], project_id: str) -> tuple[dict[str, Any], str, Buttons]:
-    back: Buttons = [[('Back', f'l{state["stage"]}.{state["page"]}')]]
+def _gone(state: Mapping[str, Any]) -> str:
+    return f'This is no longer {"an" if state.get("found") else "one of your"} open Lead{"" if state.get("found") else "s"}.'
+
+
+def _back(state: Mapping[str, Any]) -> Buttons:
+    """A card opened from a list goes back to it; one found by name has nowhere to go back to."""
+    return [] if state.get('found') else [[('Back', f'l{state["stage"]}.{state["page"]}')]]
+
+
+def _card(leads: Sequence[OpenLead], state: Mapping[str, Any], project_id: str, today: date) -> tuple[dict[str, Any], str, Buttons]:
+    kept = {**state, 'lead': project_id, 'view': 'card'}
     lead = next((lead for lead in leads if lead.project_id == project_id), None)
     if lead is None:
-        return dict(state), 'This is no longer one of your open Leads.', back
+        return kept, _gone(state), _back(state)
     since = _days(lead.days) if lead.days is None else f'{_days(lead.days)} since last contact'
     lines = [f'<b>{_escape(lead.name)}</b>', f'{lead.stage.value}, {since}',
              f'Lead Owner: {_escape(", ".join(lead.owners)) or "nobody"}', f'Studio: {_escape(lead.studio or "none")}',
@@ -107,21 +150,39 @@ def _card(leads: Sequence[OpenLead], state: Mapping[str, Any], project_id: str) 
     missing = [label for label, value in (('Lead Owner', lead.owners), ('Studio', lead.studio), ('client contact', lead.client_contacts)) if not value]
     if missing:
         lines.append(f'Missing: {", ".join(missing)}')
-    return dict(state), '\n'.join(lines), back
+    return kept, '\n'.join(lines), [[('Log contact', 'g')], *_back(state)]
 
 
-def view(leads: Sequence[OpenLead], state: Mapping[str, Any], choice: str) -> tuple[dict[str, Any], str, Buttons] | None:
+def _log(leads: Sequence[OpenLead], state: Mapping[str, Any], project_id: str, today: date) -> tuple[dict[str, Any], str, Buttons]:
+    kept = {**state, 'lead': project_id, 'view': 'log'}
+    lead = next((lead for lead in leads if lead.project_id == project_id), None)
+    if lead is None:
+        return kept, _gone(state), _back(state)
+    text = f'<b>Log contact: {_escape(lead.name)}</b>\nTap what happened today, {today.day} {today:%b}. It saves at once.'
+    return kept, text, [[('Call', 'kc'), ('Message', 'km'), ('Meeting', 'kt')], [('Quote sent', 'kq')], [('Back', 'c')]]
+
+
+def view(own: Sequence[OpenLead], every: Sequence[OpenLead], state: Mapping[str, Any], choice: str,
+         today: date) -> tuple[dict[str, Any], str, Buttons] | None:
     """The new state, text and buttons after `choice` on a card in `state`; None for a choice the card does not have.
 
-    `m` is the stage menu, `l<stage>.<page>` a list, `o<n>` the n-th Lead of the list shown.
+    `m` is the stage menu, `l<stage>.<page>` a list, `o<n>` the n-th Lead shown, `g` the log buttons of the Lead and `c` its card.
+    A list is of the `own` Leads; a Lead found by name may be any of `every` open one.
     """
+    leads = every if state.get('found') else own
     if choice == 'm':
-        return _menu(leads)
+        return _menu(own)
+    if choice == 'g' and state.get('view') == 'card':
+        return _log(leads, state, state['lead'], today)
+    if choice == 'c' and state.get('view') == 'log':
+        return _card(leads, state, state['lead'], today)
     kind, rest = choice[:1], choice[1:]
     if kind == 'l':
         number, _, page = rest.partition('.')
         if number.isdecimal() and page.isdecimal() and int(number) < len(STAGES):
-            return _list(leads, int(number), int(page))
+            return _list(own, int(number), int(page))
     if kind == 'o' and rest.isdecimal() and int(rest) < len(state.get('ids', ())):
-        return _card(leads, state, state['ids'][int(rest)])
+        chosen = {key: value for key, value in state.items() if key != 'ask'}
+        open_lead = _log if state.get('mode') == 'log' else _card
+        return open_lead(leads, chosen, state['ids'][int(rest)], today)
     return None
