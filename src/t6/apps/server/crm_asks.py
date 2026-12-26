@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING, Any
 import json
@@ -109,6 +110,11 @@ def tap(api: VerbAPI, card: Card, choice: str, key: str) -> Response:
 
 def reply(api: VerbAPI, card: Card, text: str, key: str) -> Response:
     """A typed answer to the question on the card. One that cannot be read is asked again."""
+    # A reply counts once, also after Undo gave the card a new version. Only its gateway key is kept, never its text.
+    taken = card.state.get('replies', [])
+    if key in taken:
+        return Response(200, {'outcome': 'already_handled'})
+    card = replace(card, state={**card.state, 'replies': [*taken, key]})
     question, write_key = card.state['ask'], f'crm-ask:{card.token}:{card.version}'
     state = {name: value for name, value in card.state.items() if name not in ('pending', 'found')}
     if question == 'lead_owner':

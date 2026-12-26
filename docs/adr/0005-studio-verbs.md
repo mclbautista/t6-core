@@ -211,7 +211,8 @@ and the verbs `bill add`, `bill update`, `bill remove` and `bill undo` that do t
 Lead Owner, Lead Type, Project Type, Eps, Playdate, session limits or Lost Reason. `lead undo` puts back the value before, and is
 refused when the field no longer holds what was written; a field that already holds the value before counts as undone only
 after an earlier Undo that got no answer. A Playdate with an end date is never written over. `lead capture` does not check that
-the Project is a Lead. `lead capture` needs an idempotency key and is `alone` for an AI agent.
+the Project is a Lead. `lead capture` needs an idempotency key and is `alone` for an AI agent. A typed answer counts once per
+card, also after Undo: the card keeps the gateway keys of the replies it took, never their text.
 
 ## Amendment, 2026-12-23: AI agents change data through the API (#873)
 

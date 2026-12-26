@@ -424,6 +424,15 @@ class SavingTests(AskCase):
         self.tap_card('Try again', OWN)
         self.assertIsNone(self.held(page, 'lead_type'))
 
+    def test_a_typed_reply_pushed_again_after_undo_writes_nothing(self) -> None:
+        project = self.onboarding()
+        self.answer('5 June 2027', CAL, key='first')
+        self.tap_card('Undo Playdate', CAL)
+        writes = len([r for r in self.notion.requests if r.method == 'PATCH'])
+        self.assertEqual(self.answer('5 June 2027', CAL, key='first'), {'outcome': 'already_handled'})
+        self.assertIsNone(self.held(project, 'playdate'))
+        self.assertEqual(len([r for r in self.notion.requests if r.method == 'PATCH']), writes)
+
     def test_a_tap_pushed_twice_writes_once(self) -> None:
         self.created()
         self.tap_card('Skip', OWN)
