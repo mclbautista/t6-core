@@ -54,3 +54,26 @@ def _telegram_ids(environ: Mapping[str, str], name: str) -> frozenset[int]:
 def crm_roles(environ: Mapping[str, str]) -> CrmRoles:
     return CrmRoles(_telegram_ids(environ, 'T6_CRM_POST_PRODUCER_TELEGRAM_IDS'), _telegram_ids(environ, 'T6_CRM_ACCOUNTANT_TELEGRAM_IDS'),
                     _telegram_ids(environ, 'T6_CRM_FINANCE_HEAD_TELEGRAM_IDS'))
+
+
+LIVE_ROLES = ('post_producer', 'lead_owner', 'accountant')
+
+
+@dataclass(frozen=True)
+class CardSettings:
+    """Who gets the CRM cards and commands (#980). Read by the API and the main worker."""
+    on: bool = False
+    roles: CrmRoles = CrmRoles()
+    trial_person: str | None = None  # while set, only this Person, and people in a live role, get commands and cards
+    live_roles: frozenset[str] = frozenset()  # the roles that have left the trial
+
+
+def card_settings(environ: Mapping[str, str]) -> CardSettings:
+    """A ValueError names a bad Telegram ID or an unknown name in `T6_CRM_LIVE_ROLES`."""
+    live = [name.strip() for name in (environ.get('T6_CRM_LIVE_ROLES') or '').split(',') if name.strip()]
+    for name in live:
+        if name not in LIVE_ROLES:
+            raise ValueError(f'T6_CRM_LIVE_ROLES: unknown role "{name}"; the roles are {", ".join(LIVE_ROLES)}')
+    on = (environ.get('T6_CRM_CARDS') or '').strip() == '1'
+    return CardSettings(on, crm_roles(environ) if on else CrmRoles(),
+                        (environ.get('T6_CRM_DM_TRIAL_PERSON_ID') or '').strip() or None, frozenset(live))

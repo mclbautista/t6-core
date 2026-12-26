@@ -199,6 +199,18 @@ its `/project` pushes queued as empty `tap` jobs.
 To roll back, remove the `project` command from the gateway config and restart
 it. Cards already sent stay answerable while core runs this version.
 
+## CRM cards (`/leads`, #980)
+
+A CRM card follows the same pattern, with its state and token in the t6 database (`crm_cards`)
+and delivery by the main worker's `crm.deliver` job. The gateway pushes `{"kind": "command",
+"command": "leads", "args": "", "from": {"id"}, "chat", "message_id", "update_id"}` to `POST /tap`,
+taken only from the person's own chat. A button's payload is `crm:<token>:<version>.<choice>`,
+at most 53 bytes. A tap counts only from the Person the card was sent to, and access is checked
+again at each tap. Answers: `opened`, `shown`, `already_handled` (an old button), `rejected`, or
+`ignored` while `T6_CRM_CARDS` is unset. Who may use `/leads`: the owner (`admin`) and the Post
+Producers see all open Leads, a Lead Owner their own; see `T6_CRM_DM_TRIAL_PERSON_ID` and
+`T6_CRM_LIVE_ROLES` in the README.
+
 ## Drafting a Job Order (`/jo`)
 
 `/jo PROJECT CODE, what to do, for NAME` in an operator's own DM with the bot runs `jo draft` and answers

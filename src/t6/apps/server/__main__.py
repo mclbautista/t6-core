@@ -33,6 +33,7 @@ from t6.apps.server.verbs import (
 )
 from t6.apps.cli import DataSourceConfig, _open_notion
 from t6.concerns.export import concerns_export_from_env
+from t6.studios.config import card_settings
 from t6.apps.server.http import PUBLIC_BODY_LIMITS, TAILNET_BODY_LIMITS, make_server
 import threading
 
@@ -68,6 +69,7 @@ def main() -> int:
     mode = environ.get("T6_SERVER_MODE", "full")
     if mode not in {"full", "edge"}:
         raise ValueError("T6_SERVER_MODE must be full or edge")
+    crm_cards = card_settings(environ)  # an unknown name in T6_CRM_LIVE_ROLES stops the start
     if mode == "edge":
         filename = environ.get("T6_ROUTES_FILE", "")
         if not filename:
@@ -126,7 +128,7 @@ def main() -> int:
                       translate_enabled=environ.get('T6_TRANSCRIPT_TRANSLATE', '').lower() == 'true',
                       concern_observe_closes=environ.get('T6_CONCERN_OBSERVE_CLOSES', '').strip().lower() in {'1', 'true', 'on', 'yes'},
                       request_log=lambda line: print(line, file=sys.stderr, flush=True),
-                      mirror=mirror, concerns_export=concerns_export_from_env(environ), ai_agents=ai_agents)
+                      mirror=mirror, concerns_export=concerns_export_from_env(environ), ai_agents=ai_agents, crm_cards=crm_cards)
         autoscan = autoscan_at(environ)
         if autoscan is not None and api.llm_service is not None:
             threading.Thread(target=run_forever, args=(api.autoscan, registry, autoscan), daemon=True).start()
