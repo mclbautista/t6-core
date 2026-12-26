@@ -662,9 +662,15 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   time, and not after a newer change. Undoing a log entry cancels it; undoing a
   move puts back the stage and the Status. `bill undo` does the same for a bill,
   and undoing an added bill removes it.
-- **Quiet Lead**: on a CRM card, a Lead with no contact for 28 days (Leads), 7
-  (Negotiations), 3 (Proposal Made) or 7 (Onboarding). The daily DM still uses 2
-  for Onboarding.
+- **Quiet Lead**: on a CRM card, a Lead with no contact for 28 days (Leads), 7 (Negotiations),
+  3 (Proposal Made) or 7 (Onboarding). The daily DM, sent while the CRM cards are
+  off, still uses 2 for Onboarding.
+- **Monday message**: with the CRM cards on, the 10:00 AM message of at most five
+  quiet Leads for each person, with one button that opens a review card going
+  through them one at a time. It replaces the daily DM.
+- **Deferral**: "Ask in 2 weeks" or "Ask in 6 weeks" (`lead defer`): the Lead is
+  left out of the Monday message until that day. It is not a contact and the stage
+  stays. A contact or a stage change recorded after it ends it.
 - **Live role**: a CRM role (`post_producer`, `lead_owner`, `accountant`) listed
   in `T6_CRM_LIVE_ROLES`, so its people have left the trial.
 

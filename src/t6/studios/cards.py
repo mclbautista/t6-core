@@ -65,7 +65,8 @@ class CrmCards:
     def by_action(self, action_id: str) -> Sequence[Card]:
         """The cards that show the Undo of `action_id`."""
         with self.registry._transaction() as db:
-            rows = db.execute("SELECT token FROM crm_cards WHERE json_extract(state, '$.action') = ?", (action_id,)).fetchall()
+            rows = db.execute("SELECT token FROM crm_cards WHERE json_extract(state, '$.action') = ?1 OR EXISTS "
+                              "(SELECT 1 FROM json_each(state, '$.done') WHERE json_extract(value, '$.action') = ?1)", (action_id,)).fetchall()
         return [card for (token,) in rows if (card := self.get(str(token))) is not None]
 
     def close_questions(self, chat_id: int, *, token: str | None = None) -> None:

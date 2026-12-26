@@ -671,6 +671,13 @@ _MIGRATIONS = (
         id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id), at REAL NOT NULL, actor TEXT NOT NULL,
         option_id TEXT, event TEXT NOT NULL, UNIQUE (project_id, event)
     )"""),
+    # Quiet Leads (#987): the deferrals of `lead defer`, each with how far the CRM log and the stage history had come, and when each
+    # Person was last sent each Lead. The previous version ignores both.
+    (97, False, """CREATE TABLE crm_deferrals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, action_id TEXT NOT NULL UNIQUE REFERENCES crm_actions(id), project_id TEXT NOT NULL,
+        until TEXT NOT NULL, log_seen INTEGER NOT NULL, stage_seen INTEGER NOT NULL
+    );
+    CREATE TABLE crm_shown (person_id TEXT NOT NULL, project_id TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (person_id, project_id))"""),
 )
 
 

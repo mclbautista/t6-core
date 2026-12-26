@@ -779,8 +779,57 @@ def lead_move(inputs: LeadMoveInput, open_notion: Callable[..., Any]) -> Outcome
                                       stage=result.to_stage, status=result.status, message=f'Moved to {result.status}.').model_dump())
 
 
+class LeadDeferInput(BaseModel):
+    project: str
+    weeks: int
+    idempotency_key: str | None = None
+
+
+class LeadDeferOutput(BaseModel):
+    action: str
+    project_id: str
+    until: str
+    message: str
+
+
+def lead_defer(inputs: LeadDeferInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Ask about a Lead again in 2 or 6 weeks: it leaves the Monday message until then. Not a contact; the stage stays."""
+    from t6.domain.project_rules import crm_stage, is_lead
+    from t6.integrations.notion import NotionError
+    from t6.projects.registry.sqlite import latest_stages
+    from t6.studios import moves, quiet
+    from t6.studios.config import card_settings
+    from t6.studios.entries import EntryRefused
+
+    if not card_settings(os.environ).on:
+        return Refused(rule='crm_cards_off', reason='CRM cards are off.')
+    registry, actor = _people().registry, _actor.get()
+    try:
+        key = _crm_request('lead defer', inputs).key
+        project = _crm_project(inputs.project)
+        with registry._transaction() as db:
+            made = quiet.replayed(db, key, actor, project, inputs.weeks)
+        if made is None:
+            token = os.environ.get('T6_NOTION_TOKEN')
+            if _notion_source.get() is None and not token:
+                return Refused(rule='credentials', reason='set T6_NOTION_TOKEN')
+            shown = moves.read_shown(_verb_notion_source(open_notion, token or ''), moves.page_of(registry, project))
+            with registry._transaction() as db:
+                recorded = latest_stages(db, project).get(project)
+            stage = crm_stage(recorded[0] if recorded else None, shown.status_name)
+            if stage is None or not is_lead(stage):
+                return Refused(rule='not_a_lead', reason='This Project is not an open Lead.')
+        result = made or quiet.defer(registry, project, inputs.weeks, actor=actor, source='api', key=key)
+    except (EntryRefused, moves.MoveRefused, quiet.DeferRefused) as error:
+        return Refused(rule=error.rule, reason=error.reason)
+    except NotionError as error:
+        return Refused(rule='notion', reason=str(error))
+    return Done(result=LeadDeferOutput(action=result.action_id, project_id=result.project_id, until=result.until.isoformat(),
+                                       message=f'Ask again from {result.until.isoformat()}.').model_dump())
+
+
 def lead_undo(inputs: LeadUndoInput, open_notion: Callable[..., Any]) -> Outcome:
-    """Take back one change made from a CRM card. A logged contact is cancelled, never deleted; a move goes back."""
+    """Take back one change made from a CRM card. A logged contact is cancelled, never deleted; a move goes back; a deferral ends."""
     from t6.integrations.notion import NotionError
     from t6.studios import moves
     from t6.studios.actions import Actions
@@ -4583,6 +4632,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("person", "get", "Get a Person", (), PersonGetInput, PersonGetOutput, "reader", "Read a Person.", person_get, read_only=True),
     Verb("lead", "list", "List the open Leads with CRM stage and client roles", (), LeadListInput, LeadListOutput, "reader", "Read the Projects in a CRM stage other than Lost.", api_read, read_only=True),
     Verb("lead", "move", "Move a Lead to another CRM stage, or start its Project (In-Progress)", (), LeadMoveInput, LeadMoveOutput, "staff", "Applies at once and can be undone with lead undo. Sets the Notion Status; a TVC started gets In-Progress TVC.", lead_move, ai_group='tap'),
+    Verb("lead", "defer", "Ask about a Lead again in 2 or 6 weeks", (), LeadDeferInput, LeadDeferOutput, "staff", "Applies at once and can be undone with lead undo. Hides the Lead from the Monday message until then; a contact or a stage change ends it.", lead_defer, ai_group='alone'),
     Verb("lead", "undo", "Take back one of your own changes from a CRM card", (), LeadUndoInput, LeadUndoOutput, "staff", "Applies at once. Only the Person who made the change can; refused after a newer change. There is no time limit.", lead_undo, ai_group='alone'),
     Verb("bill", "list", "List the bills to send, sent and paid", (), BillListInput, BillListOutput, "pipeline", "Needs the pipeline permission. Removed bills are included. Off without the CRM cards or the payment period.", bill_list, read_only=True),
     Verb("bill", "add", "Add a bill to a Project", (), BillAddInput, BillWriteOutput, "pipeline", "Applies at once. Kinds: down_payment, picture_lock, final_delivery (one of each on a Project) or other, which is due today unless a date is given. `bill undo` takes it back.", bill_add, ai_group='alone'),

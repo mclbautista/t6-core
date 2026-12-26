@@ -26,7 +26,7 @@ from t6.apps.server.queue import JobQueue
 from t6.apps.server.verbs import VerbAPI
 from t6.client import Client
 from t6.integrations.notion.generated import MeetingNotesRow, ProjectsRow
-from t6.integrations.notion.testing import FakeNotion, date, title
+from t6.integrations.notion.testing import FakeNotion, date, select, title
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Registry
@@ -107,7 +107,7 @@ class EveryVerbTests(unittest.TestCase):
         self.assertLessEqual(AI_WRITES_NOTHING, set(NO_KEY))
         covered = {('list', verb) for verb in ('make', 'add', 'tick', 'untick', 'drop', 'copy', 'sync', 'resync', 'detach')}
         covered |= {('crm', verb) for verb in ('log', 'update', 'done', 'cancel')}
-        covered.add(('lead', 'undo'))
+        covered |= {('lead', 'undo'), ('lead', 'defer')}
         covered |= {('bill', verb) for verb in ('add', 'update', 'remove', 'undo')}
         covered |= {('bay', 'stamps refresh'), ('vfxprep', 'plan'), ('drive', 'approve'), ('drive', 'approve undo'), ('meeting-notes', 'append')}
         self.assertEqual(set(ONE_STEP), covered | set(NO_KEY))
@@ -428,6 +428,33 @@ class JoFormatToolTests(OneStepChecks):
         self.assertEqual(first['outcome'], 'done', first)
         self.assertEqual(harness.tool('named-secret', 'jo__format', brief), first)
         self.assertEqual(records(harness.registry), [])
+
+
+class LeadDeferToolTests(OneStepChecks):
+    def test_lead_defer_works_as_one_call_and_writes_once(self) -> None:
+        import test_agent_changes
+        harness = test_agent_changes.AgentHarness(self)
+        fake = FakeNotion()
+        fake.add_snapshot_data_source('projects', 'projects')
+        page = fake.add_page('projects', {ProjectsRow.notion_name('name'): title('SYNTHETIC SHOW'), 'Status': select('Leads')})['id']
+        with harness.registry._transaction() as db:
+            db.execute("INSERT INTO bindings (system, page_id, project_id, bound_at, active) VALUES ('notion', ?, ?, 0, 1)",
+                       (page.replace('-', ''), harness.project))
+        harness.api.open_notion = lambda _: fake.client()
+        env = patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake', 'T6_CRM_CARDS': '1'})
+        env.start()
+        self.addCleanup(env.stop)
+
+        def written() -> Any:
+            with harness.registry._transaction() as db:
+                return db.execute('SELECT * FROM crm_deferrals').fetchall()
+        arguments = {'project': harness.project, 'weeks': 2}
+        first = harness.tool('named-secret', 'lead__defer', arguments)
+        self.assertEqual(first['outcome'], 'done', first)
+        again = {**arguments, 'idempotency_key': first['idempotency_key']}
+        self.assertEqual(harness.tool('named-secret', 'lead__defer', again), first)
+        self.assertEqual(harness.tool('named-secret', 'lead__defer', {**again, 'weeks': 6})['rule'], 'idempotency_key')
+        self.assertEqual(len(written()), 1)
 
 
 class MappingProposeToolTests(OneStepChecks):

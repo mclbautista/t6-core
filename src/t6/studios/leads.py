@@ -14,10 +14,8 @@ from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.studios.cards import Buttons
 from t6.studios.entries import database_log
 from t6.studios.moves import NEXT, TARGETS
-from t6.studios.reminder import project_stages, stage_changes
+from t6.studios.reminder import QUIET_DAYS, project_stages, stage_changes
 
-QUIET_DAYS = {CrmStage.LEADS: 28, CrmStage.NEGOTIATIONS: 7, CrmStage.PROPOSAL_MADE: 3, CrmStage.ONBOARDING: 7}
-"""A Lead is quiet once this many Manila days have passed since its last contact. The 10:00 message has its own until its ticket."""
 STAGES = tuple(QUIET_DAYS)
 PAGE = 5
 BUTTON_TEXT = 60

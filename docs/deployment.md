@@ -635,6 +635,9 @@ entries to whoever can open the Sheet.
 
 ### Daily CRM DM
 
+**With `T6_CRM_CARDS=1` the daily DM stops** and a weekly message replaces it (#987): see Monday message below. The rest of this
+section, down to Snooze, is the DM sent while the switch is off.
+
 At 10:00 Manila the main worker sends each Lead Owner one Telegram DM through
 the gateway with their cold Leads (stage, days since last contact, open
 Concerns, a missing client role or Studio). It is on when `T6_CRM_SHEET_ID`,
@@ -668,6 +671,20 @@ An unset role gets no reminders, and a non-numeric ID stops the worker at
 startup. Set the three on the API too, with the same values: it accepts the
 buttons of a billing reminder only from these roles or a holder of the
 `pipeline` permission. A non-numeric ID there makes every button of the DM fail.
+
+### Monday message
+
+With `T6_CRM_CARDS=1`, the same job sends on Mondays at 10:00 AM Manila, and nothing on other days. Each person with quiet Leads
+(days since last contact: Leads 28, Negotiations 7, Proposal Made 3, Onboarding 7) gets one message naming at most five, with how many
+more there are, and one button, **Quiet Leads**. Up to three are from the later stages (Onboarding, Proposal Made, Negotiations), the
+rest from Leads; a place one group cannot fill goes to the other. Those shown longest ago come first, never shown before all; ties go to
+the later stage, then the quietest. A Lead counts as shown only when the gateway accepted the message.
+
+The button opens a review card for one Lead at a time, with **Call**, **Message**, **Meeting**, **Ask in 2 weeks**, **Ask in 6 weeks**,
+the move to the next stage, **Next** and **Undo last**. Leads go to the Lead Owner, else the default owner, with the snooze cover
+below. In a trial run a role listed in `T6_CRM_LIVE_ROLES` (`lead_owner`, or `post_producer` for covered Leads) gets its own message and
+the trial Person gets the rest. A `tg:` role holder gets the text without the button. Quote, billing and missing-code reminders are not
+in this message yet. The main worker needs the same settings as for the daily DM.
 
 ### Snooze
 

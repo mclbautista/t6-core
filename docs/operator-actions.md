@@ -223,6 +223,9 @@ A Lead's card also moves it (#982): **Move to** the next stage, or **More** for 
 `lead move`. The main worker writes the Notion Status (`project.status_sync`); if somebody changed it in Notion first, the
 card is edited to say that the move was replaced.
 
+The Monday message of quiet Leads (#987, `docs/deployment.md`, Monday message) is a card the main worker makes: its **Quiet Leads**
+button sends a second card, the review card. A tap on either is checked like any card tap.
+
 `/snooze` is pushed the same way, with `"command": "snooze"`. Its card shows **1 week**, **2 weeks**
 and **30 days** (pause through 7, 14 or 30 days from today in Manila), or while paused the end date
 and **Turn them back on**. A tap runs `crm snooze` or `crm unsnooze` for the Person. It is for active

@@ -3,29 +3,33 @@
 Follows `t6.drives.reminder`. The wording is composed here, HTML-escaped. Only T6 Persons are messaged, never a client.
 `digest` returns the items per recipient, so later items (quote and billing reminders, snooze rerouting) join the same
 DM by adding items or changing the recipient before `compose` runs.
+
+With the CRM cards on (#987) the daily DM stops, and on Mondays each Person gets at most five quiet Leads and one button.
 """
 from __future__ import annotations
 
 import html
 import time
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time as daytime, timedelta
 from typing import Any
 
 from t6.concerns.concern import ConcernStore
-from t6.studios.config import CrmRoles
+from t6.studios import quiet
+from t6.studios.cards import CrmCards
+from t6.studios.config import CardSettings, CrmRoles
 from t6.studios.entries import BILLING, database_log
 from t6.studios.log import CrmLog, StageChange, due_reminders
 from t6.studios.snooze import Snoozes
 from t6.domain import CrmStage, Project
 from t6.domain.events import JsonValue
-from t6.domain.project_rules import crm_stage, is_lead
+from t6.domain.project_rules import crm_stage, is_lead, status_key
 from t6.domain.studio_time import MANILA
 from t6.persons.person import People
 from t6.projects.registry.sqlite import latest_stages
 from t6.apps.worker import WorkerJob
-from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.gateway import GatewayClient, GatewayRejected
 from t6.apps.worker.internal_queue import InternalJobQueue
 from t6.apps.worker.runner import Refused
 
@@ -33,6 +37,8 @@ KIND = 'crm.reminder'
 HOUR = 10
 COLD_DAYS = {CrmStage.LEADS: 28, CrmStage.NEGOTIATIONS: 7, CrmStage.PROPOSAL_MADE: 3, CrmStage.ONBOARDING: 2}
 """A Lead is cold once this many Manila days have passed since its last contact."""
+QUIET_DAYS = {CrmStage.LEADS: 28, CrmStage.NEGOTIATIONS: 7, CrmStage.PROPOSAL_MADE: 3, CrmStage.ONBOARDING: 7}
+"""A Lead is quiet once this many Manila days have passed since its last contact, on a CRM card and in the Monday message."""
 HEADERS = {'cold': 'Cold Leads', 'reminders': 'Reminders'}
 """The DM's sections, in order. Each Item names its section."""
 CONCERNS_SHOWN = 3
@@ -52,6 +58,7 @@ class LeadFacts:
     owner_ids: tuple[str, ...]  # Person IDs; empty when the Lead Owner is blank or maps to no Person
     has_lead_contact: bool  # a Delegate Producer, Line Producer or Prod Coor/Supe is set
     has_studio: bool
+    listed: bool = True  # False for a blank, Malayo Pa or Lost Status, which the Monday message leaves out
 
 
 @dataclass(frozen=True)
@@ -60,6 +67,8 @@ class Item:
     lines: tuple[str, ...]
     buttons: tuple[tuple[str, str], ...] = ()  # one row of (text, payload) under the message
     billing: bool = False
+    role: str = 'lead_owner'  # the live role its recipient gets a quiet Lead by
+    lead: quiet.Candidate | None = None  # the quiet Lead of the Monday message
 
 
 Digest = dict[str, list[Item]]
@@ -85,7 +94,7 @@ def read_leads(registry: Any, projects: Sequence[Project]) -> list[LeadFacts]:
         owners = (registry.bound_entity('notion', page) for page in project.lead_owner_ids)
         leads.append(LeadFacts(project_id, project.name or '(untitled)', stage, tuple(o for o in owners if o is not None),
                                bool(project.delegate_producer_ids or project.line_producer_ids or project.prod_coor_supe_ids),
-                               bool(project.studio_id)))
+                               bool(project.studio_id), status_key(project.status) not in {'', 'malayo pa', 'lost'}))
     return leads
 
 
@@ -96,9 +105,7 @@ def stage_changes(registry: Any) -> StageChange:
     """
     with registry._transaction() as db:
         changed = {str(row[0]): float(row[1]) for row in db.execute(
-            "SELECT project_id, MAX(at) FROM project_stage_history WHERE event NOT LIKE 'undo:%' AND event NOT LIKE 'move-reverted:%' "
-            "AND event NOT IN (SELECT 'move:' || id FROM crm_actions WHERE kind = 'move' AND undone_at IS NOT NULL "
-            "UNION SELECT 'move:' || action_id FROM crm_status_intents WHERE replaced = 1) GROUP BY project_id")}
+            f'SELECT project_id, MAX(at) FROM project_stage_history WHERE {quiet.STAGE_CHANGES} GROUP BY project_id')}
         registered = {str(row[0]): float(row[1]) for row in db.execute('SELECT id, created_at FROM projects WHERE created_at IS NOT NULL')}
 
     def last(project_id: str) -> date | None:
@@ -111,11 +118,12 @@ class CrmReminder:
     def __init__(self, people: People, queue: InternalJobQueue, gateway: GatewayClient, default_owner: str,
                  leads: Callable[[], Sequence[LeadFacts]], name_of: Callable[[str], str | None], *,
                  roles: CrmRoles = CrmRoles(), project_name: Callable[[str], str | None] = lambda _: None,
-                 trial_person: str | None = None, clock: Callable[[], float] = time.time) -> None:
+                 trial_person: str | None = None, cards: CardSettings = CardSettings(), clock: Callable[[], float] = time.time) -> None:
         self.people, self.queue, self.gateway, self.default_owner = people, queue, gateway, default_owner
         self.trial_person = trial_person  # while set, this Person gets every item and nobody else gets a DM
         self.leads, self.name_of, self.clock = leads, name_of, clock
         self.roles, self.project_name = roles, project_name
+        self.cards = cards
         self.registry = people.registry
         self.concerns = ConcernStore(self.registry, people.tokens)
 
@@ -171,7 +179,8 @@ class CrmReminder:
                     if target == person or not any(item is held for held in digest.get(target, ())):
                         covering.setdefault((target, id(item)), (item, []))[1].append(note)
         for (target, _), (item, notes) in covering.items():
-            rerouted.setdefault(target, []).append(Item(item.section, (*item.lines, f'  Covering for {", ".join(notes)}'), item.buttons, item.billing))
+            role = 'post_producer' if target in producers else item.role
+            rerouted.setdefault(target, []).append(replace(item, lines=(*item.lines, f'  Covering for {", ".join(notes)}'), role=role))
         return rerouted
 
     def _trial(self, digest: Digest) -> Digest:
@@ -184,6 +193,92 @@ class CrmReminder:
                 found.setdefault(id(item), (item, []))[1].append(self.name_of(person) or person)
         return {self.trial_person: [Item(item.section, (*item.lines, f'  Trial run, for: {", ".join(names)}'), item.buttons, item.billing)
                                     for item, names in found.values()]} if found else {}
+
+    def quiet_digest(self, today: date) -> Digest:
+        """Quiet Leads by recipient: the Lead Owner, else the default owner, with the snooze cover and the trial."""
+        log = database_log(self.registry)
+        last_change = stage_changes(self.registry)
+        hidden = quiet.deferred(self.registry, today)
+        digest: Digest = {}
+        for lead in self.leads():
+            if not lead.listed or lead.project_id in hidden:
+                continue
+            last = log.last_contact(lead.project_id, last_change)
+            days = None if last is None else (today - last).days
+            if days is not None and days < QUIET_DAYS[lead.stage]:
+                continue
+            since = 'no contact recorded' if days is None else f'{days} day{"" if days == 1 else "s"}'
+            item = Item('quiet', (f'· {lead.name[:200]}, {since}',), lead=quiet.Candidate(lead.project_id, lead.stage, days, lead.name))
+            for owner in dict.fromkeys([o for o in lead.owner_ids if self._telegram(o) is not None] or [self.default_owner]):
+                digest.setdefault(owner, []).append(item)
+        return self._quiet_trial(self._rerouted(digest, today))
+
+    def _quiet_trial(self, digest: Digest) -> Digest:
+        """In a trial run, a Person in a live role gets their own; the rest goes to the trial Person, saying whose it is."""
+        if self.trial_person is None:
+            return digest
+        kept: Digest = {}
+        held: dict[str, tuple[Item, list[str]]] = {}
+        for person, items in digest.items():
+            for item in items:
+                if item.role in self.cards.live_roles:
+                    kept.setdefault(person, []).append(item)
+                else:
+                    assert item.lead is not None
+                    held.setdefault(item.lead.project_id, (item, []))[1].append(self.name_of(person) or person)
+        own = {item.lead.project_id for item in kept.get(self.trial_person, ()) if item.lead is not None}
+        for project_id, (item, names) in held.items():
+            if project_id not in own:
+                kept.setdefault(self.trial_person, []).append(replace(item, lines=(*item.lines, f'  Trial run, for: {", ".join(names)}')))
+        return kept
+
+    def _send_quiet(self, person_id: str, telegram: int, items: Sequence[Item], today: date) -> None:
+        """One person's Monday message, a CRM card with one button. Its Leads count as shown once the gateway has it.
+
+        The card is made once for a person and day, so a retry sends the same message and an accepted one is not sent again.
+        """
+        key = f'crm-dm:{person_id}:{today.isoformat()}'
+        cards = CrmCards(self.registry)
+        card = cards.by_command(key)
+        if card is None:
+            by_id = {item.lead.project_id: item for item in items if item.lead is not None}
+            chosen = quiet.choose([item.lead for item in items if item.lead is not None], quiet.last_shown(self.registry, person_id))
+            picked = [by_id[lead.project_id] for lead in chosen]
+            name = self.name_of(person_id)
+            lines = [f'Hi {name},' if name else 'Hi,', 'Quiet Leads', *(line for item in picked for line in item.lines)]
+            if len(by_id) > len(picked):
+                lines.append(f'and {len(by_id) - len(picked)} more, in the coming weeks')
+            state = {'card': quiet.MESSAGE, 'ids': [lead.project_id for lead in chosen],
+                     'notes': {lead.project_id: list(item.lines[1:]) for lead, item in zip(chosen, picked)},
+                     'roles': sorted({item.role for item in picked})}
+            # A tap is taken only from a Person, so a `tg:` role holder gets the text alone.
+            buttons = [] if person_id.startswith(TELEGRAM_PREFIX) else [[('Quiet Leads', 'q')]]
+            card = cards.create(key, person_id, telegram, state, html.escape('\n'.join(lines), quote=False), buttons)
+        if card.message_ref is not None:
+            return
+        ref = self.gateway.notify(telegram, card.text, card.buttons, key)
+        quiet.accepted(self.registry, card.token, ref, person_id, card.state['ids'])
+
+    def _weekly(self, today: date) -> JsonValue:
+        if today.weekday() != 0:
+            return {'recipients': 0, 'items': 0}
+        digest = self.quiet_digest(today)
+        skipped: list[str] = []
+        refused: GatewayRejected | None = None
+        for person_id, items in digest.items():
+            telegram = self._telegram(person_id)
+            if telegram is None:
+                skipped.append(person_id)
+                continue
+            try:
+                self._send_quiet(person_id, telegram, items, today)
+            except GatewayRejected as error:
+                refused = error  # the others still get theirs; a retry sends only what was not accepted
+        if refused is not None:
+            raise refused
+        if skipped:
+            raise Refused(f'CRM DM not sent to {", ".join(skipped)}: each recipient must be an active Person with a Telegram ID')
+        return {'recipients': len(digest), 'items': sum(min(len(items), quiet.MOST) for items in digest.values())}
 
     def _sees_billing(self, person: str) -> bool:
         return person in map(self._recipient, self.roles.billing) or self.people.authorize(person, 'pipeline') is None
@@ -243,6 +338,8 @@ class CrmReminder:
         if job.dedupe_key != today.isoformat():
             self.schedule(today)
             return {'skipped': 'obsolete date'}
+        if self.cards.on:
+            return self._weekly(today)
         digest = self.digest(today)
         skipped = []
         for person_id, items in digest.items():
