@@ -33,6 +33,7 @@ RAW_CLIENT_CALLABLES = frozenset({"open_notion", "NotionClient", "AsyncNotionCli
 # as `(relpath_under_src_t6, enclosing_function, call_name): "one-line reason"`.
 LIVE_READ_ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("integrations/notion/writes.py", "_write", "retrieve_page"): "Confirm saved page properties immediately after create_page or update_page.",
+    ("studios/fields.py", "CrmFields.read", "retrieve_page"): "Read a Project's CRM fields as they are now, to keep the value before a write of them.",
     ("integrations/notion/job_orders.py", "JobOrders.find_by_telegram_key", "query_data_source"): "Retry once live when mirrored telegram_key lookup misses.",
     ("integrations/notion/job_orders.py", "JobOrders.find_all_by_telegram_key", "query_data_source"): "Retry once live when mirrored telegram_key lookup misses.",
     ("integrations/notion/job_orders.py", "JobOrders.create", "get"): "Confirm saved Job Order and body immediately after create.",

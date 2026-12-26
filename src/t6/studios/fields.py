@@ -1,0 +1,185 @@
+"""The fields of a Project that the CRM questions fill in (#984), read and written in Notion by ID. Nothing else in t6 writes them.
+
+Each write of t6's own keeps, in the shared Undo record (`crm_actions`, kind `fields`), the values before and after of what it
+changed. The record is made before the write is sent, so trying again with the same key keeps the first values before.
+An old service option is read as its name and is never written (the Projects are converted in #995).
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from t6.domain import LeadType, LostReason, Service
+from t6.integrations.notion import codec, named
+from t6.integrations.notion.errors import NotionError
+from t6.integrations.notion.generated import ProjectsRow
+from t6.integrations.notion.model import OptionId
+from t6.integrations.notion.schema import load_snapshot
+from t6.integrations.notion.source import NotionSource, as_source
+from t6.integrations.notion.sync import NotionClient
+from t6.integrations.notion.writes import Ambiguous, Rejected, update_row
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+from t6.studios.entries import EntryRefused
+
+_SERVICES = 'main_t6_services'
+_ATTRIBUTES = {name: name for name in ('lead_type', 'lost_reason', 'session_limits', 'eps', 'playdate', 'project_type')} | {'services': _SERVICES}
+"""The name of each field here to its `ProjectsRow` attribute."""
+
+
+@dataclass(frozen=True)
+class Option:
+    """A Project Type option. T6 keeps no names for these, so a write takes the ID."""
+
+    id: str
+    name: str
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What Notion holds now. A value T6 does not know, such as an old service, is its plain name."""
+
+    lead_type: LeadType | str | None
+    lost_reason: LostReason | str | None
+    session_limits: str | None
+    services: tuple[Service | str, ...]
+    eps: float | int | None
+    playdate: date | None
+    playdate_end: date | None
+    project_type: Option | None
+
+
+@dataclass(frozen=True)
+class Saved:
+    action_id: str
+    before: dict[str, Any]
+    after: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class NotSaved:
+    """Notion refused the write or did not answer. The caller says it is not saved and may try again with the same key."""
+
+    reason: str
+
+
+class CrmFields:
+    def __init__(self, notion: NotionSource | NotionClient, registry: SqliteProjectRegistry) -> None:
+        self.notion = as_source(notion)
+        self.registry = registry
+        self.snapshot = load_snapshot()
+
+    def read(self, project_id: str) -> Facts:
+        """Read live. Raises `NotionError` when Notion does not answer."""
+        page = self.notion.retrieve_page(self._page(project_id), freshness='live')
+        row = ProjectsRow.from_page(page)
+
+        def chosen(attribute: str) -> Any:
+            prop = ProjectsRow.raw_property(page, attribute) or {}
+            return prop.get(str(prop.get('type')))
+
+        def value(attribute: str, option: Any) -> Any:
+            return named.from_option(self.snapshot, 'projects', attribute, option)
+
+        project_type = chosen('project_type')
+        playdate, end = codec.date_range(ProjectsRow.raw_property(page, 'playdate'))
+        return Facts(
+            lead_type=value('lead_type', chosen('lead_type')),
+            lost_reason=value('lost_reason', chosen('lost_reason')),
+            session_limits=row.session_limits,
+            services=tuple(value(_SERVICES, option) for option in chosen(_SERVICES) or ()),
+            eps=row.eps,
+            playdate=playdate,
+            playdate_end=end,
+            project_type=Option(project_type['id'], project_type['name']) if project_type else None,
+        )
+
+    def write(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str) -> Saved | NotSaved:
+        """Set the given fields; `None`, or no services, clears one. A key already saved writes nothing more."""
+        values = self._to_write(changes)
+        after = {name: _kept(value) for name, value in changes.items()}
+        if 'services' in after:
+            after['services'] = [str(service) for service in values[_SERVICES]]
+            values[_SERVICES] = tuple(named.to_option(self.snapshot, 'projects', _SERVICES, s) for s in values[_SERVICES])
+        page_id = self._page(project_id)
+        record, first_try = self._record(key), False
+        if record is None:
+            try:
+                facts = self.read(project_id)
+            except NotionError as error:
+                return NotSaved(str(error))
+            before = {name: _kept(getattr(facts, name)) for name in changes}
+            if 'playdate' in changes:
+                before['playdate_end'] = _kept(facts.playdate_end)
+            with self.registry._transaction() as db:
+                first_try = db.execute("INSERT OR IGNORE INTO crm_actions (id, idempotency_key, kind, actor, at, before, after) "
+                           "VALUES (?, ?, 'fields', ?, ?, ?, ?)",
+                           ('act_' + uuid.uuid4().hex, key, actor, self.registry._clock(),
+                            json.dumps({'project_id': project_id, 'values': before}),
+                            json.dumps({'project_id': project_id, 'values': after, 'saved': False}))).rowcount == 1
+            record = self._record(key)
+            assert record is not None
+        action_id, kind, by, before_record, after_record = record
+        if (kind, by, after_record.get('project_id'), after_record.get('values')) != ('fields', actor, project_id, after):
+            raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
+        saved = Saved(action_id, before_record['values'], after)
+        if after_record['saved']:
+            return saved
+        answer = update_row(self.notion, ProjectsRow, page_id, values)
+        if isinstance(answer, (Rejected, Ambiguous)):
+            if isinstance(answer, Rejected) and first_try:  # nothing was written, now or before
+                with self.registry._transaction() as db:
+                    db.execute('DELETE FROM crm_actions WHERE id = ?', (action_id,))
+            return NotSaved(answer.message if isinstance(answer, Rejected) else answer.detail)
+        with self.registry._transaction() as db:
+            db.execute('UPDATE crm_actions SET after = ? WHERE id = ?', (json.dumps({**after_record, 'saved': True}), action_id))
+        return saved
+
+    def _page(self, project_id: str) -> str:
+        project = self.registry.get(project_id)
+        page = None if project is None else project.notion_page
+        if page is None:
+            raise EntryRefused('project', 'Project not found')
+        return page
+
+    def _record(self, key: str) -> tuple[str, str, str, dict[str, Any], dict[str, Any]] | None:
+        with self.registry._transaction() as db:
+            row = db.execute('SELECT id, kind, actor, before, after FROM crm_actions WHERE idempotency_key = ?', (key,)).fetchone()
+        return None if row is None else (row[0], row[1], row[2], json.loads(row[3]), json.loads(row[4]))
+
+    def _to_write(self, changes: Mapping[str, Any]) -> dict[str, Any]:
+        """`ProjectsRow` values for `changes`, with options by ID. Services stay as members, in the studio's order."""
+        unknown = sorted(set(changes) - set(_ATTRIBUTES))
+        if unknown or not changes:
+            raise EntryRefused('input', f'Not a CRM field: {", ".join(unknown)}' if unknown else 'Nothing to write')
+        values: dict[str, Any] = {}
+        try:
+            for name, value in changes.items():
+                if name == 'services':
+                    chosen = {Service(service) for service in value or ()}
+                    value = tuple(service for service in Service if service in chosen)
+                elif name in ('lead_type', 'lost_reason') and value is not None:
+                    member = (LeadType if name == 'lead_type' else LostReason)(value)
+                    value = named.to_option(self.snapshot, 'projects', name, member)
+                elif name == 'project_type' and value is not None:
+                    value = OptionId(value)
+                values[_ATTRIBUTES[name]] = value
+        except ValueError as error:
+            raise EntryRefused('input', str(error)) from error
+        return values
+
+
+def _kept(value: Any) -> Any:
+    """A value as the record holds it: a named value by its label, a Project Type by its option ID."""
+    if isinstance(value, Option):
+        return value.id
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, (tuple, list)):
+        return [str(item) for item in value]
+    if isinstance(value, str):
+        return str(value) or None
+    return value
