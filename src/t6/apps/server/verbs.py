@@ -2430,7 +2430,7 @@ class VerbAPI:
             return handle_command(self, body, key)
         if body.get('kind') == 'reply':
             return crm_cards.reply(self, self.crm_cards, body, telegram_id, key)
-        if body.get('kind') == 'command' and body.get('command') in ('leads', 'log'):
+        if body.get('kind') == 'command' and body.get('command') in ('leads', 'log', 'bills'):
             return crm_cards.command(self, self.crm_cards, body, telegram_id, key)
         if isinstance(body.get('data'), str) and body['data'].startswith(CRM_CARD_PREFIX):
             return crm_cards.tap(self, self.crm_cards, body, telegram_id, key)

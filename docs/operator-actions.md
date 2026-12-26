@@ -219,6 +219,10 @@ from the Person the card was sent to (answers `shown`, `saved` or `rejected`). T
 `crm_commands: true`. Any pushed command closes the open questions of that chat. A card's Undo
 button calls the same code as `lead undo`.
 
+`/bills` (#990) is pushed the same way and takes a part of a Project name in `args`. It needs the `pipeline` permission; anyone else gets
+one line in reply, and so does everyone while `T6_CRM_BILL_PAYMENT_DAYS` is unset. During the trial only the trial Person, or an
+Accountant once `accountant` is a live role, gets it. Its buttons call the same code as the `bill` verbs.
+
 ## Drafting a Job Order (`/jo`)
 
 `/jo PROJECT CODE, what to do, for NAME` in an operator's own DM with the bot runs `jo draft` and answers

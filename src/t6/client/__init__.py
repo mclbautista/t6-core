@@ -20,6 +20,7 @@ from t6.deliverables.lists.models import (
 from t6.deliverables.vfxprep.verbs import (VfxPrepActivityInput, VfxPrepCheckInput, VfxPrepExportInput, VfxPrepJobInput, VfxPrepListInput, VfxPrepMarkInput, VfxPrepNestInput,
                               VfxPrepPackageInput, VfxPrepPlanInput, VfxPrepPrepareInput, VfxPrepReadInput, VfxPrepRecoveryInput, VfxPrepRenameInput)
 from t6.verbs import (
+    BillAddInput, BillListInput, BillRemoveInput, BillUndoInput, BillUpdateInput,
     null_fields_of,
     Ambiguous, Done, NeedsPerson, Outcome, Preview, Refused,
     AbangRequestInput, AbangCancelInput, AbangAcceptInput,
@@ -680,6 +681,21 @@ class Client:
 
     def lead_undo(self, inputs: LeadUndoInput) -> Result:
         return self.call('lead', 'undo', inputs)
+
+    def bill_list(self, inputs: BillListInput) -> Result:
+        return self.call('bill', 'list', inputs)
+
+    def bill_add(self, inputs: BillAddInput) -> Result:
+        return self.call('bill', 'add', inputs)
+
+    def bill_update(self, inputs: BillUpdateInput) -> Result:
+        return self.call('bill', 'update', inputs)
+
+    def bill_remove(self, inputs: BillRemoveInput) -> Result:
+        return self.call('bill', 'remove', inputs)
+
+    def bill_undo(self, inputs: BillUndoInput) -> Result:
+        return self.call('bill', 'undo', inputs)
 
     def crm_log(self, inputs: CrmLogInput) -> Result:
         return self.call('crm', 'log', inputs)

@@ -580,7 +580,7 @@ def concerns_sheet_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
 def crm_sheet_log_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
     """`sheets.crm_log` (Import and Refresh of the CRM Sheet's Log tab, #925); none without the service account key."""
     from t6.projects.registry.sqlite import SqliteProjectRegistry
-    from t6.studios.config import crm_source
+    from t6.studios.config import card_settings, crm_source
     from t6.studios.sheet_log import CrmSheetLog
     from t6.studios.sheet_writer import configured_writer
 
@@ -593,7 +593,7 @@ def crm_sheet_log_handlers(environ: Mapping[str, str]) -> dict[str, Handler]:
         assert found is not None
         return found
 
-    return CrmSheetLog(SqliteProjectRegistry(environ["T6_DATABASE"]), source, writer).handlers()
+    return CrmSheetLog(SqliteProjectRegistry(environ["T6_DATABASE"]), source, writer, bills_on=card_settings(environ).bills_on).handlers()
 
 
 def booking_calendar_handler(environ: Mapping[str, str]) -> Handler:
@@ -974,12 +974,15 @@ def main(
             settings = WorkerSettings.from_env(environ)
             transport = transport or HttpTransport(settings.server_url)
             if settings.queue == "main":
-                from t6.studios.config import card_settings
+                from t6.studios.config import BILL_DAYS_VARIABLE, card_settings
 
                 try:
-                    crm_cards_on = card_settings(environ).on  # an unknown name in T6_CRM_LIVE_ROLES stops the start
+                    crm = card_settings(environ)  # an unknown name in T6_CRM_LIVE_ROLES stops the start
                 except ValueError as error:
                     raise ConfigError(str(error)) from error
+                crm_cards_on = crm.on
+                if crm.on and not crm.bills_on:
+                    print(f't6.worker: bills are off: {BILL_DAYS_VARIABLE} is not set', file=sys.stderr, flush=True)
                 shared_mirror_writer = mirror_writer_from_env(environ)
             table = (
                 handlers

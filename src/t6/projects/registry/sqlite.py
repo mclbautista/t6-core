@@ -650,6 +650,17 @@ _MIGRATIONS = (
         id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL,
         before TEXT NOT NULL, after TEXT NOT NULL, undone_at REAL
     )"""),
+    # Bills (#990) and the payment period of a Project that has its own. Both are append-only: the newest revision counts.
+    (94, False, """CREATE TABLE crm_bill_versions (
+        bill_id TEXT NOT NULL, revision INTEGER NOT NULL, project_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
+        state TEXT NOT NULL, due TEXT, sent_on TEXT, invoice TEXT, actor TEXT NOT NULL, at REAL NOT NULL, source TEXT NOT NULL,
+        PRIMARY KEY (bill_id, revision)
+    );
+    CREATE INDEX crm_bill_versions_project ON crm_bill_versions (project_id);
+    CREATE TABLE crm_bill_periods (
+        project_id TEXT NOT NULL, revision INTEGER NOT NULL, days INTEGER, actor TEXT NOT NULL, at REAL NOT NULL, source TEXT NOT NULL,
+        PRIMARY KEY (project_id, revision)
+    )"""),
 )
 
 
@@ -713,6 +724,11 @@ def _migrate(db: sqlite3.Connection) -> None:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER crm_log_versions_no_{operation.lower()} BEFORE {operation} ON crm_log_versions "
                                "BEGIN SELECT RAISE(ABORT, 'CRM log versions are append-only'); END")
+            if version == 94:
+                for table in ("crm_bill_versions", "crm_bill_periods"):
+                    for operation in ("UPDATE", "DELETE"):
+                        db.execute(f"CREATE TRIGGER {table}_no_{operation.lower()} BEFORE {operation} ON {table} "
+                                   "BEGIN SELECT RAISE(ABORT, 'bill versions are append-only'); END")
             if version == 63:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER crm_edit_history_no_{operation.lower()} BEFORE {operation} ON crm_edit_history "
