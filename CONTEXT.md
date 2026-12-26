@@ -618,6 +618,16 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   billing, and Log rows that need fixing. Its access list is the `pipeline`
   permission.
 
+- **CRM card**: a Telegram message of the CRM that core keeps in the t6 database
+  and edits as its buttons are tapped. It takes a tap only from the Person it was
+  sent to. `/leads` opens one: the open Leads by stage, five at a time, the
+  quietest first, and one Lead's facts. It only reads.
+- **Quiet Lead**: on a CRM card, a Lead with no contact for 28 days (Leads), 7
+  (Negotiations), 3 (Proposal Made) or 7 (Onboarding). The daily DM still uses 2
+  for Onboarding.
+- **Live role**: a CRM role (`post_producer`, `lead_owner`, `accountant`) listed
+  in `T6_CRM_LIVE_ROLES`, so its people have left the trial.
+
 `lead list` reads the open Leads with stage, Lead Owner, Studio, the Lead
 contacts and days in stage.
 

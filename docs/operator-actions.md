@@ -102,7 +102,7 @@ The operator starts these, so the gateway also pushes one command to `POST /tap`
 with `Idempotency-Key: cmd-<update_id>`, the same on every retry. Core checks the
 sender against `T6_OPERATOR_IDS` itself and takes the command only from the
 operator's own chat with Sixto; the gateway's allow-list is not the authority.
-Any other pushed command answers `200 {"outcome": "ignored"}`.
+A command core does not know answers `200 {"outcome": "ignored"}`.
 
 | Sent | What core does |
 | --- | --- |
@@ -198,6 +198,18 @@ its `/project` pushes queued as empty `tap` jobs.
 
 To roll back, remove the `project` command from the gateway config and restart
 it. Cards already sent stay answerable while core runs this version.
+
+## CRM cards (`/leads`, #980)
+
+A CRM card follows the same pattern, with its state and token in the t6 database (`crm_cards`)
+and delivery by the main worker's `crm.deliver` job. The gateway pushes `{"kind": "command",
+"command": "leads", "args": "", "from": {"id"}, "chat", "message_id", "update_id"}` to `POST /tap`,
+taken only from the person's own chat. A button's payload is `crm:<token>:<version>.<choice>`,
+at most 53 bytes. A tap counts only from the Person the card was sent to, and access is checked
+again at each tap. Answers: `opened`, `shown`, `already_handled` (an old button), `rejected`, or
+`ignored` while `T6_CRM_CARDS` is unset. Who may use `/leads`: the owner (`admin`) and the Post
+Producers see all open Leads, a Lead Owner their own; see `T6_CRM_DM_TRIAL_PERSON_ID` and
+`T6_CRM_LIVE_ROLES` in the README.
 
 ## Drafting a Job Order (`/jo`)
 

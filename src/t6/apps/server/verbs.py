@@ -32,10 +32,13 @@ from t6.integrations.resolve.agent_jobs import agent_host
 from t6.apps.server.agent_changes import AgentChanges
 from t6.apps.server.agent_taps import APPROVAL_CARD, AgentTaps, previews
 from t6.apps.server.ai_agents import AIAgent
+from t6.apps.server import crm_cards
 from t6.privacy import MaskOptions, Registry as PrivacyRegistry, Session, mask_reply
 from t6.apps.server.app import Request, Response, WebhookApp
 from t6.apps.server.queue import MAIN_QUEUE
 from t6.projects.registry.sqlite import AUDIT_AGENT, _audit
+from t6.studios.cards import PREFIX as CRM_CARD_PREFIX
+from t6.studios.config import CardSettings
 from t6.verbflow import KEY_REUSED
 from t6.verbs import (AI_WRITES_NOTHING, VERBS, AgentUsageInput, Done, Outcome, Preview, Refused, Verb, catalogue, invoke, null_fields_of,
                       oversized_file_text)
@@ -138,7 +141,7 @@ class VerbAPI:
                  notion_source: NotionSource | None = None, mirror: MirrorReader | None = None,
                  server_projects: Callable[[], Sequence[Any]] | None = None,
                  concerns_export: Callable[[str], None] | None = None,
-                 ai_agents: Mapping[str, AIAgent] | None = None) -> None:
+                 ai_agents: Mapping[str, AIAgent] | None = None, crm_cards: CardSettings | None = None) -> None:
         import math
         if not math.isfinite(transcribe_rate) or transcribe_rate < 0:
             raise ValueError('Transcription rate must be finite and non-negative')
@@ -147,6 +150,7 @@ class VerbAPI:
             raise ValueError('Each API secret must bind to a Person or named service')
         self.people, self.queue, self.secrets, self.open_notion = people, queue, dict(secrets), open_notion
         self.ai_agents = dict(ai_agents or {})
+        self.crm_cards = crm_cards or CardSettings()
         self.agent_taps = AgentTaps(self)
         if tap_app and tap_app._operator:
             tap_app._operator.agent_changes = self.agent_taps
@@ -2421,6 +2425,11 @@ class VerbAPI:
         if body.get('kind') == 'command' and body.get('command') in LIST_COMMANDS:
             # Anyone in a linked chat may type a list command; the Person is found and refused there, with one line.
             return handle_command(self, body, request.header('idempotency-key') or body.get('idempotency_key'))
+        key = request.header('idempotency-key') or body.get('idempotency_key')
+        if body.get('kind') == 'command' and body.get('command') == 'leads':
+            return crm_cards.command(self, self.crm_cards, body, telegram_id, key)
+        if isinstance(body.get('data'), str) and body['data'].startswith(CRM_CARD_PREFIX):
+            return crm_cards.tap(self, self.crm_cards, body, telegram_id, key)
         with self.people.registry._transaction() as db:
             person = db.execute('SELECT id FROM persons WHERE telegram_id = ? AND active = 1', (telegram_id,)).fetchone()
         if person is None:

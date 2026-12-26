@@ -1,0 +1,86 @@
+"""The CRM card (#980), on the pattern of `docs/operator-actions.md`: its state and token are in the t6 database.
+
+A button's payload is `crm:<token>:<version>.<choice>`, at most 53 bytes. The version makes an old button do nothing.
+"""
+from __future__ import annotations
+
+import json
+import secrets
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from t6.projects.registry.sqlite import SqliteProjectRegistry
+
+PREFIX = 'crm:'
+
+Buttons = list[list[tuple[str, str]]]
+"""Rows of (text, choice)."""
+
+
+@dataclass(frozen=True)
+class Card:
+    token: str
+    person_id: str
+    chat_id: int
+    state: dict[str, Any]
+    text: str
+    buttons: list[list[dict[str, str]]]
+    version: int
+    tap_key: str | None
+    message_ref: int | None
+    message_id: int | None
+
+
+def _payloads(token: str, version: int, buttons: Buttons) -> str:
+    return json.dumps([[{'text': text, 'payload': f'{PREFIX}{token}:{version}.{choice}'} for text, choice in row] for row in buttons])
+
+
+class CrmCards:
+    def __init__(self, registry: SqliteProjectRegistry) -> None:
+        self.registry = registry
+
+    def _one(self, column: str, value: str) -> Card | None:
+        with self.registry._transaction() as db:
+            row = db.execute('SELECT token, person_id, chat_id, state, text, buttons, version, tap_key, message_ref, message_id '
+                             f'FROM crm_cards WHERE {column} = ?', (value,)).fetchone()
+        if row is None:
+            return None
+        return Card(row[0], row[1], row[2], json.loads(row[3]), row[4], json.loads(row[5]), row[6], row[7], row[8], row[9])
+
+    def get(self, token: str) -> Card | None:
+        return self._one('token', token)
+
+    def by_command(self, key: str) -> Card | None:
+        return self._one('command_key', key)
+
+    def create(self, key: str, person_id: str, chat_id: int, state: dict[str, Any], text: str, buttons: Buttons) -> Card:
+        """A new card. The same command key gives the card it already made."""
+        token = secrets.token_urlsafe(12)
+        with self.registry._transaction() as db:
+            db.execute('INSERT INTO crm_cards (token, command_key, person_id, chat_id, state, text, buttons, version, created_at) '
+                       'VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?) ON CONFLICT (command_key) DO NOTHING',
+                       (token, key, person_id, chat_id, json.dumps(state), text, _payloads(token, 1, buttons), self.registry._clock()))
+        card = self.by_command(key)
+        assert card is not None
+        return card
+
+    def show(self, card: Card, state: dict[str, Any], text: str, buttons: Buttons, tap_key: str) -> int | None:
+        """Put a new view on the card. The new version, or None when the card changed since `card` was read."""
+        version = card.version + 1
+        with self.registry._transaction() as db:
+            changed = db.execute('UPDATE crm_cards SET state = ?, text = ?, buttons = ?, version = ?, tap_key = ? WHERE token = ? AND version = ?',
+                                 (json.dumps(state), text, _payloads(card.token, version, buttons), version, tap_key, card.token, card.version)).rowcount
+        return version if changed else None
+
+    def delivered(self, token: str, message_ref: int, message_id: int) -> None:
+        with self.registry._transaction() as db:
+            db.execute('UPDATE crm_cards SET message_ref = ?, message_id = ? WHERE token = ?', (message_ref, message_id, token))
+
+
+def choices(data: str) -> Sequence[str] | None:
+    """`(token, version, choice)` of a `crm:` payload, else None."""
+    _, _, rest = data.partition(':')
+    token, _, chosen = rest.partition(':')
+    version, _, choice = chosen.partition('.')
+    return (token, version, choice) if token and version.isdecimal() and choice else None
