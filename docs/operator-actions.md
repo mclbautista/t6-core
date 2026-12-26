@@ -102,7 +102,7 @@ The operator starts these, so the gateway also pushes one command to `POST /tap`
 with `Idempotency-Key: cmd-<update_id>`, the same on every retry. Core checks the
 sender against `T6_OPERATOR_IDS` itself and takes the command only from the
 operator's own chat with Sixto; the gateway's allow-list is not the authority.
-Any other pushed command answers `200 {"outcome": "ignored"}`.
+A command core does not know answers `200 {"outcome": "ignored"}`.
 
 | Sent | What core does |
 | --- | --- |
