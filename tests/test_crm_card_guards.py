@@ -110,6 +110,11 @@ class TapTests(GuardCase):
             self.assertEqual(self.raw(body, TELEGRAM[ADA], key), {'outcome': 'rejected'})
         self.assertEqual(self.snapshot(), before)
 
+    def test_a_tap_after_the_person_lost_access_is_refused(self) -> None:
+        self.command('leads', ADA, 'night')
+        self.start({**self.ENVIRON, 'T6_CRM_DM_TRIAL_PERSON_ID': OWN})
+        self.assert_refused_tap(self.payload('Log contact'), TELEGRAM[ADA])
+
     def test_undo_on_a_card_with_no_action_is_refused(self) -> None:
         self.assert_refused_tap(self.forged('u'), TELEGRAM[ADA])
 
@@ -153,17 +158,31 @@ class BrokenPayloadTests(GuardCase):
         self.command('leads', ADA, 'night')
         self.refused('o2', 'o99', 'o-1', 'ox', 'o')
 
+    def assert_only_offered(self) -> None:
+        """Every choice that some view has, and the newest card does not offer, is refused."""
+        offered = {button['payload'].partition('.')[2] for button in self.card()[1]}
+        self.refused(*(choice for choice in ('m', 'l0.0', 'g', 'c', 'o0', 'o1', 'kc', 'kq', 'u') if choice not in offered))
+
     def test_a_choice_of_another_view_is_refused(self) -> None:
-        self.command('leads', ADA, 'night')
-        self.refused('g', 'c')  # a list of matches
-        self.press('Night 0', ADA)
-        card = self.payload('Log contact').rsplit('.', 1)[0]
-        for choice in ('c', 'o0', 'o1'):  # a Lead's card
-            self.assert_refused_tap(f'{card}.{choice}', TELEGRAM[ADA])
-        self.press('Log contact', ADA)
-        log = self.payload('Call').rsplit('.', 1)[0]
-        for choice in ('g', 'o0', 'o1'):  # the log choices
-            self.assert_refused_tap(f'{log}.{choice}', TELEGRAM[ADA])
+        self.command('leads', ADA)  # the stage menu
+        self.assert_only_offered()
+        self.press('Leads', ADA)  # a list
+        self.assert_only_offered()
+        self.press('Night 0', ADA)  # a card opened from a list
+        self.assert_only_offered()
+        self.command('leads', ADA, 'night')  # a list of matches
+        self.assert_only_offered()
+        self.press('Night 0', ADA)  # a card found by name
+        self.assert_only_offered()
+        self.press('Log contact', ADA)  # the log choices
+        self.assert_only_offered()
+        self.press('Call', ADA)  # a saved entry
+        self.assert_only_offered()
+        payload = self.payload('Undo')
+        self.press('Undo', ADA)  # an undone entry, with no buttons left
+        token, version = payload.split(':')[1], int(payload.split(':')[2].partition('.')[0]) + 1
+        for choice in ('m', 'l0.0'):
+            self.assert_refused_tap(f'crm:{token}:{version}.{choice}', TELEGRAM[ADA])
 
 
 class CommandTests(GuardCase):
@@ -172,10 +191,13 @@ class CommandTests(GuardCase):
         self.lead('Night Ferry', owner=ADA)
 
     def test_a_command_with_no_key_is_ignored(self) -> None:
+        self.command('log', ADA)
+        before = self.snapshot()
         for key in (None, ''):
             body = {'kind': 'command', 'command': 'leads', 'args': '', 'chat': TELEGRAM[ADA], 'message_id': 5, 'update_id': 1}
             self.assertEqual(self.raw(body, TELEGRAM[ADA], key), {'outcome': 'rejected'})
-        self.assertEqual((self.snapshot()[0], self.gateway.calls, self.replies), ([], [], []))
+        self.assertEqual((self.snapshot(), self.replies), (before, []))
+        self.assertEqual(self.type('night', ADA), {'outcome': 'shown'})
 
     def test_a_command_from_another_chat_leaves_the_question_open(self) -> None:
         self.command('log', ADA)
@@ -219,6 +241,7 @@ class AnswerTests(GuardCase):
                 self.assertEqual(self.raw(self.reply_body(SECRET, TELEGRAM[ADA]), TELEGRAM[ADA], key), {'outcome': 'rejected'})
             self.assertEqual(self.snapshot(), before)
             self.assertNotIn(SECRET, self.stored())
+        self.assertEqual(self.refusals(), [(ADA, {'reason': 'no_question'})] * 4)
 
     def test_an_answer_with_no_text_is_refused_and_the_question_stays_open(self) -> None:
         self.ask_note()
@@ -272,6 +295,7 @@ class AnswerTests(GuardCase):
             self.assertEqual(self.type('night', ADA, ref=ref, key='reply-1'), {'outcome': 'shown'})
         self.assertEqual(len(self.cards_sent()), 2)
         before = self.snapshot()
+        self.assertEqual(self.push(self.reply_body('night', TELEGRAM[ADA], chat=-100, ref=ref), TELEGRAM[ADA], 'reply-1'), {'outcome': 'rejected'})
         self.assertEqual(self.type('night', BEN, ref=ref, key='reply-1'), {'outcome': 'rejected'})
         self.assertEqual(self.snapshot(), before)
 
@@ -329,12 +353,15 @@ class RaceTests(GuardCase):
 
 class ListTests(GuardCase):
     def test_a_page_past_the_end_shows_the_last_page(self) -> None:
-        for number in range(7):
-            self.lead(f'Show {number}', owner=ADA)
+        projects = [self.lead(f'Show {number:02}', owner=ADA) for number in range(12)]
         self.command('leads', ADA)
-        self.press('', ADA, data=self.forged('l0.9'))
+        self.press('Leads', ADA)
+        self.press('Next', ADA)
+        for project in projects[7:]:
+            self.stage(project, 'Lost')
+        self.press('Next', ADA)  # the third page, which is gone
         self.assertIn('6 to 7 of 7', self.card()[0])
-        self.assertEqual(self.listed(), ['Show 5', 'Show 6'])
+        self.assertEqual(self.listed(), ['Show 05', 'Show 06'])
 
     def test_a_stage_that_emptied_meanwhile_shows_the_stage_list(self) -> None:
         moved = self.lead('Moving', 'Negotiations', owner=ADA)

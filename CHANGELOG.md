@@ -27,7 +27,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Fixed
 
-- CRM cards (#1002): a typed note from a Person who lost access to the commands is now refused and not stored, and a list button's choice is refused on a Lead's card or log choices.
+- CRM cards (#1002): a typed note from a Person who lost access to the commands is now refused and not stored; a choice that is not a button of the card's current view is refused; a command with no key no longer closes an open question; and a typed name repeated from another chat is refused.
 - `vfxprep read` was refused for everyone, the owner included (`needs person`, #973): no caller can hold the role it asked for. Its role is now `staff`, as for the other vfxprep writes; the owner or a live `vfxprep_write` grant on the Package is still required.
 
 ## [0.8.4] - 2026-12-24
