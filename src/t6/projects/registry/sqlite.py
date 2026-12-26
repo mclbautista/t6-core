@@ -671,6 +671,9 @@ _MIGRATIONS = (
     (96, False, """CREATE TABLE person_google (
         person_id TEXT PRIMARY KEY REFERENCES persons(id), email TEXT NOT NULL UNIQUE, account_id TEXT UNIQUE
     )"""),
+    (97, False, """CREATE TABLE crm_sessions (
+        token_hash TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES persons(id), expires_at REAL NOT NULL
+    )"""),
 )
 
 

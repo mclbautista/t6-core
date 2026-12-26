@@ -1048,6 +1048,20 @@ class VerbAPI:
         person = self.people.get(person_id)
         return next((b['page_id'] for b in person['bindings'] if b['active']), None) if person else None
 
+    def person_name(self, person_id: str) -> str | None:
+        """The Person's name in Contacts, or None when there is none to show. For the CRM web app, which names its signed-in Person."""
+        from t6.integrations.notion import NotionError
+        from t6.integrations.notion.reads import ContactReader
+        from t6.projects.registry.core import normalize_page_id
+        page, source = self._contact_page(person_id), self.data_sources.get('contacts')
+        if not page or not source or (not self._has_custom_source() and 'T6_NOTION_TOKEN' not in os.environ):
+            return None
+        try:
+            contacts = ContactReader(self.notion_source, source).list()
+        except NotionError:
+            return None
+        return next((c.name for c in contacts if normalize_page_id(c.page_id) == normalize_page_id(page)), None)
+
     def _person_set_telegram(self, inputs: Any, actor: str, page: str) -> Any:
         """Set a Person's Telegram ID on the Contact first, then in the registry.
 

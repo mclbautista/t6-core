@@ -11,7 +11,9 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from t6.apps.crm_web.app import CrmWeb, CrmWebConfig
 from t6.apps.ops.operator import ActionStore, OperatorService
+from t6.persons.crm_sessions import CrmSessions
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.projects.registry import SqliteProjectRegistry
@@ -93,6 +95,7 @@ def main() -> int:
         inside = InternalJobQueue(registry)
         hand_over_inside_jobs(queue, inside, lambda line: print(line, file=sys.stderr, flush=True))
     ai_agents = ai_agents_from_env(environ)  # a bad entry stops the start
+    crm_web = None if mode == "edge" else CrmWebConfig.from_env(environ)  # part of the settings stops the start
     signing_key = environ.get("T6_PREVIEW_SIGNING_KEY") or secrets.token_urlsafe(32)
     operator = None
     if registry is not None and config.operator_ids:
@@ -144,6 +147,7 @@ def main() -> int:
         from t6.apps.server.panel import Panel, PanelConfig
 
         app.mount_panel(Panel(api, PanelConfig.from_env(environ), time.time))  # the lists panel (#749); a public path, so only here
+        app.mount_crm_web(CrmWeb(crm_web, CrmSessions(api.people), api.person_name, time.time))  # spec #978
         make_server(_address(environ.get("T6_PUBLIC_BIND", "127.0.0.1:8080")), app.public, body_limits=PUBLIC_BODY_LIMITS).serve_forever()
         return 0
     serve(

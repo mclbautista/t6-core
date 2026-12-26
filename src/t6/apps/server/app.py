@@ -100,6 +100,14 @@ def _is_read_verb(noun: str, verb: str) -> bool:
 
 PANEL_PATH = "/panel"
 """The lists panel (spec #739, #749) and its two calls, `/panel/open` and `/panel/act`, are served on the public listener once `mount_panel` is called."""
+CRM_PATH = "/crm"
+"""The CRM web app (spec #978) and everything under it, served on the public listener once `mount_crm_web` is called."""
+
+
+def is_crm_path(target: str) -> bool:
+    """Whether a request target, as received, is the CRM web app's to answer."""
+    path = urlsplit(target).path
+    return path == CRM_PATH or path.startswith(CRM_PATH + "/")
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +132,8 @@ class Response:
     raw: bytes | None = None
     """Bytes to send as they are, with `content_type`, instead of the JSON `body`."""
     content_type: str = "application/json"
+    headers: tuple[tuple[str, str], ...] = ()
+    """Further headers, such as `Location` and `Set-Cookie`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +284,7 @@ class WebhookApp:
         self._clock = clock
         self._on_notion_verification = on_notion_verification
         self._panel: Callable[[Request], Response] | None = None
+        self._crm_web: Callable[[Request], Response] | None = None
         self._dispatch_sync()  # jobs for changes accepted before a restart
         self._redeliver_cards()
         self.release_held_activity()  # Frame.io activity whose project was linked before a restart
@@ -285,8 +296,14 @@ class WebhookApp:
         """Serve `PANEL_PATH` and everything under it on the public listener with `handler`."""
         self._panel = handler
 
+    def mount_crm_web(self, handler: Callable[[Request], Response]) -> None:
+        """Serve `CRM_PATH` and everything under it on the public listener with `handler`."""
+        self._crm_web = handler
+
     def public(self, request: Request) -> Response:
         path = urlsplit(request.path).path
+        if self._crm_web is not None and is_crm_path(request.path):
+            return self._crm_web(request)
         if self._panel is not None and (path == PANEL_PATH or path.startswith(PANEL_PATH + "/")):
             return self._panel(request)
         if self._config.edge_routes is not None:
