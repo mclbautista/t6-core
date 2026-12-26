@@ -672,7 +672,9 @@ buttons of a billing reminder only from these roles or a holder of the
 
 `crm snooze --until DATE` pauses the caller's own CRM DMs through that date
 (Manila, inclusive; required, at most 30 days from today); `crm unsnooze` ends
-it early. Both are open to any active staff Person and audited. While someone
+it early. Both are open to any active staff Person and audited. With
+`T6_CRM_CARDS=1`, `/snooze` does the same with buttons
+(`docs/operator-actions.md`, CRM cards). While someone
 is snoozed, their items in the DM (cold Leads and due reminders) go to the Post Producers
 (`T6_CRM_POST_PRODUCER_TELEGRAM_IDS`; one who is a Person can be snoozed too) who are not snoozed, each
 with a "Covering for NAME" line, else to the default owner. The default owner's

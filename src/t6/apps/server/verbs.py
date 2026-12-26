@@ -2426,7 +2426,7 @@ class VerbAPI:
             # Anyone in a linked chat may type a list command; the Person is found and refused there, with one line.
             return handle_command(self, body, request.header('idempotency-key') or body.get('idempotency_key'))
         key = request.header('idempotency-key') or body.get('idempotency_key')
-        if body.get('kind') == 'command' and body.get('command') == 'leads':
+        if body.get('kind') == 'command' and body.get('command') in ('leads', 'snooze'):
             return crm_cards.command(self, self.crm_cards, body, telegram_id, key)
         if isinstance(body.get('data'), str) and body['data'].startswith(CRM_CARD_PREFIX):
             return crm_cards.tap(self, self.crm_cards, body, telegram_id, key)

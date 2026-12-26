@@ -9,8 +9,22 @@ from datetime import date, datetime, timedelta
 
 from t6.domain.studio_time import MANILA
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit
+from t6.studios.cards import Buttons
 
 MAX_DAYS = 30
+CARD = 'snooze'
+"""Marks the state of a `/snooze` card (#983)."""
+PAUSES = {'s7': ('1 week', 7), 's14': ('2 weeks', 14), 's30': ('30 days', 30)}
+"""The pause buttons of the card: choice to (label, days from today)."""
+RESUME = 'on'
+
+
+def view(until: date | None) -> tuple[dict[str, str], str, Buttons]:
+    """The state, text and buttons of a `/snooze` card for a person paused through `until`, or not paused."""
+    if until is None:
+        return ({'card': CARD}, '<b>Pause my reminders</b>\nYour leads and reminders go to the Post Producer until then.',
+                [[(label, choice) for choice, (label, _) in PAUSES.items()]])
+    return {'card': CARD}, f'<b>Reminders paused until {until.isoformat()}</b>', [[('Turn them back on', RESUME)]]
 
 
 class Snoozes:
