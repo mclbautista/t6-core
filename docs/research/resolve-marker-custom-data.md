@@ -120,16 +120,16 @@ Open: writing a project on the project server, a project locked by another user,
 
 ## Results 2026-11-24 (#579, project server)
 
-Scripted test on the 175 Mac mini (`202A-Mac-Mini-M4`), `GetProductName()` "DaVinci Resolve Studio", `GetVersionString()` 20.0.0.49, in the owner's Resolve session. Owner's OK in chat, 2026-11-24. The project was `test_joshua`, a project on the network project server that was already open in Resolve (the one timeline, "Timeline 1", started at frame 86400 with no markers). No other project was loaded, no database was switched, and `ArchiveProject` was not called. The scripts were run over SSH from the Mac mini the owner uses, composed for this test; they are not committed.
+Scripted test on the 175 Mac mini (`202A-Mac-Mini-M4`), `GetProductName()` "DaVinci Resolve Studio", `GetVersionString()` 20.0.0.49, in the owner's Resolve session. Owner's OK in chat, 2026-11-24. The project was `<test-project>`, a project on the network project server that was already open in Resolve (the one timeline, "Timeline 1", started at frame 86400 with no markers). No other project was loaded, no database was switched, and `ArchiveProject` was not called. The scripts were run over SSH from the Mac mini the owner uses, composed for this test; they are not committed.
 
 - **Project server write and read: works.** `AddMarker(0, "Blue", "T6 test 579", "throwaway", 1, "t6t_TEST579A")` returned True and `GetMarkers()`, `GetMarkerCustomData(0)` and `GetMarkerByCustomData(...)` returned it. `UpdateMarkerCustomData(0, "t6t_TEST579B")` returned True. Frame id 0 is the first frame, as in 21.1.
-- **Save and reload keep the stamp.** `ProjectManager.SaveProject()` returned True. `CloseProject`, then `LoadProject("test_joshua")`, then `GetMarkerCustomData(0)` returned `t6t_TEST579B`. In Resolve 20, `SaveProject` is on the ProjectManager; `Project.SaveProject` does not exist.
+- **Save and reload keep the stamp.** `ProjectManager.SaveProject()` returned True. `CloseProject`, then `LoadProject("<test-project>")`, then `GetMarkerCustomData(0)` returned `t6t_TEST579B`. In Resolve 20, `SaveProject` is on the ProjectManager; `Project.SaveProject` does not exist.
 - **The worker can run while Resolve is open with the project loaded.** The test ran against a Resolve that had the project open; nothing blocked. An editor actively working in the project was not tested.
 - **A woken Resolve answers `None`.** Right after the Mac woke from sleep, project and timeline reads worked but `GetCurrentPage()`, `GetCurrentDatabase()` and `AddMarker` returned `None`, and nothing was written. About 10 minutes later, with the Mac awake, the same calls worked. The worker must treat `None` from a call that should return a value as a failed job (`scripting_not_ready`), never as an empty result, and must not retry silently. `GetCurrentDatabase()` still returned `None` on this version; do not depend on it in 20.
 - **Locking:** Resolve's log shows `Lock project <id>` when a project loads and `Unlock project <id>` when it closes, also on the project server. Another user holding the project was not tested (no safe second client).
 - **Restore: not tested.** `ArchiveProject` crashed Resolve on the 202 Mac Pro (above) and was not called.
 
-Left on the project server: the marker `t6t_TEST579B` on the first frame of `test_joshua` / "Timeline 1". The worker's rule is never to delete a marker, so it was not removed.
+Left on the project server: the marker `t6t_TEST579B` on the first frame of `<test-project>` / "Timeline 1". The worker's rule is never to delete a marker, so it was not removed.
 
 Open: a project locked by another user, restore, and an editor using the project at the same time.
 
@@ -137,13 +137,13 @@ Open: a project locked by another user, restore, and an editor using the project
 
 Scripted tests over SSH, with the owner's OK in chat on 2026-12-03:
 - **The 175 Mac mini** (`202A-Mac-Mini-M4`): "DaVinci Resolve Studio" 20.0.0.49, connected to the network project server.
-- **A second client, the 180 Mac** (`202-Tim-M2-Max-9`): "DaVinci Resolve Studio" 20.3.1.6. It had no Python, so a standalone CPython 3.12 was copied to a temporary folder.
+- **A second client, the 180 Mac** (`202-Edit-M2-Max-9`): "DaVinci Resolve Studio" 20.3.1.6. It had no Python, so a standalone CPython 3.12 was copied to a temporary folder.
 
-Only `test_joshua` and the copies the owner made were touched. Every test timeline and marker was removed afterwards, and `ArchiveProject` was not called. These results are the input to the T6 agent's `timeline.stamp` (#863) and the Resolve adapter (#860) under spec #856. The single Resolve worker that the earlier sections assume is being retired (#861).
+Only `<test-project>` and the copies the owner made were touched. Every test timeline and marker was removed afterwards, and `ArchiveProject` was not called. These results are the input to the T6 agent's `timeline.stamp` (#863) and the Resolve adapter (#860) under spec #856. The single Resolve worker that the earlier sections assume is being retired (#861).
 
 ### Question 1: project server write and read, with a project the script loads
 
-- **A write that is never saved survives a close and a load.** `AddMarker(0, "Blue", "T6", "T6 Timeline stamp", 1, stamp)` on a new timeline, with no save, then `ProjectManager.CloseProject(project)` (True, 0.26 s), then `LoadProject("test_joshua")` (4.3 s). The timeline and its stamp were there. The project server keeps the write. Even so, call `ProjectManager.SaveProject()` after a write.
+- **A write that is never saved survives a close and a load.** `AddMarker(0, "Blue", "T6", "T6 Timeline stamp", 1, stamp)` on a new timeline, with no save, then `ProjectManager.CloseProject(project)` (True, 0.26 s), then `LoadProject("<test-project>")` (4.3 s). The timeline and its stamp were there. The project server keeps the write. Even so, call `ProjectManager.SaveProject()` after a write.
 - **A project the script loads itself takes writes too.** On a project opened with `LoadProject`, `AddMarker` returned True and read back exactly. `ProjectManager.SaveProject()` returned True, and the stamp survived another close and load.
 - **After `CloseProject`, Resolve opens "Untitled Project".** `GetCurrentProject()` is never `None` after a close.
 - **`CreateEmptyTimeline` sets a start frame of 86400 (01:00:00:00), but frame id 0 is still the first frame,** as in 21.1.
@@ -151,7 +151,7 @@ Only `test_joshua` and the copies the owner made were touched. Every test timeli
 ### Question 2: a project open on another Mac
 
 - **Loading a project that another Mac has open blocks the script.** On the 175 Mac, `LoadProject` of a project the 180 Mac had open put a modal "project in use, open read-only?" prompt on screen. The scripting call did not return until the script was killed. Resolve was left on "Untitled Project" with no current page (`GetCurrentPage()` `None`) until the owner cancelled the prompt.
-- **In a read-only session, writes look like they work but go nowhere.** The 180 Mac held `test_joshua` read-only while the 175 Mac had it open:
+- **In a read-only session, writes look like they work but go nowhere.** The 180 Mac held `<test-project>` read-only while the 175 Mac had it open:
   - `AddMarker` and `CreateEmptyTimeline` returned True, but the changes showed only in that session. The 175 Mac never saw them.
   - `ProjectManager.SaveProject()` did not return.
   - `DeleteMarkerAtFrame` and `DeleteMarkerByCustomData` returned `None` and changed nothing.
@@ -162,8 +162,8 @@ Only `test_joshua` and the copies the owner made were touched. Every test timeli
 ### Question 3: restore and copies
 
 - **Timeline restore.** `Timeline.Export(path, resolve.EXPORT_DRT)` (True, 16 KB), then `MediaPool.ImportTimelineFromFile(path, {"timelineName": ..., "importSourceClips": False})`. The imported timeline kept its stamp and got a new unique id, so the project then held a duplicate stamp. Resolve ignored `timelineName` and named the timeline after the file.
-- **Project restore.** `ProjectManager.ExportProject("test_joshua", path, False)` (True, 41 KB `.drp`), then `ImportProject(path, "<temporary name>")` (True). In the restored project all 6 timelines kept their stamps and all 6 unique ids changed. The temporary project was closed and deleted with `DeleteProject` (True).
-- **Copies between databases.** The owner copied `test_joshua` from the network project server to a local disk database on the 180 Mac, then back to the network server, twice. Every copy kept `t6t_TEST579B` on Timeline 1, and every copy has a new project unique id and a new timeline unique id. Three network projects now carry the same stamp. **The stamp alone does not say which project copy a reading came from.** A reading needs the Mac, the database and the project unique id as well (#381's design).
+- **Project restore.** `ProjectManager.ExportProject("<test-project>", path, False)` (True, 41 KB `.drp`), then `ImportProject(path, "<temporary name>")` (True). In the restored project all 6 timelines kept their stamps and all 6 unique ids changed. The temporary project was closed and deleted with `DeleteProject` (True).
+- **Copies between databases.** The owner copied `<test-project>` from the network project server to a local disk database on the 180 Mac, then back to the network server, twice. Every copy kept `t6t_TEST579B` on Timeline 1, and every copy has a new project unique id and a new timeline unique id. Three network projects now carry the same stamp. **The stamp alone does not say which project copy a reading came from.** A reading needs the Mac, the database and the project unique id as well (#381's design).
 
 ### Question 4: a write while an editor uses Resolve
 
@@ -189,7 +189,7 @@ The T6 stamp rule (`src/t6/integrations/resolve/timelines.py`) was applied twice
 6. **Identify timelines by the stamp, never by Resolve's unique id.** Duplicates, imports, restores and copies all change the unique id and keep the stamp. Because the same stamp can sit in several projects and databases, a reading also records the Mac, the database and the project unique id.
 
 Left behind:
-- the stamp `t6t_TEST579B` on Timeline 1 of `test_joshua` and of the owner's two copies of it on the network server (`test_joshua copy`, `test_joshua (Copy)`);
+- the stamp `t6t_TEST579B` on Timeline 1 of `<test-project>` and of the owner's two copies of it on the network server (`<test-project> copy`, `<test-project> (Copy)`);
 - the temporary CPython folder on the 180 Mac, which is removed when testing ends.
 
 None of these stamps are in the T6 `timelines` ledger. On 2026-12-03 that ledger held one row, a #266 test link.

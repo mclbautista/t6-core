@@ -77,7 +77,7 @@ class MatchKeyTests(unittest.TestCase):
     def test_only_a_trailing_two_to_four_digit_suffix_is_dropped(self) -> None:
         self.assertEqual(match_key("Mac-mini-M4"), "mac-mini-m4")
         self.assertEqual(match_key("Sixto-5"), "sixto-5")
-        self.assertEqual(match_key("Tim-M2-Max-9"), "tim-m2-max-9")
+        self.assertEqual(match_key("Edit-M2-Max-9"), "edit-m2-max-9")
         self.assertEqual(match_key("303B iMac"), match_key("303B-iMac"))
 
 

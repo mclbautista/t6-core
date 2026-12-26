@@ -83,7 +83,7 @@ def marker(list_id: str) -> str:
 
 
 def item_line(item: LedgerItem) -> str:
-    """`text · Jam, 24 Nov · 01:00:05:12`: who ticked it and when (only when ticked), then its timecode (only when it has one and the text does not already show it: an imported marker's text starts with it)."""
+    """`text · Wynn, 24 Nov · 01:00:05:12`: who ticked it and when (only when ticked), then its timecode (only when it has one and the text does not already show it: an imported marker's text starts with it)."""
     parts = [item.text]
     if item.ticked_at is not None:
         parts.append(f"{item.ticked_by}, {day(item.ticked_at)}")

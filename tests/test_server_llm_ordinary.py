@@ -227,7 +227,7 @@ class OrdinaryTitlePersonTests(unittest.TestCase):
                 Person('Song for You and Me from Day session'),
                 Person('for'),
                 Person('Jane Doe', aliases=('and', 'session')),
-                Person('Viva'),
+                Person('Zorah'),
             ],
             projects=[],
         )
@@ -255,12 +255,12 @@ class OrdinaryTitlePersonTests(unittest.TestCase):
                 self.assertIn('and And for For from From Day session Session', self.fake.calls[-1].messages[-1]['content'])
 
     def test_real_one_word_person_name_is_still_masked_and_refused_on_leak(self) -> None:
-        res_ok = self.run_llm(input_text='Viva joined', reply='{"summary":"[person 1] joined"}')
+        res_ok = self.run_llm(input_text='Zorah joined', reply='{"summary":"[person 1] joined"}')
         self.assertEqual(res_ok['outcome'], 'done')
-        self.assertEqual(res_ok['result']['output'], {'summary': 'Viva joined'})
-        self.assertNotIn('Viva', self.fake.calls[-1].messages[-1]['content'])
+        self.assertEqual(res_ok['result']['output'], {'summary': 'Zorah joined'})
+        self.assertNotIn('Zorah', self.fake.calls[-1].messages[-1]['content'])
 
-        res_leak = self.run_llm(input_text='plain', reply='{"summary":"Viva"}')
+        res_leak = self.run_llm(input_text='plain', reply='{"summary":"Zorah"}')
         self.assertEqual((res_leak['outcome'], res_leak['rule'], res_leak['failure']), ('refused', 'masking', 'leak'))
 
 
