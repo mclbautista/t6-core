@@ -671,8 +671,12 @@ _MIGRATIONS = (
         id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id), at REAL NOT NULL, actor TEXT NOT NULL,
         option_id TEXT, event TEXT NOT NULL, UNIQUE (project_id, event)
     )"""),
+    # What was typed in a refused CRM Sheet row, and the press that first refused it, so Sync can tell a refusal the person has seen
+    # (#1011). Nullable, so the previous version's inserts still work after a rollback.
+    (97, False, """ALTER TABLE crm_import_failures ADD COLUMN typed TEXT;
+    ALTER TABLE crm_import_failures ADD COLUMN click TEXT"""),
     # The day an imported bill was paid (#993). The file that loads old bills has it; nothing else does.
-    (97, False, "ALTER TABLE crm_bill_versions ADD COLUMN paid_on TEXT;"),
+    (98, False, "ALTER TABLE crm_bill_versions ADD COLUMN paid_on TEXT;"),
 )
 
 
