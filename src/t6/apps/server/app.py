@@ -581,7 +581,10 @@ class WebhookApp:
             status_intents = self._registry.undispatched_status_sync()
             for intent in status_intents:
                 self._inside.submit(MAIN_QUEUE, 'project.status_sync', f'project.status_sync:{intent.id}', {'intent_id': intent.id})
-            self._registry.mark_dispatched(intent.id for intent in (*intents, *jo_intents, *status_intents, *deliverable_intents))
+            crm_intents = self._registry.undispatched_crm_status()
+            for intent in crm_intents:
+                self._inside.submit(MAIN_QUEUE, 'project.status_sync', f'project.status_sync:{intent.id}', {'crm_intent_id': intent.id})
+            self._registry.mark_dispatched(intent.id for intent in (*intents, *jo_intents, *status_intents, *deliverable_intents, *crm_intents))
         except RegistryUnavailable:
             return
 
@@ -947,6 +950,29 @@ class WebhookApp:
                 registry.report_status_sync(intent_id)
                 return Response(200, {})
             return Response(405)
+        if len(steps) == 2 and steps[0] == 'crm-status':
+            if not any(g.registry_sync for g in grants):
+                return Response(403)
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
+            from t6.studios import moves
+            if not isinstance(registry, SqliteProjectRegistry):
+                return Response(503, {'error': 'CRM Status writes unavailable'})
+            if request.method == 'GET' and steps[1].isdecimal():
+                state = moves.write_state(registry, int(steps[1]))
+                return Response(200, {'state': state}) if state is not None else Response(404)
+            if request.method != 'POST':
+                return Response(405)
+            report = _json_object(request.body) or {}
+            intent, status_id, status_name = report.get('intent'), report.get('status_id'), report.get('status_name')
+            if type(intent) is not int or not all(v is None or isinstance(v, str) for v in (status_id, status_name)):
+                return Response(400, {'error': 'invalid CRM Status report'})
+            if report.get('replaced') is True:
+                dropped = moves.replaced(registry, steps[1], status_id, status_name)
+                from t6.apps.server.crm_cards import show_replaced
+                show_replaced(registry, self._inside, dropped)
+            else:
+                moves.written(registry, steps[1], intent)
+            return Response(200, {})
         if len(steps) == 2 and steps[0] == "notion-project-dates":
             if not any(g.registry_sync for g in grants):
                 return Response(403, {"error": "registry sync not allowed"})

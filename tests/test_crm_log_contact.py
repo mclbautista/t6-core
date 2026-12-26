@@ -84,7 +84,7 @@ class FindTests(LogCase):
     def test_one_match_opens_its_card_also_of_another_lead_owner(self) -> None:
         self.assertEqual(self.command('leads', ADA, 'gLASS'), {'outcome': 'opened'})
         self.assertIn('<b>Glass Night</b>\nNegotiations', self.card()[0])
-        self.assertEqual(self.buttons(), ['Log contact'])
+        self.assertEqual(self.buttons(), ['Move to Proposal Made', 'More', 'Log contact'])
         self.assertFalse(self.asks())
         self.command('log', ADA, 'glass')
         self.assertIn('<b>Log contact: Glass Night</b>\nTap what happened today, 1 Dec.', self.card()[0])

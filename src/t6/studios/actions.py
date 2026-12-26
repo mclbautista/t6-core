@@ -1,6 +1,7 @@
 """The CRM's shared Undo record (#981): one row for each action, with who, when and the values before and after.
 
-`lead undo` takes an action back. The action here is a logged contact; undoing it cancels its entry, and nothing is deleted.
+`lead undo` takes an action back. Undoing a logged contact cancels its entry, and nothing is deleted. Undoing a move (#982,
+`t6.studios.moves`) puts back the stage and the Status.
 The values never hold a note: a typed note is kept only on its log entry (ADR 0007).
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ from dataclasses import dataclass, replace
 
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.studios.entries import CANCELLED, Entry, EntryRefused, LogEntries, Request, Values
+from t6.studios.moves import undo_move
 
 CHANGED = "Changed after this, so I can't undo it."
 NOT_YOURS = 'Only the Person who made the change can undo it.'
@@ -21,8 +23,8 @@ NOT_YOURS = 'Only the Person who made the change can undo it.'
 class Action:
     action_id: str
     actor: str
-    entry_id: str
-    revision: int  # of the entry, as this action left it
+    entry_id: str | None
+    revision: int  # of the entry, as this action left it; 0 for a move
     undone: bool
 
 
@@ -41,13 +43,15 @@ class Actions:
         if row is None:
             return None
         after = json.loads(row[2])
-        return Action(row[0], row[1], after['entry_id'], after['revision'], row[3] is not None)
+        return Action(row[0], row[1], after.get('entry_id'), after.get('revision', 0), row[3] is not None)
 
     def log(self, values: Values, *, actor: str, source: str, key: str) -> Action:
         """Add a log entry and its Undo record. The same key writes nothing more; with other values it is refused."""
         with self.registry._transaction() as db:
             made = self._read(db, 'idempotency_key', key)
             if made is not None:
+                if made.entry_id is None:
+                    raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
                 before = self.entries.read_in(db, made.entry_id).values
                 if (before.project_id, before.kind) != (values.project_id, values.kind):
                     raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
@@ -62,7 +66,7 @@ class Actions:
         """Put the typed note on the action's entry, as part of the same action, so Undo still takes it back."""
         with self.registry._transaction() as db:
             action = self._read(db, 'id', action_id)
-            assert action is not None
+            assert action is not None and action.entry_id is not None
             entry = self.entries.read_in(db, action.entry_id)
             if entry.cancelled:
                 raise EntryRefused('cancelled', CANCELLED)
@@ -74,8 +78,12 @@ class Actions:
             self.entries.write_in(db, noted, actor=actor, source=source)
             db.execute('UPDATE crm_actions SET after = ? WHERE id = ?', (_values(noted), action_id))
 
-    def undo(self, action_id: str, *, actor: str, source: str, request: Request) -> Action:
-        """Take an action back. An action already undone, or a repeated key, writes nothing more."""
+    def undo(self, action_id: str, *, actor: str, source: str, request: Request, status_now: str | None = None,
+             editor: str | None = None) -> Action:
+        """Take an action back. An action already undone, or a repeated key, writes nothing more.
+
+        Undoing a move needs `status_now`, the Status option its Notion page shows.
+        """
         with self.registry._transaction() as db:
             previous = db.execute('SELECT fingerprint FROM verb_requests WHERE idempotency_key = ?', (request.key,)).fetchone()
             if previous is not None and previous[0] != request.fingerprint:
@@ -85,7 +93,16 @@ class Actions:
                 raise EntryRefused('action', 'There is no such change to undo.')
             if action.actor != actor:
                 raise EntryRefused('person', NOT_YOURS)
-            if not action.undone:
+            if not action.undone and action.entry_id is None:
+                before, after = db.execute('SELECT before, after FROM crm_actions WHERE id = ?', (action_id,)).fetchone()
+                now = self.registry._clock()
+                if not undo_move(db, action_id, json.loads(before), json.loads(after), status_now, actor=actor,
+                                 editor=editor or actor, source=source, now=now):
+                    raise EntryRefused('changed', CHANGED)
+                db.execute('UPDATE crm_actions SET undone_at = ? WHERE id = ?', (now, action_id))
+                action = replace(action, undone=True)
+            elif not action.undone:
+                assert action.entry_id is not None
                 entry = self.entries.read_in(db, action.entry_id)
                 if entry.revision != action.revision:
                     raise EntryRefused('changed', CHANGED)

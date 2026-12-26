@@ -219,6 +219,10 @@ from the Person the card was sent to (answers `shown`, `saved` or `rejected`). T
 `crm_commands: true`. Any pushed command closes the open questions of that chat. A card's Undo
 button calls the same code as `lead undo`.
 
+A Lead's card also moves it (#982): **Move to** the next stage, or **More** for the others. A tap runs the same code as
+`lead move`. The main worker writes the Notion Status (`project.status_sync`); if somebody changed it in Notion first, the
+card is edited to say that the move was replaced.
+
 ## Drafting a Job Order (`/jo`)
 
 `/jo PROJECT CODE, what to do, for NAME` in an operator's own DM with the bot runs `jo draft` and answers

@@ -157,8 +157,12 @@ class NotionEdits:
         with self.registry._transaction() as db:
             recorded = latest_stages(db, project_id).get(project_id)
             before = recorded[0] if recorded else (str(old) if old else None)
-            added = db.execute('INSERT OR IGNORE INTO project_stage_history (project_id, at, actor, field, from_value, to_value, event) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                               (project_id, now, actor, 'crm_stage', before, to, 'notion:' + event)).rowcount
+            last = db.execute('SELECT event FROM project_stage_history WHERE project_id = ? ORDER BY id DESC LIMIT 1', (project_id,)).fetchone()
+            # A replaced move already recorded where this edit put the stage (#982).
+            known = before == to and last is not None and last[0].startswith(('move-replaced:', 'move-reverted:'))
+            added = 0 if known else db.execute(
+                'INSERT OR IGNORE INTO project_stage_history (project_id, at, actor, field, from_value, to_value, event) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                (project_id, now, actor, 'crm_stage', before, to, 'notion:' + event)).rowcount
             if added:
                 _audit(db, project_id, 'crm_stage_changed', actor, now, {'crm_stage': before}, {'crm_stage': to},
                        summary=f'CRM stage {before or "none"} to {to}, set in Notion by {editor}')

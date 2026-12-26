@@ -723,22 +723,83 @@ class LeadUndoInput(BaseModel):
 
 class LeadUndoOutput(BaseModel):
     action: str
-    entry_id: str
+    entry_id: str | None = None
     message: str
 
 
+class LeadMoveInput(BaseModel):
+    project: str
+    stage: str
+    idempotency_key: str | None = None
+
+
+class LeadMoveOutput(BaseModel):
+    action: str
+    project_id: str
+    from_stage: str
+    stage: str
+    status: str
+    message: str
+
+
+def lead_move(inputs: LeadMoveInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Move a Lead to another CRM stage, or start its Project (In-Progress), and set the Notion Status."""
+    from t6.integrations.notion import NotionError
+    from t6.studios import moves
+    from t6.studios.config import card_settings
+    from t6.studios.entries import EntryRefused
+
+    if not card_settings(os.environ).on:
+        return Refused(rule='crm_cards_off', reason='CRM cards are off.')
+    registry, actor = _people().registry, _actor.get()
+    try:
+        key = _crm_request('lead move', inputs).key
+        to = moves.target_of(inputs.stage)
+        with registry._transaction() as db:
+            made = moves.replayed(db, key, actor, None, to)
+        project = _crm_project(inputs.project)
+        if made is None:
+            token = os.environ.get('T6_NOTION_TOKEN')
+            if _notion_source.get() is None and not token:
+                return Refused(rule='credentials', reason='set T6_NOTION_TOKEN')
+            shown = moves.read_shown(_verb_notion_source(open_notion, token or ''), moves.page_of(registry, project))
+        else:
+            shown = moves.Shown(None, None, False, {})  # the key has moved: `move` answers it again and reads nothing
+        result = moves.move(registry, project, to, shown, actor=actor, editor=_actor_name(open_notion) or actor, source='api', key=key)
+    except (EntryRefused, moves.MoveRefused) as error:
+        return Refused(rule=error.rule, reason=error.reason)
+    except NotionError as error:
+        return Refused(rule='notion', reason=str(error))
+    return Done(result=LeadMoveOutput(action=result.action_id, project_id=result.project_id, from_stage=result.from_stage,
+                                      stage=result.to_stage, status=result.status, message=f'Moved to {result.status}.').model_dump())
+
+
 def lead_undo(inputs: LeadUndoInput, open_notion: Callable[..., Any]) -> Outcome:
-    """Take back one change made from a CRM card. A logged contact is cancelled, never deleted."""
+    """Take back one change made from a CRM card. A logged contact is cancelled, never deleted; a move goes back."""
+    from t6.integrations.notion import NotionError
+    from t6.studios import moves
     from t6.studios.actions import Actions
     from t6.studios.config import card_settings
     from t6.studios.entries import EntryRefused
 
     if not card_settings(os.environ).on:
         return Refused(rule='crm_cards_off', reason='CRM cards are off.')
+    registry = _people().registry
     try:
-        action = Actions(_people().registry).undo(inputs.action, actor=_actor.get(), source='api', request=_crm_request('lead undo', inputs))
-    except EntryRefused as error:
+        request = _crm_request('lead undo', inputs)
+        moved = moves.project_of(registry, inputs.action)
+        status_now = editor = None
+        if moved is not None:
+            token = os.environ.get('T6_NOTION_TOKEN')
+            if _notion_source.get() is None and not token:
+                return Refused(rule='credentials', reason='set T6_NOTION_TOKEN')
+            status_now = moves.read_shown(_verb_notion_source(open_notion, token or ''), moved[1]).status_id
+            editor = _actor_name(open_notion)
+        action = Actions(registry).undo(inputs.action, actor=_actor.get(), source='api', request=request, status_now=status_now, editor=editor)
+    except (EntryRefused, moves.MoveRefused) as error:
         return Refused(rule=error.rule, reason=error.reason)
+    except NotionError as error:
+        return Refused(rule='notion', reason=str(error))
     return Done(result=LeadUndoOutput(action=action.action_id, entry_id=action.entry_id, message='Undone.').model_dump())
 
 
@@ -4377,6 +4438,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("person", "unassign", "Remove a Project role", (), PersonProjectRoleInput, PersonWriteOutput, "coordinator", "Remove a Person from a Project role.", person_unassign, ai_group='tap'),
     Verb("person", "get", "Get a Person", (), PersonGetInput, PersonGetOutput, "reader", "Read a Person.", person_get, read_only=True),
     Verb("lead", "list", "List the open Leads with CRM stage and client roles", (), LeadListInput, LeadListOutput, "reader", "Read the Projects in a CRM stage other than Lost.", api_read, read_only=True),
+    Verb("lead", "move", "Move a Lead to another CRM stage, or start its Project (In-Progress)", (), LeadMoveInput, LeadMoveOutput, "staff", "Applies at once and can be undone with lead undo. Sets the Notion Status; a TVC started gets In-Progress TVC.", lead_move, ai_group='tap'),
     Verb("lead", "undo", "Take back one of your own changes from a CRM card", (), LeadUndoInput, LeadUndoOutput, "staff", "Applies at once. Only the Person who made the change can; refused after a newer change. There is no time limit.", lead_undo, ai_group='alone'),
     Verb("crm", "snooze", "Snooze your CRM reminders until a date", (), CrmSnoozeInput, CrmSnoozeOutput, "reader", "Your own CRM DMs pause through the end date (at most 30 days); your Leads and reminders go to the Post Producer, then the default owner.", crm_snooze, ai_group='alone'),
     Verb("crm", "unsnooze", "End your CRM snooze early", (), CrmUnsnoozeInput, CrmUnsnoozeOutput, "reader", "Your CRM DMs resume at the next 10:00 Manila.", crm_unsnooze, ai_group='alone'),

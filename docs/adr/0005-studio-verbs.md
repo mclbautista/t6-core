@@ -141,6 +141,7 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | `agent list` | `reader` | Every Mac's T6 agent from its last heartbeat. Also a `t6 mcp` tool. Read by the fleet page and the Ansible inventory through a service identity. |
 | `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity (and AI agent, #953) for the last 12 weeks, from the verb-call table (kept 90 days); `include_outcomes` adds `by_outcome`, split by outcome (#910). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
 | `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` (#925) | `staff` | Any active staff Person. A billing entry exists only for a Person with `pipeline`: for anyone else it is not listed, and changing it answers "Entry not found". Anyone may log one. `project crm-links` and `project links` leave out billing links, and `project activity` leaves out the history of billing entries, in the same way. A `project links` lookup by chat never shows billing links. Without `pipeline` a note is left out of every `crm` answer and `note_hidden` says there is one, except a note the caller sent in that request. |
+| `lead move` (#982) | `staff` | Any active staff Person. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `lead undo` (#981) | `staff` | Any active staff Person, and only for a change they made themselves. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `vfxprep plan` (#936) | `staff` | The owner, or a staff Person with a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
 | `vfxprep job` (#936) | `staff` | A staff Person, for the plan and apply jobs they started; the owner for all. Anyone else is told there is no such job. |
@@ -181,6 +182,11 @@ A tap on a CRM card saves at once, with no preview (owner, #838): **Call**, **Me
   the entry ("Changed after this, so I can't undo it.").
 - Each write and each tap has a key, so a retry changes nothing. A tap's key is its card and version, so one button saves once.
 - `lead undo` is `alone` for an AI agent (owner, 2026-12-26).
+
+**Moving a Lead (#982).** `lead move` and the card's move buttons apply at once too. A move adds its stage history row and queues
+its Notion Status write in one transaction; `lead undo` puts back both, and is refused after a newer change, also one made in
+Notion. A Status changed in Notion before the write is kept. `lead move` needs an idempotency key and is `tap` for an AI agent,
+because it can start a Project (owner, 2026-12-26). It does not replace `project start`, which keeps its Approval.
 
 ## Amendment, 2026-12-23: AI agents change data through the API (#873)
 
