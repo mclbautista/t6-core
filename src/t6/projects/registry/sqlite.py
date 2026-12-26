@@ -671,6 +671,8 @@ _MIGRATIONS = (
         id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id), at REAL NOT NULL, actor TEXT NOT NULL,
         option_id TEXT, event TEXT NOT NULL, UNIQUE (project_id, event)
     )"""),
+    # The day an imported bill was paid (#993). The file that loads old bills has it; nothing else does.
+    (97, False, "ALTER TABLE crm_bill_versions ADD COLUMN paid_on TEXT;"),
 )
 
 

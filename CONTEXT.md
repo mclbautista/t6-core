@@ -637,7 +637,9 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   later one for picture lock, For Drives Turnover or Waiting for Payment for
   final delivery too. It is the Notion `Stage`, not the CRM stage, read by
   option ID, and each edit is kept once. A Stage edit adds no bill. Undo of a
-  move takes back the bills it added that nobody touched.
+  move takes back the bills it added that nobody touched. The bills of
+  Projects that already started are loaded from a file with
+  `t6 admin bills import` (#993).
 - **Import**: the CRM Sheet button that records the new and changed rows of the
   Log tab. A row that cannot go in stays in the tab with a reason.
 - **Refresh**: the CRM Sheet button that shows the current version of each row

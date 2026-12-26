@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -26,7 +26,7 @@ _DELIVERED = (ProductionStage.FOR_DRIVES_TURNOVER, ProductionStage.WAITING_FOR_P
 _AUTOMATIC = ('move:', 'notion:', 'stage:', 'undo:')
 """The `source` of a version that t6 wrote by itself, not somebody's change to the bill."""
 NAME_LIMIT = 100
-_COLUMNS = 'bill_id, revision, project_id, kind, name, state, due, sent_on, invoice'
+_COLUMNS = 'bill_id, revision, project_id, kind, name, state, due, sent_on, invoice, paid_on'
 _NEWEST = 'revision = (SELECT MAX(revision) FROM crm_bill_versions n WHERE n.bill_id = v.bill_id)'
 
 
@@ -41,6 +41,7 @@ class Bill:
     due: date | None = None
     sent_on: date | None = None
     invoice: str | None = None
+    paid_on: date | None = None  # only an imported bill has it (#993)
 
     def days_late(self, period: int, today: date) -> int:
         """Days past the sent date plus the payment period; only a sent bill that is not paid is late."""
@@ -67,8 +68,8 @@ def _iso(day: date | None) -> str | None:
 
 
 def _bill(row: tuple[Any, ...]) -> Bill:
-    bill_id, revision, project_id, kind, name, state, due, sent_on, invoice = row
-    return Bill(bill_id, revision, project_id, kind, name, state, _day(due), _day(sent_on), invoice)
+    bill_id, revision, project_id, kind, name, state, due, sent_on, invoice, paid_on = row
+    return Bill(bill_id, revision, project_id, kind, name, state, _day(due), _day(sent_on), invoice, _day(paid_on))
 
 
 def _values(bill: Bill) -> dict[str, Any]:
@@ -199,6 +200,16 @@ class Bills:
 
         return self._once(request, write)
 
+    def load(self, bills: Sequence[Bill], *, actor: str, write: bool) -> set[str]:
+        """The Projects of `bills` that already have a bill, a removed one included. With `write` and none of them, adds them all."""
+        with self.registry._transaction() as db:
+            held = {bill.project_id for bill in bills
+                    if db.execute('SELECT 1 FROM crm_bill_versions WHERE project_id = ?', (bill.project_id,)).fetchone()}
+            if write and not held:
+                for bill in bills:
+                    self._write(db, bill, actor, 'import')
+            return held
+
     def set_period(self, project_id: str, days: int, *, actor: str, source: str, request: Request) -> Change:
         """The payment period of one Project, in place of the default."""
         if days < 0:
@@ -304,9 +315,9 @@ class Bills:
         return None if row is None else _bill(row)
 
     def _write(self, db: sqlite3.Connection, bill: Bill, actor: str, source: str) -> None:
-        db.execute(f'INSERT INTO crm_bill_versions ({_COLUMNS}, actor, at, source) VALUES ({", ".join("?" * 12)})',
+        db.execute(f'INSERT INTO crm_bill_versions ({_COLUMNS}, actor, at, source) VALUES ({", ".join("?" * 13)})',
                    (bill.bill_id, bill.revision, bill.project_id, bill.kind, bill.name, bill.state, _iso(bill.due), _iso(bill.sent_on),
-                    bill.invoice, actor, self.registry._clock(), source))
+                    bill.invoice, _iso(bill.paid_on), actor, self.registry._clock(), source))
 
     @staticmethod
     def _period(db: sqlite3.Connection, project_id: str) -> tuple[int, int | None]:

@@ -412,6 +412,25 @@ def _migrate_deliverables(args: argparse.Namespace, open_notion: Callable[..., A
     return 0
 
 
+def _import_bills(args: argparse.Namespace) -> int:
+    import csv
+    import pwd
+
+    from t6.projects.registry import RegistryUnavailable, SqliteProjectRegistry
+    from t6.studios.bill_import import load
+    from t6.studios.bills import Bills
+
+    if not args.registry_db.is_file():
+        return _fail(f"there is no t6 database at {args.registry_db}")
+    try:
+        report = load(args.path, Bills(SqliteProjectRegistry(args.registry_db)),
+                      actor=pwd.getpwuid(os.getuid()).pw_name, apply=args.apply)
+    except (OSError, ValueError, csv.Error, RegistryUnavailable, sqlite3.Error) as error:
+        return _fail(str(error))
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 1 if args.apply and report["refused"] else 0
+
+
 def _registry_schema(path: Path) -> int:
     """Open the registry at `path`, which creates or upgrades its schema."""
     from t6.projects.registry import RegistryUnavailable, SqliteProjectRegistry
@@ -846,6 +865,15 @@ def _build_parser() -> argparse.ArgumentParser:
     admin_commands = admin.add_subparsers(dest="admin_command", required=True)
     registry = admin_commands.add_parser("registry", help="Project registry administration")
     registry_commands = registry.add_subparsers(dest="registry_command", required=True)
+    bills_admin = admin_commands.add_parser("bills", help="Bill administration")
+    bills_commands = bills_admin.add_subparsers(dest="bills_admin_command", required=True)
+    bills_import = bills_commands.add_parser(
+        "import", help="Preview or load the bills of Projects that already started",
+        description="Run on the database host. Reads a CSV with the header project,bill,state,due_on,sent_on,paid_on,xero_invoice. "
+        "Without --apply it prints a preview and writes nothing. With any refused row, --apply writes nothing.")
+    bills_import.add_argument("path", type=Path, help="the CSV file")
+    bills_import.add_argument("--registry-db", type=Path, default=Path(os.environ.get(REGISTRY_DB_VARIABLE, DEFAULT_REGISTRY_DB)), metavar="FILE", help="the t6 database")
+    bills_import.add_argument("--apply", action="store_true", help="write the bills")
     person_admin = admin_commands.add_parser("person", help="Person administration")
     person_admin_commands = person_admin.add_subparsers(dest="person_admin_command", required=True)
     person_migrate = person_admin_commands.add_parser("migrate", help="Preview or apply Contacts migration")
@@ -964,6 +992,8 @@ def main(
                         "drive": {"import": "drives-import-dry-run"}}.get(args.admin_command, {}).get(
                             getattr(args, "registry_command", getattr(args, "drive_command", "")),
                             {"snapshot": "schema-snapshot", "consumer-check": "check-consumer"}.get(args.admin_command, args.admin_command))
+    if getattr(args, "admin_command", None) == "bills":
+        return _import_bills(args)
     if getattr(args, "admin_command", None) == "person":
         return _migrate_people(args, open_notion)
     if getattr(args, "admin_command", None) == "media":

@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Added
 
+- `t6 admin bills import PATH` loads the bills of Projects that already started from a CSV file: a preview that writes nothing, or `--apply`. A refused row (unknown Project, bad or missing date, unknown state, a Project that already has bills) stops the whole write. It works with `T6_CRM_CARDS` off. Migration 96 (#993, spec #977).
 - `t6 admin privacy-registry --denylist-from FILE` prints the names of an existing `privacy_registry.json` as a plain denylist for `scripts/public_repo_safety.py`, one per line, with no Notion call and no token (#1015).
 - CRM bills appear by themselves: a move to Onboarding or In-Progress, in Telegram or Notion, adds the down payment (due that day), picture lock and final delivery bills once; the Notion `Stage` (read by option ID) makes the last two due. Undo of a move removes the ones nobody touched. Only while bills are on (#991, spec #977). Migration 96.
 - CRM bills: `/bills` shows how many bills are to send and not paid, goes through them, and shows one Project's bills; **Sent**, **Paid**, **Remind me next week**, **Remove**, **Add a bill** and **Undo**. New verbs `bill list`, `bill add`, `bill update`, `bill remove` and `bill undo`, for holders of `pipeline`. New setting `T6_CRM_BILL_PAYMENT_DAYS` (no default; without it bills are off). While bills are on, `crm log`, `crm update` and the Sheet's Import make no new billing reminder (#990, spec #977). Off until `T6_CRM_CARDS=1`. Migration 95.
