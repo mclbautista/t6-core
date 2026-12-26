@@ -110,7 +110,7 @@ def main() -> int:
         operator = OperatorService(registry, store, config.operator_ids, people=People(registry, PreviewTokens(signing_key)), frameio=frameio, ttl=config.operator_ttl_seconds)
     app = WebhookApp(queue, config, on_notion_verification=lambda token: print(
         f"Notion verification token: {token}", file=sys.stderr, flush=True
-    ), registry=registry, operator=operator, inside=inside)
+    ), registry=registry, operator=operator, inside=inside, bills_on=crm_cards.bills_on)
     if registry is not None:
         sources, privacy_registry = read_config_from_env(environ)
         source_configs = read_data_source_configs_from_env(environ)

@@ -269,6 +269,7 @@ class WebhookApp:
         registry: ProjectRegistry | None = None,
         operator: OperatorService | None = None,
         inside: Submitter | None = None,
+        bills_on: bool = False,
     ) -> None:
         """`inside` takes the `main` jobs this server starts itself (the four sync kinds, card delivery, taps and reconcile).
 
@@ -277,6 +278,7 @@ class WebhookApp:
         Outside events (webhooks) and the Frame.io jobs always go to `queue`.
         """
         self._registry = registry
+        self._bills_on = bills_on  # whether a move or a Stage edit makes bills (#991)
         self._operator = operator
         self._queue = queue
         self._inside: Submitter = inside if inside is not None else queue
@@ -985,7 +987,7 @@ class WebhookApp:
             if type(intent) is not int or not all(v is None or isinstance(v, str) for v in (status_id, status_name, editor_id)):
                 return Response(400, {'error': 'invalid CRM Status report'})
             if report.get('replaced') is True:
-                dropped = moves.replaced(registry, steps[1], status_id, status_name, editor_id)
+                dropped = moves.replaced(registry, steps[1], status_id, status_name, editor_id, bills_on=self._bills_on)
                 from t6.apps.server.crm_cards import show_replaced
                 show_replaced(registry, self._inside, dropped)
             else:
@@ -1019,7 +1021,7 @@ class WebhookApp:
             from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {"error": "Notion edits unavailable"})
-            return Response(200, NotionEdits(registry).project_status(steps[1], status, editor, event, editor_id, field, option_id))
+            return Response(200, NotionEdits(registry, bills_on=self._bills_on).project_status(steps[1], status, editor, event, editor_id, field, option_id))
         if len(steps) == 2 and steps[0] == 'notion-crm-edit':
             if not any(g.registry_sync for g in grants):
                 return Response(403, {'error': 'registry sync not allowed'})
@@ -1036,6 +1038,21 @@ class WebhookApp:
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {'error': 'Notion edits unavailable'})
             return Response(200, NotionEdits(registry).crm_edit(steps[1], label, names, editor, event))
+        if len(steps) == 2 and steps[0] == 'notion-production-stage':
+            if not any(g.registry_sync for g in grants):
+                return Response(403, {'error': 'registry sync not allowed'})
+            if request.method != 'POST':
+                return Response(405)
+            notion_body = _json_object(request.body) or {}
+            option, editor, event, editor_id = (notion_body.get(name) for name in ('option', 'editor', 'event', 'editor_id'))
+            if not (option is None or isinstance(option, dict)) or not isinstance(editor, str) or not isinstance(event, str) \
+                    or not (editor_id is None or isinstance(editor_id, str)):
+                return Response(400, {'error': 'invalid Notion observation'})
+            from t6.integrations.notion.edits import NotionEdits
+            from t6.projects.registry.sqlite import SqliteProjectRegistry
+            if not isinstance(registry, SqliteProjectRegistry):
+                return Response(503, {'error': 'Notion edits unavailable'})
+            return Response(200, NotionEdits(registry, bills_on=self._bills_on).production_stage(steps[1], option, editor, event, editor_id))
         if len(steps) == 2 and steps[0] == "notion-projection":
             if not any(g.registry_sync for g in grants):
                 return Response(403, {"error": "registry sync not allowed"})
@@ -1246,7 +1263,7 @@ class WebhookApp:
             from t6.projects.registry.sqlite import SqliteProjectRegistry
             if not isinstance(registry, SqliteProjectRegistry):
                 return Response(503, {"error": "Notion edits unavailable"})
-            return Response(200, NotionEdits(registry).register_created_page(steps[1], event, status, option_id, syncer.actor, relations))
+            return Response(200, NotionEdits(registry, bills_on=self._bills_on).register_created_page(steps[1], event, status, option_id, syncer.actor, relations))
         if steps[2] == "sync":
             revision, ok, attempt = body.get("revision"), body.get("ok"), body.get("attempt", 1)
             if not (isinstance(revision, int) and isinstance(ok, bool) and isinstance(attempt, int)):

@@ -666,12 +666,17 @@ _MIGRATIONS = (
         project_id TEXT NOT NULL, revision INTEGER NOT NULL, days INTEGER, actor TEXT NOT NULL, at REAL NOT NULL, source TEXT NOT NULL,
         PRIMARY KEY (project_id, revision)
     )"""),
+    # The production Stage edits seen in Notion (#991), one row for each event: the option ID shown, NULL when blank.
+    (96, False, """CREATE TABLE project_production_stage_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id), at REAL NOT NULL, actor TEXT NOT NULL,
+        option_id TEXT, event TEXT NOT NULL, UNIQUE (project_id, event)
+    )"""),
     # The Google account a Person signs in to the CRM web app with (#1017). `email` is in lower case; `account_id` is Google's
     # permanent ID, empty until the first sign-in.
-    (96, False, """CREATE TABLE person_google (
+    (97, False, """CREATE TABLE person_google (
         person_id TEXT PRIMARY KEY REFERENCES persons(id), email TEXT NOT NULL UNIQUE, account_id TEXT UNIQUE
     )"""),
-    (97, False, """CREATE TABLE crm_sessions (
+    (98, False, """CREATE TABLE crm_sessions (
         token_hash TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES persons(id), expires_at REAL NOT NULL
     )"""),
 )
@@ -737,6 +742,11 @@ def _migrate(db: sqlite3.Connection) -> None:
                 for operation in ("UPDATE", "DELETE"):
                     db.execute(f"CREATE TRIGGER crm_log_versions_no_{operation.lower()} BEFORE {operation} ON crm_log_versions "
                                "BEGIN SELECT RAISE(ABORT, 'CRM log versions are append-only'); END")
+            if version == 96:
+                for operation in ("UPDATE", "DELETE"):
+                    db.execute(f"CREATE TRIGGER project_production_stage_history_no_{operation.lower()} BEFORE {operation} "
+                               "ON project_production_stage_history "
+                               "BEGIN SELECT RAISE(ABORT, 'production stage history is append-only'); END")
             if version == 95:
                 for table in ("crm_bill_versions", "crm_bill_periods"):
                     for operation in ("UPDATE", "DELETE"):
