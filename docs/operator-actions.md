@@ -199,7 +199,7 @@ its `/project` pushes queued as empty `tap` jobs.
 To roll back, remove the `project` command from the gateway config and restart
 it. Cards already sent stay answerable while core runs this version.
 
-## CRM cards (`/leads` and `/log`, #980, #981)
+## CRM cards (`/leads` and `/log`, #980, #981; `/snooze`, #983)
 
 A CRM card follows the same pattern, with its state and token in the t6 database (`crm_cards`)
 and delivery by the main worker's `crm.deliver` job. The gateway pushes `{"kind": "command",
@@ -222,6 +222,12 @@ button calls the same code as `lead undo`.
 A Lead's card also moves it (#982): **Move to** the next stage, or **More** for the others. A tap runs the same code as
 `lead move`. The main worker writes the Notion Status (`project.status_sync`); if somebody changed it in Notion first, the
 card is edited to say that the move was replaced.
+
+`/snooze` is pushed the same way, with `"command": "snooze"`. Its card shows **1 week**, **2 weeks**
+and **30 days** (pause through 7, 14 or 30 days from today in Manila), or while paused the end date
+and **Turn them back on**. A tap runs `crm snooze` or `crm unsnooze` for the Person. It is for active
+staff who are the owner, a Lead Owner of an open Lead, a Post Producer or an Accountant
+(`T6_CRM_ACCOUNTANT_TELEGRAM_IDS`), with the same trial rule.
 
 ## Drafting a Job Order (`/jo`)
 

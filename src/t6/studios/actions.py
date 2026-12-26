@@ -39,7 +39,7 @@ class Actions:
 
     @staticmethod
     def _read(db: sqlite3.Connection, column: str, value: str) -> Action | None:
-        row = db.execute(f'SELECT id, actor, after, undone_at FROM crm_actions WHERE {column} = ?', (value,)).fetchone()
+        row = db.execute(f"SELECT id, actor, after, undone_at FROM crm_actions WHERE {column} = ? AND kind IN ('log', 'move')", (value,)).fetchone()
         if row is None:
             return None
         after = json.loads(row[2])

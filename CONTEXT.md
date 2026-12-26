@@ -597,6 +597,8 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   `project_stage_history`. The newest row is the current stage; the days in
   stage count from its time. A change by a known Person is accepted and shows
   in Activity as from and to; an unknown editor is flagged as before.
+- **Session limits**: the limits agreed for a Lead's work, as free text in the Project's Notion Session Limits. Empty means that
+  none was written down.
 - **Lead Owner**: the Person named in the Project's Lead Owner relation.
 - **Lead contact**: a client person on the Project: its Delegate Producer, Line
   Producer or Prod Coor/Supe.
@@ -607,6 +609,7 @@ The Leads side of a Project, before it is In-Progress (spec #705).
 
 - **Snooze**: a person pauses their own CRM DMs through a date (Manila, inclusive,
   at most 30 days). Their items go to the Post Producers, then the default owner.
+  `/snooze` offers 1 week, 2 weeks or 30 days, and turning them back on.
 
 - **Log entry**: one contact, quote, bill or reminder on a Project, held in the
   t6 database (#925): Project, date, kind (call, message, meeting, proposal,

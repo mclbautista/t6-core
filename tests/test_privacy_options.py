@@ -161,19 +161,19 @@ class OptionTests(unittest.TestCase):
                 Person("Song for You and Me from Day session"),
                 Person("for"),
                 Person("Jane Doe", aliases=("and", "session")),
-                Person("Viva"),
+                Person("Zorah"),
             ]
         )
-        text = "for For and And from From Day day session Session and Viva"
+        text = "for For and And from From Day day session Session and Zorah"
         for options in (NAMES, STRICT):
             with self.subTest(options=options):
                 masked, session = pseudonymize(text, registry, (), options)
                 self.assertEqual(masked.text, "for For and And from From Day day session Session and [person 1]")
                 self.assertEqual(session.leaks("for For and And from From Day day session Session"), [])
-                self.assertEqual([leak.name for leak in session.leaks("Viva")], ["Viva"])
+                self.assertEqual([leak.name for leak in session.leaks("Zorah")], ["Zorah"])
         fixed = Session(registry, options=FIXED_TEXT)
         self.assertEqual(fixed.leaks("for For and And from From Day day session Session"), [])
-        self.assertEqual([leak.name for leak in fixed.leaks("Viva")], ["Viva"])
+        self.assertEqual([leak.name for leak in fixed.leaks("Zorah")], ["Zorah"])
 
     def test_lowercase_extra_ordinary_name_word_and_code_never_mask_lowercase(self) -> None:
         registry = Registry(people=[Person("dario will")], projects=[Project("Harbour", code="so")])
@@ -243,7 +243,7 @@ class OptionTests(unittest.TestCase):
         from t6.privacy import masking
 
         registry = Registry(
-            people=[Person("Song for You and Me from Day session"), Person("Viva")],
+            people=[Person("Song for You and Me from Day session"), Person("Zorah")],
             projects=[Project("Harbour", code="SO")],
             ids=("c-known",),
         )

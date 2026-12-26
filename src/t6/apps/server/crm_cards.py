@@ -1,4 +1,4 @@
-"""`/leads`, `/log`, the taps on a CRM card and its typed answers, pushed to `POST /tap` (#980, #981, #982). Core decides who may use them.
+"""`/leads`, `/log`, `/snooze` (#983), the taps on a CRM card and its typed answers, pushed to `POST /tap` (#980, #981, #982). Core decides who may use them.
 
 The API computes what a card shows; the main worker sends or edits it (`crm.deliver`). What a person types is used to find a Lead
 or kept as the note of a log entry, and is stored nowhere else (ADR 0007).
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import json
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -19,15 +20,18 @@ from t6.apps.server.app import Response
 from t6.apps.server.queue import MAIN_QUEUE
 from t6.studios.actions import Actions
 from t6.studios.cards import Buttons, Card, CrmCards, choices
+from t6.studios import snooze
 from t6.studios.config import CardSettings
 from t6.studios.entries import EntryRefused, LogEntries, Request, Values
 from t6.studios.leads import OpenLead, found, open_leads, recent, view
 from t6.studios import moves
+from t6.studios.snooze import Snoozes
 
 if TYPE_CHECKING:
     from t6.apps.server.verbs import VerbAPI
 
 NOT_AVAILABLE = "That command isn't available to you."
+_PAUSING = threading.Lock()  # so that two taps on one card cannot leave it showing the other one's pause
 KINDS = {'kc': 'call', 'km': 'message', 'kt': 'meeting', 'kq': 'quote'}
 QUOTE_REMINDER_DAYS = 7
 NOTE_PROMPT = 'Reply with a note if you want to add one.'
@@ -61,6 +65,45 @@ def _access(api: VerbAPI, settings: CardSettings, person: str, telegram: int) ->
     return _Access(own, every, names) if sees_all or own else None
 
 
+def _may_snooze(api: VerbAPI, settings: CardSettings, person: str, telegram: int) -> bool:
+    """`/snooze` is for the owner, Lead Owners, Post Producers and Accountants who are active staff.
+
+    During the trial a Person needs a role that has left it, except the trial Person, who keeps what is for the roles that have not.
+    """
+    if api.people.authorize(person, 'staff'):
+        return False
+    roles: frozenset[str] = frozenset({'post_producer', 'lead_owner', 'accountant'})
+    owner = api.people.authorize(person, 'admin') is None
+    if settings.trial_person is not None:
+        if person == settings.trial_person:
+            if not roles <= settings.live_roles:
+                return True
+        else:
+            roles &= settings.live_roles
+            owner = False
+    if (owner or ('post_producer' in roles and telegram in settings.roles.post_producer)
+            or ('accountant' in roles and telegram in settings.roles.accountant)):
+        return True
+    return 'lead_owner' in roles and any(person in lead.owner_ids for lead in _read_leads(api)[0])
+
+
+def _paused_until(api: VerbAPI, person: str) -> date | None:
+    snoozes = Snoozes(api.people.registry)
+    return snoozes.active(snoozes.today()).get(person)
+
+
+def _pause(api: VerbAPI, person: str, choice: str) -> bool:
+    """Apply a `/snooze` button with `crm snooze` or `crm unsnooze`. A pause already in place is not written again."""
+    if choice == snooze.RESUME:
+        verb, inputs = 'unsnooze', {}
+    else:
+        until = Snoozes(api.people.registry).today() + timedelta(days=snooze.PAUSES[choice][1])
+        if _paused_until(api, person) == until:
+            return True
+        verb, inputs = 'snooze', {'until': until.isoformat()}
+    return bool(api._dispatch(api.routes[f'/v1/crm/{verb}'], inputs, person).body.get('outcome') == 'done')
+
+
 def _read_leads(api: VerbAPI) -> tuple[list[OpenLead], dict[str, str]]:
     """The open Leads, and each bound Person's Contact name."""
     from t6.integrations.notion.reads import ContactReader, ProjectReader, StudioReader
@@ -84,7 +127,7 @@ def _deliver(api: VerbAPI, token: str, version: int) -> None:
 
 
 def command(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: int, key: object) -> Response:
-    """A pushed `/leads` or `/log`, taken only from the person's own chat."""
+    """A pushed `/leads`, `/log` or `/snooze`, taken only from the person's own chat."""
     if not settings.on:
         return Response(200, {'outcome': 'ignored'})
     if body.get('chat') != telegram or not isinstance(key, str) or not key:
@@ -93,20 +136,24 @@ def command(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram
     card = cards.by_command(key)
     if card is None:
         person = api.people.by_telegram(telegram)
-        access = None if person is None else _access(api, settings, person, telegram)
-        if person is None or access is None:
+        shown = None
+        if person is not None and body.get('command') == 'snooze':
+            if _may_snooze(api, settings, person, telegram):
+                shown = snooze.view(_paused_until(api, person))
+        elif person is not None and (access := _access(api, settings, person, telegram)) is not None:
+            args = body.get('args')
+            term = args.strip() if isinstance(args, str) else ''
+            mode = 'log' if body.get('command') == 'log' else 'leads'
+            if term:
+                shown = found(access.every, term, mode, _today(api))
+            elif mode == 'log':
+                shown = recent(access.own)
+            else:
+                menu = view(access.own, access.every, {}, 'm', _today(api))
+                assert menu is not None
+                shown = menu
+        if person is None or shown is None:
             return api._refused_command(telegram, None, key, NOT_AVAILABLE)
-        args = body.get('args')
-        term = args.strip() if isinstance(args, str) else ''
-        mode = 'log' if body.get('command') == 'log' else 'leads'
-        if term:
-            shown = found(access.every, term, mode, _today(api))
-        elif mode == 'log':
-            shown = recent(access.own)
-        else:
-            menu = view(access.own, access.every, {}, 'm', _today(api))
-            assert menu is not None
-            shown = menu
         card = cards.create(key, person, telegram, *shown)
     _deliver(api, card.token, card.version)
     return Response(200, {'outcome': 'opened'})
@@ -228,6 +275,19 @@ def tap(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: in
         _deliver(api, card.token, card.version)
         return Response(200, {'outcome': 'shown'})
     _, version, choice = parsed
+    if card.state.get('card') == snooze.CARD:
+        with _PAUSING:
+            card = cards.get(card.token)
+            assert card is not None
+            if int(version) != card.version:
+                return Response(200, {'outcome': 'already_handled'})
+            if ((choice not in snooze.PAUSES and choice != snooze.RESUME) or not _may_snooze(api, settings, card.person_id, telegram)
+                    or not _pause(api, card.person_id, choice)):
+                return _rejected(api, telegram, detail)
+            new_version = cards.show(card, *snooze.view(_paused_until(api, card.person_id)), key)
+        assert new_version is not None  # only a tap under the lock changes a `/snooze` card
+        _deliver(api, card.token, new_version)
+        return Response(200, {'outcome': 'shown'})
     if int(version) != card.version:
         return Response(200, {'outcome': 'already_handled'})
     moving = choice[:1] == 'v' and choice[1:] in map(str, range(len(moves.TARGETS)))

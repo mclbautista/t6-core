@@ -15,7 +15,7 @@ def person(name: str, end_of_shift: time | None) -> Contact:
 
 
 DAY = [person("Lena", time(19))]
-NIGHT = [person("Paul", time(5))]
+NIGHT = [person("Corvin", time(5))]
 FLEX = [person("Che", None)]
 
 
