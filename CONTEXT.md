@@ -621,7 +621,16 @@ The Leads side of a Project, before it is In-Progress (spec #705).
 - **CRM card**: a Telegram message of the CRM that core keeps in the t6 database
   and edits as its buttons are tapped. It takes a tap only from the Person it was
   sent to. `/leads` opens one: the open Leads by stage, five at a time, the
-  quietest first, and one Lead's facts. It only reads.
+  quietest first, and one Lead's facts. `/leads` or `/log` with part of a name
+  finds any open Lead. `/log` and a Lead's **Log contact** button write a Log
+  entry for today in one tap: a call, message, meeting or quote. A quote has a
+  reminder seven days later.
+- **Typed answer**: what a person types while their CRM card asks: a Lead name
+  that finds a Lead and is not kept, or the note of the entry just logged. A
+  command closes the question (ADR 0007).
+- **Undo record**: one row for each change made from a CRM card: who, when and
+  the values before and after. `lead undo` takes it back: only its maker, at any
+  time, and not after a newer change. Undoing a log entry cancels it.
 - **Quiet Lead**: on a CRM card, a Lead with no contact for 28 days (Leads), 7
   (Negotiations), 3 (Proposal Made) or 7 (Onboarding). The daily DM still uses 2
   for Onboarding.

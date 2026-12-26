@@ -644,6 +644,12 @@ _MIGRATIONS = (
         text TEXT NOT NULL, buttons TEXT NOT NULL, version INTEGER NOT NULL, tap_key TEXT, message_ref INTEGER, message_id INTEGER,
         created_at REAL NOT NULL
     )"""),
+    # The shared Undo record of the CRM (#981): one row for each action, with the values before and after as JSON. `idempotency_key` makes a
+    # repeated tap record nothing more.
+    (93, False, """CREATE TABLE crm_actions (
+        id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, actor TEXT NOT NULL, at REAL NOT NULL,
+        before TEXT NOT NULL, after TEXT NOT NULL, undone_at REAL
+    )"""),
 )
 
 

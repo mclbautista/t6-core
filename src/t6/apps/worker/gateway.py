@@ -39,23 +39,29 @@ class GatewayClient:
         buttons: Sequence[Sequence[Mapping[str, str]]],
         key: str,
         topic: int | None = None,
-        *, photo: str | None = None,
+        *, photo: str | None = None, expects_answer: bool | None = None,
     ) -> int:
         """Queue a message with inline buttons. Returns the gateway's reference for it.
 
         `topic` is a forum topic's ID. Leave it out for a chat with no topics or for General.
         `photo` is optional base64 file bytes; the text becomes its caption.
+        `expects_answer` marks a private-chat message as waiting for a typed answer.
         """
         body: dict[str, Any] = {"to": chat, "text": text, "format": "html", "buttons": buttons, "idempotency_key": key}
         if topic is not None:
             body["topic"] = topic
         if photo is not None:
             body["photo"] = photo
+        if expects_answer is not None:
+            body["expects_answer"] = expects_answer
         return int(self._call("POST", "/notify", body)["message_ref"])
 
-    def edit(self, message_ref: int, text: str, buttons: Sequence[Sequence[Mapping[str, str]]], key: str) -> int:
+    def edit(self, message_ref: int, text: str, buttons: Sequence[Sequence[Mapping[str, str]]], key: str, *,
+             expects_answer: bool | None = None) -> int:
         """Replace the text and buttons of a message sent earlier. No buttons removes them."""
         body = {"message_ref": message_ref, "text": text, "format": "html", "buttons": buttons, "idempotency_key": key}
+        if expects_answer is not None:  # left out, the message stays waiting or not, as it was
+            body["expects_answer"] = expects_answer
         return int(self._call("POST", "/edit", body)["message_ref"])
 
     def status(self, message_ref: int) -> dict[str, Any]:

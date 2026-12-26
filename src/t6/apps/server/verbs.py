@@ -2422,11 +2422,15 @@ class VerbAPI:
         if self.tap_app is None:
             return Response(503, {'error': 'tap service not configured'})
         from t6.apps.server.list_commands import COLOR_PREFIX, DESTINATION_PREFIX, HOST_PREFIX, LIST_COMMANDS, MENU_PREFIX, SYNC_HOST_PREFIX, TIMELINE_PREFIX, handle_command, handle_destination_tap, handle_menu_tap, handle_sync_host_tap, handle_timeline_tap
+        key = request.header('idempotency-key') or body.get('idempotency_key')
+        if body.get('kind') == 'command':
+            crm_cards.close_questions(self, self.crm_cards, body, telegram_id, key)
         if body.get('kind') == 'command' and body.get('command') in LIST_COMMANDS:
             # Anyone in a linked chat may type a list command; the Person is found and refused there, with one line.
-            return handle_command(self, body, request.header('idempotency-key') or body.get('idempotency_key'))
-        key = request.header('idempotency-key') or body.get('idempotency_key')
-        if body.get('kind') == 'command' and body.get('command') == 'leads':
+            return handle_command(self, body, key)
+        if body.get('kind') == 'reply':
+            return crm_cards.reply(self, self.crm_cards, body, telegram_id, key)
+        if body.get('kind') == 'command' and body.get('command') in ('leads', 'log'):
             return crm_cards.command(self, self.crm_cards, body, telegram_id, key)
         if isinstance(body.get('data'), str) and body['data'].startswith(CRM_CARD_PREFIX):
             return crm_cards.tap(self, self.crm_cards, body, telegram_id, key)

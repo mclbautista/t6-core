@@ -122,6 +122,22 @@ class LogEntries:
 
         return self._once(request, write)
 
+    def add_in(self, db: sqlite3.Connection, values: Values, *, actor: str, source: str) -> Entry:
+        """A new entry, written in the caller's transaction."""
+        self._check(values)
+        entry = Entry('crm_' + uuid.uuid4().hex, 1, values)
+        self._write(db, entry, actor, source)
+        return entry
+
+    def read_in(self, db: sqlite3.Connection, entry_id: str) -> Entry:
+        entry = self._read(db, entry_id)
+        assert entry is not None
+        return entry
+
+    def write_in(self, db: sqlite3.Connection, entry: Entry, *, actor: str, source: str) -> None:
+        """The next version of an entry read in the caller's transaction."""
+        self._write(db, entry, actor, source)
+
     def change(self, entry_id: str, *, actor: str, source: str, seen: int | None = None, request: Request | None = None,
                button: bool = False, **changes: Any) -> Entry:
         """Add a version with `changes`. `seen` is the revision the editor read; an outdated one is refused.
