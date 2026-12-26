@@ -40,7 +40,7 @@ AGENT_TAP_TOOLS = [
 # And the "alone" verbs without a Preview, which save at once (#956); `jo format` takes its file's text (#959).
 AGENT_ONE_STEP_TOOLS = [
     'bay__stamps__refresh', 'crm__cancel', 'crm__done', 'crm__log', 'crm__snooze', 'crm__unsnooze', 'crm__update', 'drive__approve',
-    'drive__approve__undo', 'drive__mapping__propose', 'jo__draft', 'jo__format', 'list__add', 'list__copy', 'list__detach', 'list__drop', 'list__make',
+    'drive__approve__undo', 'drive__mapping__propose', 'jo__draft', 'jo__format', 'lead__undo', 'list__add', 'list__copy', 'list__detach', 'list__drop', 'list__make',
     'list__resync', 'list__sync', 'list__tick', 'list__untick', 'meeting-notes__append', 'vfxprep__job', 'vfxprep__plan']
 
 OWNER, STAFF, GONE = ('t6n_' + c * 32 for c in '789')

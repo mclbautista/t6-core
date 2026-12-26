@@ -27,18 +27,20 @@ class CrmCardDelivery:
         card = self._cards.get(token)
         if card is None:
             return {'skipped': 'no such card'}
-        first = card.message_ref is None
-        if card.message_ref is None:
-            ref = self._gateway.notify(card.chat_id, card.text, card.buttons, f'crm-card:{token}')
+        first = card.message_id is None
+        asks = 'ask' in card.state
+        if first or card.message_ref is None:
+            ref = self._gateway.notify(card.chat_id, card.text, card.buttons, f'crm-card:{token}', expects_answer=asks)
+            self._cards.queued(token, ref)
         else:
-            ref = self._gateway.edit(card.message_ref, card.text, card.buttons, f'crm-edit:{token}:{card.version}')
+            ref = self._gateway.edit(card.message_ref, card.text, card.buttons, f'crm-edit:{token}:{card.version}', expects_answer=asks)
         state, message_id = self._gateway.state(ref)
         if state != 'sent' or message_id is None:
             raise RuntimeError(f'gateway message {ref} is {state}')
         if first:
             self._cards.delivered(token, ref, message_id)
             if card.version > 1:  # the card changed before it was sent: the sent message may show an older version
-                edited = self._gateway.edit(ref, card.text, card.buttons, f'crm-edit:{token}:{card.version}')
+                edited = self._gateway.edit(ref, card.text, card.buttons, f'crm-edit:{token}:{card.version}', expects_answer=asks)
                 state, _ = self._gateway.state(edited)
                 if state != 'sent':
                     raise RuntimeError(f'gateway message {edited} is {state}')

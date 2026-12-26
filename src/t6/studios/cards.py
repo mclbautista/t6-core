@@ -54,6 +54,20 @@ class CrmCards:
     def by_command(self, key: str) -> Card | None:
         return self._one('command_key', key)
 
+    def by_ref(self, chat_id: int, message_ref: object) -> Card | None:
+        """The card sent in `chat_id` as the gateway message `message_ref`."""
+        if type(message_ref) is not int:
+            return None
+        with self.registry._transaction() as db:
+            row = db.execute('SELECT token FROM crm_cards WHERE chat_id = ? AND message_ref = ?', (chat_id, message_ref)).fetchone()
+        return None if row is None else self.get(str(row[0]))
+
+    def close_questions(self, chat_id: int, *, token: str | None = None) -> None:
+        """Stop waiting for a typed answer on the cards of `chat_id`, or only on the card `token`."""
+        with self.registry._transaction() as db:
+            db.execute("UPDATE crm_cards SET state = json_remove(state, '$.ask') WHERE chat_id = ? AND (? IS NULL OR token = ?)",
+                       (chat_id, token, token))
+
     def create(self, key: str, person_id: str, chat_id: int, state: dict[str, Any], text: str, buttons: Buttons) -> Card:
         """A new card. The same command key gives the card it already made."""
         token = secrets.token_urlsafe(12)
@@ -72,6 +86,11 @@ class CrmCards:
             changed = db.execute('UPDATE crm_cards SET state = ?, text = ?, buttons = ?, version = ?, tap_key = ? WHERE token = ? AND version = ?',
                                  (json.dumps(state), text, _payloads(card.token, version, buttons), version, tap_key, card.token, card.version)).rowcount
         return version if changed else None
+
+    def queued(self, token: str, message_ref: int) -> None:
+        """Keep the gateway's ref as soon as it has one, so a typed answer finds its card."""
+        with self.registry._transaction() as db:
+            db.execute('UPDATE crm_cards SET message_ref = ? WHERE token = ?', (message_ref, token))
 
     def delivered(self, token: str, message_ref: int, message_id: int) -> None:
         with self.registry._transaction() as db:

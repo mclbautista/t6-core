@@ -199,7 +199,7 @@ its `/project` pushes queued as empty `tap` jobs.
 To roll back, remove the `project` command from the gateway config and restart
 it. Cards already sent stay answerable while core runs this version.
 
-## CRM cards (`/leads`, #980)
+## CRM cards (`/leads` and `/log`, #980, #981)
 
 A CRM card follows the same pattern, with its state and token in the t6 database (`crm_cards`)
 and delivery by the main worker's `crm.deliver` job. The gateway pushes `{"kind": "command",
@@ -210,6 +210,14 @@ again at each tap. Answers: `opened`, `shown`, `already_handled` (an old button)
 `ignored` while `T6_CRM_CARDS` is unset. Who may use `/leads`: the owner (`admin`) and the Post
 Producers see all open Leads, a Lead Owner their own; see `T6_CRM_DM_TRIAL_PERSON_ID` and
 `T6_CRM_LIVE_ROLES` in the README.
+
+`/log` is pushed the same way, and both commands take a part of a name in `args`, which finds any
+open Lead. A typed answer is pushed as `{"kind": "reply", "text", "chat",
+"reply_to_message_ref", ...}` with the key `reply-<update_id>`; it counts only while its card asks,
+from the Person the card was sent to (answers `shown`, `saved` or `rejected`). The worker sends
+`expects_answer` with a card that asks, which the gateway takes only from a module with
+`crm_commands: true`. Any pushed command closes the open questions of that chat. A card's Undo
+button calls the same code as `lead undo`.
 
 ## Drafting a Job Order (`/jo`)
 
