@@ -964,10 +964,11 @@ class WebhookApp:
                 return Response(405)
             report = _json_object(request.body) or {}
             intent, status_id, status_name = report.get('intent'), report.get('status_id'), report.get('status_name')
-            if type(intent) is not int or not all(v is None or isinstance(v, str) for v in (status_id, status_name)):
+            editor_id = report.get('editor_id')
+            if type(intent) is not int or not all(v is None or isinstance(v, str) for v in (status_id, status_name, editor_id)):
                 return Response(400, {'error': 'invalid CRM Status report'})
             if report.get('replaced') is True:
-                dropped = moves.replaced(registry, steps[1], status_id, status_name)
+                dropped = moves.replaced(registry, steps[1], status_id, status_name, editor_id)
                 from t6.apps.server.crm_cards import show_replaced
                 show_replaced(registry, self._inside, dropped)
             else:

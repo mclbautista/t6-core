@@ -9,7 +9,7 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import unquote
 
@@ -34,6 +34,8 @@ IN_PROGRESS_STATUS = 'aaa56a90-52ad-4d74-bd69-fa55b53fe1eb'
 IN_PROGRESS_TVC_STATUS = 'd4eddd31-a547-4259-9c95-307394093966'
 TVC_TYPE = '7c1cb1bd-b069-4c0c-9d95-b0c12b78df9a'
 
+REPLACED = 'Replaced: the Status was changed in Notion, and theirs is kept.'
+
 
 class MoveRefused(Exception):
     def __init__(self, rule: str, reason: str) -> None:
@@ -48,6 +50,7 @@ class Shown:
     status_name: str | None
     tvc: bool
     options: dict[str, str]  # target stage to Status option ID; a target with no live option is absent
+    live: dict[str, str] = field(default_factory=dict)  # every live Status option, label to ID
 
 
 def _property(page: dict[str, Any], name: str) -> dict[str, Any]:
@@ -76,15 +79,20 @@ def read_shown(notion: NotionSource, page_id: str) -> Shown:
         if option_id:
             found[stage.value] = option_id
     tvc = (_property(page, 'project_type').get('select') or {}).get('id') == TVC_TYPE
-    return Shown(status_id, status_name, tvc, found)
+    return Shown(status_id, status_name, tvc, found, {o['name']: o['id'] for o in options})
+
+
+def _page(db: sqlite3.Connection, project_id: str) -> str | None:
+    row = db.execute("SELECT page_id FROM bindings WHERE project_id = ? AND system = 'notion' AND active = 1", (project_id,)).fetchone()
+    return None if row is None else str(row[0])
 
 
 def page_of(registry: SqliteProjectRegistry, project_id: str) -> str:
     with registry._transaction() as db:
-        row = db.execute("SELECT page_id FROM bindings WHERE project_id = ? AND system = 'notion' AND active = 1", (project_id,)).fetchone()
-    if row is None:
+        page = _page(db, project_id)
+    if page is None:
         raise MoveRefused('page', 'This Project has no Notion page.')
-    return str(row[0])
+    return page
 
 
 @dataclass(frozen=True)
@@ -140,6 +148,8 @@ def move(registry: SqliteProjectRegistry, project_id: str, to: str, shown: Shown
         made = replayed(db, key, actor, project_id, to)
         if made is not None:
             return made
+        if _changed_in_notion(db, project_id, shown):
+            raise MoveRefused('replaced', REPLACED)
         recorded = latest_stages(db, project_id).get(project_id)
         stage = crm_stage(recorded[0] if recorded else None, shown.status_name)
         if stage is None:
@@ -181,6 +191,25 @@ def _ours(db: sqlite3.Connection, project_id: str) -> set[str | None]:
     return set() if latest is None else {latest[0]}
 
 
+def _changed_in_notion(db: sqlite3.Connection, project_id: str, shown: Shown) -> bool:
+    """Whether the page shows a Status that t6 has not seen yet: somebody changed it, and their webhook is still on its way.
+
+    With no write waiting, the page is compared with the last Status t6 saw. That is kept as a label, so a label that no
+    live option has (a renamed option) says nothing.
+    """
+    if _pending(db, project_id):
+        return shown.status_id not in _ours(db, project_id)
+    page = _page(db, project_id)
+    row = None if page is None else db.execute("SELECT value FROM notion_last_seen WHERE page_id = ? AND property = 'project_status'",
+                                               (normalize_page_id(page),)).fetchone()
+    if row is None:
+        return False
+    seen = json.loads(row[0])
+    if seen is None:
+        return shown.status_id is not None
+    return seen in shown.live and shown.live[seen] != shown.status_id
+
+
 def undo_move(db: sqlite3.Connection, action_id: str, before: dict[str, Any], after: dict[str, Any], status_now: str | None, *,
               actor: str, editor: str, source: str, now: float) -> bool:
     """Put back the stage and queue the earlier Status. False after a newer change, also one made in Notion."""
@@ -202,8 +231,7 @@ def write_state(registry: SqliteProjectRegistry, intent_id: int) -> dict[str, An
         pending = [] if row is None else _pending(db, row[0])
         if not pending:
             return None
-        page = db.execute("SELECT page_id FROM bindings WHERE project_id = ? AND system = 'notion' AND active = 1", (row[0],)).fetchone()
-        return {'project_id': row[0], 'page_id': None if page is None else page[0], 'intent': pending[-1][0],
+        return {'project_id': row[0], 'page_id': _page(db, row[0]), 'intent': pending[-1][0],
                 'target': pending[-1][3], 'ours': list(_ours(db, row[0]))}
 
 
@@ -215,11 +243,14 @@ def written(registry: SqliteProjectRegistry, project_id: str, upto: int) -> None
                 db.execute('UPDATE sync_intents SET done_at = ? WHERE id = ?', (registry._clock(), intent_id))
 
 
-def replaced(registry: SqliteProjectRegistry, project_id: str, status_id: str | None, status_name: str | None) -> Sequence[str]:
+def replaced(registry: SqliteProjectRegistry, project_id: str, status_id: str | None, status_name: str | None,
+             editor_id: str | None = None) -> Sequence[str]:
     """Somebody changed the Status in Notion first: keep theirs. Returns the actions whose writes were dropped.
 
     When the history does not yet show their change, a row puts the stage where their Status says, else where it was before.
+    The row's actor is the Person who is `editor_id` in Notion, else `Notion`.
     """
+    person = registry.bound_entity('notion_user', normalize_page_id(editor_id)) if editor_id else None
     with registry._transaction() as db:
         pending, now = _pending(db, project_id), registry._clock()
         if not pending:
@@ -228,17 +259,17 @@ def replaced(registry: SqliteProjectRegistry, project_id: str, status_id: str | 
         for intent_id, *_ in pending:
             db.execute('UPDATE sync_intents SET done_at = ? WHERE id = ?', (now, intent_id))
             db.execute('UPDATE crm_status_intents SET replaced = 1 WHERE intent_id = ?', (intent_id,))
-        last = db.execute('SELECT actor, to_value, event FROM project_stage_history WHERE project_id = ? ORDER BY id DESC LIMIT 1',
+        last = db.execute('SELECT to_value, event FROM project_stage_history WHERE project_id = ? ORDER BY id DESC LIMIT 1',
                           (project_id,)).fetchone()
-        if last is not None and last[2].partition(':')[2] in actions:
+        if last is not None and last[1].partition(':')[2] in actions:
             (first,) = db.execute('SELECT before FROM crm_actions WHERE id = ?', (actions[0],)).fetchone()
             was = json.loads(first)['stage']
             found = named.from_option(load_snapshot(), 'projects', 'status', {'id': status_id, 'name': status_name})
             theirs = (found.value if isinstance(found, CrmStage)
-                      else IN_PROGRESS if status_key(status_name) in ('in-progress', 'in-progress tvc') else was)
-            if theirs != last[1]:
+                      else IN_PROGRESS if status_id in (IN_PROGRESS_STATUS, IN_PROGRESS_TVC_STATUS) else was)
+            if theirs != last[0]:
                 kind = 'move-reverted' if theirs == was else 'move-replaced'
-                _history(db, project_id, last[1], theirs, f'{kind}:{pending[-1][0]}', actor=last[0], editor='Notion',
+                _history(db, project_id, last[0], theirs, f'{kind}:{pending[-1][0]}', actor=person or 'Notion', editor='Notion',
                          how='the move was replaced by a change in Notion', now=now)
         return actions
 

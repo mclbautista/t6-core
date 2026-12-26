@@ -231,7 +231,7 @@ the change is saved, refused, declined or expired.
 **Changed data, no Preview, Approvals (#958).** When the Preview made at the tap differs from the card's plan, nothing is saved:
 the card shows the new plan and asks again, and Confirm on the older card saves nothing. Values that are new in every Preview are
 left out of the comparison (the `media_id` of `media link` and `frameio project link`; a Timeline's generated stamp is kept under the change's key). A `tap`
-verb with no Preview (`list up`, `list owner`, `list close`, `meeting-notes trash`, `meeting-notes mark-sent`) is not run at the
+verb with no Preview (`list up`, `list owner`, `list close`, `meeting-notes trash`, `meeting-notes mark-sent`, `lead move`) is not run at the
 agent's call: after the Person's role check its card shows the inputs, and it runs at the tap. `project start`,
 `project link-chat` and `project unlink-chat` send only their Approval card, at `change confirm`, and the Approval's own rule
 decides who may tap. A granted Approval writes the chat link even after the preview token's 15 minutes; a Project Start is

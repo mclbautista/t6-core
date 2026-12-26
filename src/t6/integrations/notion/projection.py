@@ -100,7 +100,9 @@ class ProjectProjection:
                 status_id, status_name = status_of(self._notion.update_page(page_id, {'properties': {ProjectsRow.notion_id('status'): {'select': option}}}))
             # The written Status is the baseline, so the page-changed job for this write adds nothing.
             self._registry.projection(page_id, {'project_status': status_name}, record=True)
-        self._registry.report_crm_status(state['project_id'], state['intent'], replaced=replaced, status_id=status_id, status_name=status_name)
+        editor_id = (page.get('last_edited_by') or {}).get('id') if replaced else None
+        self._registry.report_crm_status(state['project_id'], state['intent'], replaced=replaced, status_id=status_id, status_name=status_name,
+                                         editor_id=editor_id)
         return {'project_id': state['project_id'], 'replaced': replaced}
 
     def sync(self, job: WorkerJob) -> JsonValue:

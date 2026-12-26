@@ -31,7 +31,6 @@ NOT_AVAILABLE = "That command isn't available to you."
 KINDS = {'kc': 'call', 'km': 'message', 'kt': 'meeting', 'kq': 'quote'}
 QUOTE_REMINDER_DAYS = 7
 NOTE_PROMPT = 'Reply with a note if you want to add one.'
-REPLACED = 'Replaced: the Status was changed in Notion, and theirs is kept.'
 
 
 @dataclass(frozen=True)
@@ -185,7 +184,7 @@ def show_replaced(registry: Any, inside: Any, action_ids: Sequence[str]) -> None
     cards = CrmCards(registry)
     for action_id in action_ids:
         for card in cards.by_action(action_id):
-            version = cards.show(card, {}, f'{card.text}\n\n{REPLACED}', [], card.tap_key or '')
+            version = cards.show(card, {}, f'{card.text}\n\n{moves.REPLACED}', [], card.tap_key or '')
             if version is not None:
                 inside.submit(MAIN_QUEUE, JobKind.CRM_DELIVER.value, f'crm.deliver:{card.token}:{version}', {'token': card.token})
 

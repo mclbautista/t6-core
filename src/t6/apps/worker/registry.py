@@ -121,9 +121,10 @@ class RegistryClient:
         answer = self._call('GET', f'/registry/crm-status/{intent_id}')
         return None if answer is None else answer['state']
 
-    def report_crm_status(self, project_id: str, intent: int, *, replaced: bool, status_id: str | None, status_name: str | None) -> None:
+    def report_crm_status(self, project_id: str, intent: int, *, replaced: bool, status_id: str | None, status_name: str | None,
+                          editor_id: str | None = None) -> None:
         self._call('POST', f'/registry/crm-status/{project_id}',
-                   {'intent': intent, 'replaced': replaced, 'status_id': status_id, 'status_name': status_name})
+                   {'intent': intent, 'replaced': replaced, 'status_id': status_id, 'status_name': status_name, 'editor_id': editor_id})
 
     def begin_jo_create(self, intent_id: int) -> bool:
         answer = self._call("POST", f"/registry/jo-sync/{intent_id}", {"begin": True})

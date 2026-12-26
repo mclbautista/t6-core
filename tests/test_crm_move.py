@@ -204,6 +204,73 @@ class VerbTests(MoveCase):
             self.assertEqual(self.history(project)[-1][3], 'Proposal Made', deliver)
             self.assertEqual([row[3] for row in self.history(project)], ['Negotiations', 'Proposal Made'], deliver)
 
+    def test_a_status_changed_in_notion_before_the_tap_is_kept(self) -> None:
+        for number, status in enumerate(('Proposal Made', 'Standby', '🚨 In-Progress')):
+            for moved_before in (False, True):
+                project = self.lead(f'Show {number}{moved_before}')
+                if moved_before:  # t6 already has stage history for it
+                    self.move(project, 'Onboarding', key=f'first-{number}')
+                rows = self.history(project)
+                self.notion_edit(project, status, deliver=False)
+                refused = self.move(project, 'Negotiations', key=f'k{number}{moved_before}')
+                self.assertEqual((refused['outcome'], refused['rule'], refused['reason']), ('refused', 'replaced', REPLACED), status)
+                self.assertEqual((self.status(project), self.history(project)), (STATUSES[status], rows), status)
+
+    def test_a_renamed_status_option_is_no_change_made_in_notion(self) -> None:
+        project = self.lead('Night Ferry')
+        self.move(project, 'Negotiations', key='a')
+        self.rename('Negotiations', 'Talks')
+        self.assertEqual(self.move(project, 'Lost', key='b')['outcome'], 'done')
+        self.assertEqual(self.status(project), 'opt-lost')
+
+    def rename(self, name: str, new: str) -> None:
+        """Rename a Status option; its ID and the pages that show it keep it."""
+        options = self.notion._data_sources['projects']['properties']['Status']['select']['options']
+        option = next(o for o in options if o['name'] == name)
+        option['name'] = new
+        for page in self.notion._pages.values():
+            chosen = (page['properties'].get('Status') or {}).get('select')
+            if chosen and chosen.get('id') == option['id']:
+                chosen['name'] = new
+
+    def edited_by(self, project: str, user: str) -> None:
+        """What the live API says about who changed the page last."""
+        self.notion._pages[self.notion._page_key(self.page(project))]['last_edited_by'] = {'object': 'user', 'id': user}
+
+    def test_a_start_made_in_notion_while_a_move_waits_is_a_normal_start_by_its_editor(self) -> None:
+        for number, option in enumerate(('🚨 In-Progress', '📺 In-Progress TVC')):
+            project = self.lead(f'Show {number}')
+            self.move(project, 'Negotiations', key=f'k{number}', drain=False)
+            self.notion_edit(project, option, deliver=False)
+            self.edited_by(project, 'user-1')
+            self.drain()
+            self.webhook(project)
+            self.assertEqual(self.history(project), [(ADA, 'crm_stage', 'Leads', 'Negotiations'),
+                                                     (BEN, 'crm_stage', 'Negotiations', 'In-Progress')], option)
+            self.assertEqual((self.status(project), self.registry.review_items()), (STATUSES[option], ()), option)
+
+    def test_the_same_start_in_notion_while_ours_waits_adds_no_second_start(self) -> None:
+        for number, (option, webhook_first) in enumerate((('🚨 In-Progress', True), ('📺 In-Progress TVC', True),
+                                                          ('📺 In-Progress TVC', False))):
+            project = self.lead(f'Show {number}', 'Onboarding')
+            self.move(project, 'In-Progress', key=f'k{number}', drain=False)
+            self.notion.client().update_page(self.page(project), {'properties': {'Status': {'select': {'name': option}}}})
+            if webhook_first:
+                self.jobs_first_webhook(project)
+            else:
+                self.drain()
+                self.webhook(project)
+            self.assertEqual(self.history(project), [(ADA, 'crm_stage', 'Onboarding', 'In-Progress')], (option, webhook_first))
+            self.assertEqual(self.registry.review_items(), (), (option, webhook_first))
+
+    def test_a_start_is_known_by_its_option_id_also_when_renamed(self) -> None:
+        project = self.lead('Night Ferry')
+        self.rename('🚨 In-Progress', 'Running')
+        self.move(project, 'Negotiations', drain=False)
+        self.notion_edit(project, 'Running', deliver=False)
+        self.drain()
+        self.assertEqual(self.history(project)[-1][2:], ('Negotiations', 'In-Progress'))
+
     def jobs_first_webhook(self, project: str) -> None:
         with self.jobs._within(None) as db:  # hold our write back until theirs has been read
             db.execute("UPDATE internal_jobs SET run_at = run_at + 60 WHERE kind = 'project.status_sync'")
@@ -299,6 +366,13 @@ class CardTests(MoveCase):
         self.drain()
         self.assertEqual(self.card()[0], f'Moved <b>Night Ferry</b> from Leads to Negotiations.\n\n{REPLACED}')
         self.assertEqual(self.buttons(), [])
+
+    def test_a_tap_after_an_unread_change_in_notion_moves_nothing_and_says_so(self) -> None:
+        self.open_card()
+        self.notion_edit(self.project_id, 'Proposal Made', deliver=False)
+        self.press('Move to', ADA)
+        self.assertEqual(self.card()[0], f'<b>Night Ferry</b>\n{REPLACED}')
+        self.assertEqual((self.buttons(), self.history(self.project_id), self.status(self.project_id)), ([], [], 'opt-prop'))
 
     def test_a_tap_by_somebody_else_moves_nothing(self) -> None:
         self.open_card()
