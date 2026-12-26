@@ -13,6 +13,7 @@ from t6.projects.registry.core import normalize_page_id
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.studios.cards import Buttons
 from t6.studios.entries import database_log
+from t6.studios.moves import NEXT, TARGETS
 from t6.studios.reminder import project_stages, stage_changes
 
 QUIET_DAYS = {CrmStage.LEADS: 28, CrmStage.NEGOTIATIONS: 7, CrmStage.PROPOSAL_MADE: 3, CrmStage.ONBOARDING: 7}
@@ -150,7 +151,20 @@ def _card(leads: Sequence[OpenLead], state: Mapping[str, Any], project_id: str, 
     missing = [label for label, value in (('Lead Owner', lead.owners), ('Studio', lead.studio), ('client contact', lead.client_contacts)) if not value]
     if missing:
         lines.append(f'Missing: {", ".join(missing)}')
-    return kept, '\n'.join(lines), [[('Log contact', 'g')], *_back(state)]
+    step = NEXT[lead.stage.value]
+    return kept, '\n'.join(lines), [[(f'Move to {step}', f'v{TARGETS.index(step)}')], [('More', 'x'), ('Log contact', 'g')], *_back(state)]
+
+
+def _more(leads: Sequence[OpenLead], state: Mapping[str, Any], project_id: str, today: date) -> tuple[dict[str, Any], str, Buttons]:
+    """Every stage other than the current one and the next, then In-Progress and Lost."""
+    lead = next((lead for lead in leads if lead.project_id == project_id), None)
+    if lead is None:
+        return {**state, 'view': 'card'}, _gone(state), _back(state)
+    skipped = (lead.stage.value, NEXT[lead.stage.value])
+    order = [stage.value for stage in STAGES] + ['In-Progress', 'Lost']
+    others = [(f'Move to {target}', f'v{TARGETS.index(target)}') for target in order if target not in skipped]
+    text = f'<b>{_escape(lead.name)}</b>\n{lead.stage.value}. Move it to:'
+    return {**state, 'view': 'more'}, text, [*_pairs(others), [('Back', 'c')]]
 
 
 def _log(leads: Sequence[OpenLead], state: Mapping[str, Any], project_id: str, today: date) -> tuple[dict[str, Any], str, Buttons]:
@@ -166,7 +180,7 @@ def view(own: Sequence[OpenLead], every: Sequence[OpenLead], state: Mapping[str,
          today: date) -> tuple[dict[str, Any], str, Buttons] | None:
     """The new state, text and buttons after `choice` on a card in `state`; None for a choice the card does not have.
 
-    `m` is the stage menu, `l<stage>.<page>` a list, `o<n>` the n-th Lead shown, `g` the log buttons of the Lead and `c` its card.
+    `m` is the stage menu, `l<stage>.<page>` a list, `o<n>` the n-th Lead shown, `g` the log buttons of the Lead, `x` its other stages and `c` its card.
     A list is of the `own` Leads; a Lead found by name may be any of `every` open one.
     """
     leads = every if state.get('found') else own
@@ -174,7 +188,9 @@ def view(own: Sequence[OpenLead], every: Sequence[OpenLead], state: Mapping[str,
         return _menu(own)
     if choice == 'g' and state.get('view') == 'card':
         return _log(leads, state, state['lead'], today)
-    if choice == 'c' and state.get('view') == 'log':
+    if choice == 'x' and state.get('view') == 'card':
+        return _more(leads, state, state['lead'], today)
+    if choice == 'c' and state.get('view') in ('log', 'more'):
         return _card(leads, state, state['lead'], today)
     kind, rest = choice[:1], choice[1:]
     if kind == 'l':

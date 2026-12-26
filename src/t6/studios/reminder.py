@@ -90,9 +90,15 @@ def read_leads(registry: Any, projects: Sequence[Project]) -> list[LeadFacts]:
 
 
 def stage_changes(registry: Any) -> StageChange:
-    """Each Project's last stage change as a Manila day; a Project with none counts from its registration."""
+    """Each Project's last stage change as a Manila day; a Project with none counts from its registration.
+
+    A move taken back, by Undo or because Notion's Status was kept, is no change (#982).
+    """
     with registry._transaction() as db:
-        changed = {str(row[0]): float(row[1]) for row in db.execute('SELECT project_id, MAX(at) FROM project_stage_history GROUP BY project_id')}
+        changed = {str(row[0]): float(row[1]) for row in db.execute(
+            "SELECT project_id, MAX(at) FROM project_stage_history WHERE event NOT LIKE 'undo:%' AND event NOT LIKE 'move-reverted:%' "
+            "AND event NOT IN (SELECT 'move:' || id FROM crm_actions WHERE kind = 'move' AND undone_at IS NOT NULL "
+            "UNION SELECT 'move:' || action_id FROM crm_status_intents WHERE replaced = 1) GROUP BY project_id")}
         registered = {str(row[0]): float(row[1]) for row in db.execute('SELECT id, created_at FROM projects WHERE created_at IS NOT NULL')}
 
     def last(project_id: str) -> date | None:

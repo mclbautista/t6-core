@@ -123,7 +123,7 @@ class PipelineReadTests(PipelineCase):
         self.done('update', {'entry': tab.get(row, 'entry_id'), 'revision': 1, 'note': 'elsewhere'})
         tab.set(row, note='mine')
         self.press(tab, 'import')
-        self.assertEqual([r['reason'] for r in self.pipeline()['to_fix']], [STALE])
+        self.assertEqual([r['reason'] for r in self.pipeline()['to_fix']], [STALE + ': Note.'])
         self.press(tab, 'refresh')
         self.assertEqual(self.pipeline()['to_fix'], [])
 

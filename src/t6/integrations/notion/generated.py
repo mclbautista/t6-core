@@ -78,6 +78,9 @@ class ProjectsRow(NotionModel):
     hide_submission: bool | None = notion("Hide Submission", "checkbox", id="bHD~")
     lead_owner: tuple[str, ...] = notion("Lead Owner", "relation", id="dzRn", default=())
     card: dict[str, Any] | None = notion("Card", "formula", id="%7Clcn")
+    lead_type: str | None = notion("Lead Type", "select", id="di%3Ab")
+    session_limits: str | None = notion("Session Limits", "rich_text", id="Pkgj")
+    lost_reason: str | None = notion("Lost Reason", "select", id="TZX%7B")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

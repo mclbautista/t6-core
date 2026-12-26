@@ -27,6 +27,7 @@ from t6.domain.events import (
 )
 
 __all__ = [
+    "FULL_POST",
     "SERIES_PROJECT_TYPES",
     "Camera",
     "Contact",
@@ -43,12 +44,15 @@ __all__ = [
     "JobOrder",
     "JobOrderStatus",
     "JsonValue",
+    "LeadType",
+    "LostReason",
     "Machine",
     "MeetingNote",
     "Ring",
     "NotionEntity",
     "Project",
     "ProjectStatusChanged",
+    "Service",
     "Studio",
 ]
 
@@ -226,6 +230,61 @@ class CrmStage(StrEnum):
     PROPOSAL_MADE = "Proposal Made"
     ONBOARDING = "Onboarding"
     LOST = "Lost"
+
+
+class LeadType(StrEnum):
+    """Where a Lead came from. Each value is the option's label in the Notion Lead Type."""
+
+    REFERRAL = "Referral"
+    REPEAT_CLIENT = "Repeat client"
+    BID_INVITE = "Bid invite"
+    INBOUND = "Inbound"
+    FESTIVAL_OR_MARKET = "Festival or market"
+    OTHER = "Other"
+
+
+class LostReason(StrEnum):
+    """Why a Lead was lost. Each value is the option's label in the Notion Lost Reason."""
+
+    WENT_QUIET = "Went quiet"
+    WENT_TO_ANOTHER_POST_HOUSE = "Went to another post house"
+    PRICE = "Price"
+    TIMING = "Timing"
+    PROJECT_CANCELLED = "Project cancelled"
+    OTHER = "Other"
+
+
+class Service(StrEnum):
+    """A service T6 sells, in the studio's order. Each value is the option's label in the Notion `Main T6 Services `."""
+
+    PROXIES = "Proxies"
+    OFFLINE_PREP = "Offline Prep"
+    OFFLINE_EDIT = "Offline Edit"
+    ONLINE = "Online"
+    GRADING = "Grading"
+    SOUND_POST = "Sound Post"
+    TITLES = "Titles"
+    MASTERING = "Mastering"
+    VFX = "VFX"
+    DCP = "DCP"
+    KDM = "KDM"
+    OFFLINE_ROOM_ONLY = "Offline room only"
+    ONLINE_ROOM_ONLY = "Online room only"
+    GRADING_ROOM_ONLY = "Grading room only"
+    SOUND_ROOM_ONLY = "Sound room only"
+    TRAILER = "Trailer"
+    TEASER = "Teaser"
+    IMF = "IMF"
+    SUBTITLE_ENCODING = "Subtitle Encoding"
+    LIVE_SOUND_RECORDING = "Live Sound Recording"
+    MUSIC = "Music"
+    DIT = "DIT"
+    POST_SUPERVISION = "Post Supervision"
+    PROMO_EDITOR = "Promo Editor"
+
+
+FULL_POST: tuple[Service, ...] = tuple(Service)[:8]
+"""What "Full post" stands for, Proxies to Mastering. It is never a stored value."""
 
 
 class JobOrderStatus(StrEnum):

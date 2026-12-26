@@ -581,17 +581,24 @@ words, ignoring emoji, case and spaces.
 The Leads side of a Project, before it is In-Progress (spec #705).
 
 - **Lead**: a Project in a CRM stage other than Lost. It is a Project, not a
-  separate record.
+  separate record. It becomes a started Project when its Status becomes
+  In-Progress or In-Progress TVC, set in Notion or with a move from t6 (#982).
 - **CRM stage**: Leads, Negotiations, Proposal Made, Onboarding or Lost
   (`t6.domain.CrmStage`). The t6 database owns it; the Notion Status shows it.
   The stage options are read and written by their saved Notion option ID (the
   `projects` `named_options` in the schema snapshot), so a renamed option is
   still found. Nothing blocks a move: any stage to any other, Lost from any
-  stage, Lost back to Leads reopens. In-Progress ends the CRM part.
+  stage, Lost back to Leads reopens. In-Progress ends the CRM part. A stage is
+  changed in Notion, on a CRM card or with `lead move` (#982); a Project started
+  from t6 gets In-Progress TVC when its Project Type is TVC, else In-Progress.
+  If somebody changes the Status in Notion before t6 has written it, theirs is
+  kept.
 - **Stage history**: one append-only row per change (who, when, from, to), in
   `project_stage_history`. The newest row is the current stage; the days in
   stage count from its time. A change by a known Person is accepted and shows
   in Activity as from and to; an unknown editor is flagged as before.
+- **Session limits**: the limits agreed for a Lead's work, as free text in the Project's Notion Session Limits. Empty means that
+  none was written down.
 - **Lead Owner**: the Person named in the Project's Lead Owner relation.
 - **Lead contact**: a client person on the Project: its Delegate Producer, Line
   Producer or Prod Coor/Supe.
@@ -602,13 +609,19 @@ The Leads side of a Project, before it is In-Progress (spec #705).
 
 - **Snooze**: a person pauses their own CRM DMs through a date (Manila, inclusive,
   at most 30 days). Their items go to the Post Producers, then the default owner.
+  `/snooze` offers 1 week, 2 weeks or 30 days, and turning them back on.
 
 - **Log entry**: one contact, quote, bill or reminder on a Project, held in the
   t6 database (#925): Project, date, kind (call, message, meeting, proposal,
   quote, billing, other), note, link, by, remind-on date and done flag. Every
   change adds a version with who, when and from where; versions are append-only.
-  An entry is **cancelled**, never deleted. An edit made against an outdated
-  version is refused with "Changed since your last refresh". Its note shows only
+  An entry is **cancelled**, never deleted. An edit changes the fields (date,
+  project, kind, note, link, by, remind-on date and done flag) that differ from
+  the version it started from. A `crm update` or CRM Sheet edit made against an
+  outdated version goes in on top of the current one, unless one of its fields
+  was changed to another value since: then it is refused whole with "Changed
+  since your last refresh: Note." The Done button, `crm done` and `crm cancel`
+  refuse any newer change. Its note shows only
   to the `pipeline` permission, because it can hold client names. While `/bills`
   is on, no new billing entry gets a reminder; one that has a reminder keeps it.
 - **Bill**: a line in t6's own list of what to bill a Project (#990): Project,
@@ -632,14 +645,16 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   quietest first, and one Lead's facts. `/leads` or `/log` with part of a name
   finds any open Lead. `/log` and a Lead's **Log contact** button write a Log
   entry for today in one tap: a call, message, meeting or quote. A quote has a
-  reminder seven days later.
+  reminder seven days later. A Lead's card moves it in one tap: the next stage
+  first, and under **More** every other stage, In-Progress and Lost.
 - **Typed answer**: what a person types while their CRM card asks: a Lead name
   or Project name that finds it and is not kept, the note of the entry just
   logged, or the name of a new bill. A command closes the question (ADR 0007).
 - **Undo record**: one row for each change made from a CRM card: who, when and
   the values before and after. `lead undo` takes it back: only its maker, at any
-  time, and not after a newer change. Undoing a log entry cancels it; `bill undo`
-  does the same for a bill, and undoing an added bill removes it.
+  time, and not after a newer change. Undoing a log entry cancels it; undoing a
+  move puts back the stage and the Status. `bill undo` does the same for a bill,
+  and undoing an added bill removes it.
 - **Quiet Lead**: on a CRM card, a Lead with no contact for 28 days (Leads), 7
   (Negotiations), 3 (Proposal Made) or 7 (Onboarding). The daily DM still uses 2
   for Onboarding.

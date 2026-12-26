@@ -33,6 +33,7 @@ RAW_CLIENT_CALLABLES = frozenset({"open_notion", "NotionClient", "AsyncNotionCli
 # as `(relpath_under_src_t6, enclosing_function, call_name): "one-line reason"`.
 LIVE_READ_ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("integrations/notion/writes.py", "_write", "retrieve_page"): "Confirm saved page properties immediately after create_page or update_page.",
+    ("studios/fields.py", "CrmFields.read", "retrieve_page"): "Read a Project's CRM fields as they are now, to keep the value before a write of them.",
     ("integrations/notion/job_orders.py", "JobOrders.find_by_telegram_key", "query_data_source"): "Retry once live when mirrored telegram_key lookup misses.",
     ("integrations/notion/job_orders.py", "JobOrders.find_all_by_telegram_key", "query_data_source"): "Retry once live when mirrored telegram_key lookup misses.",
     ("integrations/notion/job_orders.py", "JobOrders.create", "get"): "Confirm saved Job Order and body immediately after create.",
@@ -48,6 +49,9 @@ LIVE_READ_ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("integrations/notion/schema.py", "_audit_projects", "query_data_source"): "Audit live Projects pages against registry during schema check.",
     ("integrations/notion/projection.py", "ProjectProjection.sync_status", "retrieve_page"): "Check current Notion status baseline before projecting status change.",
     ("integrations/notion/projection.py", "ProjectProjection.sync_status", "retrieve_data_source"): "Resolve live Status select option name before projecting status.",
+    ("integrations/notion/projection.py", "ProjectProjection._write_move_status", "retrieve_page"): "Keep a Status changed in Notion before a CRM move is written.",
+    ("studios/moves.py", "read_shown", "retrieve_page"): "Read the Status a CRM move or its Undo starts from.",
+    ("studios/moves.py", "read_shown", "retrieve_data_source"): "Resolve the live Status option ID of a CRM stage.",
     ("integrations/notion/projection.py", "ProjectProjection._register_lead", "retrieve_data_source"): "Resolve live Leads Status option name before defaulting a new page's blank Status.",
     ("integrations/notion/projection.py", "ProjectProjection.sync", "retrieve_page"): "Read live Project page before projecting T6 ID, Code and Rotation.",
     ("integrations/notion/projection.py", "ProjectProjection.reconcile", "retrieve_page"): "Reconcile live Notion page state for notion.page_changed event.",

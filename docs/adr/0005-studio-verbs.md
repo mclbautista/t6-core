@@ -141,6 +141,7 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | `agent list` | `reader` | Every Mac's T6 agent from its last heartbeat. Also a `t6 mcp` tool. Read by the fleet page and the Ansible inventory through a service identity. |
 | `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity (and AI agent, #953) for the last 12 weeks, from the verb-call table (kept 90 days); `include_outcomes` adds `by_outcome`, split by outcome (#910). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
 | `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` (#925) | `staff` | Any active staff Person. A billing entry exists only for a Person with `pipeline`: for anyone else it is not listed, and changing it answers "Entry not found". Anyone may log one. `project crm-links` and `project links` leave out billing links, and `project activity` leaves out the history of billing entries, in the same way. A `project links` lookup by chat never shows billing links. Without `pipeline` a note is left out of every `crm` answer and `note_hidden` says there is one, except a note the caller sent in that request. |
+| `lead move` (#982) | `staff` | Any active staff Person. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `lead undo` (#981) | `staff` | Any active staff Person, and only for a change they made themselves. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `bill list`, `bill add`, `bill update`, `bill remove`, `bill undo` (#990) | `pipeline` | Only holders of `pipeline`; `admin` does not include it. Anyone else gets the same refusal whether or not a bill exists. `bill undo` takes back only the caller's own change. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset, and `bills_off` without `T6_CRM_BILL_PAYMENT_DAYS`. |
 | `vfxprep plan` (#936) | `staff` | The owner, or a staff Person with a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
@@ -171,6 +172,12 @@ refused: a DM button is not outdated by the same person's own earlier Done and U
 current entry, or that nobody edited, imports as "Unchanged" and writes nothing. Each write and each DM tap needs an idempotency key
 (`verb_requests`), so a retry changes nothing.
 
+Changed 2026-12-26 (owner, #1010): `crm update` and a row of the CRM Sheet refuse an outdated revision only when the same field changed.
+An edit changes the fields that differ from the version it started from. It goes in on top of the current version unless one of those was
+changed to another value since; then the whole edit is refused (`stale`) and the reason names the field. An unknown starting version and a
+cancelled entry are still refused. The Sheet row then shows every field of the new version. `crm done`, `crm cancel`, the DM buttons and
+`lead undo` still refuse any newer change.
+
 ## Exception, 2026-12-26: a CRM card saves on one tap, and `lead undo` takes it back
 
 A tap on a CRM card saves at once, with no preview (owner, #838): **Call**, **Message**, **Meeting** and **Quote sent** (#981) write a
@@ -182,6 +189,11 @@ A tap on a CRM card saves at once, with no preview (owner, #838): **Call**, **Me
   the entry ("Changed after this, so I can't undo it.").
 - Each write and each tap has a key, so a retry changes nothing. A tap's key is its card and version, so one button saves once.
 - `lead undo` is `alone` for an AI agent (owner, 2026-12-26).
+
+**Moving a Lead (#982).** `lead move` and the card's move buttons apply at once too. A move adds its stage history row and queues
+its Notion Status write in one transaction; `lead undo` puts back both, and is refused after a newer change, also one made in
+Notion. A Status changed in Notion before the write is kept. `lead move` needs an idempotency key and is `tap` for an AI agent,
+because it can start a Project (owner, 2026-12-26). It does not replace `project start`, which keeps its Approval.
 
 **Bills (#990).** The same exception covers **Sent**, **Paid**, **Remind me next week**, **Remove** and **Add a bill** on a `/bills` card,
 and the verbs `bill add`, `bill update`, `bill remove` and `bill undo` that do the same. They apply at once and nothing leaves the studio.
@@ -237,7 +249,7 @@ the change is saved, refused, declined or expired.
 **Changed data, no Preview, Approvals (#958).** When the Preview made at the tap differs from the card's plan, nothing is saved:
 the card shows the new plan and asks again, and Confirm on the older card saves nothing. Values that are new in every Preview are
 left out of the comparison (the `media_id` of `media link` and `frameio project link`; a Timeline's generated stamp is kept under the change's key). A `tap`
-verb with no Preview (`list up`, `list owner`, `list close`, `meeting-notes trash`, `meeting-notes mark-sent`) is not run at the
+verb with no Preview (`list up`, `list owner`, `list close`, `meeting-notes trash`, `meeting-notes mark-sent`, `lead move`) is not run at the
 agent's call: after the Person's role check its card shows the inputs, and it runs at the tap. `project start`,
 `project link-chat` and `project unlink-chat` send only their Approval card, at `change confirm`, and the Approval's own rule
 decides who may tap. A granted Approval writes the chat link even after the preview token's 15 minutes; a Project Start is

@@ -926,6 +926,7 @@ SWEPT: dict[str, dict[str, Any]] = {
     'drive__mapping__apply': {'file_contents': 'x'}, 'drive__recycle': {'drive': 'x', 'project': 'x', 'label': 'x'}, 'drive__reload': {},
     'drive__retire': {'drive': 'x', 'reason': 'x'}, 'frameio__project__link': {'project': 'x', 'frameio_project': 'x'},
     'frameio__project__unlink': {'project': 'x', 'frameio_project': 'x'}, 'jo__cancel': {'jo': 'x', 'reason': 'x'}, 'jo__close': {'jo': 'x'},
+    'lead__move': {'project': 'x', 'stage': 'x'},
     'list__close': {'list_id': 'x'}, 'list__owner': {'list_id': 'x', 'owner': 'x'}, 'list__up': {'list_id': 'x', 'chat': -100},
     'machine__edit': {'machines': []}, 'media__link': {'owner': 'x', 'kind': 'nas-path', 'ref': 'x', 'role': 'master'},
     'meeting-notes__mark-sent': {'note': 'x'}, 'meeting-notes__trash': {'note': 'x'}, 'package__accept': {'package': 'x'},

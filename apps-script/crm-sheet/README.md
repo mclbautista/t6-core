@@ -3,10 +3,12 @@
 `Code.gs` adds the `CRM` menu to the CRM Sheet (t6-core #925). It holds no rules: t6 reads the `Log` tab, records what can go in, and writes
 the results back with its service account.
 
-- **Import** records every new or changed row. Each row gets a `Result`; a row that cannot go in stays as typed with the reason. Pressing it
-  twice is harmless. Ticking `Done` on several reminders and pressing Import finishes them together.
+- **Import** records every new or changed row. An edit of a row that is behind goes in when nobody else changed the same field, and the row
+  then shows every field of the current version. Otherwise nothing of the row is saved and `Result` names the field. Each row gets a
+  `Result`; a row that cannot go in stays as typed with the reason. Pressing it twice is harmless. Ticking `Done` on several reminders and
+  pressing Import finishes them together.
 - **Refresh** shows the current version of every row you have not edited, and adds entries logged elsewhere. An edit you have not imported
-  stays. If Import refused it with "Changed since your last refresh", Refresh shows the current version and keeps your text in `Result`.
+  stays. If Import refused it with "Changed since your last refresh: ...", Refresh shows the current version and keeps your text in `Result`.
 - You can keep working while t6 fills the tab. It finds a row that moved. If you typed in a row meanwhile, your text stays and `Result` says
   "This row changed while t6 was working": press Import. The one limit: Refresh can still overwrite text typed in the last moment before it
   writes, because Google Sheets cannot check and write in one step.
@@ -15,8 +17,8 @@ the results back with its service account.
 - Move, copy or sort whole rows only. The hidden columns must stay with their row, or entries can be logged twice or swap contents. To get
   a cleared row back, press Refresh; do not type it again.
 - Paste a copy below its original, and press Import before you sort or move the two. Until then t6 takes the upper one as the original. If
-  that is the copy, it goes on with the original's entry and history, and the original becomes a new entry. If the original was also changed
-  or cancelled in Sixto meanwhile, the copy is refused and the original is logged a second time.
+  that is the copy, it goes on with the original's entry and history, and the original becomes a new entry. If a field the copy changes was also
+  changed in Sixto meanwhile, or the original was cancelled, the copy is refused and the original is logged a second time.
 - A row removed from the tab is not removed from t6, and Refresh adds it back. Cancel an entry in Sixto.
 - The columns `Entry ID`, `Revision` and `Row key` are hidden. Do not type in them.
 

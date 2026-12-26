@@ -594,7 +594,8 @@ Signing is as for the Concerns sheet above. The body is
 `{"id": "<unique per click>", "email": "<clicker's Google email>", "action": "import" | "refresh"}`.
 The main worker (`T6_DATABASE`, `T6_CRM_SHEET_ID` and the service account key)
 reads the tab, applies the rows as actor `sheet:<email>` and writes `Result`,
-`Entry ID` and `Revision` back. It reads the tab again right before writing: a
+`Entry ID` and `Revision` back; for a row put on top of others' changes it writes
+every field of the new version. It reads the tab again right before writing: a
 row is found by its `Row key`, and text typed meanwhile is left as it is. A Refresh can still overwrite text typed
 in the moment between that read and the write, because Google Sheets cannot
 check and write in one step.
@@ -672,7 +673,9 @@ buttons of a billing reminder only from these roles or a holder of the
 
 `crm snooze --until DATE` pauses the caller's own CRM DMs through that date
 (Manila, inclusive; required, at most 30 days from today); `crm unsnooze` ends
-it early. Both are open to any active staff Person and audited. While someone
+it early. Both are open to any active staff Person and audited. With
+`T6_CRM_CARDS=1`, `/snooze` does the same with buttons
+(`docs/operator-actions.md`, CRM cards). While someone
 is snoozed, their items in the DM (cold Leads and due reminders) go to the Post Producers
 (`T6_CRM_POST_PRODUCER_TELEGRAM_IDS`; one who is a Person can be snoozed too) who are not snoozed, each
 with a "Covering for NAME" line, else to the default owner. The default owner's

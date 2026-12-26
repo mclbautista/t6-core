@@ -656,8 +656,10 @@ def _crm_write(verb: str, inputs: BaseModel, write: Callable[[Any, Any], Any]) -
         allowed = _sees_billing()
         entries = LogEntries(_people().registry, billing=allowed, bills_on=card_settings(os.environ).bills_on)
         request = _crm_request(verb, inputs)
-        notes = allowed or getattr(inputs, 'note', None) is not None  # a note the caller sent is no news to them
-        return Done(result={'entry': (entries.repeated(request) or write(entries, request)).as_json(notes=notes)})
+        entry = entries.repeated(request) or write(entries, request)
+        sent = getattr(inputs, 'note', None)
+        notes = allowed or (sent is not None and _crm_text(sent) == entry.values.note)  # a note the caller sent is no news to them
+        return Done(result={'entry': entry.as_json(notes=notes)})
     except EntryRefused as error:
         return Refused(rule=error.rule, reason=error.reason)
 
@@ -677,7 +679,7 @@ def crm_log(inputs: CrmLogInput, open_notion: Callable[..., Any]) -> Outcome:
 
 
 def crm_update(inputs: CrmUpdateInput, open_notion: Callable[..., Any]) -> Outcome:
-    """Change an entry. The revision is the one the editor read; an outdated one is refused."""
+    """Change an entry. The revision is the one the editor read; an outdated edit is refused if a field it changes was changed since."""
     def write(entries: Any, request: Any) -> Any:
         changes: dict[str, Any] = {name: _crm_text(value) for name, value in (('note', inputs.note), ('link', inputs.link), ('by', inputs.by))
                                    if value is not None}
@@ -689,7 +691,7 @@ def crm_update(inputs: CrmUpdateInput, open_notion: Callable[..., Any]) -> Outco
             changes['day'] = _crm_day(inputs.date, 'date')
         if inputs.remind_on is not None:
             changes['remind_on'] = None if _crm_text(inputs.remind_on) is None else _crm_day(inputs.remind_on, 'remind_on')
-        return entries.change(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, request=request, **changes)
+        return entries.change(inputs.entry, actor=_actor.get(), source='api', seen=inputs.revision, request=request, merge=True, **changes)
 
     return _crm_write('crm update', inputs, write)
 
@@ -725,22 +727,83 @@ class LeadUndoInput(BaseModel):
 
 class LeadUndoOutput(BaseModel):
     action: str
-    entry_id: str
+    entry_id: str | None = None
     message: str
 
 
+class LeadMoveInput(BaseModel):
+    project: str
+    stage: str
+    idempotency_key: str | None = None
+
+
+class LeadMoveOutput(BaseModel):
+    action: str
+    project_id: str
+    from_stage: str
+    stage: str
+    status: str
+    message: str
+
+
+def lead_move(inputs: LeadMoveInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Move a Lead to another CRM stage, or start its Project (In-Progress), and set the Notion Status."""
+    from t6.integrations.notion import NotionError
+    from t6.studios import moves
+    from t6.studios.config import card_settings
+    from t6.studios.entries import EntryRefused
+
+    if not card_settings(os.environ).on:
+        return Refused(rule='crm_cards_off', reason='CRM cards are off.')
+    registry, actor = _people().registry, _actor.get()
+    try:
+        key = _crm_request('lead move', inputs).key
+        to = moves.target_of(inputs.stage)
+        with registry._transaction() as db:
+            made = moves.replayed(db, key, actor, None, to)
+        project = _crm_project(inputs.project)
+        if made is None:
+            token = os.environ.get('T6_NOTION_TOKEN')
+            if _notion_source.get() is None and not token:
+                return Refused(rule='credentials', reason='set T6_NOTION_TOKEN')
+            shown = moves.read_shown(_verb_notion_source(open_notion, token or ''), moves.page_of(registry, project))
+        else:
+            shown = moves.Shown(None, None, False, {})  # the key has moved: `move` answers it again and reads nothing
+        result = moves.move(registry, project, to, shown, actor=actor, editor=_actor_name(open_notion) or actor, source='api', key=key)
+    except (EntryRefused, moves.MoveRefused) as error:
+        return Refused(rule=error.rule, reason=error.reason)
+    except NotionError as error:
+        return Refused(rule='notion', reason=str(error))
+    return Done(result=LeadMoveOutput(action=result.action_id, project_id=result.project_id, from_stage=result.from_stage,
+                                      stage=result.to_stage, status=result.status, message=f'Moved to {result.status}.').model_dump())
+
+
 def lead_undo(inputs: LeadUndoInput, open_notion: Callable[..., Any]) -> Outcome:
-    """Take back one change made from a CRM card. A logged contact is cancelled, never deleted."""
+    """Take back one change made from a CRM card. A logged contact is cancelled, never deleted; a move goes back."""
+    from t6.integrations.notion import NotionError
+    from t6.studios import moves
     from t6.studios.actions import Actions
     from t6.studios.config import card_settings
     from t6.studios.entries import EntryRefused
 
     if not card_settings(os.environ).on:
         return Refused(rule='crm_cards_off', reason='CRM cards are off.')
+    registry = _people().registry
     try:
-        action = Actions(_people().registry).undo(inputs.action, actor=_actor.get(), source='api', request=_crm_request('lead undo', inputs))
-    except EntryRefused as error:
+        request = _crm_request('lead undo', inputs)
+        moved = moves.project_of(registry, inputs.action)
+        status_now = editor = None
+        if moved is not None:
+            token = os.environ.get('T6_NOTION_TOKEN')
+            if _notion_source.get() is None and not token:
+                return Refused(rule='credentials', reason='set T6_NOTION_TOKEN')
+            status_now = moves.read_shown(_verb_notion_source(open_notion, token or ''), moved[1]).status_id
+            editor = _actor_name(open_notion)
+        action = Actions(registry).undo(inputs.action, actor=_actor.get(), source='api', request=request, status_now=status_now, editor=editor)
+    except (EntryRefused, moves.MoveRefused) as error:
         return Refused(rule=error.rule, reason=error.reason)
+    except NotionError as error:
+        return Refused(rule='notion', reason=str(error))
     return Done(result=LeadUndoOutput(action=action.action_id, entry_id=action.entry_id, message='Undone.').model_dump())
 
 
@@ -4518,6 +4581,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("person", "unassign", "Remove a Project role", (), PersonProjectRoleInput, PersonWriteOutput, "coordinator", "Remove a Person from a Project role.", person_unassign, ai_group='tap'),
     Verb("person", "get", "Get a Person", (), PersonGetInput, PersonGetOutput, "reader", "Read a Person.", person_get, read_only=True),
     Verb("lead", "list", "List the open Leads with CRM stage and client roles", (), LeadListInput, LeadListOutput, "reader", "Read the Projects in a CRM stage other than Lost.", api_read, read_only=True),
+    Verb("lead", "move", "Move a Lead to another CRM stage, or start its Project (In-Progress)", (), LeadMoveInput, LeadMoveOutput, "staff", "Applies at once and can be undone with lead undo. Sets the Notion Status; a TVC started gets In-Progress TVC.", lead_move, ai_group='tap'),
     Verb("lead", "undo", "Take back one of your own changes from a CRM card", (), LeadUndoInput, LeadUndoOutput, "staff", "Applies at once. Only the Person who made the change can; refused after a newer change. There is no time limit.", lead_undo, ai_group='alone'),
     Verb("bill", "list", "List the bills to send, sent and paid", (), BillListInput, BillListOutput, "pipeline", "Needs the pipeline permission. Removed bills are included. Off without the CRM cards or the payment period.", bill_list, read_only=True),
     Verb("bill", "add", "Add a bill to a Project", (), BillAddInput, BillWriteOutput, "pipeline", "Applies at once. Kinds: down_payment, picture_lock, final_delivery (one of each on a Project) or other, which is due today unless a date is given. `bill undo` takes it back.", bill_add, ai_group='alone'),
@@ -4527,7 +4591,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("crm", "snooze", "Snooze your CRM reminders until a date", (), CrmSnoozeInput, CrmSnoozeOutput, "reader", "Your own CRM DMs pause through the end date (at most 30 days); your Leads and reminders go to the Post Producer, then the default owner.", crm_snooze, ai_group='alone'),
     Verb("crm", "unsnooze", "End your CRM snooze early", (), CrmUnsnoozeInput, CrmUnsnoozeOutput, "reader", "Your CRM DMs resume at the next 10:00 Manila.", crm_unsnooze, ai_group='alone'),
     Verb("crm", "log", "Log a contact, quote, bill or reminder on a Project", (), CrmLogInput, CrmEntryOutput, "staff", "Applies at once. Kinds: call, message, meeting, proposal, quote, billing, other; dates are yyyy-mm-dd and default to today in Manila.", crm_log, ai_group='alone'),
-    Verb("crm", "update", "Change a CRM log entry", (), CrmUpdateInput, CrmEntryOutput, "staff", "Applies at once and adds a version. An outdated revision is refused: Changed since your last refresh.", crm_update, ai_group='alone'),
+    Verb("crm", "update", "Change a CRM log entry", (), CrmUpdateInput, CrmEntryOutput, "staff", "Applies at once and adds a version. An outdated revision is refused only if a field it changes was changed since: Changed since your last refresh: <field>.", crm_update, ai_group='alone'),
     Verb("crm", "done", "Finish a CRM reminder, or undo that", (), CrmDoneInput, CrmEntryOutput, "staff", "Applies at once; undo reopens the reminder. An outdated revision is refused: Changed since your last refresh.", crm_done, ai_group='alone'),
     Verb("crm", "cancel", "Cancel a CRM log entry", (), CrmCancelInput, CrmEntryOutput, "staff", "An entry is cancelled, never deleted.", crm_cancel, ai_group='alone'),
     Verb("crm", "entries", "Read a Project's CRM log entries", (), CrmEntriesInput, CrmEntriesOutput, "staff", "Current revisions, cancelled entries included. Billing entries and notes need the pipeline permission; `note_hidden` marks a note left out.", crm_entries, read_only=True),

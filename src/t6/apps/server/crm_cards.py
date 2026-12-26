@@ -1,4 +1,4 @@
-"""`/leads`, `/log`, `/bills`, the taps on a CRM card and its typed answers, pushed to `POST /tap` (#980, #981). Core decides who may use them.
+"""`/leads`, `/log`, `/bills` (#990), `/snooze` (#983), the taps on a CRM card and its typed answers, pushed to `POST /tap` (#980, #981, #982). Core decides who may use them.
 
 The API computes what a card shows; the main worker sends or edits it (`crm.deliver`). What a person types is used to find a Lead
 or kept as the note of a log entry, and is stored nowhere else (ADR 0007).
@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import html
 import json
+import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -20,15 +22,19 @@ from t6.studios import bill_cards
 from t6.studios.actions import Actions
 from t6.studios.bills import Bills
 from t6.studios.cards import Buttons, Card, CrmCards, choices
+from t6.studios import snooze
 from t6.studios.config import CardSettings
 from t6.studios.entries import EntryRefused, LogEntries, Request, Values
 from t6.studios.leads import OpenLead, found, open_leads, recent, view
+from t6.studios import moves
 from t6.studios.reminder import project_stages
+from t6.studios.snooze import Snoozes
 
 if TYPE_CHECKING:
     from t6.apps.server.verbs import VerbAPI
 
 NOT_AVAILABLE = "That command isn't available to you."
+_PAUSING = threading.Lock()  # so that two taps on one card cannot leave it showing the other one's pause
 KINDS = {'kc': 'call', 'km': 'message', 'kt': 'meeting', 'kq': 'quote'}
 QUOTE_REMINDER_DAYS = 7
 NOTE_PROMPT = 'Reply with a note if you want to add one.'
@@ -65,6 +71,45 @@ def _access(api: VerbAPI, settings: CardSettings, person: str, telegram: int) ->
     return _Access(own, every, names) if sees_all or own else None
 
 
+def _may_snooze(api: VerbAPI, settings: CardSettings, person: str, telegram: int) -> bool:
+    """`/snooze` is for the owner, Lead Owners, Post Producers and Accountants who are active staff.
+
+    During the trial a Person needs a role that has left it, except the trial Person, who keeps what is for the roles that have not.
+    """
+    if api.people.authorize(person, 'staff'):
+        return False
+    roles: frozenset[str] = frozenset({'post_producer', 'lead_owner', 'accountant'})
+    owner = api.people.authorize(person, 'admin') is None
+    if settings.trial_person is not None:
+        if person == settings.trial_person:
+            if not roles <= settings.live_roles:
+                return True
+        else:
+            roles &= settings.live_roles
+            owner = False
+    if (owner or ('post_producer' in roles and telegram in settings.roles.post_producer)
+            or ('accountant' in roles and telegram in settings.roles.accountant)):
+        return True
+    return 'lead_owner' in roles and any(person in lead.owner_ids for lead in _read_leads(api)[0])
+
+
+def _paused_until(api: VerbAPI, person: str) -> date | None:
+    snoozes = Snoozes(api.people.registry)
+    return snoozes.active(snoozes.today()).get(person)
+
+
+def _pause(api: VerbAPI, person: str, choice: str) -> bool:
+    """Apply a `/snooze` button with `crm snooze` or `crm unsnooze`. A pause already in place is not written again."""
+    if choice == snooze.RESUME:
+        verb, inputs = 'unsnooze', {}
+    else:
+        until = Snoozes(api.people.registry).today() + timedelta(days=snooze.PAUSES[choice][1])
+        if _paused_until(api, person) == until:
+            return True
+        verb, inputs = 'snooze', {'until': until.isoformat()}
+    return bool(api._dispatch(api.routes[f'/v1/crm/{verb}'], inputs, person).body.get('outcome') == 'done')
+
+
 def _read_leads(api: VerbAPI) -> tuple[list[OpenLead], dict[str, str]]:
     """The open Leads, and each bound Person's Contact name."""
     from t6.integrations.notion.reads import ContactReader, ProjectReader, StudioReader
@@ -88,7 +133,7 @@ def _deliver(api: VerbAPI, token: str, version: int) -> None:
 
 
 def command(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: int, key: object) -> Response:
-    """A pushed `/leads` or `/log`, taken only from the person's own chat."""
+    """A pushed `/leads`, `/log`, `/bills` or `/snooze`, taken only from the person's own chat."""
     if not settings.on:
         return Response(200, {'outcome': 'ignored'})
     if body.get('chat') != telegram or not isinstance(key, str) or not key:
@@ -106,20 +151,24 @@ def command(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram
         card = cards.create(key, person, telegram, *(bill_cards.found(board, term) if term else bill_cards.menu(board)))
     if card is None:
         person = api.people.by_telegram(telegram)
-        access = None if person is None else _access(api, settings, person, telegram)
-        if person is None or access is None:
+        shown = None
+        if person is not None and body.get('command') == 'snooze':
+            if _may_snooze(api, settings, person, telegram):
+                shown = snooze.view(_paused_until(api, person))
+        elif person is not None and (access := _access(api, settings, person, telegram)) is not None:
+            args = body.get('args')
+            term = args.strip() if isinstance(args, str) else ''
+            mode = 'log' if body.get('command') == 'log' else 'leads'
+            if term:
+                shown = found(access.every, term, mode, _today(api))
+            elif mode == 'log':
+                shown = recent(access.own)
+            else:
+                menu = view(access.own, access.every, {}, 'm', _today(api))
+                assert menu is not None
+                shown = menu
+        if person is None or shown is None:
             return api._refused_command(telegram, None, key, NOT_AVAILABLE)
-        args = body.get('args')
-        term = args.strip() if isinstance(args, str) else ''
-        mode = 'log' if body.get('command') == 'log' else 'leads'
-        if term:
-            shown = found(access.every, term, mode, _today(api))
-        elif mode == 'log':
-            shown = recent(access.own)
-        else:
-            menu = view(access.own, access.every, {}, 'm', _today(api))
-            assert menu is not None
-            shown = menu
         card = cards.create(key, person, telegram, *shown)
     _deliver(api, card.token, card.version)
     return Response(200, {'outcome': 'opened'})
@@ -203,7 +252,7 @@ def close_questions(api: VerbAPI, settings: CardSettings, body: dict[str, Any], 
     """Any command from a person ends the waiting for their typed answer. A command pushed again keeps the card it opened."""
     if settings.on and body.get('chat') == telegram:
         cards = CrmCards(api.people.registry)
-        if not isinstance(key, str) or cards.by_command(key) is None:
+        if isinstance(key, str) and key and cards.by_command(key) is None:
             cards.close_questions(telegram)
 
 
@@ -246,13 +295,52 @@ def _log_contact(api: VerbAPI, card: Card, access: _Access, choice: str, key: st
     return _move(api, card, state, text, [[('Undo', 'u')]], key)
 
 
+def _move_lead(api: VerbAPI, card: Card, access: _Access, choice: str, key: str) -> Response:
+    """One tap moves the Lead. Like a logged contact, the move is keyed by the button's card version."""
+    lead = next((lead for lead in access.every if lead.project_id == card.state['lead']), None)
+    if lead is None:
+        return _move(api, card, {}, 'This is no longer an open Lead.', [], key)
+    registry = api.people.registry
+    name = f'<b>{html.escape(lead.name, quote=False)}</b>'
+    try:
+        shown = moves.read_shown(api.notion_source, moves.page_of(registry, lead.project_id))
+        made = moves.move(registry, lead.project_id, moves.TARGETS[int(choice[1:])], shown, actor=card.person_id,
+                          editor=access.names.get(card.person_id, card.person_id), source='telegram', key=f'crm-card:{card.token}:{card.version}')
+    except moves.MoveRefused as error:
+        if error.rule == 'idempotency_key':  # another button of the same card was tapped first
+            return Response(200, {'outcome': 'already_handled'})
+        return _move(api, card, {}, f'{name}\n{error.reason}', [], key)
+    assert api.tap_app is not None
+    api.tap_app._dispatch_sync()
+    return _move(api, card, {'action': made.action_id}, f'Moved {name} from {made.from_stage} to {made.status}.', [[('Undo', 'u')]], key)
+
+
+def show_replaced(registry: Any, inside: Any, action_ids: Sequence[str]) -> None:
+    """Say on the card of each replaced move that Notion's Status was kept, and take its Undo away."""
+    cards = CrmCards(registry)
+    for action_id in action_ids:
+        for card in cards.by_action(action_id):
+            version = cards.show(card, {}, f'{card.text}\n\n{moves.REPLACED}', [], card.tap_key or '')
+            if version is not None:
+                inside.submit(MAIN_QUEUE, JobKind.CRM_DELIVER.value, f'crm.deliver:{card.token}:{version}', {'token': card.token})
+
+
 def _undo(api: VerbAPI, card: Card, key: str) -> Response:
     """Undo has no time limit and needs no open Lead: it is the Person's own change."""
     action_id = card.state['action']
     request = Request(f'crm-card:{card.token}:{card.version}', json.dumps({'verb': 'lead undo', 'actor': card.person_id, 'action': action_id}))
     text = card.text.replace(f'\n{NOTE_PROMPT}', '')
     try:
-        Actions(api.people.registry).undo(action_id, actor=card.person_id, source='telegram', request=request)
+        registry = api.people.registry
+        moved = moves.project_of(registry, action_id)
+        status_now = None if moved is None else moves.read_shown(api.notion_source, moved[1]).status_id
+        names = {} if moved is None else _read_leads(api)[1]
+        Actions(registry).undo(action_id, actor=card.person_id, source='telegram', request=request, status_now=status_now,
+                               editor=names.get(card.person_id))
+        assert api.tap_app is not None
+        api.tap_app._dispatch_sync()
+    except moves.MoveRefused as error:
+        return _move(api, card, {}, f'{text}\n\n{error.reason}', [], key)
     except EntryRefused as error:
         return _move(api, card, {}, f'{text}\n\n{error.reason}', [], key)
     return _move(api, card, {}, f'{text}\n\nUndone.', [], key)
@@ -276,13 +364,29 @@ def tap(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: in
         _deliver(api, card.token, card.version)
         return Response(200, {'outcome': 'shown'})
     _, version, choice = parsed
+    if int(version) == card.version and all(button['payload'] != data for row in card.buttons for button in row):
+        return _rejected(api, telegram, detail)  # not a button of this view
+    if card.state.get('card') == snooze.CARD:
+        with _PAUSING:
+            card = cards.get(card.token)
+            assert card is not None
+            if int(version) != card.version:
+                return Response(200, {'outcome': 'already_handled'})
+            if ((choice not in snooze.PAUSES and choice != snooze.RESUME) or not _may_snooze(api, settings, card.person_id, telegram)
+                    or not _pause(api, card.person_id, choice)):
+                return _rejected(api, telegram, detail)
+            new_version = cards.show(card, *snooze.view(_paused_until(api, card.person_id)), key)
+        assert new_version is not None  # only a tap under the lock changes a `/snooze` card
+        _deliver(api, card.token, new_version)
+        return Response(200, {'outcome': 'shown'})
     if int(version) != card.version:
         return Response(200, {'outcome': 'already_handled'})
     if card.state.get('mode') == 'bills':
         if _bills_refusal(api, settings, person, telegram):
             return _rejected(api, telegram, detail)
         return _bill_tap(api, settings, card, choice, key) or _rejected(api, telegram, detail)
-    writes = choice in KINDS or choice == 'u'
+    moving = choice[:1] == 'v' and choice[1:] in map(str, range(len(moves.TARGETS)))
+    writes = choice in KINDS or choice == 'u' or moving
     if writes and api.people.authorize(card.person_id, 'staff'):
         return _rejected(api, telegram, detail)
     if choice == 'u':
@@ -290,6 +394,9 @@ def tap(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: in
     access = _access(api, settings, card.person_id, telegram)
     if access is None:
         return _rejected(api, telegram, detail)
+    if moving:
+        offered = card.state.get('view') in ('card', 'more')
+        return _move_lead(api, card, access, choice, key) if offered else _rejected(api, telegram, detail)
     if choice in KINDS:
         return _log_contact(api, card, access, choice, key) if card.state.get('view') == 'log' else _rejected(api, telegram, detail)
     shown = view(access.own, access.every, card.state, choice, _today(api))
@@ -302,16 +409,16 @@ def reply(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: 
     """A typed answer. It counts only while its card asks, from the Person the card was sent to."""
     if not settings.on:
         return Response(200, {'outcome': 'ignored'})
+    refused = {'reason': 'no_question'}
     if not isinstance(key, str) or not key:
-        return Response(200, {'outcome': 'rejected'})
+        return _rejected(api, telegram, refused)
     cards = CrmCards(api.people.registry)
     made = cards.by_command(key)  # a name answered before: the card it opened
-    if made is not None and made.chat_id == telegram:
+    if made is not None and made.chat_id == telegram == body.get('chat'):
         _deliver(api, made.token, made.version)
         return Response(200, {'outcome': 'shown'})
     card = cards.by_ref(telegram, body.get('reply_to_message_ref'))
     person = api.people.by_telegram(telegram)
-    refused = {'reason': 'no_question'}
     if card is None or person != card.person_id or body.get('chat') != telegram:
         return _rejected(api, telegram, refused)
     if key == card.tap_key:  # the gateway pushed the same note again
@@ -324,11 +431,11 @@ def reply(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: 
         return _bill_answer(api, settings, card, text.strip(), ask, key)
     if ask is None or not isinstance(text, str) or not text.strip() or api.people.authorize(person, 'staff'):
         return _rejected(api, telegram, refused)
-    if ask == 'note':
-        return _note(api, card, text.strip(), key)
     access = _access(api, settings, person, telegram)
     if access is None:
         return _rejected(api, telegram, refused)
+    if ask == 'note':
+        return _note(api, card, text.strip(), key)
     answered = cards.create(key, person, telegram, *found(access.every, text, card.state['mode'], _today(api)))
     cards.close_questions(telegram, token=card.token)
     _deliver(api, answered.token, answered.version)

@@ -31,6 +31,7 @@ from t6.projects.registry import normalize_page_id
 from t6.apps.worker.client import WorkerJob
 from t6.apps.worker.registry import RegistryClient
 from t6.apps.worker.runner import Handler, Refused
+from t6.studios.moves import status_of
 
 JSON = dict[str, Any]
 
@@ -59,6 +60,8 @@ class ProjectProjection:
         return {JobKind.REGISTRY_SYNC.value: self.sync, JobKind.NOTION_PAGE_CHANGED.value: self.reconcile, 'project.status_sync': self.sync_status}
 
     def sync_status(self, job: WorkerJob) -> JsonValue:
+        if 'crm_intent_id' in job.payload:
+            return self._write_move_status(int(str(job.payload['crm_intent_id'])))
         intent_id = int(str(job.payload['intent_id']))
         state = self._registry.status_sync_state(intent_id)
         if state is None or state['done']:
@@ -78,6 +81,29 @@ class ProjectProjection:
             self._registry.projection(page, {'project_status': status}, record=True)
         self._registry.report_status_sync(intent_id)
         return {'project_id': state['project_id']}
+
+    def _write_move_status(self, intent_id: int) -> JsonValue:
+        """Set the Status a move in t6 asked for, by option ID, unless somebody changed it in Notion meanwhile (#982)."""
+        state = self._registry.crm_status_state(intent_id)
+        if state is None:
+            return {'skipped': 'nothing waits'}
+        page_id, target = state['page_id'], state['target']
+        if page_id is None:  # the Project lost its page: there is nothing to write
+            self._registry.report_crm_status(state['project_id'], state['intent'], replaced=False, status_id=None, status_name=None)
+            return {'skipped': 'no page'}
+        page = self._notion.retrieve_page(page_id, freshness='live')
+        status_id, status_name = status_of(page)
+        replaced = status_id != target and status_id not in state['ours']
+        if not replaced:
+            if status_id != target:
+                option = None if target is None else {'id': target}
+                status_id, status_name = status_of(self._notion.update_page(page_id, {'properties': {ProjectsRow.notion_id('status'): {'select': option}}}))
+            # The written Status is the baseline, so the page-changed job for this write adds nothing.
+            self._registry.projection(page_id, {'project_status': status_name}, record=True)
+        editor_id = (page.get('last_edited_by') or {}).get('id') if replaced else None
+        self._registry.report_crm_status(state['project_id'], state['intent'], replaced=replaced, status_id=status_id, status_name=status_name,
+                                         editor_id=editor_id)
+        return {'project_id': state['project_id'], 'replaced': replaced}
 
     def sync(self, job: WorkerJob) -> JsonValue:
         project_id = str(job.payload["project_id"])
