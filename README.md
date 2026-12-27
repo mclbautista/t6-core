@@ -1529,6 +1529,39 @@ registry file at `--registry-db` (default `$T6_REGISTRY_DB`). `t6 admin drive im
 `t6 admin backup --into DIR` and `t6 admin restore --from DIR` use the server's database
 variables and are described in `docs/deployment.md`.
 
+### Loading the bills of started Projects
+
+`t6 admin bills import PATH` loads the bills of Projects that already started
+(#993). Run it on the database host; it reads the registry file at
+`--registry-db` (default `$T6_REGISTRY_DB`). It prints a preview and writes
+nothing; with `--apply` it writes. It works with `T6_CRM_CARDS` off.
+
+`PATH` is a CSV file with this header. The rows here are made up:
+
+```csv
+project,bill,state,due_on,sent_on,paid_on,xero_invoice
+t6p_example_one,Down payment,paid,,2026-03-02,2026-03-20,INV-0001
+t6p_example_one,Picture lock,sent,,2026-04-06,,
+t6p_example_one,Final delivery,waiting,,,,
+t6p_example_two,Extra edit,to_send,2026-05-04,,,
+```
+
+| Column | Value |
+| --- | --- |
+| `project` | T6 Project ID |
+| `bill` | The bill's name, at most 100 characters. `Down payment`, `Picture lock` and `Final delivery` (any case) are the bills a Stage makes due, at most one of each on a Project; any other name is an extra bill |
+| `state` | `waiting`, `to_send`, `sent` or `paid` |
+| `due_on` | yyyy-mm-dd or empty. `to_send` needs it; `waiting` has none |
+| `sent_on` | yyyy-mm-dd or empty. `sent` needs it |
+| `paid_on` | yyyy-mm-dd or empty. `paid` needs it |
+| `xero_invoice` | Xero invoice number, may be empty |
+
+The preview lists each Project with its bills, and each row that can't go in
+with its row number (the header is row 1) and reason. With any such row,
+`--apply` writes nothing and exits 1. A Project that already has bills, removed
+ones included, is refused, so a second run adds nothing. A Project that is not
+in the file gets no bills.
+
 ### Studio commands
 
 The read commands in this section call the API (`T6_API_URL` and `T6_API_SECRET`), which reads
