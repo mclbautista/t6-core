@@ -31,8 +31,8 @@ to t6 (t6-sixto-gateway, spec #87). A reply that names no Concern stores
 nothing.
 
 **A second exception (2026-12-26, #981): a typed answer to a CRM card.** What a person types as an answer to a question on a
-CRM card, in their own direct message with Sixto, may be kept only as the value it sets or as the note of a log entry. A typed Lead
-name only finds the Lead and is not kept. An answer with no question open, or from another person, is refused. Nothing else typed is
+CRM card, in their own direct message with Sixto, may be kept only as the value it sets or as the note of a log entry. A typed Lead or Project
+name only finds it and is not kept. The typed name of a new bill (#990) is the value it sets. An answer with no question open, or from another person, is refused. Nothing else typed is
 stored, and none of it goes to an LLM. `tests/test_crm_log_contact.py` guards this.
 
 **What is not chat text.** A command a person types to Sixto, such as the note

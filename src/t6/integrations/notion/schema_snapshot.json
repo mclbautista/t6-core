@@ -794,6 +794,19 @@
             "POST_SUPERVISION": "b9b39b7d-f8cc-4c72-add4-0bf4ba91fa7b",
             "PROMO_EDITOR": "13d740e0-598a-45a4-92e8-181fdb1fc341"
           }
+        },
+        "stage": {
+          "property": "%3B%60%60B",
+          "values": {
+            "LOCKED": "PJZ<",
+            "ONLINE": "G`Pl",
+            "QUALITY_CONTROL": "\\MKw",
+            "MASTERING": "Hn{P",
+            "FESTIVAL_ROUNDS": "6c657ba4-b894-4ad3-9f26-ae4049963279",
+            "ARCHIVING": "eaS\\",
+            "WAITING_FOR_PAYMENT": "2d4eaadc-4602-4165-992c-a8d61341fd7f",
+            "FOR_DRIVES_TURNOVER": "3244d87f-9f88-4521-8400-7727a3f0c53f"
+          }
         }
       }
     },

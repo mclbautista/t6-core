@@ -1,13 +1,15 @@
-"""Import and Refresh of the CRM Sheet's Log tab (t6-core #925): the signed webhook, then the main worker's job, on a fake tab."""
+"""Sync, Import and Refresh of the CRM Sheet's Log tab (t6-core #925): the signed webhook, then the main worker's job, on a fake tab."""
 import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import unittest
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -96,9 +98,14 @@ class SheetCase(CrmCase):
             return answer
         job = self.queue.claim('main', 60)
         assert job is not None
-        result = self.handler.handle(WorkerJob(job.job_id, 'main', job.kind, job.dedupe_key, job.payload, job.token, 1))
+        self.job = WorkerJob(job.job_id, 'main', job.kind, job.dedupe_key, job.payload, job.token, 1)
+        result = self.handler.handle(self.job)
         self.queue.ack(job.job_id, job.token, result)
         return result
+
+    def redeliver(self) -> Any:
+        """The last press's job, run again as the queue does when its answer was lost."""
+        return self.handler.handle(replace(self.job, attempt=self.job.attempt + 1))
 
     def press_while(self, meanwhile: Callable[[], None], action: str = 'import') -> Any:
         """A press during which people change the tab, after t6 read it and before it writes."""
@@ -588,13 +595,116 @@ class WriterTests(SheetCase):
                                                                   {'range': "'Log'!J3", 'values': [['=not a formula']]}]})
 
 
+class SyncTests(SheetCase):
+    """#1011: one press records the new and changed rows, then shows the current version of everything."""
+
+    def refused_row(self) -> tuple[int, str]:
+        row = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press('sync')
+        entry = self.tab.get(row, 'entry_id')
+        self.done('update', {'entry': entry, 'revision': 1, 'note': 'elsewhere'})
+        self.tab.set(row, note='my edit')
+        return row, entry
+
+    def shown(self, row: int) -> list[Any]:
+        return [self.tab.get(row, name) for name in ('note', 'revision', 'result')]
+
+    def failures(self) -> int:
+        with self.registry._transaction() as db:
+            return int(db.execute('SELECT COUNT(*) FROM crm_import_failures').fetchone()[0])
+
+    def test_one_job_records_updates_and_adds(self) -> None:
+        behind = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press('sync')
+        self.done('update', {'entry': self.tab.get(behind, 'entry_id'), 'revision': 1, 'note': 'second'})
+        elsewhere = self.done('log', {'project': self.show, 'kind': 'message', 'note': 'from Sixto'})['entry']['entry_id']
+        new = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='meeting', note='typed')
+        result = self.press('sync')
+        self.assertEqual(result, {'failed': 0, 'updated': 1, 'added': 1})
+        self.assertEqual(self.shown(behind), ['second', 2, 'Updated'])
+        self.assertEqual(self.shown(new), ['typed', 1, 'Imported'])
+        self.assertEqual([self.tab.get(new + 1, name) for name in ('note', 'entry_id', 'result')], ['from Sixto', elsewhere, 'Added by Refresh'])
+        self.assertEqual((len(self.tab.rows), len(self.entries())), (new + 1, 3))
+
+    def test_a_refused_row_stays_on_the_first_press_and_shows_the_current_version_on_the_second(self) -> None:
+        row, entry = self.refused_row()
+        self.press('sync')
+        self.assertEqual(self.shown(row), ['my edit', 1, STALE + ': Note.'])
+        self.assertEqual(self.failures(), 1)
+        self.press('sync')
+        self.assertEqual(self.shown(row)[:2], ['elsewhere', 2])
+        self.assertIn('Your refused edit was: ', self.tab.get(row, 'result'))
+        self.assertIn('Note: my edit', self.tab.get(row, 'result'))
+        self.assertEqual((self.failures(), len(self.versions(entry))), (0, 2))
+
+    def test_a_refused_row_changed_again_is_judged_anew_and_stays(self) -> None:
+        row, _ = self.refused_row()
+        self.press('sync')
+        self.tab.set(row, note='another edit')
+        self.press('sync')
+        self.assertEqual(self.shown(row), ['another edit', 1, STALE + ': Note.'])
+        self.press('sync')
+        self.assertEqual(self.shown(row)[:2], ['elsewhere', 2])
+        self.assertIn('another edit', self.tab.get(row, 'result'))
+
+    def test_a_row_refused_by_the_old_import_button_shows_the_current_version_on_sync(self) -> None:
+        row, _ = self.refused_row()
+        self.press('import')
+        self.press('sync')
+        self.assertEqual(self.shown(row)[:2], ['elsewhere', 2])
+
+    def test_pressing_twice_with_no_edits_changes_only_result(self) -> None:
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='Call', note='first', by='Casey')
+        self.done('log', {'project': self.show, 'kind': 'message', 'note': 'from Sixto', 'remind_on': '2026-12-05'})
+        self.press('sync')
+
+        def without_result() -> list[list[Any]]:
+            return [[value for name, value in zip(COLUMNS, row) if name != 'Result'] for row in self.tab.rows]
+
+        before, versions = without_result(), [self.versions(e.entry_id) for e in self.entries()]
+        self.press('sync')
+        self.press('sync')
+        self.assertEqual(without_result(), before)
+        self.assertEqual([self.versions(e.entry_id) for e in self.entries()], versions)
+
+    def test_a_redelivered_job_writes_nothing_twice(self) -> None:
+        row, entry = self.refused_row()
+        self.done('log', {'project': self.show, 'kind': 'message', 'note': 'from Sixto'})
+        self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='meeting', note='typed')
+        self.press('sync')
+        first = [list(line) for line in self.tab.rows]
+        self.redeliver()
+        self.assertEqual(self.shown(row), ['my edit', 1, STALE + ': Note.'])
+        self.assertEqual((len(self.tab.rows), len(self.entries()), len(self.versions(entry))), (len(first), 3, 2))
+        self.press('sync')
+        second = [list(line) for line in self.tab.rows]
+        self.redeliver()
+        self.assertEqual(self.tab.get(row, 'result'), second[row - 1][COLUMNS.index('Result')])
+        self.assertEqual((len(self.tab.rows), len(self.entries()), len(self.versions(entry))), (len(second), 3, 2))
+
+    def test_a_row_typed_in_while_t6_was_working_is_left_alone(self) -> None:
+        row = self.tab.type(date=SERIAL_DEC_1, project=self.label, kind='call', note='first')
+        self.press_while(lambda: self.tab.set(row, note='typed meanwhile'), 'sync')
+        self.assertEqual((self.tab.get(row, 'note'), self.tab.get(row, 'result')), ('typed meanwhile', CHANGED))
+
+    def test_a_seen_refusal_typed_over_while_t6_was_working_is_left_alone(self) -> None:
+        for reads_before in (1, 2):  # before the first write, and between it and the second read
+            with self.subTest(reads_before=reads_before):
+                row, _ = self.refused_row()
+                self.press('sync')
+                self.tab.reads = [None] * reads_before + [lambda: self.tab.set(row, note='typed meanwhile')]
+                self.press('sync')
+                self.assertEqual((self.tab.get(row, 'note'), self.tab.get(row, 'revision')), ('typed meanwhile', 1))
+
+
 class ScriptTests(unittest.TestCase):
     FOLDER = Path(__file__).resolve().parent.parent / 'apps-script' / 'crm-sheet'
 
     def test_the_script_speaks_the_columns_actions_and_headers_t6_reads(self) -> None:
         script = (self.FOLDER / 'Code.gs').read_text(encoding='utf-8')
-        for text in (*COLUMNS, "send_('import')", "send_('refresh')", 'action: action'):
+        for text in (*COLUMNS, "send_('sync')", 'action: action'):
             self.assertIn(text, script)
+        self.assertEqual(re.findall(r'addItem\(([^)]*)\)', script), ["'Sync', 'syncLog'"])
         for header in (SHEET_TIMESTAMP_HEADER, SHEET_SIGNATURE_HEADER):
             self.assertIn(header, script.lower())
 

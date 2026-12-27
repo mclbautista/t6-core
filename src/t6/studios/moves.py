@@ -21,6 +21,7 @@ from t6.integrations.notion.schema import load_snapshot
 from t6.integrations.notion.source import NotionSource
 from t6.projects.registry.core import normalize_page_id
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit, _intend_sync, latest_stages
+from t6.studios.bills import STARTING, Bills
 
 IN_PROGRESS = 'In-Progress'
 """The stage history label of a started Project, whichever Status option it shows."""
@@ -142,7 +143,7 @@ def _history(db: sqlite3.Connection, project_id: str, before: str, after: str, e
 
 
 def move(registry: SqliteProjectRegistry, project_id: str, to: str, shown: Shown, *, actor: str, editor: str, source: str,
-         key: str) -> Move:
+         key: str, bills_on: bool = False) -> Move:
     """Move the Project to `to`. The same key moves once. `editor` is the name the CRM Sheet History shows."""
     with registry._transaction() as db:
         made = replayed(db, key, actor, project_id, to)
@@ -174,6 +175,8 @@ def move(registry: SqliteProjectRegistry, project_id: str, to: str, shown: Shown
         _history(db, project_id, stage.value, to, 'move:' + action_id, actor=actor, editor=editor,
                  how=f'moved in t6 ({source})', now=now)
         _queue_write(db, action_id, project_id, shown.status_id, target, now)
+        if bills_on and to in STARTING:
+            Bills(registry).down_payment_due(db, project_id, actor=actor, source='move:' + action_id)
         return Move(action_id, project_id, stage.value, to, status)
 
 
@@ -213,7 +216,7 @@ def _changed_in_notion(db: sqlite3.Connection, project_id: str, shown: Shown) ->
 
 
 def undo_move(db: sqlite3.Connection, action_id: str, before: dict[str, Any], after: dict[str, Any], status_now: str | None, *,
-              actor: str, editor: str, source: str, now: float) -> bool:
+              actor: str, editor: str, source: str, now: float, bills: Bills) -> bool:
     """Put back the stage and queue the earlier Status. False after a newer change, also one made in Notion."""
     project_id = after['project_id']
     last = db.execute('SELECT event FROM project_stage_history WHERE project_id = ? ORDER BY id DESC LIMIT 1', (project_id,)).fetchone()
@@ -223,6 +226,7 @@ def undo_move(db: sqlite3.Connection, action_id: str, before: dict[str, Any], af
     _history(db, project_id, after['stage'], before['stage'], 'undo:' + action_id, actor=actor, editor=editor,
              how=f'move undone in t6 ({source})', now=now)
     _queue_write(db, action_id, project_id, after['status_id'], before['status_id'], now)
+    bills.take_back(db, action_id, actor=actor)
     return True
 
 
@@ -246,7 +250,7 @@ def written(registry: SqliteProjectRegistry, project_id: str, upto: int) -> None
 
 
 def replaced(registry: SqliteProjectRegistry, project_id: str, status_id: str | None, status_name: str | None,
-             editor_id: str | None = None) -> Sequence[str]:
+             editor_id: str | None = None, *, bills_on: bool = False) -> Sequence[str]:
     """Somebody changed the Status in Notion first: keep theirs. Returns the actions whose writes were dropped.
 
     When the history does not yet show their change, a row puts the stage where their Status says, else where it was before.
@@ -263,9 +267,9 @@ def replaced(registry: SqliteProjectRegistry, project_id: str, status_id: str | 
             db.execute('UPDATE crm_status_intents SET replaced = 1 WHERE intent_id = ?', (intent_id,))
         last = db.execute('SELECT to_value, event FROM project_stage_history WHERE project_id = ? ORDER BY id DESC LIMIT 1',
                           (project_id,)).fetchone()
+        (first,) = db.execute('SELECT before FROM crm_actions WHERE id = ?', (actions[0],)).fetchone()
+        was = json.loads(first)['stage']
         if last is not None and last[1].partition(':')[2] in actions:
-            (first,) = db.execute('SELECT before FROM crm_actions WHERE id = ?', (actions[0],)).fetchone()
-            was = json.loads(first)['stage']
             found = named.from_option(load_snapshot(), 'projects', 'status', {'id': status_id, 'name': status_name})
             theirs = (found.value if isinstance(found, CrmStage)
                       else IN_PROGRESS if status_id in (IN_PROGRESS_STATUS, IN_PROGRESS_TVC_STATUS) else was)
@@ -273,6 +277,15 @@ def replaced(registry: SqliteProjectRegistry, project_id: str, status_id: str | 
                 kind = 'move-reverted' if theirs == was else 'move-replaced'
                 _history(db, project_id, last[0], theirs, f'{kind}:{pending[-1][0]}', actor=person or 'Notion', editor='Notion',
                          how='the move was replaced by a change in Notion', now=now)
+        # Their change may itself be the start; otherwise the moves that were dropped leave no bills behind.
+        stage_now = latest_stages(db, project_id)[project_id][0]
+        bills = Bills(registry)
+        if stage_now != was and stage_now in STARTING:
+            if bills_on:
+                bills.down_payment_due(db, project_id, actor=person or 'Notion', source=f'notion:replaced:{pending[-1][0]}')
+        else:
+            for action in actions:
+                bills.take_back(db, action, actor=person or 'Notion')
         return actions
 
 

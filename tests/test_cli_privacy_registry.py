@@ -7,6 +7,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from typing import NoReturn
 from unittest.mock import patch
 
 from t6.apps.cli import main
@@ -100,3 +101,70 @@ class PrivacyRegistryCommandTests(unittest.TestCase):
         self.assertNotIn('Acme', text)
         self.assertNotIn('Show One', text)  # Project names are in the registry too
         self.assertIn('[project 1]', text)
+
+
+# Made-up names. "The Summer" and "Show" are ordinary words; "Vex" is too short.
+REGISTRY = {
+    'people': [{'name': 'Zorvela  Quint', 'aliases': ['Zorvela', 'Vex', 'The Summer'], 'handles': ['@zorvq', '@ab']},
+               {'name': 'Brimwald Pictures', 'aliases': ['zorvela', 'Show']}, 'Ostrek\tLune'],
+    'projects': [{'name': 'Kestrivane Nights', 'code': 'KSTV26'}, {'name': 'The  Summer', 'code': 'GLDSM'}, 'Zorvela Quint'],
+    'ids': ['99887766'],
+}
+DENYLIST = ['Brimwald Pictures', 'Kestrivane Nights', 'Ostrek Lune', 'Zorvela', 'Zorvela Quint', 'zorvq']
+
+
+class PrivacyRegistryDenylistTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.file = Path(self.tmp.name) / 'privacy_registry.json'
+
+    def run_command(self, content: str | None = None, *args: str) -> tuple[int, str, str]:
+        if content is not None:
+            self.file.write_text(content, encoding='utf-8')
+
+        def no_notion(_token: str) -> NoReturn:
+            raise AssertionError('--denylist-from must not contact Notion')
+
+        out, err = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = main(['admin', 'privacy-registry', '--denylist-from', str(self.file), *args], open_notion=no_notion)
+        return status, out.getvalue(), err.getvalue()
+
+    def assert_no_name(self, text: str) -> None:
+        for name in ('Zorvela', 'zorv', 'Brimwald', 'Ostrek', 'Kestrivane', 'Summer', 'Show', 'Vex', 'KSTV26', 'GLDSM'):
+            self.assertNotIn(name, text)
+
+    def test_prints_each_name_alias_handle_and_project_name_once_sorted(self) -> None:
+        status, out, err = self.run_command(json.dumps(REGISTRY))
+        self.assertEqual(status, 0)
+        self.assertEqual(out, ''.join(f'{name}\n' for name in DENYLIST))
+        self.assertEqual(err.strip(), '6 names kept; left out: 2 shorter than 4 characters, 2 only ordinary words, 2 project codes')
+        self.assert_no_name(err)
+
+    def test_reads_the_old_array_format(self) -> None:
+        status, out, err = self.run_command('["Zorvela Quint", "Brimwald  Pictures", "Vex"]')
+        self.assertEqual((status, out), (0, 'Brimwald Pictures\nZorvela Quint\n'))
+        self.assert_no_name(err)
+
+    def test_a_missing_damaged_or_empty_result_fails_and_prints_no_list(self) -> None:
+        cases = (None, '{"people": ["Zorvela Quint"', '{"people": ["Zorvela Quint"], "projects": [3]}', '{"Zorvela Quint": []}',
+                 '[]', '{"people": ["Vex", "Show"], "projects": [], "ids": []}')
+        for content in cases:
+            with self.subTest(content=content):
+                status, out, err = self.run_command(content)
+                self.assertEqual((status, out), (2, ''))
+                self.assertIn('"error"', err)
+                self.assert_no_name(err)
+
+    def test_refuses_output_with_the_denylist(self) -> None:
+        with self.assertRaises(SystemExit):
+            self.run_command('["Zorvela Quint"]', '--output', str(self.file.with_name('out.json')))
+
+    def test_building_still_requires_data_sources(self) -> None:
+        err = io.StringIO()
+        with patch.dict(os.environ, {'T6_NOTION_TOKEN': 'fake'}, clear=True), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as stopped:
+            main(['admin', 'privacy-registry'])
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn('the following arguments are required: --data-sources', err.getvalue())

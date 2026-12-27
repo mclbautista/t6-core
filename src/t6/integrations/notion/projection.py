@@ -193,6 +193,12 @@ class ProjectProjection:
             prop: JSON = next((p for p in properties.values() if unquote(str(p.get('id', ''))) == unquote(str(prop_id))), {})
             if outcome != 'unbound' and isinstance(updated, list) and updated and any(unquote(str(item)) == unquote(str(prop_id)) for item in updated) and prop:
                 self._registry.observe_project_status(page_id, codec.select(prop), editor, str(job.payload.get('event_id') or job.dedupe_key), editor_id, field, (prop.get('select') or {}).get('id'))
+        stage_id = unquote(str(ProjectsRow.notion_id('stage')))
+        if outcome != 'unbound' and isinstance(updated, list) and any(unquote(str(item)) == stage_id for item in updated):
+            stage: JSON = next((p for p in properties.values() if unquote(str(p.get('id', ''))) == stage_id), {})
+            if stage:
+                self._registry.observe_production_stage(page_id, stage.get('select'), editor, str(job.payload.get('event_id') or job.dedupe_key),
+                                                        editor_id)
         if outcome != 'unbound' and isinstance(updated, list) and updated:
             row = ProjectsRow.from_page(page)
             event = str(job.payload.get('event_id') or job.dedupe_key)

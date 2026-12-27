@@ -108,6 +108,7 @@ class EveryVerbTests(unittest.TestCase):
         covered = {('list', verb) for verb in ('make', 'add', 'tick', 'untick', 'drop', 'copy', 'sync', 'resync', 'detach')}
         covered |= {('crm', verb) for verb in ('log', 'update', 'done', 'cancel')}
         covered.add(('lead', 'undo'))
+        covered |= {('bill', verb) for verb in ('add', 'update', 'remove', 'undo')}
         covered |= {('bay', 'stamps refresh'), ('vfxprep', 'plan'), ('drive', 'approve'), ('drive', 'approve undo'), ('meeting-notes', 'append')}
         self.assertEqual(set(ONE_STEP), covered | set(NO_KEY))
 
@@ -250,6 +251,22 @@ class CrmToolTests(ListFixture):
                          for key in ('one', 'two'))
         with patch.dict(os.environ, {'T6_CRM_CARDS': '1'}):
             self.once('lead__undo', {'action': first}, self.entries, other={'action': second})
+
+    def test_the_bill_verbs_work_as_one_call_and_write_once(self) -> None:
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO person_permissions VALUES (?, 'pipeline')", (list_tests.MAKER,))
+
+        def bills() -> Any:
+            return [self.rows('crm_bill_versions'), self.rows('crm_actions'), self.rows('agent_writes')]
+
+        with patch.dict(os.environ, {'T6_CRM_CARDS': '1', 'T6_CRM_BILL_PAYMENT_DAYS': '9'}):
+            added = self.once('bill__add', {'project': 'ABC123', 'name': 'Extra edit'}, bills,
+                              other={'project': 'ABC123', 'name': 'Another'})['result']
+            bill = added['bill']['bill']
+            sent = self.once('bill__update', {'bill': bill, 'revision': 1, 'state': 'sent'}, bills,
+                             other={'bill': bill, 'revision': 1, 'invoice': 'INV-0001'})['result']
+            self.once('bill__undo', {'action': sent['action']}, bills, other={'action': added['action']})
+            self.once('bill__remove', {'bill': bill, 'revision': 3}, bills, other={'bill': bill, 'revision': 1})
 
     def test_a_repeat_is_checked_against_what_the_person_may_see_today(self) -> None:
         with self.registry._transaction() as db:

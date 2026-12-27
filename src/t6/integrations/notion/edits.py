@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from t6.domain import CrmStage
+from t6.domain import CrmStage, ProductionStage
 from t6.domain.project_rules import crm_stage, is_lead
 from t6.job_orders.job_order import JobOrderStore
 from t6.integrations.notion import named
@@ -14,12 +14,14 @@ from t6.persons.person import NOTION_ACTOR, People
 from t6.projects.registry import normalize_page_id
 from t6.projects.registry import PageAlreadyBound, Registered
 from t6.projects.registry.sqlite import SqliteProjectRegistry, _audit, _close_review, _open_review, latest_stages
+from t6.studios.bills import STARTING, Bills
 from t6.verbs import Done, Preview, Refused
 
 
 class NotionEdits:
-    def __init__(self, registry: SqliteProjectRegistry, snapshot: dict[str, Any] | None = None) -> None:
+    def __init__(self, registry: SqliteProjectRegistry, snapshot: dict[str, Any] | None = None, *, bills_on: bool = False) -> None:
         self.registry = registry
+        self.bills_on = bills_on
         self._snapshot = snapshot
         self.orders = JobOrderStore(registry, PreviewTokens('internal-notion-reconciliation'))
 
@@ -168,6 +170,8 @@ class NotionEdits:
                        summary=f'CRM stage {before or "none"} to {to}, set in Notion by {editor}')
                 db.execute('INSERT OR IGNORE INTO crm_edit_history (project_id, at, property, from_value, to_value, actor, event) VALUES (?, ?, ?, ?, ?, ?, ?)',
                            (project_id, now, 'Status', before or '', to, editor, 'notion:' + event))
+                if self.bills_on and before != to and to in STARTING:
+                    Bills(self.registry).down_payment_due(db, project_id, actor=actor, source='notion:' + event)
             _close_review(db, 'notion_project_status', page, now)
             db.execute("INSERT INTO notion_last_seen VALUES (?, 'project_status', ?) ON CONFLICT(page_id, property) DO UPDATE SET value=excluded.value", (page, json.dumps(status)))
 
@@ -205,6 +209,8 @@ class NotionEdits:
                                (project_id, now, actor, 'crm_stage', None, stage.value, 'notion:' + event + ':created'))
                     _audit(db, project_id, 'crm_stage_changed', actor, now, {'crm_stage': None}, {'crm_stage': stage.value},
                            summary=f'CRM stage none to {stage.value}, page created in Notion')
+                    if self.bills_on and stage.value in STARTING:
+                        Bills(self.registry).down_payment_due(db, project_id, actor=actor, source='notion:' + event)
                 # The Status shown now is the baseline, so reading it later is not an edit.
                 db.execute("INSERT INTO notion_last_seen VALUES (?, 'project_status', ?) ON CONFLICT(page_id, property) DO UPDATE SET value=excluded.value", (page, json.dumps(status)))
                 for label, names in (relations or {}).items():
@@ -232,6 +238,31 @@ class NotionEdits:
             db.execute('INSERT OR IGNORE INTO crm_edit_history (project_id, at, property, from_value, to_value, actor, event) VALUES (?, ?, ?, ?, ?, ?, ?)',
                        (project.id, now, label, ', '.join(old), ', '.join(names), editor, 'notion:' + event))
             db.execute('INSERT INTO notion_last_seen VALUES (?, ?, ?) ON CONFLICT(page_id, property) DO UPDATE SET value=excluded.value', (page, key, json.dumps(names)))
+        return {'outcome': 'recorded'}
+
+    def production_stage(self, page: str, option: dict[str, Any] | None, editor: str, event: str, editor_id: str | None) -> dict[str, Any]:
+        """Keep an edit of the production Stage (not the CRM stage), once per event, and date the bills it makes due (#991)."""
+        page = normalize_page_id(page)
+        project = self.registry.get_by_page(page)
+        if project is None:
+            return {'outcome': 'unbound'}
+        option_id = option.get('id') if option else None
+        self._snapshot = self._snapshot or load_snapshot()
+        stage = named.from_option(self._snapshot, 'projects', 'stage', option)
+        person = self.registry.bound_entity('notion_user', normalize_page_id(editor_id)) if editor_id else None
+        actor = person or editor
+        with self.registry._transaction() as db:
+            seen = db.execute("SELECT value FROM notion_last_seen WHERE page_id = ? AND property = 'production_stage'", (page,)).fetchone()
+            if seen is not None and json.loads(seen[0]) == option_id:
+                return {'outcome': 'unchanged'}
+            added = db.execute('INSERT OR IGNORE INTO project_production_stage_history (project_id, at, actor, option_id, event) '
+                               'VALUES (?, ?, ?, ?, ?)', (project.id, self.registry._clock(), actor, option_id, 'notion:' + event)).rowcount
+            if not added:
+                return {'outcome': 'unchanged'}
+            db.execute("INSERT INTO notion_last_seen VALUES (?, 'production_stage', ?) ON CONFLICT(page_id, property) DO UPDATE SET value=excluded.value",
+                       (page, json.dumps(option_id)))
+            if self.bills_on and isinstance(stage, ProductionStage):
+                Bills(self.registry).stage_reached(db, project.id, stage, actor=actor, source='stage:' + event)
         return {'outcome': 'recorded'}
 
     def project_status(self, page: str, status: str | None, editor: str, event: str, editor_id: str | None, field: str = "status", option_id: str | None = None) -> dict[str, Any]:
@@ -262,6 +293,18 @@ class NotionEdits:
                 if crm_stage(stage_now, old) is not None or (stage_now == 'In-Progress' and crm_stage(None, old) is not None):
                     self._record_stage(page, project.id, status, 'In-Progress', editor, actor, event, old)
                     return {'outcome': 'accepted'}
+                # With no stage recorded, a Status row in History is a Lead's move to Standby or the like: this is its start,
+                # unless it has been In-Progress since that row (a running Project): the last seen Status says so, or the
+                # audit holds a `resume` or a refused In-Progress edit. It goes on to `resume`, which lifts that move's hold.
+                was = ''.join(c for c in str(old or '').lower() if c.isalnum())
+                with self.registry._transaction() as db:
+                    paused = stage_now is None and was not in ('inprogress', 'inprogresstvc') and db.execute(
+                        "SELECT 1 FROM crm_edit_history h WHERE h.project_id = ? AND h.property = 'Status' AND NOT EXISTS "
+                        "(SELECT 1 FROM audit a WHERE a.project_id = h.project_id AND a.at >= h.at AND (a.action = 'project_resume' "
+                        "OR (a.action = 'notion_state_flagged' AND json_extract(a.after, '$.status') LIKE '%in-progress%')))",
+                        (project.id,)).fetchone()
+                if paused:
+                    self._record_stage(page, project.id, status, 'In-Progress', editor, actor, event, old)
             elif stage is not None:
                 self._record_stage(page, project.id, status, stage.value, editor, actor, event, old)
                 return {'outcome': 'accepted'}

@@ -622,11 +622,29 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   was changed to another value since: then it is refused whole with "Changed
   since your last refresh: Note." The Done button, `crm done` and `crm cancel`
   refuse any newer change. Its note shows only
-  to the `pipeline` permission, because it can hold client names.
-- **Import**: the CRM Sheet button that records the new and changed rows of the
-  Log tab. A row that cannot go in stays in the tab with a reason.
-- **Refresh**: the CRM Sheet button that shows the current version of each row
-  not edited since, and adds entries logged elsewhere.
+  to the `pipeline` permission, because it can hold client names. While `/bills`
+  is on, no new billing entry gets a reminder; one that has a reminder keeps it.
+- **Bill**: a line in t6's own list of what to bill a Project (#990): Project,
+  name, due date, state and room for a Xero invoice number. It is not an invoice
+  and has no amount. Its kind is down payment, picture lock, final delivery (at
+  most one of each on a Project that was not removed) or other. Its state is
+  waiting (no due date yet), to send, sent, paid or removed. It is late once the
+  payment period has passed since it was sent. Every change adds a version;
+  nothing is deleted. Only holders of `pipeline` see that a bill exists. While
+  bills are on, a move to Onboarding or In-Progress adds the Project's down
+  payment (due that day), picture lock and final delivery bills (waiting), each
+  once (#991). The production Stage makes the waiting ones due: Locked or any
+  later one for picture lock, For Drives Turnover or Waiting for Payment for
+  final delivery too. It is the Notion `Stage`, not the CRM stage, read by
+  option ID, and each edit is kept once. A Stage edit adds no bill. Undo of a
+  move takes back the bills it added that nobody touched.
+- **Sync**: the CRM Sheet button, Import and then Refresh in one press. A row it
+  refuses stays as typed; if nobody changes it, the next Sync shows its current
+  version and keeps the refused text in Result.
+- **Import**: the half of Sync that records the new and changed rows of the Log
+  tab. A row that cannot go in stays in the tab with a reason.
+- **Refresh**: the half of Sync that shows the current version of each row not
+  edited since, and adds entries logged elsewhere.
 - **Pipeline page**: the view-only staff page of open Leads, due quotes and
   billing, and Log rows that need fixing. Its access list is the `pipeline`
   permission.
@@ -637,16 +655,19 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   quietest first, and one Lead's facts. `/leads` or `/log` with part of a name
   finds any open Lead. `/log` and a Lead's **Log contact** button write a Log
   entry for today in one tap: a call, message, meeting or quote. A quote has a
-  reminder seven days later, and its card asks for a link, a note, or both. A Lead's card moves it in one tap: the next stage
-  first, and under **More** every other stage, In-Progress and Lost.
+  reminder seven days later, and its card asks for a link, a note, or both. A
+  Lead's card moves it in one tap: the next stage first, and under **More**
+  every other stage, In-Progress and Lost.
 - **Typed answer**: what a person types while their CRM card asks: a Lead name
-  that finds a Lead and is not kept, the note of the entry just logged, or, after
-  Quote sent, its link and note: the first `http` or `https` address is the link
-  and the other words are the note. A command closes the question (ADR 0007).
+  or Project name that finds it and is not kept, the note of the entry just
+  logged, after Quote sent its link and note (the first `http` or `https`
+  address is the link and the other words are the note), or the name of a new
+  bill. A command closes the question (ADR 0007).
 - **Undo record**: one row for each change made from a CRM card: who, when and
   the values before and after. `lead undo` takes it back: only its maker, at any
   time, and not after a newer change. Undoing a log entry cancels it; undoing a
-  move puts back the stage and the Status.
+  move puts back the stage and the Status. `bill undo` does the same for a bill,
+  and undoing an added bill removes it.
 - **Quiet Lead**: on a CRM card, a Lead with no contact for 28 days (Leads), 7
   (Negotiations), 3 (Proposal Made) or 7 (Onboarding). The daily DM still uses 2
   for Onboarding.

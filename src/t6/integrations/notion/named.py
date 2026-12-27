@@ -20,7 +20,7 @@ import re
 from enum import StrEnum
 from typing import Any
 
-from t6.domain import CrmStage, Department, JobOrderStatus, LeadType, LostReason, Ring, Service
+from t6.domain import CrmStage, Department, JobOrderStatus, LeadType, LostReason, ProductionStage, Ring, Service
 from t6.integrations.notion.model import OptionId
 
 JSON = dict[str, Any]
@@ -28,7 +28,8 @@ JSON = dict[str, Any]
 NAMED_FIELDS: dict[str, dict[str, type[StrEnum]]] = {
     "job_orders": {"status": JobOrderStatus, "department": Department},
     "bays": {"ring": Ring},
-    "projects": {"status": CrmStage, "lead_type": LeadType, "lost_reason": LostReason, "main_t6_services": Service},
+    "projects": {"status": CrmStage, "lead_type": LeadType, "lost_reason": LostReason, "main_t6_services": Service,
+                 "stage": ProductionStage},
 }
 """Snapshot database key, then domain attribute, to the enum of known values."""
 
@@ -40,6 +41,7 @@ FIRST_FILL_PROPERTY: dict[tuple[str, str], str] = {
     ("projects", "lead_type"): "Lead Type",
     ("projects", "lost_reason"): "Lost Reason",
     ("projects", "main_t6_services"): "Main T6 Services ",
+    ("projects", "stage"): "Stage",
 }
 """The property name to look for the first time a named block is filled."""
 
