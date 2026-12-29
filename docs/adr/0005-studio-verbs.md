@@ -219,9 +219,9 @@ answer counts once per card, also after Undo: the gateway key of a reply, never 
 API server handles the taps and replies of one question card one at a time, and drops one whose card changed while it waited. It
 also handles the captures and undos of one Project one at a time, so that a change asked for twice at once is written to Notion
 once. A write whose answer was lost reads Notion before it is tried again: the requested value counts as saved, the value before is
-written again, and any other value is a newer edit, which is refused. An answer that waits for Try again and did reach Notion is
-kept as saved when its card moves on or closes, if Notion answers that check; the value of one that did not reach it is dropped. A
-card closed because its move was taken back keeps the Undo of every saved answer, also one saved while it was closing.
+written again unless a newer capture set the field, and any other value is a newer edit, which is refused. An answer that waits for
+Try again and did reach Notion is kept as saved when its card moves on or closes, if Notion answers that check; otherwise its value
+is dropped. A card closed because its move was taken back keeps the Undo of every saved answer, also one saved while it was closing.
 
 ## Amendment, 2026-12-23: AI agents change data through the API (#873)
 

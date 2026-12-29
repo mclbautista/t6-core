@@ -97,7 +97,7 @@ def _undo(api: VerbAPI, card: Card, number: int, request_key: str, key: str) -> 
     try:
         answer = _fields(api).undo(action_id, actor=card.person_id, request=request)
     except EntryRefused as error:
-        return _show(api, card, card.state, key, error.reason)
+        return _show(api, card, settled, key, error.reason)
     if isinstance(answer, NotSaved):
         return _show(api, card, {**settled, 'pending': {'undo': number, 'key': request_key}}, key, asks.NOT_SAVED)
     done = dict(settled['done'])

@@ -644,6 +644,30 @@ class LostAnswerTests(AskCase):
         with self.registry._transaction() as db:
             self.assertNotIn('Two rooms', '\n'.join(db.iterdump()))
 
+    def test_the_text_of_an_answer_is_not_kept_when_notion_stays_silent(self) -> None:
+        self.onboarding()
+        self.tap_card('Skip', CAL)
+        self.notion.fail_next(500, after=1)
+        self.answer('Two rooms at most', CAL)
+        self.assertIn(NOT_SAVED, self.text())
+        self.silence()
+        self.tap_card('Skip', CAL)
+        with self.registry._transaction() as db:
+            self.assertNotIn('Two rooms', '\n'.join(db.iterdump()))
+
+    def test_a_refused_undo_leaves_no_try_again_for_an_answer_that_was_dropped(self) -> None:
+        project = self.onboarding()
+        self.answer('June 2027', CAL)
+        self.notion.fail_next(500, after=1)
+        self.answer('Two rooms at most', CAL)
+        self.assertIn('Try again', self.buttons())
+        self.notion.update_page(self.page(project), {'Playdate': date('2027-07-01')})
+        self.tap_card('Undo Playdate', CAL)
+        self.assertIn("I can't undo it", self.text())
+        self.assertNotIn('Try again', self.buttons())
+        self.assertEqual(self.answer('Two rooms at most', CAL, key='again'), {'outcome': 'saved'})
+        self.assertEqual(self.held(project, 'session_limits'), 'Two rooms at most')
+
     def test_the_text_of_an_answer_refused_for_a_newer_edit_is_not_kept(self) -> None:
         project = self.onboarding()
         self.tap_card('Skip', CAL)
@@ -786,6 +810,14 @@ class VerbTests(AskCase):
         answers = self.both(project, '/v1/lead/undo', *({'action': action, 'idempotency_key': 'u1'} for action in actions))
         self.assertEqual(sorted(answer.get('rule') or answer['outcome'] for answer in answers), ['done', 'idempotency_key'], answers)
         self.assertEqual(self.writes(), writes + 1)
+
+    def test_lead_capture_tried_again_does_not_write_over_a_newer_capture_that_put_the_value_back(self) -> None:
+        project = self.lead('Night Ferry', Eps={'number': 3})
+        self.notion.lose_response_next(after=1)
+        self.assertEqual(self.capture(project, 'eps', '4', 'c1')['rule'], 'notion')
+        self.assertEqual(self.capture(project, 'eps', '3', 'c2')['outcome'], 'done')
+        self.assertEqual(self.capture(project, 'eps', '4', 'c1')['rule'], 'changed')
+        self.assertEqual(self.held(project, 'eps'), 3)
 
     def test_lead_capture_does_not_write_over_a_playdate_range(self) -> None:
         project = self.lead('Night Ferry', Playdate=date('2027-03-01', '2027-03-05'))

@@ -170,7 +170,7 @@ class CrmFields:
             if _holds(facts, after):
                 self._keep_after(action_id, {**after_record, 'saved': True})
                 return saved
-            if not _holds(facts, before_record['values']):
+            if not _holds(facts, before_record['values']) or self._changed_since(action_id, project_id, set(after)):
                 raise EntryRefused('changed', ANSWER_CHANGED)
         answer = update_row(self.notion, ProjectsRow, page_id, values)
         if isinstance(answer, (Rejected, Ambiguous)):
@@ -188,8 +188,8 @@ class CrmFields:
     def settle(self, key: str) -> str | None:
         """The change made under `key`, when it is in Notion; one whose answer was lost is marked saved. Writes nothing to Notion.
 
-        None when there is no such change, Notion does not hold it, or Notion does not answer. The values of one that Notion does
-        not hold are dropped from the record: a typed answer is kept only as the value it sets (ADR 0007).
+        None when there is no such change, Notion does not hold it, or Notion does not answer. Its values are then dropped from the
+        record: a typed answer is kept only as the value it sets (ADR 0007).
         """
         record = self._record(key)
         if record is None:
@@ -199,10 +199,10 @@ class CrmFields:
             return None  # dropped before
         if not after_record['saved']:
             try:
-                facts = self.read(after_record['project_id'])
+                reached = _holds(self.read(after_record['project_id']), after_record['values'])
             except (NotionError, EntryRefused):
-                return None
-            if not _holds(facts, after_record['values']):
+                reached = False
+            if not reached:
                 with self.registry._transaction() as db:  # unless the API server saved it meanwhile
                     db.execute('UPDATE crm_actions SET after = ? WHERE id = ? AND after = ?',
                                (json.dumps({**after_record, 'values': {}}), action_id, json.dumps(after_record)))
