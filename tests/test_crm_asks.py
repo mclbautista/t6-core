@@ -23,7 +23,8 @@ from t6.ids import EntityKind, T6Id
 from t6.integrations.notion.generated import ProjectsRow
 from t6.integrations.notion.source import NotionSource
 from t6.integrations.notion.testing import date, relation, select, title
-from t6.studios import asks, fields
+from t6.integrations.notion.writes import update_row
+from t6.studios import asks
 from t6.studios.cards import CrmCards
 from t6.studios.fields import CrmFields
 
@@ -690,7 +691,7 @@ class VerbTests(AskCase):
 
         Without a turn for each, all read Notion before any writes, and the rest go on while the first write is in flight.
         """
-        real_read, real_update = CrmFields.read, fields.update_row
+        real_read, real_update = CrmFields.read, update_row
         all_read, others_done, written = threading.Barrier(len(bodies)), threading.Event(), threading.Event()
         answers: list[dict[str, Any]] = []
 
@@ -714,7 +715,7 @@ class VerbTests(AskCase):
             others_done.set()
 
         with unittest.mock.patch.dict(os.environ, {**ASK_ENV, 'T6_CRM_CARDS': '1'}), \
-                unittest.mock.patch.object(CrmFields, 'read', read), unittest.mock.patch.object(fields, 'update_row', update):
+                unittest.mock.patch.object(CrmFields, 'read', read), unittest.mock.patch('t6.studios.fields.update_row', update):
             threads = [threading.Thread(target=send, args=(one,)) for one in bodies]
             for thread in threads:
                 thread.start()

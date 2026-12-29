@@ -25,8 +25,7 @@ from t6.integrations.notion.sync import NotionClient
 from t6.integrations.notion.writes import Ambiguous, Rejected, update_row
 from t6.projects.registry.core import normalize_page_id
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.studios.actions import CHANGED, NOT_YOURS
-from t6.studios.entries import EntryRefused, Request
+from t6.studios.entries import CHANGED, NOT_YOURS, EntryRefused, Request
 
 _SERVICES = 'main_t6_services'
 ANSWER_CHANGED = 'Changed in Notion after this was first sent, so I did not save over it.'

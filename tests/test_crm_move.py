@@ -54,7 +54,8 @@ class MoveCase(LogCase):
         settings = card_settings(environ)
         config = ServerConfig(notion_webhook_token=NOTION_TOKEN, grants=(
             Grant(WORKER, claim=frozenset({'main'}), submit=frozenset({'main'}), registry_read=True, registry_sync=True, actor='main-worker'),))
-        self.app = WebhookApp(queue, config, registry=self.registry, inside=self.jobs, clock=lambda: self.now)
+        self.app = WebhookApp(queue, config, registry=self.registry, inside=self.jobs, clock=lambda: self.now,
+                              bills_on=settings.bills_on)
         self.api = VerbAPI(People(self.registry, PreviewTokens('test')), queue,
                            {'gateway-secret': 'gateway', 'ada-secret': ADA, 'ben-secret': BEN}, lambda _: self.notion.client(), self.app,
                            data_sources={name: name for name in ('projects', 'contacts', 'studios')}, crm_cards=settings)

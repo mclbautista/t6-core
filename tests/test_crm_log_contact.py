@@ -6,15 +6,23 @@ import unittest.mock
 from datetime import date
 from typing import Any
 
-from crm_helper import ADA, BEN
+from crm_helper import ADA, BEN, manila
 from test_crm_cards import CAL, DEE, OWN, TELEGRAM, CardCase
+from t6.apps.worker import Worker
+from t6.apps.worker.gateway import GatewayClient
+from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
 from t6.integrations.notion.reads import ProjectReader
+from t6.persons.person import People
+from t6.preview import PreviewTokens
+from t6.studios.config import CrmRoles
 from t6.studios.entries import LogEntries, database_log
-from t6.studios.reminder import stage_changes
+from t6.studios.reminder import CrmReminder, read_leads, stage_changes
 
 CHANGED = "Changed after this, so I can't undo it."
 SECRET = 'zebra pancake'
 """A typed text that must not be in the database unless it is a note."""
+QUOTED = "Logged: quote sent for <b>Night Ferry</b>, today.\nI'll remind you from 8 Dec until it is done."
+LINK = 'https://example.test/quote/7'
 
 
 class LogCase(CardCase):
@@ -67,6 +75,16 @@ class LogCase(CardCase):
         db = sqlite3.connect(self.tmp / 't6.db')
         self.addCleanup(db.close)
         return '\n'.join(db.iterdump())
+
+    def morning(self) -> str:
+        """The 10:00 AM message as the Post Producer gets it."""
+        projects = ProjectReader(self.notion.client(), 'projects').list()
+        reminder = CrmReminder(People(self.registry, PreviewTokens('test')), InternalJobQueue(self.registry, clock=lambda: self.now),
+                               GatewayClient(self.gateway, 'secret'), OWN, lambda: read_leads(self.registry, projects),
+                               lambda _: None, roles=CrmRoles(post_producer=frozenset({703})), clock=lambda: self.now)
+        reminder.schedule()
+        self.assertTrue(Worker(InternalQueueClient(reminder.queue), 'main', {'crm.reminder': reminder.handle}).run_once())
+        return '\n'.join(call['text'] for path, call in self.gateway.calls if path == '/notify' and call['to'] == 703)
 
     def logged(self, button: str = 'Call', person: str = ADA) -> None:
         self.command('log', person, 'night')
@@ -160,14 +178,13 @@ class LogTests(LogCase):
             self.press(button, ADA)
             self.assertEqual(self.entries()[-1].values.kind, kind)
 
-    def test_quote_sent_has_a_reminder_seven_days_later_and_asks_nothing(self) -> None:
+    def test_quote_sent_has_a_reminder_seven_days_later_and_asks_for_a_link_or_a_note(self) -> None:
         self.logged('Quote sent')
         (entry,) = self.entries()
         self.assertEqual((entry.values.kind, entry.values.day, entry.values.remind_on), ('quote', date(2026, 12, 1), date(2026, 12, 8)))
-        self.assertEqual(self.card()[0], "Logged: quote sent for <b>Night Ferry</b>, today.\nI'll remind you from 8 Dec until it is done.")
-        self.assertFalse(self.asks())
-        self.assertEqual(self.type(SECRET, ADA), {'outcome': 'rejected'})
-        self.assertNotIn(SECRET, self.stored())
+        self.assertEqual(self.card()[0], f"{QUOTED}\nReply with the quote's link, a note, or both.")
+        self.assertEqual(self.buttons(), ['Undo'])
+        self.assertTrue(self.asks())
 
     def test_a_typed_note_is_saved_on_that_entry_only(self) -> None:
         self.logged('Meeting')
@@ -209,6 +226,126 @@ class LogTests(LogCase):
         self.command('jo', ADA)
         self.assertEqual(self.type(SECRET, ADA, ref=ref), {'outcome': 'rejected'})
         self.assertNotIn(SECRET, self.stored())
+
+
+class QuoteAnswerTests(LogCase):
+    """The typed answer after Quote sent: the entry's link, its note, or both (#1004)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.project_id = self.lead('Night Ferry', owner=ADA)
+
+    def answered(self, text: str) -> tuple[str | None, str | None]:
+        self.logged('Quote sent')
+        self.assertEqual(self.type(text, ADA), {'outcome': 'saved'})
+        values = self.entries()[-1].values
+        return values.link, values.note
+
+    def project_links(self) -> dict[str, list[str]]:
+        self.api.secrets['own-secret'] = OWN
+        answer = self.call('/v1/project/links', {'project': self.project_id}, 'own-secret')
+        self.assertEqual(answer['outcome'], 'done', answer)
+        return dict(answer['result']['links'])
+
+    def test_a_link_alone_sets_no_note(self) -> None:
+        for typed in (LINK, f'  {LINK}\n', f'({LINK})', f'<{LINK}>', f'{LINK}.'):
+            with self.subTest(typed):
+                self.assertEqual(self.answered(typed), (LINK, None))
+        for link in ('HTTPS://Example.test/A', 'http://example.test/wiki/Ferry_(film)'):
+            with self.subTest(link):
+                self.assertEqual(self.answered(link), (link, None))
+
+    def test_an_answer_without_an_address_sets_only_the_note(self) -> None:
+        for typed in ('Sent the deck by email', 'see example.test/q or ftp://example.test/q'):
+            with self.subTest(typed):
+                self.assertEqual(self.answered(typed), (None, typed))
+
+    def test_the_words_around_the_first_address_are_the_note(self) -> None:
+        other = 'http://example.test/two'
+        for typed, note in ((f'Sent today {LINK} for both eps', 'Sent today for both eps'),
+                            (f'Sent today\n{LINK}\nfor both eps', 'Sent today\n\nfor both eps'),
+                            (f'It is at {LINK}.', 'It is at'),
+                            (f'{LINK} and {other}', f'and {other}')):
+            with self.subTest(typed):
+                self.assertEqual(self.answered(typed), (LINK, note))
+
+    def test_the_card_then_shows_what_was_saved_and_keeps_undo(self) -> None:
+        self.answered(f'Two <eps> {LINK}?a=1&b=2')
+        self.assertEqual(self.card()[0], f'{QUOTED}\n\nSaved.\nLink: {LINK}?a=1&amp;b=2\nNote: Two &lt;eps&gt;')
+        self.assertEqual(self.buttons(), ['Undo'])
+        self.assertFalse(self.asks())
+        self.answered(LINK)
+        self.assertEqual(self.card()[0], f'{QUOTED}\n\nSaved.\nLink: {LINK}')
+        self.answered('only words')
+        self.assertEqual(self.card()[0], f'{QUOTED}\n\nSaved.\nNote: only words')
+
+    def test_a_very_long_note_is_saved_whole_and_cut_on_the_card(self) -> None:
+        note = 'n' * 4000
+        self.assertEqual(self.answered(f'{LINK} {note}'), (LINK, note))
+        self.assertLess(len(self.card()[0]), 4096)
+
+    def test_the_note_is_kept_only_on_the_entry_and_the_undo_record_holds_none(self) -> None:
+        self.answered(f'{SECRET} {LINK}')
+        self.assertEqual(self.stored().count(SECRET), 1)
+        with self.registry._transaction() as db:
+            (after,) = db.execute('SELECT after FROM crm_actions').fetchone()
+        self.assertEqual((json.loads(after)['link'], json.loads(after)['revision']), (LINK, 2))
+        self.assertNotIn(SECRET, after)
+
+    def test_a_repeated_answer_changes_nothing_and_a_second_answer_is_refused(self) -> None:
+        self.logged('Quote sent')
+        for _ in range(2):
+            self.assertEqual(self.type(f'first {LINK}', ADA, key='reply-7'), {'outcome': 'saved'})
+        self.assertEqual(self.type(SECRET, ADA), {'outcome': 'rejected'})
+        (entry,) = self.entries()
+        self.assertEqual((entry.values.note, entry.values.link, entry.revision), ('first', LINK, 2))
+        self.assertNotIn(SECRET, self.stored())
+
+    def test_not_answering_leaves_the_entry_as_it_was_saved(self) -> None:
+        self.logged('Quote sent')
+        self.command('leads', ADA, 'night')
+        (entry,) = self.entries()
+        self.assertEqual((entry.values.link, entry.values.note, entry.values.remind_on, entry.revision, entry.cancelled),
+                         (None, None, date(2026, 12, 8), 1, False))
+
+    def test_undo_cancels_the_entry_with_its_link_and_note(self) -> None:
+        self.answered(f'gone {LINK}')
+        self.press('Undo', ADA)
+        (entry,) = self.entries()
+        self.assertTrue(entry.cancelled)
+        self.assertEqual(self.card()[0], f'{QUOTED}\n\nUndone.')
+        self.assertEqual(self.project_links(), {})
+
+    def test_undo_without_an_answer_takes_the_question_away(self) -> None:
+        self.logged('Quote sent')
+        self.press('Undo', ADA)
+        self.assertEqual(self.card()[0], f'{QUOTED}\n\nUndone.')
+        self.assertFalse(self.asks())
+
+    def test_after_a_newer_change_undo_is_refused(self) -> None:
+        self.answered(f'mine {LINK}')
+        entry = self.entries()[0]
+        self.done('update', {'entry': entry.entry_id, 'revision': 2, 'note': 'changed elsewhere'}, 'ben-secret')
+        self.press('Undo', ADA)
+        self.assertIn(CHANGED, self.card()[0])
+        self.assertFalse(self.entries()[0].cancelled)
+
+    def test_an_answer_for_an_entry_changed_elsewhere_is_not_saved(self) -> None:
+        self.logged('Quote sent')
+        self.done('update', {'entry': self.entries()[0].entry_id, 'revision': 1, 'note': 'changed elsewhere'}, 'ben-secret')
+        self.assertEqual(self.type(f'{SECRET} {LINK}', ADA), {'outcome': 'saved'})
+        self.assertIn('This entry changed after you logged it, so I did not add your answer.', self.card()[0])
+        self.assertNotIn(SECRET, self.stored())
+        self.assertIsNone(self.entries()[0].values.link)
+
+    def test_project_links_lists_the_link_under_quotes(self) -> None:
+        self.answered(f'deck {LINK}')
+        self.assertEqual(self.project_links(), {'quote': [LINK]})
+
+    def test_the_quotes_reminder_shows_the_saved_link_and_note(self) -> None:
+        self.answered(f'two episodes {LINK}')
+        self.now = manila('2026-12-08T10:00')
+        self.assertIn(f'Quote due 2026-12-08: Night Ferry, two episodes {LINK}', self.morning())
 
 
 class UndoTests(LogCase):
@@ -297,6 +434,11 @@ class SwitchOffTests(LogCase):
         self.assertEqual((refused['outcome'], refused['rule']), ('refused', 'crm_cards_off'))
         self.assertEqual((self.gateway.calls, self.replies, self.jobs.find('crm.deliver')), ([], [], []))
         self.assertNotIn(SECRET, self.stored())
+
+    def test_with_the_switch_off_the_10_am_message_keeps_showing_a_quote(self) -> None:
+        project = self.lead('Night Ferry', owner=ADA)
+        self.done('log', {'project': project, 'date': '2026-11-20', 'kind': 'quote', 'link': LINK, 'note': 'sent', 'remind_on': '2026-12-01'})
+        self.assertIn(f'Quote due 2026-12-01: Night Ferry, sent {LINK}', self.morning())
 
 
 if __name__ == '__main__':

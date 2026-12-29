@@ -8,20 +8,25 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from t6.domain import CrmStage, ProductionStage
 from t6.domain.studio_time import MANILA
 from t6.projects.registry.sqlite import SqliteProjectRegistry
-from t6.studios.actions import CHANGED, NOT_YOURS
-from t6.studios.entries import STALE, EntryRefused, Request
+from t6.studios.entries import CHANGED, NOT_YOURS, STALE, EntryRefused, Request
 
 KINDS = {'down_payment': 'Down payment', 'picture_lock': 'Picture lock', 'final_delivery': 'Final delivery', 'other': 'Other'}
 """A Project has at most one bill that was not removed of each kind but `other`."""
+STARTING = (CrmStage.ONBOARDING.value, 'In-Progress')
+"""A move to one of these, as the stage history labels them, makes the down payment due (#991)."""
+_DELIVERED = (ProductionStage.FOR_DRIVES_TURNOVER, ProductionStage.WAITING_FOR_PAYMENT)
+_AUTOMATIC = ('move:', 'notion:', 'stage:', 'undo:')
+"""The `source` of a version that t6 wrote by itself, not somebody's change to the bill."""
 NAME_LIMIT = 100
-_COLUMNS = 'bill_id, revision, project_id, kind, name, state, due, sent_on, invoice'
+_COLUMNS = 'bill_id, revision, project_id, kind, name, state, due, sent_on, invoice, paid_on'
 _NEWEST = 'revision = (SELECT MAX(revision) FROM crm_bill_versions n WHERE n.bill_id = v.bill_id)'
 
 
@@ -36,6 +41,7 @@ class Bill:
     due: date | None = None
     sent_on: date | None = None
     invoice: str | None = None
+    paid_on: date | None = None  # only an imported bill has it (#993)
 
     def days_late(self, period: int, today: date) -> int:
         """Days past the sent date plus the payment period; only a sent bill that is not paid is late."""
@@ -62,8 +68,8 @@ def _iso(day: date | None) -> str | None:
 
 
 def _bill(row: tuple[Any, ...]) -> Bill:
-    bill_id, revision, project_id, kind, name, state, due, sent_on, invoice = row
-    return Bill(bill_id, revision, project_id, kind, name, state, _day(due), _day(sent_on), invoice)
+    bill_id, revision, project_id, kind, name, state, due, sent_on, invoice, paid_on = row
+    return Bill(bill_id, revision, project_id, kind, name, state, _day(due), _day(sent_on), invoice, _day(paid_on))
 
 
 def _values(bill: Bill) -> dict[str, Any]:
@@ -95,6 +101,47 @@ class Bills:
             rows = db.execute('SELECT project_id, days FROM crm_bill_periods p WHERE revision = '
                               '(SELECT MAX(revision) FROM crm_bill_periods n WHERE n.project_id = p.project_id)').fetchall()
         return {str(project): int(days) for project, days in rows if days is not None}
+
+    def down_payment_due(self, db: sqlite3.Connection, project_id: str, *, actor: str, source: str) -> None:
+        """The Project moved to Onboarding or In-Progress: add the stage bills it never had, and date a waiting down payment.
+
+        A removed bill does not come back. One that the Undo of a move took away was never really added, so it does not count.
+        """
+        had = {str(row[0]) for row in db.execute(
+            f"SELECT kind FROM crm_bill_versions v WHERE {_NEWEST} AND project_id = ? AND NOT (state = 'removed' AND source LIKE 'undo:%')",
+            (project_id,))}
+        for kind in ('down_payment', 'picture_lock', 'final_delivery'):
+            if kind not in had:
+                day = self.today() if kind == 'down_payment' else None
+                state = 'waiting' if day is None else 'to_send'
+                self._write(db, Bill('bill_' + uuid.uuid4().hex, 1, project_id, kind, KINDS[kind], state, day), actor, source)
+        self._date(db, project_id, ('down_payment',), actor, source)
+
+    def stage_reached(self, db: sqlite3.Connection, project_id: str, stage: ProductionStage, *, actor: str, source: str) -> None:
+        """Date the waiting bills that this production Stage makes due. It adds none."""
+        kinds = ('picture_lock', 'final_delivery') if stage in _DELIVERED else ('picture_lock',)
+        self._date(db, project_id, kinds, actor, source)
+
+    def take_back(self, db: sqlite3.Connection, action_id: str, *, actor: str) -> None:
+        """Take back what the move `action_id` did to the bills, for each one that nobody touched since."""
+        made = db.execute('SELECT bill_id, revision FROM crm_bill_versions WHERE source = ?', ('move:' + action_id,)).fetchall()
+        for bill_id, revision in made:
+            later = db.execute('SELECT source FROM crm_bill_versions WHERE bill_id = ? AND revision > ?', (bill_id, revision))
+            current = self._read(db, bill_id)
+            assert current is not None
+            if current.state == 'removed' or not all(str(row[0]).startswith(_AUTOMATIC) for row in later):
+                continue
+            before = self._read(db, bill_id, revision - 1) if revision > 1 else None
+            state, due = ('removed', current.due) if before is None else (before.state, before.due)
+            self._write(db, replace(current, revision=current.revision + 1, state=state, due=due), actor, 'undo:' + action_id)
+
+    def _date(self, db: sqlite3.Connection, project_id: str, kinds: tuple[str, ...], actor: str, source: str) -> None:
+        """A waiting bill of these kinds is due today. One that already has a date keeps it."""
+        rows = db.execute(f"SELECT {_COLUMNS} FROM crm_bill_versions v WHERE {_NEWEST} AND project_id = ? AND state = 'waiting'",
+                          (project_id,)).fetchall()
+        for bill in map(_bill, rows):
+            if bill.kind in kinds:
+                self._write(db, replace(bill, revision=bill.revision + 1, state='to_send', due=self.today()), actor, source)
 
     def add(self, project_id: str, *, kind: str, name: str | None, due: date | None, actor: str, source: str, request: Request) -> Change:
         """A new bill. An `other` one is due today unless a day is given; a stage kind with no day is waiting."""
@@ -152,6 +199,16 @@ class Bills:
             return self._record(db, request, actor, 'bill', current, bill)
 
         return self._once(request, write)
+
+    def load(self, bills: Sequence[Bill], *, actor: str, write: bool) -> set[str]:
+        """The Projects of `bills` that already have a bill, a removed one included. With `write` and none of them, adds them all."""
+        with self.registry._transaction() as db:
+            held = {bill.project_id for bill in bills
+                    if db.execute('SELECT 1 FROM crm_bill_versions WHERE project_id = ?', (bill.project_id,)).fetchone()}
+            if write and not held:
+                for bill in bills:
+                    self._write(db, bill, actor, 'import')
+            return held
 
     def set_period(self, project_id: str, days: int, *, actor: str, source: str, request: Request) -> Change:
         """The payment period of one Project, in place of the default."""
@@ -258,9 +315,9 @@ class Bills:
         return None if row is None else _bill(row)
 
     def _write(self, db: sqlite3.Connection, bill: Bill, actor: str, source: str) -> None:
-        db.execute(f'INSERT INTO crm_bill_versions ({_COLUMNS}, actor, at, source) VALUES ({", ".join("?" * 12)})',
+        db.execute(f'INSERT INTO crm_bill_versions ({_COLUMNS}, actor, at, source) VALUES ({", ".join("?" * 13)})',
                    (bill.bill_id, bill.revision, bill.project_id, bill.kind, bill.name, bill.state, _iso(bill.due), _iso(bill.sent_on),
-                    bill.invoice, actor, self.registry._clock(), source))
+                    bill.invoice, _iso(bill.paid_on), actor, self.registry._clock(), source))
 
     @staticmethod
     def _period(db: sqlite3.Connection, project_id: str) -> tuple[int, int | None]:

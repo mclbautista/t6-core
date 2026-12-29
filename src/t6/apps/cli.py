@@ -299,8 +299,27 @@ def _migrate_bays(args: argparse.Namespace, open_notion: Callable[..., Any]) -> 
     return 0
 
 
+def _privacy_denylist(path: Path) -> int:
+    from t6.apps.ops.privacy_build import denylist
+    from t6.apps.server.verbs import parse_privacy_registry
+    try:
+        registry = parse_privacy_registry(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as error:  # none of these messages quotes the file's content
+        return _fail(str(error))
+    names, left_out = denylist(registry)
+    print(f"{len(names)} names kept; left out: {', '.join(f'{count} {reason}' for reason, count in left_out.items())}", file=sys.stderr)
+    if not names:
+        return _fail("the denylist is empty")
+    print("\n".join(names))
+    return 0
+
+
 def _privacy_registry(args: argparse.Namespace, open_notion: Callable[..., Any]) -> int:
     import re
+    if args.denylist_from:
+        return _privacy_denylist(args.denylist_from)
+    if args.data_sources is None:
+        args.usage_error("the following arguments are required: --data-sources")
     from t6.integrations.notion import NotionError
     from t6.apps.ops.privacy_build import build, write
     token = os.environ.get(TOKEN_VARIABLE)
@@ -391,6 +410,25 @@ def _migrate_deliverables(args: argparse.Namespace, open_notion: Callable[..., A
         return _fail(str(error))
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
+
+
+def _import_bills(args: argparse.Namespace) -> int:
+    import csv
+    import pwd
+
+    from t6.projects.registry import RegistryUnavailable, SqliteProjectRegistry
+    from t6.studios.bill_import import load
+    from t6.studios.bills import Bills
+
+    if not args.registry_db.is_file():
+        return _fail(f"there is no t6 database at {args.registry_db}")
+    try:
+        report = load(args.path, Bills(SqliteProjectRegistry(args.registry_db)),
+                      actor=pwd.getpwuid(os.getuid()).pw_name, apply=args.apply)
+    except (OSError, ValueError, csv.Error, RegistryUnavailable, sqlite3.Error) as error:
+        return _fail(str(error))
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 1 if args.apply and report["refused"] else 0
 
 
 def _registry_schema(path: Path) -> int:
@@ -827,6 +865,15 @@ def _build_parser() -> argparse.ArgumentParser:
     admin_commands = admin.add_subparsers(dest="admin_command", required=True)
     registry = admin_commands.add_parser("registry", help="Project registry administration")
     registry_commands = registry.add_subparsers(dest="registry_command", required=True)
+    bills_admin = admin_commands.add_parser("bills", help="Bill administration")
+    bills_commands = bills_admin.add_subparsers(dest="bills_admin_command", required=True)
+    bills_import = bills_commands.add_parser(
+        "import", help="Preview or load the bills of Projects that already started",
+        description="Run on the database host. Reads a CSV with the header project,bill,state,due_on,sent_on,paid_on,xero_invoice. "
+        "Without --apply it prints a preview and writes nothing. With any refused row, --apply writes nothing.")
+    bills_import.add_argument("path", type=Path, help="the CSV file")
+    bills_import.add_argument("--registry-db", type=Path, default=Path(os.environ.get(REGISTRY_DB_VARIABLE, DEFAULT_REGISTRY_DB)), metavar="FILE", help="the t6 database")
+    bills_import.add_argument("--apply", action="store_true", help="write the bills")
     person_admin = admin_commands.add_parser("person", help="Person administration")
     person_admin_commands = person_admin.add_subparsers(dest="person_admin_command", required=True)
     person_migrate = person_admin_commands.add_parser("migrate", help="Preview or apply Contacts migration")
@@ -886,11 +933,15 @@ def _build_parser() -> argparse.ArgumentParser:
     privacy_registry = admin_commands.add_parser(
         "privacy-registry", help="Build privacy_registry.json, the names that masked reads and LLM calls hide (T6_READ_PRIVACY_REGISTRY)",
         description="Run in the API container. Reads every Studio name and alias, every Contact (when 'contacts' is a data source) and every Project, and writes "
-        "{people, projects, ids} as JSON (to --output, atomically, or to stdout). Prints only counts to stderr.")
+        "{people, projects, ids} as JSON (to --output, atomically, or to stdout). Prints only counts to stderr. "
+        "With --denylist-from it reads such a file instead, with no Notion call.")
+    privacy_registry.set_defaults(usage_error=privacy_registry.error)
     privacy_registry.add_argument("--data-sources", type=Path, default=os.environ.get("T6_READ_DATA_SOURCES"),
-                                  required="T6_READ_DATA_SOURCES" not in os.environ,
                                   help="JSON object of database key to data source ID, with 'studios' and 'projects'; default T6_READ_DATA_SOURCES")
-    privacy_registry.add_argument("--output", type=Path, help="write the file here (atomically) instead of stdout")
+    privacy_output = privacy_registry.add_mutually_exclusive_group()
+    privacy_output.add_argument("--output", type=Path, help="write the file here (atomically) instead of stdout")
+    privacy_output.add_argument("--denylist-from", type=Path, metavar="FILE",
+                                help="print the names in this privacy_registry.json, one per line, for scripts/public_repo_safety.py")
     drive = admin_commands.add_parser("drive", help="Drive administration")
     drive_commands = drive.add_subparsers(dest="drive_command", required=True)
 
@@ -941,6 +992,8 @@ def main(
                         "drive": {"import": "drives-import-dry-run"}}.get(args.admin_command, {}).get(
                             getattr(args, "registry_command", getattr(args, "drive_command", "")),
                             {"snapshot": "schema-snapshot", "consumer-check": "check-consumer"}.get(args.admin_command, args.admin_command))
+    if getattr(args, "admin_command", None) == "bills":
+        return _import_bills(args)
     if getattr(args, "admin_command", None) == "person":
         return _migrate_people(args, open_notion)
     if getattr(args, "admin_command", None) == "media":

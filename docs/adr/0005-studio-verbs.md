@@ -183,6 +183,7 @@ cancelled entry are still refused. The Sheet row then shows every field of the n
 
 A tap on a CRM card saves at once, with no preview (owner, #838): **Call**, **Message**, **Meeting** and **Quote sent** (#981) write a
 `crm log` entry. Every saved card has **Undo**, which calls `lead undo`. Both apply at once. Nothing leaves the studio.
+The typed answer after **Quote sent** (#1004) puts a link, a note, or both on that entry, at once and as part of the same action.
 
 - Each action has one row in `crm_actions`: who, when, and the values before and after. A note is not among them (ADR 0007).
 - `lead undo` puts back what that action changed: for a logged contact it cancels the entry, as `crm cancel` does, and nothing is
@@ -206,6 +207,8 @@ and the verbs `bill add`, `bill update`, `bill remove` and `bill undo` that do t
 - Each write and each tap has a key, so a retry changes nothing.
 - The `bill` write verbs are `alone` for an AI agent (owner, 2026-12-26).
 - While `/bills` is on, `crm log`, `crm update` and the CRM Sheet's Import make no new billing reminder ("Use /bills for this").
+- t6 itself adds and dates the three stage bills, from a move and from the Notion `Stage` (#991). `lead undo` of a move takes back those
+  it added that nobody changed since.
 
 **Capturing a fact (#985).** `lead capture` and the answers on a question card set one Notion field of a Lead at once, with no preview:
 Lead Owner, Lead Type, Project Type, Eps, Playdate, session limits or Lost Reason. `lead undo` puts back the value before, and is
