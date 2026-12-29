@@ -11,6 +11,7 @@ from typing import Any
 from crm_helper import ADA, BEN, manila
 from test_crm_cards import CAL, OWN
 from test_crm_move import MoveCase
+from t6.studios.cards import CrmCards
 from t6.apps.worker import Worker
 from t6.apps.worker.gateway import GatewayClient
 from t6.apps.worker.internal_queue import InternalJobQueue, InternalQueueClient
@@ -324,6 +325,88 @@ class ReviewTests(QuietCase):
         self.assertNotIn('Undo last', self.buttons())
         self.press('Next', ADA)
         self.assertIn('✓ Alpha &lt;Show&gt;: move replaced', self.card()[0])
+
+    def payload_of(self, label: str) -> str:
+        """The payload of a button of the review card as t6 has it, also before the worker has delivered it."""
+        with self.registry._transaction() as db:
+            (buttons,) = db.execute('SELECT buttons FROM crm_cards ORDER BY rowid DESC LIMIT 1').fetchone()
+        return str(next(b['payload'] for row in json.loads(buttons) for b in row if b['text'] == label))
+
+    def move_then_answer_while_notion_replaces_it(self, button: str) -> dict[str, Any]:
+        """The move of the first Lead is still to be written; Notion's change is reported while `button` is saving."""
+        self.lead('Gamma', 'Leads', '2026-09-01', ADA)
+        self.open_review()
+        with unittest.mock.patch.object(self.worker, 'run_once', lambda: False):
+            self.press('Move to', ADA)
+        self.notion_edit(self.first, 'Onboarding', deliver=False)
+        source = self.api.notion_source
+        query = source.query_data_source
+
+        def reading(*args: Any, **kwargs: Any) -> Any:
+            patched.stop()
+            self.drain()
+            return query(*args, **kwargs)
+
+        patched = unittest.mock.patch.object(source, 'query_data_source', reading)
+        patched.start()
+        answer = self.press('', ADA, data=self.payload_of(button))
+        self.drain()
+        self.assertEqual(self.status(self.first), 'opt-onb')
+        return answer
+
+    def test_a_move_replaced_while_the_next_answer_saves_leaves_that_answer_its_undo(self) -> None:
+        self.assertEqual(self.move_then_answer_while_notion_replaces_it('Call'), {'outcome': 'shown'})
+        self.assertIn('3 of 3', self.card()[0])
+        self.assertIn('Replaced: the Status was changed in Notion', self.card()[0])
+        self.assertIn('Undo last', self.buttons())
+        self.press('Undo last', ADA)
+        self.assertEqual([entry.cancelled for entry in self.entries()], [True])
+        self.press('Next', ADA)
+        self.press('Next', ADA)
+        self.assertIn('✓ Alpha &lt;Show&gt;: move replaced', self.card()[0])
+
+    def test_a_move_replaced_while_next_saves_takes_its_undo_away(self) -> None:
+        self.assertEqual(self.move_then_answer_while_notion_replaces_it('Next'), {'outcome': 'shown'})
+        self.assertIn('3 of 3', self.card()[0])
+        self.assertIn('Replaced: the Status was changed in Notion', self.card()[0])
+        self.assertNotIn('Undo last', self.buttons())
+
+    def test_a_tap_on_a_card_replaced_since_it_was_read_saves_nothing(self) -> None:
+        """Notion's change is reported after the tap read the card and before it keeps that version."""
+        self.open_review()
+        with unittest.mock.patch.object(self.worker, 'run_once', lambda: False):
+            self.press('Move to', ADA)
+        self.notion_edit(self.first, 'Onboarding', deliver=False)
+        reserve, call = CrmCards.reserve, self.payload_of('Call')
+
+        def late(cards: CrmCards, *args: Any) -> bool:
+            self.drain()
+            return reserve(cards, *args)
+
+        with unittest.mock.patch.object(CrmCards, 'reserve', late):
+            self.assertEqual(self.press('', ADA, data=call), {'outcome': 'already_handled'})
+        self.assertEqual(self.entries(), [])
+        self.assertEqual(self.press('Call', ADA), {'outcome': 'shown'})
+        self.assertEqual(len(self.entries()), 1)
+
+    def test_a_replaced_move_is_still_said_when_a_tap_redraws_the_card_first(self) -> None:
+        self.open_review()
+        with unittest.mock.patch.object(self.worker, 'run_once', lambda: False):
+            self.press('Move to', ADA)
+        self.notion_edit(self.first, 'Onboarding', deliver=False)
+        replaced, data = CrmCards.replaced, self.payload_of('Next')
+
+        def late(cards: CrmCards, *args: Any) -> int | None:
+            patched.stop()
+            self.press('', ADA, data=data)
+            return replaced(cards, *args)
+
+        patched = unittest.mock.patch.object(CrmCards, 'replaced', late)
+        patched.start()
+        self.drain()
+        self.assertIn('That was the last one.', self.card()[0])
+        self.assertIn('Replaced: the Status was changed in Notion', self.card()[0])
+        self.assertNotIn('Undo last', self.buttons())
 
     def test_a_tap_by_somebody_else_or_with_the_switch_off_changes_nothing(self) -> None:
         self.open_review()

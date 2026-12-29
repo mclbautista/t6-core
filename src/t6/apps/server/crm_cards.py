@@ -323,7 +323,9 @@ def show_replaced(registry: Any, inside: Any, action_ids: Sequence[str]) -> None
     """Say on the card of each replaced move that Notion's Status was kept, and take its Undo away."""
     cards = CrmCards(registry)
     for action_id in action_ids:
-        for card in cards.by_action(action_id):
+        todo = list(cards.by_action(action_id))
+        while todo:
+            card = todo.pop()
             state: dict[str, Any] = {}
             buttons: Buttons = []
             if card.state.get('card') == quiet.REVIEW:  # the card goes on; only that answer changes
@@ -331,8 +333,10 @@ def show_replaced(registry: Any, inside: Any, action_ids: Sequence[str]) -> None
                 state = {**card.state, 'done': done, 'undo': card.state['undo'] and done[-1]['action'] != action_id}
                 buttons = [[(b['text'], c[2]) for b in row if (c := choices(b['payload'])) and (state['undo'] or c[2] != 'u')]
                            for row in card.buttons]
-            version = cards.show(card, state, f'{card.text}\n\n{moves.REPLACED}', buttons, card.tap_key or '')
-            if version is not None:
+            version = cards.replaced(card, state, f'{card.text}\n\n{moves.REPLACED}', buttons)
+            if version is None:  # the card changed meanwhile: read it again
+                todo += [c for c in cards.by_action(action_id) if c.token == card.token]
+            elif version:
                 inside.submit(MAIN_QUEUE, JobKind.CRM_DELIVER.value, f'crm.deliver:{card.token}:{version}', {'token': card.token})
 
 
@@ -429,9 +433,27 @@ def _review(api: VerbAPI, settings: CardSettings, card: Card, choice: str, key: 
         if error.rule == 'idempotency_key':  # another button of the same card was tapped first
             return Response(200, {'outcome': 'already_handled'})
         state['undo'] = state['undo'] and choice != 'u'
-        state, text, buttons = _review_view(api, state)
-        return _move(api, card, state, f'{text}\n\n{error.reason}', buttons, key)
-    return _move(api, card, *_review_view(api, state), key)
+        return _show_review(api, card, state, key, f'\n\n{error.reason}')
+    return _show_review(api, card, state, key)
+
+
+def _show_review(api: VerbAPI, card: Card, state: dict[str, Any], key: str, note: str = '') -> Response:
+    """Draw what a tap saved, keeping what `show_replaced` wrote on the card since the tap read it."""
+    cards = CrmCards(api.people.registry)
+    while True:
+        fresh = cards.get(card.token)
+        assert fresh is not None
+        if fresh.version != card.version:
+            return Response(200, {'outcome': 'already_handled'})
+        gone = {d['action'] for d in fresh.state['done'] if d['label'] == 'move replaced'}
+        done = [{**d, 'label': 'move replaced'} if d['action'] in gone else d for d in state['done']]
+        merged = {**state, 'done': done, 'undo': state['undo'] and done[-1]['action'] not in gone}
+        merged, text, buttons = _review_view(api, merged)
+        replaced = f'\n\n{moves.REPLACED}' if fresh.state['done'] != card.state['done'] else ''
+        version = cards.show(fresh, merged, f'{text}{note}{replaced}', buttons, key)
+        if version is not None:
+            _deliver(api, card.token, version)
+            return Response(200, {'outcome': 'shown'})
 
 
 def tap(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: int, key: object) -> Response:
