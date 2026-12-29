@@ -108,6 +108,9 @@ class AskCase(MoveCase):
     def typed_as(self, project_type: str) -> dict[str, Any]:
         return {'Project Type': select(project_type)}
 
+    def writes(self) -> int:
+        return len([r for r in self.notion.requests if r.method == 'PATCH'])
+
     def silence(self) -> None:
         self.notion.fail_next(500, times=50)
 
@@ -594,9 +597,6 @@ class LostAnswerTests(AskCase):
         self.assertEqual(self.held(page, 'lead_type'), 'Referral')
         return page
 
-    def writes(self) -> int:
-        return len([r for r in self.notion.requests if r.method == 'PATCH'])
-
     def test_try_again_keeps_an_edit_made_in_notion_meanwhile(self) -> None:
         page = self.lost_lead_type()
         self.notion.update_page(page, {'Lead Type': select('Inbound')})
@@ -667,6 +667,20 @@ class LostAnswerTests(AskCase):
         self.assertNotIn('Try again', self.buttons())
         self.assertEqual(self.answer('Two rooms at most', CAL, key='again'), {'outcome': 'saved'})
         self.assertEqual(self.held(project, 'session_limits'), 'Two rooms at most')
+
+    def test_a_credential_in_an_answer_is_withheld_before_it_is_kept_and_undo_still_works(self) -> None:
+        project = self.onboarding()
+        self.tap_card('Skip', CAL)
+        self.notion.fail_next(500, after=1)
+        self.answer('Two rooms. password: kite-4471', CAL)
+        self.assertIn('Try again', self.buttons())  # the answer waits on the card
+        with self.registry._transaction() as db:
+            self.assertNotIn('kite-4471', '\n'.join(db.iterdump()))
+        self.tap_card('Try again', CAL)
+        self.assertIn('Two rooms.', self.held(project, 'session_limits'))
+        self.assertNotIn('kite-4471', self.held(project, 'session_limits'))
+        self.tap_card('Undo Session limits', CAL)
+        self.assertIsNone(self.held(project, 'session_limits'))
 
     def test_the_text_of_an_answer_refused_for_a_newer_edit_is_not_kept(self) -> None:
         project = self.onboarding()
@@ -769,9 +783,6 @@ class VerbTests(AskCase):
             for thread in threads:
                 thread.join()
         return answers
-
-    def writes(self) -> int:
-        return len([r for r in self.notion.requests if r.method == 'PATCH'])
 
     def test_two_lead_captures_at_once_with_one_key_write_once_and_keep_an_edit_made_in_notion(self) -> None:
         project = self.lead('Night Ferry')

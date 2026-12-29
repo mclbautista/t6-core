@@ -15,6 +15,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from t6.domain import CrmStage, LeadType, LostReason
+from t6.privacy.withhold import withhold
 from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.studios.cards import Buttons
 
@@ -132,7 +133,8 @@ def parse_eps(text: str) -> int | None:
 
 
 def parse_session_limits(text: str) -> str | None:
-    words = text.strip()
+    """The text as Notion will hold it: the Notion client withholds credentials, so they are not kept here either."""
+    words = withhold(text.strip()).text
     return words if words and len(words) <= TEXT_MAX else None
 
 
