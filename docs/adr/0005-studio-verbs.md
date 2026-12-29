@@ -213,7 +213,7 @@ and the verbs `bill add`, `bill update`, `bill remove` and `bill undo` that do t
 
 **Asking about a Lead later (#987).** `lead defer` and the review card's **Ask in 2 weeks** and **Ask in 6 weeks** apply at once. It
 hides the Lead from the Monday message until that day; it is not a contact and the stage stays. `lead undo` ends it, and is refused when
-the Lead was deferred again since. `lead defer` needs an idempotency key and is `alone` for an AI agent (owner, 2026-12-26).
+the Lead was deferred again since, unless that newer deferral was itself undone. `lead defer` needs an idempotency key and is `alone` for an AI agent (owner, 2026-12-26).
 
 ## Amendment, 2026-12-23: AI agents change data through the API (#873)
 
