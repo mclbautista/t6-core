@@ -6,6 +6,8 @@ All notable changes to this project are documented here, following [Keep a Chang
 
 ### Added
 
+- CRM web app: `GET /crm` on the API's public listener, where a Person on the `pipeline` access list signs in with Google and stays signed in for 14 days, and signs out. It shows only who is signed in; the CRM data comes with #1019. New settings `T6_CRM_PAGE_URL`, `T6_GOOGLE_SIGNIN_CLIENT_ID` and `T6_GOOGLE_SIGNIN_CLIENT_SECRET`; without them the page says "Sign-in is not set up." `/crm` is refused in the edge routes file. Migration 100 (#1018, spec #978).
+- `person set-google` (owner only) sets, changes and removes the Google address a Person will sign in to the CRM web app with; `person get` shows it to `admin` as `google_email`. Nobody can sign in yet. Migration 99 (#1017, spec #978).
 - CRM: after **Quote sent**, the card asks for the quote's link, a note, or both, keeps them on that entry, and shows what was saved with **Undo** (#1004, spec #977). Off until `T6_CRM_CARDS=1`.
 - `t6 admin bills import PATH` loads the bills of Projects that already started from a CSV file: a preview that writes nothing, or `--apply`. A refused row (unknown Project, bad or missing date, unknown state, a Project that already has bills) stops the whole write. It works with `T6_CRM_CARDS` off. Migration 98 (#993, spec #977).
 - `t6 admin privacy-registry --denylist-from FILE` prints the names of an existing `privacy_registry.json` as a plain denylist for `scripts/public_repo_safety.py`, one per line, with no Notion call and no token (#1015).

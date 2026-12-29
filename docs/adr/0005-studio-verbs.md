@@ -146,6 +146,7 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | `bill list`, `bill add`, `bill update`, `bill remove`, `bill undo` (#990) | `pipeline` | Only holders of `pipeline`; `admin` does not include it. Anyone else gets the same refusal whether or not a bill exists. `bill undo` takes back only the caller's own change. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset, and `bills_off` without `T6_CRM_BILL_PAYMENT_DAYS`. |
 | `vfxprep plan` (#936) | `staff` | The owner, or a staff Person with a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
 | `vfxprep job` (#936) | `staff` | A staff Person, for the plan and apply jobs they started; the owner for all. Anyone else is told there is no such job. |
+| `person set-google` (#1017) | `admin` | The owner: who counts as whom at the CRM web app's sign-in. Never an AI agent. `person get` shows the address only to `admin`. |
 | `crm pipeline` (#925) | `pipeline` | Only the Persons on the pipeline page's access list; it shows billing. `admin` does not include it. |
 
 `agent_usage` (#872) is a read permission that allows `agent usage` and nothing else; `admin` includes it. The fleet page's service
