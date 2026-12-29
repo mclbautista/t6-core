@@ -24,6 +24,7 @@ from t6.integrations.notion.generated import ProjectsRow
 from t6.integrations.notion.source import NotionSource
 from t6.integrations.notion.testing import date, relation, rich_text, select, title
 from t6.integrations.notion.writes import update_row
+from t6.projects.registry.core import normalize_page_id
 from t6.studios import asks
 from t6.studios.cards import CrmCards
 from t6.studios.fields import CrmFields
@@ -255,6 +256,15 @@ class NewLeadTests(AskCase):
             page = self.created()
             self.answer('dee', OWN)
             self.assertEqual(self.held(page, 'lead_owner'), (current,), replaced)
+
+    def test_a_name_tapped_after_its_contact_page_was_replaced_sets_the_page_in_use(self) -> None:
+        self.lead('Paper Kite', owner=DEE)
+        properties: dict[str, Any] = {'Lead Type': select('Referral')}
+        page = self.created(**properties)
+        now = str(self.notion.add_page('contacts', {'Name': title('Dee Staff')})['id'])
+        self.registry.bind_entity('notion', now, T6Id.parse(DEE, EntityKind.PERSON), actor='setup')
+        self.tap_card('Dee Staff', OWN)
+        self.assertEqual([normalize_page_id(owner) for owner in self.held(page, 'lead_owner')], [normalize_page_id(now)])
 
     def test_project_types_are_counted_by_option_id_so_a_new_name_keeps_its_place(self) -> None:
         for number, name in enumerate(('Web', 'Web', 'Game')):
@@ -595,8 +605,9 @@ class CloseRaceTests(AskCase):
         _, action = self.moved()
         self.tap_card('Skip', ADA)
         self.during('read', lambda: self.take_back(action))
-        with unittest.mock.patch('t6.studios.fields.update_row', side_effect=SystemExit), contextlib.suppress(SystemExit):
+        with unittest.mock.patch('t6.studios.fields.update_row') as sent:
             self.type('Two rooms at most', ADA)
+        sent.assert_not_called()
         self.assertIn('stopped asking', self.text())
         with self.registry._transaction() as db:
             self.assertNotIn('Two rooms', '\n'.join(db.iterdump()))

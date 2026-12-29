@@ -151,6 +151,8 @@ def _tapped(api: VerbAPI, card: Card, choice: str, key: str) -> Response:
     if _cut_off(card):
         return _show(api, card, state, key, asks.NOT_SAVED)
     value, label = asks.options(state)[int(choice[2:])]
+    if state['questions'][state['at']] == 'lead_owner':
+        value = ask_reads.contact_in_use(api.people, value)
     return _save(api, card, _answer(state['questions'][state['at']], value, label, write_key), key)
 
 
