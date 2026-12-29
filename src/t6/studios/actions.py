@@ -45,6 +45,11 @@ class Actions:
         after = json.loads(row[2])
         return Action(row[0], row[1], after.get('entry_id'), after.get('revision', 0), row[3] is not None, row[4])
 
+    def made(self, key: str) -> Action | None:
+        """The action that this idempotency key already made."""
+        with self.registry._transaction() as db:
+            return self._read(db, 'idempotency_key', key)
+
     def log(self, values: Values, *, actor: str, source: str, key: str) -> Action:
         """Add a log entry and its Undo record. The same key writes nothing more; with other values it is refused."""
         with self.registry._transaction() as db:

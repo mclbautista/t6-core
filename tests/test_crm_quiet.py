@@ -1,6 +1,7 @@
 """The Monday message with at most five quiet Leads, its review card and `lead defer` (#987).
 
 The reminder job with a fake gateway and clock; the taps and the verbs through the API with a temporary database and the fake Notion."""
+import itertools
 import json
 import os
 import unittest
@@ -11,6 +12,10 @@ from typing import Any
 from crm_helper import ADA, BEN, manila
 from test_crm_cards import CAL, OWN
 from test_crm_move import MoveCase
+from t6.apps.server import crm_cards
+from t6.apps.server.app import Response
+from t6.domain import CrmStage
+from t6.studios import quiet
 from t6.studios.cards import CrmCards
 from t6.apps.worker import Worker
 from t6.apps.worker.gateway import GatewayClient
@@ -201,6 +206,13 @@ class RoutingTests(QuietCase):
         sent = dict(self.run_day(MONDAY + timedelta(days=1)))
         self.assertIn('Cold Leads', sent[701])
         self.assertEqual(self.gateway.calls[-1][1]['buttons'], [])
+
+    def test_leads_of_one_message_stay_tied_on_a_clock_that_runs(self) -> None:
+        """They were shown at the same time, so the quietest of them comes first the next time."""
+        with unittest.mock.patch.object(self.registry, '_clock', itertools.count(self.now).__next__):
+            quiet.accepted(self.registry, 'no-card', 1, ADA, ['one', 'two'])
+        leads = [quiet.Candidate('one', CrmStage.LEADS, 30, 'One'), quiet.Candidate('two', CrmStage.LEADS, 90, 'Two')]
+        self.assertEqual([lead.name for lead in quiet.choose(leads, quiet.last_shown(self.registry, ADA))], ['Two', 'One'])
 
 
 class ReviewTests(QuietCase):
@@ -407,6 +419,28 @@ class ReviewTests(QuietCase):
         self.assertIn('That was the last one.', self.card()[0])
         self.assertIn('Replaced: the Status was changed in Notion', self.card()[0])
         self.assertNotIn('Undo last', self.buttons())
+
+    def test_a_start_delivered_again_before_the_card_is_drawn_keeps_its_undo(self) -> None:
+        """The same tap arrives again after the move to In-Progress is saved, when the Project is no longer an open Lead."""
+        third = self.lead('Gamma', 'Onboarding', '2026-09-01', ADA)
+        self.open_review()
+        data = self.payload_of('Move to In-Progress')
+        draw = crm_cards._show_review
+        again: list[dict[str, Any]] = []
+
+        def late(*args: Any) -> Response:
+            patched.stop()
+            again.append(self.press('', ADA, data=data))
+            return draw(*args)
+
+        patched = unittest.mock.patch.object(crm_cards, '_show_review', late)
+        patched.start()
+        self.assertEqual(self.press('', ADA, data=data), {'outcome': 'already_handled'})
+        self.assertEqual(again, [{'outcome': 'shown'}])
+        self.assertIn('✓ Gamma: moved to In-Progress\n\n2 of 3', self.card()[0])
+        self.press('Undo last', ADA)
+        self.drain()
+        self.assertEqual(self.status(third), 'opt-onb')
 
     def test_a_tap_by_somebody_else_or_with_the_switch_off_changes_nothing(self) -> None:
         self.open_review()

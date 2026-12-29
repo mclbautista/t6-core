@@ -67,10 +67,11 @@ def last_shown(registry: SqliteProjectRegistry, person_id: str) -> dict[str, flo
 
 def accepted(registry: SqliteProjectRegistry, token: str, message_ref: int, person_id: str, project_ids: Sequence[str]) -> None:
     """The gateway took the message of card `token`: keep its ref, and count its Leads as shown."""
+    now = registry._clock()  # one time for the message, so that its Leads stay tied
     with registry._transaction() as db:
         db.execute('UPDATE crm_cards SET message_ref = ? WHERE token = ?', (message_ref, token))
         db.executemany('INSERT OR REPLACE INTO crm_shown (person_id, project_id, at) VALUES (?, ?, ?)',
-                       [(person_id, project_id, registry._clock()) for project_id in project_ids])
+                       [(person_id, project_id, now) for project_id in project_ids])
 
 
 class DeferRefused(Exception):

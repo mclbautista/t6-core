@@ -394,28 +394,41 @@ def _review_view(api: VerbAPI, state: dict[str, Any]) -> tuple[dict[str, Any], s
     return (state, *quiet.review(state, None if project_id is None else _facts(api, project_id)))
 
 
+def _project_name(api: VerbAPI, project_id: str) -> str:
+    """The name of any registered Project, open Lead or not."""
+    from t6.integrations.notion.reads import ProjectReader
+
+    projects = ProjectReader(api.notion_source, api.data_sources['projects']).list()
+    return next((project.name for found_id, project, _ in project_stages(api.people.registry, projects) if found_id == project_id), None) or '(untitled)'
+
+
 def _answer(api: VerbAPI, settings: CardSettings, card: Card, choice: str) -> tuple[str, str, str] | None:
-    """Save one answer on the review card: (name, what was done, its action), or None when the Lead is no longer open."""
+    """Save one answer on the review card: (name, what was done, its action), or None when the Lead is no longer open.
+
+    An answer this card version already saved is given again, also when that answer closed the Lead (a move to In-Progress).
+    """
     registry, today = api.people.registry, _today(api)
     every, names = _read_leads(api)
-    lead = next((lead for lead in every if lead.project_id == quiet.current(card.state)), None)
-    if lead is None:
-        return None
+    project_id = quiet.current(card.state)
+    lead = next((lead for lead in every if lead.project_id == project_id), None)
     key, actor = f'crm-card:{card.token}:{card.version}', card.person_id
+    if project_id is None or (lead is None and Actions(registry).made(key) is None):
+        return None
+    name = _project_name(api, project_id) if lead is None else lead.name
     if choice in KINDS:
-        values = Values(lead.project_id, today, KINDS[choice], by=names.get(actor))
+        values = Values(project_id, today, KINDS[choice], by=names.get(actor))
         action = Actions(registry).log(values, actor=actor, source='telegram', key=key)
-        return lead.name, f'{KINDS[choice]} logged', action.action_id
+        return name, f'{KINDS[choice]} logged', action.action_id
     if choice[0] == 'd':
-        deferral = quiet.defer(registry, lead.project_id, int(choice[1:]), actor=actor, source='telegram', key=key)
+        deferral = quiet.defer(registry, project_id, int(choice[1:]), actor=actor, source='telegram', key=key)
         until = deferral.until
-        return lead.name, f'ask again from {until:%a} {until.day} {until:%b}', deferral.action_id
-    shown = moves.read_shown(api.notion_source, moves.page_of(registry, lead.project_id))
-    made = moves.move(registry, lead.project_id, moves.TARGETS[int(choice[1:])], shown, actor=actor,
+        return name, f'ask again from {until:%a} {until.day} {until:%b}', deferral.action_id
+    shown = moves.read_shown(api.notion_source, moves.page_of(registry, project_id))
+    made = moves.move(registry, project_id, moves.TARGETS[int(choice[1:])], shown, actor=actor,
                       editor=names.get(actor, actor), source='telegram', key=key, bills_on=settings.bills_on)
     assert api.tap_app is not None
     api.tap_app._dispatch_sync()
-    return lead.name, f'moved to {made.status}', made.action_id
+    return name, f'moved to {made.status}', made.action_id
 
 
 def _review(api: VerbAPI, settings: CardSettings, card: Card, choice: str, key: str) -> Response:
