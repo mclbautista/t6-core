@@ -7,6 +7,7 @@ An old service option is read as its name and is never written (the Projects are
 from __future__ import annotations
 
 import json
+import threading
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -32,6 +33,15 @@ ANSWER_CHANGED = 'Changed in Notion after this was first sent, so I did not save
 _ATTRIBUTES = {name: name for name in ('lead_owner', 'lead_type', 'lost_reason', 'session_limits', 'eps', 'playdate', 'project_type')} \
     | {'services': _SERVICES}
 """The name of each field here to its `ProjectsRow` attribute."""
+_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _in_turn(key: str) -> threading.Lock:
+    """Held while the change made under `key` is written or taken back, so that one asked for twice at once is sent to Notion once.
+
+    Only the API server writes these fields, so a lock in its process is enough.
+    """
+    return _LOCKS.setdefault(key, threading.Lock())
 
 
 @dataclass(frozen=True)
@@ -112,6 +122,10 @@ class CrmFields:
         before are sent again, and anything else is a newer edit, which is refused.
         With `keep_range`, a Playdate that has an end date in Notion is refused, on the same read that keeps the values before.
         """
+        with _in_turn(key):
+            return self._write(project_id, changes, actor=actor, key=key, keep_range=keep_range)
+
+    def _write(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str, keep_range: bool) -> Saved | NotSaved:
         values = self._to_write(changes)
         after = {name: _kept(value) for name, value in changes.items()}
         if 'services' in after:
@@ -196,6 +210,12 @@ class CrmFields:
 
         An attempt is recorded before it is sent: only then may a Project that already holds the values before count as undone.
         """
+        with self.registry._transaction() as db:
+            row = db.execute("SELECT idempotency_key FROM crm_actions WHERE id = ? AND kind = 'fields'", (action_id,)).fetchone()
+        with _in_turn(action_id if row is None else row[0]):
+            return self._undo(action_id, actor=actor, request=request)
+
+    def _undo(self, action_id: str, *, actor: str, request: Request) -> Saved | NotSaved:
         with self.registry._transaction() as db:
             previous = db.execute('SELECT fingerprint FROM verb_requests WHERE idempotency_key = ?', (request.key,)).fetchone()
             row = db.execute("SELECT actor, before, after, undone_at FROM crm_actions WHERE id = ? AND kind = 'fields'",

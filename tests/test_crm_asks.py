@@ -1,6 +1,7 @@
 """The questions of a new, proposed, won or lost Lead (#985): one card, one question at a time, each answer saved to the fake Notion.
 
 The API with a temporary database, the fake Notion and the main worker. All names are made up."""
+import contextlib
 import os
 import threading
 import unittest
@@ -22,7 +23,7 @@ from t6.ids import EntityKind, T6Id
 from t6.integrations.notion.generated import ProjectsRow
 from t6.integrations.notion.source import NotionSource
 from t6.integrations.notion.testing import date, relation, select, title
-from t6.studios import asks
+from t6.studios import asks, fields
 from t6.studios.cards import CrmCards
 from t6.studios.fields import CrmFields
 
@@ -682,6 +683,65 @@ class VerbTests(AskCase):
         self.assertEqual(self.capture(project, 'eps', '6')['rule'], 'notion')
         self.notion.update_page(self.page(project), {'Eps': {'number': 10}})
         self.assertEqual(self.capture(project, 'eps', '6')['rule'], 'changed')
+        self.assertEqual(self.held(project, 'eps'), 10)
+
+    def both(self, project: str, path: str, *bodies: dict[str, Any]) -> list[dict[str, Any]]:
+        """Send `bodies` to `path` at the same time, and set Eps to 10 in Notion straight after the first write of t6's own.
+
+        Without a turn for each, all read Notion before any writes, and the rest go on while the first write is in flight.
+        """
+        real_read, real_update = CrmFields.read, fields.update_row
+        all_read, others_done, written = threading.Barrier(len(bodies)), threading.Event(), threading.Event()
+        answers: list[dict[str, Any]] = []
+
+        def read(*args: Any) -> Any:
+            found = real_read(*args)
+            if not written.is_set():
+                with contextlib.suppress(threading.BrokenBarrierError):
+                    all_read.wait(1)
+            return found
+
+        def update(*args: Any) -> Any:
+            answer = real_update(*args)
+            if not written.is_set():
+                written.set()
+                self.notion.update_page(self.page(project), {'Eps': {'number': 10}})
+                others_done.wait(1)
+            return answer
+
+        def send(one: dict[str, Any]) -> None:
+            answers.append(self.call(path, one))
+            others_done.set()
+
+        with unittest.mock.patch.dict(os.environ, {**ASK_ENV, 'T6_CRM_CARDS': '1'}), \
+                unittest.mock.patch.object(CrmFields, 'read', read), unittest.mock.patch.object(fields, 'update_row', update):
+            threads = [threading.Thread(target=send, args=(one,)) for one in bodies]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        return answers
+
+    def writes(self) -> int:
+        return len([r for r in self.notion.requests if r.method == 'PATCH'])
+
+    def test_two_lead_captures_at_once_with_one_key_write_once_and_keep_an_edit_made_in_notion(self) -> None:
+        project = self.lead('Night Ferry')
+        writes = self.writes()
+        body = {'project': project, 'field': 'eps', 'value': '6', 'idempotency_key': 'c1'}
+        first, second = self.both(project, '/v1/lead/capture', body, body)
+        self.assertEqual(first['outcome'], 'done', first)
+        self.assertEqual(second, first)
+        self.assertEqual(self.writes(), writes + 1)
+        self.assertEqual(self.held(project, 'eps'), 10)
+
+    def test_two_undos_of_a_capture_at_once_write_once_and_keep_an_edit_made_in_notion(self) -> None:
+        project = self.lead('Night Ferry')
+        action = self.capture(project, 'eps', '6')['result']['action']
+        writes = self.writes()
+        first, second = self.both(project, '/v1/lead/undo', {'action': action, 'idempotency_key': 'u1'}, {'action': action, 'idempotency_key': 'u2'})
+        self.assertEqual((first['outcome'], second['outcome']), ('done', 'done'), (first, second))
+        self.assertEqual(self.writes(), writes + 1)
         self.assertEqual(self.held(project, 'eps'), 10)
 
     def test_lead_capture_does_not_write_over_a_playdate_range(self) -> None:
