@@ -6,6 +6,13 @@ from collections.abc import Mapping
 
 CREDENTIAL_VARIABLE = 'GOOGLE_APPLICATION_CREDENTIALS'
 CALENDARS_VARIABLE = 'T6_GOOGLE_BAY_CALENDARS'
+SIGNIN_CLIENT_ID_VARIABLE = 'T6_GOOGLE_SIGNIN_CLIENT_ID'
+SIGNIN_CLIENT_SECRET_VARIABLE = 'T6_GOOGLE_SIGNIN_CLIENT_SECRET'  # the CRM web app's sign-in client; never print it
+
+
+def signin_client(environ: Mapping[str, str]) -> dict[str, str]:
+    """The CRM web app's sign-in client, setting name to value; an unset one is empty."""
+    return {name: (environ.get(name) or '').strip() for name in (SIGNIN_CLIENT_ID_VARIABLE, SIGNIN_CLIENT_SECRET_VARIABLE)}
 
 
 def bay_calendars(environ: Mapping[str, str]) -> dict[str, str]:
