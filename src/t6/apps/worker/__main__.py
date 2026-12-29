@@ -1117,7 +1117,7 @@ def main(
                 queue_handlers = {**queue_handlers, 'drive.reminder': reminder.handle}
             if environ.get('T6_CRM_SHEET_ID') and environ.get('T6_CRM_DEFAULT_OWNER_PERSON_ID') and environ.get('T6_NOTION_TOKEN') \
                     and environ.get('T6_NOTION_PROJECTS_DATA_SOURCE'):
-                from t6.studios.config import crm_roles, crm_source
+                from t6.studios.config import card_settings, crm_roles, crm_source
                 from t6.studios.reminder import KIND as CRM_REMINDER, CrmReminder, read_leads
                 from t6.integrations.notion import NotionClient, NotionError, NotionSource
                 from t6.integrations.notion.generated import ProjectsRow
@@ -1169,7 +1169,8 @@ def main(
                                                GatewayClient(HttpTransport(environ['T6_GATEWAY_URL']), environ['T6_GATEWAY_SECRET']),
                                                environ['T6_CRM_DEFAULT_OWNER_PERSON_ID'],
                                                lambda: read_leads(crm_registry, crm_projects.list()), crm_name,
-                                               roles=crm_role_holders, project_name=crm_project_name, trial_person=crm_trial)
+                                               roles=crm_role_holders, project_name=crm_project_name, trial_person=crm_trial,
+                                               cards=card_settings(environ))
                     crm_reminder.schedule()
                     queue_handlers = {**queue_handlers, CRM_REMINDER: crm_reminder.handle}
             from t6.apps.worker.list_history import ListHistoryDMs

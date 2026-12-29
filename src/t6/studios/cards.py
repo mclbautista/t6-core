@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -65,7 +66,8 @@ class CrmCards:
     def by_action(self, action_id: str) -> Sequence[Card]:
         """The cards that show the Undo of `action_id`."""
         with self.registry._transaction() as db:
-            rows = db.execute("SELECT token FROM crm_cards WHERE json_extract(state, '$.action') = ?", (action_id,)).fetchall()
+            rows = db.execute("SELECT token FROM crm_cards WHERE json_extract(state, '$.action') = ?1 OR EXISTS "
+                              "(SELECT 1 FROM json_each(state, '$.done') WHERE json_extract(value, '$.action') = ?1)", (action_id,)).fetchall()
         return [card for (token,) in rows if (card := self.get(str(token))) is not None]
 
     def close_questions(self, chat_id: int, *, token: str | None = None) -> None:
@@ -85,12 +87,38 @@ class CrmCards:
         assert card is not None
         return card
 
+    def reserve(self, card: Card, choice: str) -> bool:
+        """Keep this version of the card for `choice`, before anything is saved. False when another button of it has it, or the card changed."""
+        key = f'crm-tap:{card.token}:{card.version}'
+        with self.registry._transaction() as db:
+            if not db.execute('SELECT 1 FROM crm_cards WHERE token = ? AND version = ?', (card.token, card.version)).fetchone():
+                return False
+            db.execute("INSERT OR IGNORE INTO verb_requests VALUES (?, ?, '{}')", (key, choice))
+            return bool(db.execute('SELECT fingerprint FROM verb_requests WHERE idempotency_key = ?', (key,)).fetchone()[0] == choice)
+
     def show(self, card: Card, state: dict[str, Any], text: str, buttons: Buttons, tap_key: str) -> int | None:
         """Put a new view on the card. The new version, or None when the card changed since `card` was read."""
-        version = card.version + 1
         with self.registry._transaction() as db:
-            changed = db.execute('UPDATE crm_cards SET state = ?, text = ?, buttons = ?, version = ?, tap_key = ? WHERE token = ? AND version = ?',
-                                 (json.dumps(state), text, _payloads(card.token, version, buttons), version, tap_key, card.token, card.version)).rowcount
+            return self._show(db, card, state, text, buttons, tap_key)
+
+    def replaced(self, card: Card, state: dict[str, Any], text: str, buttons: Buttons) -> int | None:
+        """`show` for a change that is no tap. While a tap of this version is saving, only `state` is kept: that tap draws the card.
+
+        0 then, and None when the card changed since `card` was read."""
+        with self.registry._transaction() as db:
+            if not db.execute('SELECT 1 FROM verb_requests WHERE idempotency_key = ?', (f'crm-tap:{card.token}:{card.version}',)).fetchone():
+                return self._show(db, card, state, text, buttons, card.tap_key or '')
+            kept = db.execute("UPDATE crm_cards SET state = ?1 WHERE token = ?2 AND version = ?3 AND "
+                              "json_extract(state, '$.done') IS json_extract(?4, '$.done')",
+                              (json.dumps(state), card.token, card.version, json.dumps(card.state))).rowcount
+        return 0 if kept else None
+
+    def _show(self, db: sqlite3.Connection, card: Card, state: dict[str, Any], text: str, buttons: Buttons, tap_key: str) -> int | None:
+        version = card.version + 1
+        changed = db.execute('UPDATE crm_cards SET state = ?1, text = ?2, buttons = ?3, version = ?4, tap_key = ?5 WHERE token = ?6 AND version = ?7 '
+                             "AND json_extract(state, '$.done') IS json_extract(?8, '$.done')",
+                             (json.dumps(state), text, _payloads(card.token, version, buttons), version, tap_key, card.token, card.version,
+                              json.dumps(card.state))).rowcount
         return version if changed else None
 
     def queued(self, token: str, message_ref: int) -> None:
