@@ -219,12 +219,15 @@ class CrmFields:
             previous = db.execute('SELECT fingerprint FROM verb_requests WHERE idempotency_key = ?', (request.key,)).fetchone()
             row = db.execute("SELECT actor, before, after, undone_at FROM crm_actions WHERE id = ? AND kind = 'fields'",
                              (action_id,)).fetchone()
-        if previous is not None and previous[0] != request.fingerprint:
-            raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
-        if row is None:
-            raise EntryRefused('action', 'There is no such change to undo.')
-        if row[0] != actor:
-            raise EntryRefused('person', NOT_YOURS)
+            if previous is not None and previous[0] != request.fingerprint:
+                raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
+            if row is None:
+                raise EntryRefused('action', 'There is no such change to undo.')
+            if row[0] != actor:
+                raise EntryRefused('person', NOT_YOURS)
+            # Kept before anything is sent, so that the key cannot take back another change meanwhile.
+            db.execute('INSERT OR IGNORE INTO verb_requests VALUES (?, ?, ?)',
+                       (request.key, request.fingerprint, json.dumps({'action': action_id})))
         before, record = json.loads(row[1])['values'], json.loads(row[2])
         project_id, after = record['project_id'], record['values']
         done = Saved(action_id, after, {name: before[name] for name in after})
@@ -251,8 +254,6 @@ class CrmFields:
                 raise EntryRefused('changed', CHANGED)
         with self.registry._transaction() as db:
             db.execute('UPDATE crm_actions SET undone_at = coalesce(undone_at, ?) WHERE id = ?', (self.registry._clock(), action_id))
-            db.execute('INSERT OR IGNORE INTO verb_requests VALUES (?, ?, ?)',
-                       (request.key, request.fingerprint, json.dumps({'action': action_id})))
         return done
 
     def _keep_after(self, action_id: str, record: Mapping[str, Any]) -> None:

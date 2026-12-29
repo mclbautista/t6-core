@@ -745,6 +745,15 @@ class VerbTests(AskCase):
         self.assertEqual(self.writes(), writes + 1)
         self.assertEqual(self.held(project, 'eps'), 10)
 
+    def test_undos_of_two_captures_at_once_with_one_key_take_back_only_one(self) -> None:
+        project = self.lead('Night Ferry')
+        actions = [self.capture(project, field, value, key)['result']['action']
+                   for field, value, key in (('eps', '6', 'c1'), ('session_limits', 'Two rooms', 'c2'))]
+        writes = self.writes()
+        answers = self.both(project, '/v1/lead/undo', *({'action': action, 'idempotency_key': 'u1'} for action in actions))
+        self.assertEqual(sorted(answer.get('rule') or answer['outcome'] for answer in answers), ['done', 'idempotency_key'], answers)
+        self.assertEqual(self.writes(), writes + 1)
+
     def test_lead_capture_does_not_write_over_a_playdate_range(self) -> None:
         project = self.lead('Night Ferry', Playdate=date('2027-03-01', '2027-03-05'))
         self.assertEqual(self.capture(project, 'playdate', 'June 2027')['rule'], 'input')
