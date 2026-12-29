@@ -2,8 +2,10 @@
 
 The API with a temporary database and the fake Notion, as in the move tests."""
 import os
+import tempfile
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -12,6 +14,8 @@ from test_crm_move import MoveCase
 from test_server_app import notion_request
 from t6.apps.server.testing import FakeClock
 from t6.integrations.notion.generated import ProjectsRow
+from t6.studios.bill_import import load
+from t6.studios.bills import Bills
 
 DAYS = '9'  # a made-up payment period
 STAGES = {'Grading': 'opt-grading', 'Locked': 'PJZ<', 'Online': 'G`Pl', 'Quality Control': '\\MKw', 'Mastering': 'Hn{P',
@@ -264,6 +268,20 @@ class StageTests(MomentCase):
 
     def test_the_stage_is_read_from_the_property_of_the_schema(self) -> None:
         self.assertEqual(ProjectsRow.notion_id('stage'), '%3B%60%60B')
+
+
+class ImportedBillTests(MomentCase):
+    def test_a_later_move_and_stage_date_the_imported_bills_and_add_no_second_one(self) -> None:
+        """#993: the named bills of the import file are the ones a Stage makes due."""
+        project = self.lead('Night Ferry', 'Proposal Made')
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'bills.csv'
+            path.write_text('project,bill,state,due_on,sent_on,paid_on,xero_invoice\n'
+                            + ''.join(f'{project},{name},waiting,,,,\n' for name in ('Down payment', 'Picture lock', 'Final delivery')))
+            self.assertTrue(load(path, Bills(self.registry), actor='test', apply=True)['applied'])
+        self.move(project, 'Onboarding', key='go')
+        self.set_stage(project, 'For Drives Turnover')
+        self.assertEqual(self.bills(project), {'down_payment': self.due(), 'picture_lock': self.due(), 'final_delivery': self.due()})
 
 
 class UndoTests(MomentCase):

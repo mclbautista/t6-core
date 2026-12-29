@@ -671,12 +671,18 @@ _MIGRATIONS = (
         id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id), at REAL NOT NULL, actor TEXT NOT NULL,
         option_id TEXT, event TEXT NOT NULL, UNIQUE (project_id, event)
     )"""),
+    # What was typed in a refused CRM Sheet row, and the press that first refused it, so Sync can tell a refusal the person has seen
+    # (#1011). Nullable, so the previous version's inserts still work after a rollback.
+    (97, False, """ALTER TABLE crm_import_failures ADD COLUMN typed TEXT;
+    ALTER TABLE crm_import_failures ADD COLUMN click TEXT"""),
+    # The day an imported bill was paid (#993). The file that loads old bills has it; nothing else does.
+    (98, False, "ALTER TABLE crm_bill_versions ADD COLUMN paid_on TEXT;"),
     # The Google account a Person signs in to the CRM web app with (#1017). `email` is in lower case; `account_id` is Google's
     # permanent ID, empty until the first sign-in.
-    (97, False, """CREATE TABLE person_google (
+    (99, False, """CREATE TABLE person_google (
         person_id TEXT PRIMARY KEY REFERENCES persons(id), email TEXT NOT NULL UNIQUE, account_id TEXT UNIQUE
     )"""),
-    (98, False, """CREATE TABLE crm_sessions (
+    (100, False, """CREATE TABLE crm_sessions (
         token_hash TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES persons(id), expires_at REAL NOT NULL
     )"""),
 )
