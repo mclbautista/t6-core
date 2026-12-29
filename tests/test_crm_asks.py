@@ -591,35 +591,34 @@ class CloseRaceTests(AskCase):
         self.assertEqual(str(self.held(project, 'playdate')), '2027-06-05')
         self.assert_closed_with('Undo Playdate')
 
-    def test_a_close_that_meets_an_answer_the_server_died_on_keeps_none_of_its_text(self) -> None:
-        for number, close_first in enumerate((False, True)):
-            with self.subTest(close_first=close_first):
-                project = self.lead(f'Ferry {number}', 'Proposal Made', owner=BEN)
-                action = self.move(project, 'Onboarding', key=f'm{number}')['result']['action']
-                self.tap_card('Skip', ADA)
-                method = 'wait' if close_first else 'show'
-                real = getattr(CrmCards, method)
+    def test_a_close_before_an_answer_is_recorded_keeps_none_of_its_text(self) -> None:
+        _, action = self.moved()
+        self.tap_card('Skip', ADA)
+        self.during('read', lambda: self.take_back(action))
+        with unittest.mock.patch('t6.studios.fields.update_row', side_effect=SystemExit), contextlib.suppress(SystemExit):
+            self.type('Two rooms at most', ADA)
+        self.assertIn('stopped asking', self.text())
+        with self.registry._transaction() as db:
+            self.assertNotIn('Two rooms', '\n'.join(db.iterdump()))
 
-                def between(*args: Any, real: Any = real, action: str = action, number: int = number) -> Any:
-                    if close_first:
-                        patched.stop()
-                        self.undo_verb(action, f'back-{number}')  # the card closes before the answer is kept on it
-                    elif args[2].get('closed'):
-                        patched.stop()
-                        self.dies_during(lambda: self.type('Two rooms at most', ADA))  # the worker has read the card already
-                    return real(*args)
+    def test_a_close_that_read_the_card_before_an_answer_the_server_died_on_keeps_none_of_its_text(self) -> None:
+        _, action = self.moved()
+        self.tap_card('Skip', ADA)
+        real = CrmCards.show
 
-                patched = unittest.mock.patch.object(CrmCards, method, between)
-                patched.start()
-                self.addCleanup(unittest.mock.patch.stopall)
-                if close_first:
-                    with unittest.mock.patch('t6.studios.fields.update_row', side_effect=SystemExit), contextlib.suppress(SystemExit):
-                        self.answer('Two rooms at most', ADA)
-                else:
-                    self.undo_verb(action, f'back-{number}')
-                self.assertIn('stopped asking', self.text())
-                with self.registry._transaction() as db:
-                    self.assertNotIn('Two rooms', '\n'.join(db.iterdump()))
+        def late(*args: Any) -> int | None:
+            if args[2].get('closed'):
+                patched.stop()
+                self.dies_during(lambda: self.type('Two rooms at most', ADA))
+            return real(*args)
+
+        patched = unittest.mock.patch.object(CrmCards, 'show', late)
+        patched.start()
+        self.addCleanup(unittest.mock.patch.stopall)
+        self.take_back(action)
+        self.assertIn('stopped asking', self.text())
+        with self.registry._transaction() as db:
+            self.assertNotIn('Two rooms', '\n'.join(db.iterdump()))
 
     def test_a_close_during_an_undo_keeps_the_card_closed(self) -> None:
         project, action = self.moved()

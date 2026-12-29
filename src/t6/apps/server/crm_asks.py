@@ -77,12 +77,11 @@ def _save(api: VerbAPI, card: Card, pending: dict[str, Any], key: str) -> Respon
     question, value = pending['question'], pending['value']
     if question == 'playdate':
         value = date.fromisoformat(value)
-    if not CrmCards(api.people.registry).wait(card, pending):
-        return Response(200, {'outcome': 'already_handled'})
     try:
-        answer = _fields(api).capture(card.state['project'], {question: value}, actor=card.person_id, key=pending['key'])
+        answer = _fields(api).capture(card.state['project'], {question: value}, actor=card.person_id, key=pending['key'],
+                                      claim=lambda db: CrmCards(api.people.registry).wait(db, card, pending))
     except EntryRefused as error:
-        if error.rule == 'idempotency_key':  # another button of the same card was tapped first
+        if error.rule in ('idempotency_key', 'claimed'):  # another button of the same card was tapped first, or it closed
             return Response(200, {'outcome': 'already_handled'})
         state = dict(card.state)
         if error.rule == 'changed':  # Notion holds a newer value: it is not to be tried again

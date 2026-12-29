@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -74,14 +75,13 @@ class CrmCards:
             db.execute("UPDATE crm_cards SET state = json_remove(state, '$.ask') WHERE chat_id = ? AND (? IS NULL OR token = ?)",
                        (chat_id, token, token))
 
-    def wait(self, card: Card, pending: dict[str, Any]) -> bool:
+    def wait(self, db: sqlite3.Connection, card: Card, pending: dict[str, Any]) -> bool:
         """Keep the answer being written on its card, so that one cut off by a crash is still settled when the card moves on.
 
-        False when the card changed since `card` was read: then nothing may be written.
+        It joins the transaction that records the answer. False when the card changed since `card` was read: then nothing may be written.
         """
-        with self.registry._transaction() as db:
-            return bool(db.execute("UPDATE crm_cards SET state = json_set(state, '$.pending', json(?)) WHERE token = ? AND version = ?",
-                                   (json.dumps(pending), card.token, card.version)).rowcount)
+        return bool(db.execute("UPDATE crm_cards SET state = json_set(state, '$.pending', json(?)) WHERE token = ? AND version = ?",
+                               (json.dumps(pending), card.token, card.version)).rowcount)
 
     def create(self, key: str, person_id: str, chat_id: int, state: dict[str, Any], text: str, buttons: Buttons) -> Card:
         """A new card. The same command key gives the card it already made."""

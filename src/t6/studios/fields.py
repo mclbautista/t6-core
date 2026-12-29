@@ -7,9 +7,10 @@ An old service option is read as its name and is never written (the Projects are
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -32,6 +33,7 @@ ANSWER_CHANGED = 'Changed in Notion after this was first sent, so I did not save
 _ATTRIBUTES = {name: name for name in ('lead_owner', 'lead_type', 'lost_reason', 'session_limits', 'eps', 'playdate', 'project_type')} \
     | {'services': _SERVICES}
 """The name of each field here to its `ProjectsRow` attribute."""
+Claim = Callable[[sqlite3.Connection], bool]
 _LOCKS: dict[str, threading.Lock] = {}
 
 
@@ -114,17 +116,19 @@ class CrmFields:
         )
 
     def write(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str,
-              keep_range: bool = False) -> Saved | NotSaved:
+              keep_range: bool = False, claim: Claim | None = None) -> Saved | NotSaved:
         """Set the given fields; `None`, or nothing chosen, clears one. A key already saved writes nothing more.
 
         A later try of a write whose outcome is not known first reads Notion: what it asked for is saved already, the values
         before are sent again, and anything else is a newer edit, which is refused.
         With `keep_range`, a Playdate that has an end date in Notion is refused, on the same read that keeps the values before.
+        `claim` runs in the transaction that records a new write. When it gives False, nothing is recorded or sent.
         """
         with _in_turn(project_id):
-            return self._write(project_id, changes, actor=actor, key=key, keep_range=keep_range)
+            return self._write(project_id, changes, actor=actor, key=key, keep_range=keep_range, claim=claim)
 
-    def _write(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str, keep_range: bool) -> Saved | NotSaved:
+    def _write(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str, keep_range: bool,
+               claim: Claim | None) -> Saved | NotSaved:
         values = self._to_write(changes)
         after = {name: _kept(value) for name, value in changes.items()}
         if 'services' in after:
@@ -154,6 +158,8 @@ class CrmFields:
             if 'playdate' in changes:
                 before['playdate_end'] = _kept(facts.playdate_end)
             with self.registry._transaction() as db:
+                if claim is not None and not claim(db):
+                    raise EntryRefused('claimed', 'The card changed before the answer was recorded')
                 first_try = db.execute("INSERT OR IGNORE INTO crm_actions (id, idempotency_key, kind, actor, at, before, after) "
                            "VALUES (?, ?, 'fields', ?, ?, ?, ?)",
                            ('act_' + uuid.uuid4().hex, key, actor, self.registry._clock(),
@@ -181,9 +187,9 @@ class CrmFields:
         self._keep_after(action_id, {**after_record, 'saved': True})
         return saved
 
-    def capture(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str) -> Saved | NotSaved:
+    def capture(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str, claim: Claim | None = None) -> Saved | NotSaved:
         """`write` for a fact that a person gave: a Playdate range in Notion is never written over, also not on a later try."""
-        return self.write(project_id, changes, actor=actor, key=key, keep_range=True)
+        return self.write(project_id, changes, actor=actor, key=key, keep_range=True, claim=claim)
 
     def settle(self, key: str) -> str | None:
         """The change made under `key`, when it is in Notion; one whose answer was lost is marked saved. Writes nothing to Notion.
