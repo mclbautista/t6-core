@@ -111,6 +111,14 @@ class AskCase(MoveCase):
     def writes(self) -> int:
         return len([r for r in self.notion.requests if r.method == 'PATCH'])
 
+    def dies_during(self, request: Any) -> None:
+        """The server stops after it kept the answer that `request` sends and before Notion has it."""
+        class Died(BaseException):
+            pass
+
+        with unittest.mock.patch('t6.studios.fields.update_row', side_effect=Died), self.assertRaises(Died):
+            request()
+
     def silence(self) -> None:
         self.notion.fail_next(500, times=50)
 
@@ -583,6 +591,36 @@ class CloseRaceTests(AskCase):
         self.assertEqual(str(self.held(project, 'playdate')), '2027-06-05')
         self.assert_closed_with('Undo Playdate')
 
+    def test_a_close_that_meets_an_answer_the_server_died_on_keeps_none_of_its_text(self) -> None:
+        for number, close_first in enumerate((False, True)):
+            with self.subTest(close_first=close_first):
+                project = self.lead(f'Ferry {number}', 'Proposal Made', owner=BEN)
+                action = self.move(project, 'Onboarding', key=f'm{number}')['result']['action']
+                self.tap_card('Skip', ADA)
+                method = 'wait' if close_first else 'show'
+                real = getattr(CrmCards, method)
+
+                def between(*args: Any, real: Any = real, action: str = action, number: int = number) -> Any:
+                    if close_first:
+                        patched.stop()
+                        self.undo_verb(action, f'back-{number}')  # the card closes before the answer is kept on it
+                    elif args[2].get('closed'):
+                        patched.stop()
+                        self.dies_during(lambda: self.type('Two rooms at most', ADA))  # the worker has read the card already
+                    return real(*args)
+
+                patched = unittest.mock.patch.object(CrmCards, method, between)
+                patched.start()
+                self.addCleanup(unittest.mock.patch.stopall)
+                if close_first:
+                    with unittest.mock.patch('t6.studios.fields.update_row', side_effect=SystemExit), contextlib.suppress(SystemExit):
+                        self.answer('Two rooms at most', ADA)
+                else:
+                    self.undo_verb(action, f'back-{number}')
+                self.assertIn('stopped asking', self.text())
+                with self.registry._transaction() as db:
+                    self.assertNotIn('Two rooms', '\n'.join(db.iterdump()))
+
     def test_a_close_during_an_undo_keeps_the_card_closed(self) -> None:
         project, action = self.moved()
         self.answer('5 June 2027', ADA)
@@ -684,14 +722,6 @@ class LostAnswerTests(AskCase):
         self.assertNotIn('Try again', self.buttons())
         self.assertEqual(self.answer('Two rooms at most', CAL, key='again'), {'outcome': 'saved'})
         self.assertEqual(self.held(project, 'session_limits'), 'Two rooms at most')
-
-    def dies_during(self, request: Any) -> None:
-        """The server stops after it kept the answer that `request` sends and before Notion has it."""
-        class Died(BaseException):
-            pass
-
-        with unittest.mock.patch('t6.studios.fields.update_row', side_effect=Died), self.assertRaises(Died):
-            request()
 
     def test_an_answer_after_the_server_died_offers_try_again_for_the_first_and_is_not_kept(self) -> None:
         project = self.onboarding()
