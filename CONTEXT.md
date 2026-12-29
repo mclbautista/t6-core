@@ -637,7 +637,9 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   later one for picture lock, For Drives Turnover or Waiting for Payment for
   final delivery too. It is the Notion `Stage`, not the CRM stage, read by
   option ID, and each edit is kept once. A Stage edit adds no bill. Undo of a
-  move takes back the bills it added that nobody touched.
+  move takes back the bills it added that nobody touched. The bills of
+  Projects that already started are loaded from a file with
+  `t6 admin bills import` (#993).
 - **Sync**: the CRM Sheet button, Import and then Refresh in one press. A row it
   refuses stays as typed; if nobody changes it, the next Sync shows its current
   version and keeps the refused text in Result.
@@ -655,11 +657,14 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   quietest first, and one Lead's facts. `/leads` or `/log` with part of a name
   finds any open Lead. `/log` and a Lead's **Log contact** button write a Log
   entry for today in one tap: a call, message, meeting or quote. A quote has a
-  reminder seven days later. A Lead's card moves it in one tap: the next stage
-  first, and under **More** every other stage, In-Progress and Lost.
+  reminder seven days later, and its card asks for a link, a note, or both. A
+  Lead's card moves it in one tap: the next stage first, and under **More**
+  every other stage, In-Progress and Lost.
 - **Typed answer**: what a person types while their CRM card asks: a Lead name
   or Project name that finds it and is not kept, the note of the entry just
-  logged, or the name of a new bill. A command closes the question (ADR 0007).
+  logged, after Quote sent its link and note (the first `http` or `https`
+  address is the link and the other words are the note), or the name of a new
+  bill. A command closes the question (ADR 0007).
 - **Undo record**: one row for each change made from a CRM card: who, when and
   the values before and after. `lead undo` takes it back: only its maker, at any
   time, and not after a newer change. Undoing a log entry cancels it; undoing a

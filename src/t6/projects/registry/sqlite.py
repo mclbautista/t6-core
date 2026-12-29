@@ -675,9 +675,11 @@ _MIGRATIONS = (
     # (#1011). Nullable, so the previous version's inserts still work after a rollback.
     (97, False, """ALTER TABLE crm_import_failures ADD COLUMN typed TEXT;
     ALTER TABLE crm_import_failures ADD COLUMN click TEXT"""),
+    # The day an imported bill was paid (#993). The file that loads old bills has it; nothing else does.
+    (98, False, "ALTER TABLE crm_bill_versions ADD COLUMN paid_on TEXT;"),
     # Quiet Leads (#987): the deferrals of `lead defer`, each with how far the CRM log and the stage history had come, and when each
     # Person was last sent each Lead. The previous version ignores both.
-    (98, False, """CREATE TABLE crm_deferrals (
+    (99, False, """CREATE TABLE crm_deferrals (
         id INTEGER PRIMARY KEY AUTOINCREMENT, action_id TEXT NOT NULL UNIQUE REFERENCES crm_actions(id), project_id TEXT NOT NULL,
         until TEXT NOT NULL, log_seen INTEGER NOT NULL, stage_seen INTEGER NOT NULL
     );

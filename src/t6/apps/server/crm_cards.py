@@ -1,7 +1,7 @@
 """`/leads`, `/log`, `/bills` (#990), `/snooze` (#983), the taps on a CRM card and its typed answers, pushed to `POST /tap` (#980, #981, #982). Core decides who may use them.
 
 The API computes what a card shows; the main worker sends or edits it (`crm.deliver`). What a person types is used to find a Lead
-or kept as the note of a log entry, and is stored nowhere else (ADR 0007).
+or kept as the note or the link of a log entry, and is stored nowhere else (ADR 0007).
 
 The Monday message of quiet Leads is a CRM card the main worker makes (#987, `t6.studios.reminder`); its button opens a review card.
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -41,6 +42,9 @@ _PAUSING = threading.Lock()  # so that two taps on one card cannot leave it show
 KINDS = {'kc': 'call', 'km': 'message', 'kt': 'meeting', 'kq': 'quote'}
 QUOTE_REMINDER_DAYS = 7
 NOTE_PROMPT = 'Reply with a note if you want to add one.'
+QUOTE_PROMPT = "Reply with the quote's link, a note, or both."
+# The first web address of a typed answer, with any bracket or quote that opens around it.
+_ADDRESS = re.compile(r'''[(\[<"']*(https?://\S+)''', re.IGNORECASE)
 NEEDS_PIPELINE = 'You need the pipeline permission for /bills.'
 BILLS_OFF = 'Bills are off: the payment period is not set.'
 BILL_CHANGED = 'Somebody changed this bill after you saw it.'
@@ -291,7 +295,8 @@ def _log_contact(api: VerbAPI, card: Card, access: _Access, choice: str, key: st
     name = f'<b>{html.escape(lead.name, quote=False)}</b>'
     state: dict[str, Any] = {'action': action.action_id}
     if remind_on:
-        text = f"Logged: quote sent for {name}, today.\nI'll remind you from {remind_on.day} {remind_on:%b} until it is done."
+        text = f"Logged: quote sent for {name}, today.\nI'll remind you from {remind_on.day} {remind_on:%b} until it is done.\n{QUOTE_PROMPT}"
+        state['ask'] = 'quote'
     else:
         text = f'Logged: {kind} with {name}, today.\n{NOTE_PROMPT}'
         state['ask'] = 'note'
@@ -355,7 +360,7 @@ def _take_back(api: VerbAPI, card: Card, action_id: str) -> None:
 
 def _undo(api: VerbAPI, card: Card, key: str) -> Response:
     """Undo has no time limit and needs no open Lead: it is the Person's own change."""
-    text = card.text.replace(f'\n{NOTE_PROMPT}', '')
+    text = card.text.replace(f'\n{NOTE_PROMPT}', '').replace(f'\n{QUOTE_PROMPT}', '')
     try:
         _take_back(api, card, card.state['action'])
     except moves.MoveRefused as error:
@@ -554,6 +559,8 @@ def reply(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: 
         return _rejected(api, telegram, refused)
     if ask == 'note':
         return _note(api, card, text.strip(), key)
+    if ask == 'quote':
+        return _quote(api, card, text.strip(), key)
     answered = cards.create(key, person, telegram, *found(access.every, text, card.state['mode'], _today(api)))
     cards.close_questions(telegram, token=card.token)
     _deliver(api, answered.token, answered.version)
@@ -582,11 +589,38 @@ def _bill_answer(api: VerbAPI, settings: CardSettings, card: Card, text: str, as
 
 def _note(api: VerbAPI, card: Card, note: str, key: str) -> Response:
     try:
-        Actions(api.people.registry).add_note(card.state['action'], note, actor=card.person_id, source='telegram')
+        Actions(api.people.registry).add_answer(card.state['action'], note=note, actor=card.person_id, source='telegram')
     except EntryRefused as error:
         result = error.reason
     else:
         result = 'Note saved.'
     state = {name: value for name, value in card.state.items() if name != 'ask'}
     text = card.text.replace(NOTE_PROMPT, result)
+    return _move(api, card, state, text, [[('Undo', 'u')]], key, 'saved')
+
+
+def _link_and_note(typed: str) -> tuple[str | None, str | None]:
+    """The first `http` or `https` address is the link, without the punctuation around it; the other words are the note."""
+    found = _ADDRESS.search(typed)
+    if found is None:
+        return None, typed
+    link = found[1]
+    while link[-1] in '.,;:!?"\'>' or any(link[-1] == end and link.count(end) > link.count(start) for start, end in (('(', ')'), ('[', ']'))):
+        link = link[:-1]
+    note = re.sub(r'[ \t]{2,}', ' ', typed[:found.start()] + typed[found.end():]).strip()
+    return link, note or None
+
+
+def _quote(api: VerbAPI, card: Card, typed: str, key: str) -> Response:
+    """The answer after Quote sent. The card names the entry's version to show, so its link and note are not copied into the card."""
+    link, note = _link_and_note(typed)
+    state = {name: value for name, value in card.state.items() if name != 'ask'}
+    try:
+        entry = Actions(api.people.registry).add_answer(state['action'], note=note, link=link, what='your answer',
+                                                        actor=card.person_id, source='telegram')
+    except EntryRefused as error:
+        text = card.text.replace(QUOTE_PROMPT, error.reason)
+    else:
+        text = card.text.replace(f'\n{QUOTE_PROMPT}', '')
+        state['saved'] = [entry.entry_id, entry.revision]
     return _move(api, card, state, text, [[('Undo', 'u')]], key, 'saved')
