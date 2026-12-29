@@ -239,6 +239,15 @@ class NewLeadTests(AskCase):
         self.tap_card('Stage', OWN)
         self.assertEqual(self.held(page, 'project_type'), 'Stage')
 
+    def test_a_person_with_a_replaced_contact_page_is_set_as_owner_by_the_page_in_use(self) -> None:
+        old = self.contacts[DEE]
+        now = str(self.notion.add_page('contacts', {'Name': title('Dee Staff')})['id'])
+        for current, replaced in ((now, old), (old, now)):  # whichever page Notion lists last
+            self.registry.bind_entity('notion', current, T6Id.parse(DEE, EntityKind.PERSON), actor='setup')
+            page = self.created()
+            self.answer('dee', OWN)
+            self.assertEqual(self.held(page, 'lead_owner'), (current,), replaced)
+
     def test_project_types_are_counted_by_option_id_so_a_new_name_keeps_its_place(self) -> None:
         for number, name in enumerate(('Web', 'Web', 'Game')):
             self.lead(f'Show {number}', **self.typed_as(name))
@@ -856,6 +865,15 @@ class VerbTests(AskCase):
         self.assertEqual(self.held(project, 'eps'), 4)
         self.assertEqual(self.undo_verb(newer, 'undo-2')['outcome'], 'done')
         self.assertEqual(self.held(project, 'eps'), 5)
+
+    def test_lead_undo_is_refused_after_a_newer_capture_whose_answer_was_lost(self) -> None:
+        project = self.lead('Night Ferry', Eps={'number': 3})
+        older = self.capture(project, 'eps', '4', 'c1')['result']['action']
+        self.notion.update_page(self.page(project), {'Eps': {'number': 5}})
+        self.notion.lose_response_next(after=1)
+        self.assertEqual(self.capture(project, 'eps', '4', 'c2')['rule'], 'notion')
+        self.assertEqual(self.undo_verb(older)['rule'], 'changed')
+        self.assertEqual(self.held(project, 'eps'), 4)
 
     def test_undos_of_two_captures_at_once_with_one_key_take_back_only_one(self) -> None:
         project = self.lead('Night Ferry')

@@ -11,17 +11,23 @@ from t6.integrations.notion.generated import ProjectsRow
 from t6.integrations.notion.reads import ContactReader
 from t6.integrations.notion.source import NotionSource
 from t6.persons.person import People
+from t6.projects.registry.core import normalize_page_id
 from t6.studios.leads import open_leads
 
 OWNERS_SHOWN = 5
 
 
 def staff(people: People, notion: NotionSource, contacts_source: str) -> dict[str, tuple[str, str]]:
-    """Each active staff Person with a Contact page: Person ID to (page ID, name). Only they can be a Lead Owner."""
+    """Each active staff Person with a Contact page: Person ID to (page ID, name). Only they can be a Lead Owner.
+
+    A page that a newer one replaced is passed over, because the page ID is what gets written.
+    """
+    with people.registry._transaction() as db:
+        in_use = {row[0] for row in db.execute("SELECT page_id FROM bindings WHERE system = 'notion' AND active = 1")}
     found = {}
     for contact in ContactReader(notion, contacts_source).list():
         person = people.registry.bound_entity('notion', contact.page_id)
-        if person is not None and contact.name and people.authorize(person, 'staff') is None:
+        if normalize_page_id(contact.page_id) in in_use and person is not None and contact.name and people.authorize(person, 'staff') is None:
             found[person] = (contact.page_id, contact.name)
     return found
 

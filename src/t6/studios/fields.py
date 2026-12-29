@@ -265,12 +265,12 @@ class CrmFields:
         return done
 
     def _changed_since(self, action_id: str, project_id: str, names: set[str]) -> bool:
-        """Whether a newer saved write of t6's own, not taken back, set one of these fields. Notion may show the same value again."""
+        """Whether a newer write of t6's own, not taken back, set one of these fields or may have: Notion can show the same value again."""
         with self.registry._transaction() as db:
             newer = [json.loads(after) for (after,) in db.execute(
                 "SELECT after FROM crm_actions WHERE kind = 'fields' AND undone_at IS NULL "
                 'AND rowid > (SELECT rowid FROM crm_actions WHERE id = ?)', (action_id,))]
-        return any(r['saved'] and r['project_id'] == project_id and names & set(r['values']) for r in newer)
+        return any(r['project_id'] == project_id and names & set(r['values']) for r in newer)
 
     def _keep_after(self, action_id: str, record: Mapping[str, Any]) -> None:
         with self.registry._transaction() as db:
