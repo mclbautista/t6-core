@@ -79,7 +79,7 @@ def _save(api: VerbAPI, card: Card, pending: dict[str, Any], key: str) -> Respon
             return Response(200, {'outcome': 'already_handled'})
         state = dict(card.state)
         if error.rule == 'changed':  # Notion holds a newer value: it is not to be tried again
-            state.pop('pending', None)
+            state = asks.settle(state, _fields(api))
         return _show(api, card, state, key, error.reason)
     if isinstance(answer, NotSaved):
         return _show(api, card, {**card.state, 'pending': pending}, key, asks.NOT_SAVED)

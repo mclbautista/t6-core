@@ -35,12 +35,12 @@ _ATTRIBUTES = {name: name for name in ('lead_owner', 'lead_type', 'lost_reason',
 _LOCKS: dict[str, threading.Lock] = {}
 
 
-def _in_turn(key: str) -> threading.Lock:
-    """Held while the change made under `key` is written or taken back, so that one asked for twice at once is sent to Notion once.
+def _in_turn(project_id: str) -> threading.Lock:
+    """Held while a field of the Project is written or put back, so that a change asked for twice at once is sent to Notion once.
 
     Only the API server writes these fields, so a lock in its process is enough.
     """
-    return _LOCKS.setdefault(key, threading.Lock())
+    return _LOCKS.setdefault(project_id, threading.Lock())
 
 
 @dataclass(frozen=True)
@@ -121,7 +121,7 @@ class CrmFields:
         before are sent again, and anything else is a newer edit, which is refused.
         With `keep_range`, a Playdate that has an end date in Notion is refused, on the same read that keeps the values before.
         """
-        with _in_turn(key):
+        with _in_turn(project_id):
             return self._write(project_id, changes, actor=actor, key=key, keep_range=keep_range)
 
     def _write(self, project_id: str, changes: Mapping[str, Any], *, actor: str, key: str, keep_range: bool) -> Saved | NotSaved:
@@ -188,18 +188,24 @@ class CrmFields:
     def settle(self, key: str) -> str | None:
         """The change made under `key`, when it is in Notion; one whose answer was lost is marked saved. Writes nothing to Notion.
 
-        None when there is no such change, Notion does not hold it, or Notion does not answer.
+        None when there is no such change, Notion does not hold it, or Notion does not answer. The values of one that Notion does
+        not hold are dropped from the record: a typed answer is kept only as the value it sets (ADR 0007).
         """
         record = self._record(key)
         if record is None:
             return None
         action_id, _, _, _, after_record = record
+        if not after_record['values']:
+            return None  # dropped before
         if not after_record['saved']:
             try:
                 facts = self.read(after_record['project_id'])
             except (NotionError, EntryRefused):
                 return None
             if not _holds(facts, after_record['values']):
+                with self.registry._transaction() as db:  # unless the API server saved it meanwhile
+                    db.execute('UPDATE crm_actions SET after = ? WHERE id = ? AND after = ?',
+                               (json.dumps({**after_record, 'values': {}}), action_id, json.dumps(after_record)))
                 return None
             self._keep_after(action_id, {**after_record, 'saved': True})
         return action_id
@@ -210,8 +216,8 @@ class CrmFields:
         An attempt is recorded before it is sent: only then may a Project that already holds the values before count as undone.
         """
         with self.registry._transaction() as db:
-            row = db.execute("SELECT idempotency_key FROM crm_actions WHERE id = ? AND kind = 'fields'", (action_id,)).fetchone()
-        with _in_turn(action_id if row is None else row[0]):
+            row = db.execute("SELECT after FROM crm_actions WHERE id = ? AND kind = 'fields'", (action_id,)).fetchone()
+        with _in_turn('' if row is None else json.loads(row[0])['project_id']):
             return self._undo(action_id, actor=actor, request=request)
 
     def _undo(self, action_id: str, *, actor: str, request: Request) -> Saved | NotSaved:
@@ -231,6 +237,8 @@ class CrmFields:
         before, record = json.loads(row[1])['values'], json.loads(row[2])
         project_id, after = record['project_id'], record['values']
         done = Saved(action_id, after, {name: before[name] for name in after})
+        if row[3] is None and self._changed_since(action_id, project_id, set(after)):
+            raise EntryRefused('changed', CHANGED)
         tried = record.get('undoing', False)
         if row[3] is None:
             try:
@@ -255,6 +263,14 @@ class CrmFields:
         with self.registry._transaction() as db:
             db.execute('UPDATE crm_actions SET undone_at = coalesce(undone_at, ?) WHERE id = ?', (self.registry._clock(), action_id))
         return done
+
+    def _changed_since(self, action_id: str, project_id: str, names: set[str]) -> bool:
+        """Whether a newer saved write of t6's own, not taken back, set one of these fields. Notion may show the same value again."""
+        with self.registry._transaction() as db:
+            newer = [json.loads(after) for (after,) in db.execute(
+                "SELECT after FROM crm_actions WHERE kind = 'fields' AND undone_at IS NULL "
+                'AND rowid > (SELECT rowid FROM crm_actions WHERE id = ?)', (action_id,))]
+        return any(r['saved'] and r['project_id'] == project_id and names & set(r['values']) for r in newer)
 
     def _keep_after(self, action_id: str, record: Mapping[str, Any]) -> None:
         with self.registry._transaction() as db:

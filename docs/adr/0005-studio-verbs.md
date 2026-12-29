@@ -210,18 +210,18 @@ and the verbs `bill add`, `bill update`, `bill remove` and `bill undo` that do t
 - t6 itself adds and dates the three stage bills, from a move and from the Notion `Stage` (#991). `lead undo` of a move takes back those
   it added that nobody changed since.
 
-**Capturing a fact (#985).** `lead capture` and the answers on a question card set one Notion field of a Lead at once, with no preview:
-Lead Owner, Lead Type, Project Type, Eps, Playdate, session limits or Lost Reason. `lead undo` puts back the value before, and is
-refused when the field no longer holds what was written; a field that already holds the value before counts as undone only
-after an earlier Undo that got no answer. A Playdate with an end date is never written over. `lead capture` does not check that
-the Project is a Lead. `lead capture` needs an idempotency key and is `alone` for an AI agent. A typed answer counts once per
-card, also after Undo: the gateway key of a reply, never its text, is kept before anything is written. The API server handles the
-taps and replies of one question card one at a time, and drops one whose card changed while it waited. It also handles the requests
-with one key, and the undos of one change, one at a time, so that two at once write to Notion once.
-A write whose answer was lost reads Notion before it is tried again: the requested value counts as saved, the value before is
+**Capturing a fact (#985).** `lead capture` and the answers on a question card set one Notion field of a Lead at once, with no
+preview: Lead Owner, Lead Type, Project Type, Eps, Playdate, session limits or Lost Reason. `lead undo` puts back the value before,
+and is refused when the field no longer holds what was written or a newer capture set it; a field that already holds the value
+before counts as undone only after an earlier Undo that got no answer. A Playdate with an end date is never written over. `lead
+capture` does not check that the Project is a Lead. `lead capture` needs an idempotency key and is `alone` for an AI agent. A typed
+answer counts once per card, also after Undo: the gateway key of a reply, never its text, is kept before anything is written. The
+API server handles the taps and replies of one question card one at a time, and drops one whose card changed while it waited. It
+also handles the captures and undos of one Project one at a time, so that a change asked for twice at once is written to Notion
+once. A write whose answer was lost reads Notion before it is tried again: the requested value counts as saved, the value before is
 written again, and any other value is a newer edit, which is refused. An answer that waits for Try again and did reach Notion is
-kept as saved when its card moves on or closes, if Notion answers that check. A card closed because its move was taken back keeps
-the Undo of every saved answer, also one saved while it was closing.
+kept as saved when its card moves on or closes, if Notion answers that check; the value of one that did not reach it is dropped. A
+card closed because its move was taken back keeps the Undo of every saved answer, also one saved while it was closing.
 
 ## Amendment, 2026-12-23: AI agents change data through the API (#873)
 

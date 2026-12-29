@@ -22,7 +22,7 @@ from t6.apps.worker.internal_queue import InternalQueueClient
 from t6.ids import EntityKind, T6Id
 from t6.integrations.notion.generated import ProjectsRow
 from t6.integrations.notion.source import NotionSource
-from t6.integrations.notion.testing import date, relation, select, title
+from t6.integrations.notion.testing import date, relation, rich_text, select, title
 from t6.integrations.notion.writes import update_row
 from t6.studios import asks
 from t6.studios.cards import CrmCards
@@ -633,6 +633,29 @@ class LostAnswerTests(AskCase):
         self.assertNotIn('Undo Lead Type', self.buttons())
 
 
+    def test_the_text_of_an_answer_that_did_not_reach_notion_is_not_kept_after_skip(self) -> None:
+        project = self.onboarding()
+        self.tap_card('Skip', CAL)
+        self.notion.fail_next(500, after=1)
+        self.answer('Two rooms at most', CAL)
+        self.assertIn(NOT_SAVED, self.text())
+        self.tap_card('Skip', CAL)
+        self.assertIsNone(self.held(project, 'session_limits'))
+        with self.registry._transaction() as db:
+            self.assertNotIn('Two rooms', '\n'.join(db.iterdump()))
+
+    def test_the_text_of_an_answer_refused_for_a_newer_edit_is_not_kept(self) -> None:
+        project = self.onboarding()
+        self.tap_card('Skip', CAL)
+        self.notion.lose_response_next(after=1)
+        self.answer('Two rooms at most', CAL)
+        self.notion.update_page(self.page(project), {'Session Limits': rich_text('Ask first')})
+        self.tap_card('Try again', CAL)
+        self.assertIn('Changed in Notion', self.text())
+        with self.registry._transaction() as db:
+            self.assertNotIn('Two rooms', '\n'.join(db.iterdump()))
+
+
 class MoveUndoTests(AskCase):
     def test_undo_of_a_move_closes_the_question_card(self) -> None:
         project = self.lead('Night Ferry', 'Proposal Made', owner=BEN)
@@ -744,6 +767,16 @@ class VerbTests(AskCase):
         self.assertEqual((first['outcome'], second['outcome']), ('done', 'done'), (first, second))
         self.assertEqual(self.writes(), writes + 1)
         self.assertEqual(self.held(project, 'eps'), 10)
+
+    def test_lead_undo_is_refused_after_a_newer_capture_of_the_field_also_when_the_value_is_the_same_again(self) -> None:
+        project = self.lead('Night Ferry', Eps={'number': 3})
+        older = self.capture(project, 'eps', '4', 'c1')['result']['action']
+        self.notion.update_page(self.page(project), {'Eps': {'number': 5}})
+        newer = self.capture(project, 'eps', '4', 'c2')['result']['action']
+        self.assertEqual(self.undo_verb(older)['rule'], 'changed')
+        self.assertEqual(self.held(project, 'eps'), 4)
+        self.assertEqual(self.undo_verb(newer, 'undo-2')['outcome'], 'done')
+        self.assertEqual(self.held(project, 'eps'), 5)
 
     def test_undos_of_two_captures_at_once_with_one_key_take_back_only_one(self) -> None:
         project = self.lead('Night Ferry')
