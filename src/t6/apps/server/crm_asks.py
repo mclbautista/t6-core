@@ -72,6 +72,7 @@ def _save(api: VerbAPI, card: Card, pending: dict[str, Any], key: str) -> Respon
     question, value = pending['question'], pending['value']
     if question == 'playdate':
         value = date.fromisoformat(value)
+    CrmCards(api.people.registry).wait(card, pending)
     try:
         answer = _fields(api).capture(card.state['project'], {question: value}, actor=card.person_id, key=pending['key'])
     except EntryRefused as error:

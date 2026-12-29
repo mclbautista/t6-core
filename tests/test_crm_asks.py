@@ -239,6 +239,14 @@ class NewLeadTests(AskCase):
         self.tap_card('Stage', OWN)
         self.assertEqual(self.held(page, 'project_type'), 'Stage')
 
+    def test_project_types_are_counted_by_option_id_so_a_new_name_keeps_its_place(self) -> None:
+        for number, name in enumerate(('Web', 'Web', 'Game')):
+            self.lead(f'Show {number}', **self.typed_as(name))
+        options = self.notion._data_sources['projects']['properties']['Project Type']['select']['options']
+        next(option for option in options if option['name'] == 'Web')['name'] = 'Online series'
+        self.created(**self.known())
+        self.assertEqual(self.buttons()[:2], ['Online series', 'Game'])
+
     def test_a_typed_name_finds_any_active_staff_person(self) -> None:
         page = self.created()
         self.assertTrue(self.asks())
@@ -667,6 +675,18 @@ class LostAnswerTests(AskCase):
         self.assertNotIn('Try again', self.buttons())
         self.assertEqual(self.answer('Two rooms at most', CAL, key='again'), {'outcome': 'saved'})
         self.assertEqual(self.held(project, 'session_limits'), 'Two rooms at most')
+
+    def test_the_text_of_an_answer_is_not_kept_after_skip_when_the_server_died_during_its_write(self) -> None:
+        class Died(BaseException):
+            pass
+
+        self.onboarding()
+        self.tap_card('Skip', CAL)
+        with unittest.mock.patch('t6.studios.fields.update_row', side_effect=Died), self.assertRaises(Died):
+            self.answer('Two rooms at most', CAL)
+        self.tap_card('Skip', CAL)
+        with self.registry._transaction() as db:
+            self.assertNotIn('Two rooms', '\n'.join(db.iterdump()))
 
     def test_a_credential_in_an_answer_is_withheld_before_it_is_kept_and_undo_still_works(self) -> None:
         project = self.onboarding()

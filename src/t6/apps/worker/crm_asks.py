@@ -82,7 +82,7 @@ class CrmAsks:
         # Read by its ID: a page just made may not be in a query of the data source yet.
         name = ProjectsRow.from_page(notion.retrieve_page(project.notion_page)).name
         projects_source = self.environ['T6_NOTION_PROJECTS_DATA_SOURCE']
-        projects = ProjectReader(notion, projects_source).list() if {'lead_owner', 'project_type'} & set(questions) else ()
+        projects = ProjectReader(notion, projects_source).list() if 'lead_owner' in questions else ()
         state: dict[str, Any] = {'card': asks.CARD, 'project': ask.project_id, 'name': name or '(untitled)', 'moment': ask.moment,
                                  'from': ask.action_id, 'questions': questions, 'at': 0}
         if 'lead_owner' in questions:
@@ -90,7 +90,7 @@ class CrmAsks:
             today = datetime.fromtimestamp(self.registry._clock(), MANILA).date()
             state['owners'] = ask_reads.owners(self.people, names, projects, today)
         if 'project_type' in questions:
-            state['types'] = ask_reads.project_types(notion, projects_source, projects)
+            state['types'] = ask_reads.project_types(notion, projects_source, ProjectReader(notion, projects_source).type_ids())
         return person, telegram, *asks.render(state)
 
     def _connect(self) -> NotionSource:

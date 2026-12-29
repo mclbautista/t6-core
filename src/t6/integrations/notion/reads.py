@@ -143,6 +143,12 @@ class ProjectReader:
         pages = self._notion.query_data_source(self._source, freshness=freshness)
         return tuple(project_from_row(ProjectsRow.from_page(page), page_edited(page), page) for page in pages if is_live(page))
 
+    def type_ids(self, *, freshness: Freshness = "mirror") -> tuple[str, ...]:
+        """The Project Type option ID of each live Project that has one."""
+        pages = self._notion.query_data_source(self._source, freshness=freshness)
+        chosen = ((ProjectsRow.raw_property(page, "project_type") or {}).get("select") for page in pages if is_live(page))
+        return tuple(str(option["id"]) for option in chosen if option)
+
 
 class ContactReader:
     def __init__(self, source: NotionSource | NotionClient, data_source_id: str) -> None:

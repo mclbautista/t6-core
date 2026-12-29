@@ -32,9 +32,9 @@ def owners(people: People, names: dict[str, tuple[str, str]], projects: Sequence
     return [names[person] for person in sorted(counts, key=lambda person: (-counts[person], names[person][1]))[:OWNERS_SHOWN]]
 
 
-def project_types(notion: NotionSource, projects_source: str, projects: Sequence[Project]) -> list[tuple[str, str]]:
-    """(option ID, name) of every live Project Type, the most used first."""
+def project_types(notion: NotionSource, projects_source: str, used: Sequence[str]) -> list[tuple[str, str]]:
+    """(option ID, name) of every live Project Type, the most used first. `used` holds the option ID of each Project that has one."""
     live = named.find_live(notion.retrieve_data_source(projects_source).get('properties') or {}, str(ProjectsRow.notion_id('project_type')))
-    used = Counter(project.project_type for project in projects if project.project_type)
+    counts = Counter(used)
     found = [(str(option['id']), str(option['name'])) for option in named.live_options(live or {})]
-    return sorted(found, key=lambda option: -used[option[1]])
+    return sorted(found, key=lambda option: -counts[option[0]])
