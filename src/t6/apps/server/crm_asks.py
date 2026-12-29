@@ -67,6 +67,11 @@ def _advance(api: VerbAPI, state: dict[str, Any]) -> dict[str, Any]:
     return {**state, 'at': at, 'trail': trail}
 
 
+def _cut_off(card: Card) -> bool:
+    """Whether the server stopped while it wrote an answer to the view the card still shows. Its key is used, so it is tried again first."""
+    return bool(card.state.get('pending', {}).get('key') == f'crm-ask:{card.token}:{card.version}')
+
+
 def _save(api: VerbAPI, card: Card, pending: dict[str, Any], key: str) -> Response:
     """Write one answer. `pending` holds it, and the write's key, until Notion has it."""
     question, value = pending['question'], pending['value']
@@ -143,6 +148,8 @@ def _tapped(api: VerbAPI, card: Card, choice: str, key: str) -> Response:
             return _show(api, card, {**state, 'page': state['page'] - 1}, key)
         # The question shown before this one: one filled in Notion was passed over and stays so.
         return _show(api, card, {**state, 'at': state['trail'][-1], 'trail': state['trail'][:-1]}, key)
+    if _cut_off(card):
+        return _show(api, card, state, key, asks.NOT_SAVED)
     value, label = asks.options(state)[int(choice[2:])]
     return _save(api, card, _answer(state['questions'][state['at']], value, label, write_key), key)
 
@@ -160,6 +167,8 @@ def reply(api: VerbAPI, card: Card, text: str, key: str) -> Response:
 
 def _typed(api: VerbAPI, card: Card, text: str, key: str) -> Response:
     question, write_key = card.state['ask'], f'crm-ask:{card.token}:{card.version}'
+    if _cut_off(card):
+        return _show(api, card, card.state, key, asks.NOT_SAVED)
     state = asks.settle(card.state, _fields(api))
     state.pop('found', None)
     card = replace(card, state=state)  # the answer is added to what is kept here

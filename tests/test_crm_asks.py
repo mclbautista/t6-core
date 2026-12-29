@@ -676,14 +676,38 @@ class LostAnswerTests(AskCase):
         self.assertEqual(self.answer('Two rooms at most', CAL, key='again'), {'outcome': 'saved'})
         self.assertEqual(self.held(project, 'session_limits'), 'Two rooms at most')
 
-    def test_the_text_of_an_answer_is_not_kept_after_skip_when_the_server_died_during_its_write(self) -> None:
+    def dies_during(self, request: Any) -> None:
+        """The server stops after it kept the answer that `request` sends and before Notion has it."""
         class Died(BaseException):
             pass
 
+        with unittest.mock.patch('t6.studios.fields.update_row', side_effect=Died), self.assertRaises(Died):
+            request()
+
+    def test_an_answer_after_the_server_died_offers_try_again_for_the_first_and_is_not_kept(self) -> None:
+        project = self.onboarding()
+        self.tap_card('Skip', CAL)
+        self.dies_during(lambda: self.answer('Two rooms at most', CAL))
+        self.answer('Three rooms at most', CAL, key='second')
+        self.assertIn(NOT_SAVED, self.text())
+        with self.registry._transaction() as db:
+            self.assertNotIn('Three rooms', '\n'.join(db.iterdump()))
+        self.tap_card('Try again', CAL)
+        self.assertEqual(self.held(project, 'session_limits'), 'Two rooms at most')
+
+    def test_a_tap_after_the_server_died_offers_try_again_for_the_first_answer(self) -> None:
+        page = self.created()
+        self.tap_card('Skip', OWN)
+        self.dies_during(lambda: self.tap_card('Referral', OWN))
+        self.tap_card('Inbound', OWN)
+        self.assertIn(NOT_SAVED, self.text())
+        self.tap_card('Try again', OWN)
+        self.assertEqual(self.held(page, 'lead_type'), 'Referral')
+
+    def test_the_text_of_an_answer_is_not_kept_after_skip_when_the_server_died_during_its_write(self) -> None:
         self.onboarding()
         self.tap_card('Skip', CAL)
-        with unittest.mock.patch('t6.studios.fields.update_row', side_effect=Died), self.assertRaises(Died):
-            self.answer('Two rooms at most', CAL)
+        self.dies_during(lambda: self.answer('Two rooms at most', CAL))
         self.tap_card('Skip', CAL)
         with self.registry._transaction() as db:
             self.assertNotIn('Two rooms', '\n'.join(db.iterdump()))
