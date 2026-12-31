@@ -990,6 +990,15 @@ class VerbTests(AskCase):
             self.assertIn('Change it in Notion', refused['reason'])
             self.assertEqual(self.writes(), writes)
 
+    def test_undo_of_a_capture_that_changed_nothing_is_written_once_when_its_answer_was_lost(self) -> None:
+        project = self.lead('Night Ferry', Eps={'number': 4})
+        action = self.capture(project, 'eps', '4')['result']['action']
+        self.notion.lose_response_next(after=1)
+        self.assertEqual(self.undo_verb(action)['rule'], 'notion')
+        self.assertEqual(self.undo_verb(action)['outcome'], 'done')
+        sent = [r for r in self.notion.requests if r.method == 'PATCH' and b'"number":4' in r.content]
+        self.assertEqual(len(sent), 2)  # the capture and one Undo; the sync of the T6 ID is not counted
+
     def test_captures_are_undone_step_by_step(self) -> None:
         project = self.lead('Night Ferry', Eps={'number': 3})
         first = self.capture(project, 'eps', '4', 'c1')['result']['action']

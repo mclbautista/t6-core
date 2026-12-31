@@ -260,7 +260,10 @@ class CrmFields:
             except NotionError as error:
                 return NotSaved(str(error))
             ranged = 'playdate' in after and facts.playdate_end is not None
-            if self._holds(facts, after) and not ranged:
+            # Already as it was: an earlier Undo reached Notion and its answer was lost.
+            if not tried or ranged or not self._holds(facts, done.after):
+                if ranged or not self._holds(facts, after):
+                    raise EntryRefused('changed', CHANGED)
                 values = self._to_write({name: _from_kept(name, before[name]) for name in after})
                 if 'services' in after:
                     values[_SERVICES] = self._service_options(values[_SERVICES])
@@ -270,9 +273,6 @@ class CrmFields:
                     if isinstance(answer, Rejected) and not tried:  # nothing was written, now or before
                         self._keep_after(action_id, record)
                     return NotSaved(answer.message if isinstance(answer, Rejected) else answer.detail)
-            # Already as it was: an earlier Undo reached Notion and its answer was lost.
-            elif not tried or ranged or not self._holds(facts, done.after):
-                raise EntryRefused('changed', CHANGED)
         with self.registry._transaction() as db:
             db.execute('UPDATE crm_actions SET undone_at = coalesce(undone_at, ?) WHERE id = ?', (self.registry._clock(), action_id))
         return done
