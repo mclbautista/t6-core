@@ -32,14 +32,6 @@ def staff(people: People, notion: NotionSource, contacts_source: str) -> dict[st
     return found
 
 
-def contact_in_use(people: People, page_id: str) -> str:
-    """The Contact page now used for the Person of this one, which a newer page may have replaced since it was offered."""
-    with people.registry._transaction() as db:
-        row = db.execute("SELECT now.page_id FROM bindings AS offered JOIN bindings AS now USING (system, project_id) "
-                         "WHERE offered.system = 'notion' AND offered.page_id = ? AND now.active = 1", (normalize_page_id(page_id),)).fetchone()
-    return page_id if row is None or row[0] == normalize_page_id(page_id) else str(row[0])
-
-
 def owners(people: People, names: dict[str, tuple[str, str]], projects: Sequence[Project], today: date) -> list[tuple[str, str]]:
     """(Contact page ID, name) of the people who own open Leads, most first, at most five."""
     counts = Counter(person for lead in open_leads(people.registry, projects, {}, {}, today) for person in lead.owner_ids if person in names)

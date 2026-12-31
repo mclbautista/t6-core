@@ -138,6 +138,16 @@ def parse_session_limits(text: str) -> str | None:
     return words if words and len(words) <= TEXT_MAX else None
 
 
+def parse(question: str, text: str) -> tuple[date | int | str | None, str]:
+    """The value of a typed Playdate, Eps or session limits, None when it cannot be read, and a note to the person."""
+    if question == 'playdate':
+        day, month = parse_playdate(text) or (None, False)
+        return day, MONTH_NOTE if month else ''
+    if question == 'eps':
+        return parse_eps(text), ''
+    return (parse_session_limits(text) if question == 'session_limits' else None), ''
+
+
 def shown_day(day: date) -> str:
     return f'{day.day} {day:%B %Y}'
 

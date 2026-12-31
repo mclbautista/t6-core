@@ -62,7 +62,7 @@ def _advance(api: VerbAPI, state: dict[str, Any]) -> dict[str, Any]:
         facts = _fields(api).read(state['project'])
     except NotionError:
         facts = None
-    while facts is not None and at < len(questions) and getattr(facts, questions[at]) not in (None, (), ''):
+    while facts is not None and at < len(questions) and not facts.empty(questions[at]):
         at += 1
     return {**state, 'at': at, 'trail': trail}
 
@@ -151,8 +151,6 @@ def _tapped(api: VerbAPI, card: Card, choice: str, key: str) -> Response:
     if _cut_off(card):
         return _show(api, card, state, key, asks.NOT_SAVED)
     value, label = asks.options(state)[int(choice[2:])]
-    if state['questions'][state['at']] == 'lead_owner':
-        value = ask_reads.contact_in_use(api.people, value)
     return _save(api, card, _answer(state['questions'][state['at']], value, label, write_key), key)
 
 
@@ -186,13 +184,9 @@ def _typed(api: VerbAPI, card: Card, text: str, key: str) -> Response:
             return _show(api, card, state, key, 'No staff name has that. Try another part of it.')
         notice = f'{len(matches)} names match. Tap one, or reply with more of the name.'
         return _show(api, card, {**state, 'found': matches[:asks.NAMES_SHOWN]}, key, notice)
-    if question == 'playdate' and (playdate := asks.parse_playdate(text)) is not None:
-        day, month = playdate
-        note = asks.MONTH_NOTE if month else ''
-        return _save(api, card, _answer(question, day.isoformat(), asks.shown_day(day), write_key, note), key)
-    if question == 'eps' and (eps := asks.parse_eps(text)) is not None:
-        return _save(api, card, _answer(question, eps, str(eps), write_key), key)
-    if question == 'session_limits' and (limits := asks.parse_session_limits(text)) is not None:
-        # The card does not repeat the typed text: it is kept only as the value it sets.
-        return _save(api, card, _answer(question, limits, '', write_key), key)
-    return _show(api, card, state, key, asks.UNREADABLE)
+    value, note = asks.parse(question, text)
+    if value is None:
+        return _show(api, card, state, key, asks.UNREADABLE)
+    # The card does not repeat a typed text: it is kept only as the value it sets.
+    shown = asks.shown_day(value) if isinstance(value, date) else '' if question == 'session_limits' else str(value)
+    return _save(api, card, _answer(question, value.isoformat() if isinstance(value, date) else value, shown, write_key, note), key)

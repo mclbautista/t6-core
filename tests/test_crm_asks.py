@@ -208,6 +208,17 @@ class NewLeadTests(AskCase):
         self.created()
         self.assertEqual(self.buttons(), ['Ada Lead', 'Cal Post', 'Dee Staff', 'Olive Owner', 'Skip'])
 
+    def test_the_sixth_lead_owner_is_not_offered(self) -> None:
+        fay = 't6n_' + 'f' * 32
+        with self.registry._transaction() as db:
+            db.execute("INSERT INTO persons VALUES (?, 'staff', '[]', '[]', 706, 0, 1)", (fay,))
+        self.contacts[fay] = str(self.notion.add_page('contacts', {'Name': title('Fay Sixth')})['id'])
+        self.registry.bind_entity('notion', self.contacts[fay], T6Id.parse(fay, EntityKind.PERSON), actor='setup')
+        for number, owner in enumerate((ADA, BEN, CAL, DEE, OWN) * 2 + (fay,)):
+            self.lead(f'Show {number}', owner=owner)
+        self.created()
+        self.assertEqual(self.buttons(), ['Ada Lead', 'Ben Lead', 'Cal Post', 'Dee Staff', 'Olive Owner', 'Skip'])
+
     def test_back_does_not_return_to_a_question_filled_in_notion_meanwhile(self) -> None:
         page = self.created()
         self.notion.update_page(page, {'Lead Type': select('Referral')})
@@ -265,6 +276,28 @@ class NewLeadTests(AskCase):
         self.registry.bind_entity('notion', now, T6Id.parse(DEE, EntityKind.PERSON), actor='setup')
         self.tap_card('Dee Staff', OWN)
         self.assertEqual([normalize_page_id(owner) for owner in self.held(page, 'lead_owner')], [normalize_page_id(now)])
+
+    def new_contact_page(self, person: str, name: str) -> str:
+        """The Contact page that replaces the one `person` had, without hyphens."""
+        page = str(self.notion.add_page('contacts', {'Name': title(name)})['id'])
+        self.registry.bind_entity('notion', page, T6Id.parse(person, EntityKind.PERSON), actor='setup')
+        return normalize_page_id(page)
+
+    def owner_pages(self, page: str) -> list[str]:
+        return [normalize_page_id(owner) for owner in self.held(page, 'lead_owner')]
+
+    def test_try_again_and_undo_use_the_contact_page_in_use(self) -> None:
+        properties: dict[str, Any] = {'Lead Type': select('Referral')}
+        page = self.created(**properties)
+        self.notion.fail_next(500, after=1)
+        self.answer('dee', OWN)
+        self.assertIn(NOT_SAVED, self.text())
+        dee = self.new_contact_page(DEE, 'Dee Staff')
+        self.tap_card('Try again', OWN)
+        self.assertEqual(self.owner_pages(page), [dee])
+        self.new_contact_page(DEE, 'Dee Staff')
+        self.tap_card('Undo Lead Owner', OWN)  # Notion still shows the page of before, which is the same Person
+        self.assertEqual(self.owner_pages(page), [])
 
     def test_project_types_are_counted_by_option_id_so_a_new_name_keeps_its_place(self) -> None:
         for number, name in enumerate(('Web', 'Web', 'Game')):
@@ -352,6 +385,11 @@ class MomentTests(AskCase):
         film = self.lead('Long Film', 'Negotiations', owner=ADA, **self.typed_as('Film'))
         self.notion_edit(film, 'Proposal Made')
         self.assertEqual(self.asked(), [])
+        for project_type in ('Limited Series', 'SERIES'):
+            self.assertTrue(asks.is_series(project_type))
+        known = self.lead('Ten Parts', 'Negotiations', owner=ADA, Eps={'number': 10}, **self.typed_as('Serial TV'))
+        self.notion_edit(known, 'Proposal Made')
+        self.assertEqual(self.asked(), [])
         series = self.lead('Soap', 'Negotiations', owner=ADA, **self.typed_as('Serial TV'))
         self.notion_edit(series, 'Proposal Made')
         self.assertIn('How many episodes', self.text())
@@ -371,6 +409,15 @@ class MomentTests(AskCase):
         self.assertEqual(str(self.held(project, 'playdate')), '2027-06-01')
         self.assertIn('Saved: Playdate 1 June 2027.', self.text())
         self.assertIn('You gave a month, so it was saved as its first day.', self.text())
+
+    def test_the_dates_a_playdate_can_be_typed_as(self) -> None:
+        for text, day, month in (('2027-06-05', 5, False), ('2027-06', 1, True), ('5th June 2027', 5, False), ('June 5, 2027', 5, False),
+                                 ('Jun 2027', 1, True)):
+            found = asks.parse_playdate(text)
+            assert found is not None, text
+            self.assertEqual((found[0].isoformat(), found[1]), (f'2027-06-0{day}', month), text)
+        for text in ('31 June 2027', '5 June', 'June 5', '2027'):
+            self.assertIsNone(asks.parse_playdate(text), text)
 
     def test_a_filled_playdate_is_not_asked(self) -> None:
         self.onboarding(Playdate=date('2027-03-01'))
@@ -915,6 +962,32 @@ class VerbTests(AskCase):
         self.assertEqual(self.undo_verb(older)['rule'], 'changed')
         self.assertEqual(self.held(project, 'eps'), 4)
 
+    def test_lead_undo_puts_back_the_owner_by_the_contact_page_in_use(self) -> None:
+        project = self.lead('Night Ferry', owner=ADA)
+        action = self.capture(project, 'lead_owner', DEE)['result']['action']
+        now = str(self.notion.add_page('contacts', {'Name': title('Ada Staff')})['id'])
+        self.registry.bind_entity('notion', now, T6Id.parse(ADA, EntityKind.PERSON), actor='setup')
+        self.assertEqual(self.undo_verb(action)['outcome'], 'done')
+        self.assertEqual([normalize_page_id(owner) for owner in self.held(project, 'lead_owner')], [normalize_page_id(now)])
+
+    def test_lead_capture_with_the_same_key_after_the_contact_page_was_replaced_is_the_same_request(self) -> None:
+        project = self.lead('Night Ferry')
+        first = self.capture(project, 'lead_owner', DEE)
+        now = str(self.notion.add_page('contacts', {'Name': title('Dee Staff')})['id'])
+        self.registry.bind_entity('notion', now, T6Id.parse(DEE, EntityKind.PERSON), actor='setup')
+        writes = self.writes()
+        self.assertEqual(self.capture(project, 'lead_owner', DEE), first)
+        self.assertEqual(self.writes(), writes)
+
+    def test_captures_are_undone_step_by_step(self) -> None:
+        project = self.lead('Night Ferry', Eps={'number': 3})
+        first = self.capture(project, 'eps', '4', 'c1')['result']['action']
+        second = self.capture(project, 'eps', '5', 'c2')['result']['action']
+        self.assertEqual(self.undo_verb(first, 'u1')['rule'], 'changed')
+        self.assertEqual(self.undo_verb(second, 'u2')['outcome'], 'done')
+        self.assertEqual(self.undo_verb(first, 'u3')['outcome'], 'done')
+        self.assertEqual(self.held(project, 'eps'), 3)
+
     def test_undos_of_two_captures_at_once_with_one_key_take_back_only_one(self) -> None:
         project = self.lead('Night Ferry')
         actions = [self.capture(project, field, value, key)['result']['action']
@@ -969,7 +1042,8 @@ class OffTests(AskCase):
         self.created()
         self.notion_edit(self.lead('Night Ferry'), 'Lost')
         self.assertEqual(self.gateway.calls, [])
-        with unittest.mock.patch.dict(os.environ, {'T6_CRM_CARDS': ''}):
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop('T6_CRM_CARDS', None)
             answer = self.call('/v1/lead/capture', {'project': 'x', 'field': 'eps', 'value': '1', 'idempotency_key': 'k'})
         self.assertEqual((answer['outcome'], answer['rule']), ('refused', 'crm_cards_off'))
 

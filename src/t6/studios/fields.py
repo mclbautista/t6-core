@@ -68,6 +68,9 @@ class Facts:
     lead_owner: tuple[str, ...] = ()
     """Contact page IDs."""
 
+    def empty(self, name: str) -> bool:
+        return getattr(self, name) in (None, (), '')
+
 
 @dataclass(frozen=True)
 class Saved:
@@ -135,11 +138,11 @@ class CrmFields:
             after['services'] = [str(service) for service in values[_SERVICES]]
             values[_SERVICES] = self._service_options(values[_SERVICES])
         page_id = self._page(project_id)
-        asked = ('fields', actor, project_id, after)
+        asked = ('fields', actor, project_id, self._compared(after))
 
         def same_request(found: tuple[str, str, str, dict[str, Any], dict[str, Any]]) -> None:
             _, kind, by, _, kept = found
-            if (kind, by, kept.get('project_id'), kept.get('values')) != asked:
+            if (kind, by, kept.get('project_id'), self._compared(kept.get('values') or {})) != asked:
                 raise EntryRefused('idempotency_key', 'Idempotency key was used for a different request')
 
         record, first_try = self._record(key), False
@@ -173,10 +176,10 @@ class CrmFields:
         if after_record['saved']:
             return saved
         if unsure:
-            if _holds(facts, after):
+            if self._holds(facts, after):
                 self._keep_after(action_id, {**after_record, 'saved': True})
                 return saved
-            if not _holds(facts, before_record['values']) or self._changed_since(action_id, project_id, set(after)):
+            if not self._holds(facts, before_record['values']) or self._changed_since(action_id, project_id, set(after)):
                 raise EntryRefused('changed', ANSWER_CHANGED)
         answer = update_row(self.notion, ProjectsRow, page_id, values)
         if isinstance(answer, (Rejected, Ambiguous)):
@@ -205,7 +208,7 @@ class CrmFields:
             return None  # dropped before
         if not after_record['saved']:
             try:
-                reached = _holds(self.read(after_record['project_id']), after_record['values'])
+                reached = self._holds(self.read(after_record['project_id']), after_record['values'])
             except (NotionError, EntryRefused):
                 reached = False
             if not reached:
@@ -251,9 +254,8 @@ class CrmFields:
                 facts = self.read(project_id)
             except NotionError as error:
                 return NotSaved(str(error))
-            held = {name: _compared(name, _kept(getattr(facts, name))) for name in after}
             ranged = 'playdate' in after and facts.playdate_end is not None
-            if held == {name: _compared(name, value) for name, value in after.items()} and not ranged:
+            if self._holds(facts, after) and not ranged:
                 values = self._to_write({name: _from_kept(name, before[name]) for name in after})
                 if 'services' in after:
                     values[_SERVICES] = self._service_options(values[_SERVICES])
@@ -264,7 +266,7 @@ class CrmFields:
                         self._keep_after(action_id, record)
                     return NotSaved(answer.message if isinstance(answer, Rejected) else answer.detail)
             # Already as it was: an earlier Undo reached Notion and its answer was lost.
-            elif not tried or ranged or held != {name: _compared(name, before[name]) for name in after}:
+            elif not tried or ranged or not self._holds(facts, done.after):
                 raise EntryRefused('changed', CHANGED)
         with self.registry._transaction() as db:
             db.execute('UPDATE crm_actions SET undone_at = coalesce(undone_at, ?) WHERE id = ?', (self.registry._clock(), action_id))
@@ -301,8 +303,35 @@ class CrmFields:
             row = db.execute('SELECT id, kind, actor, before, after FROM crm_actions WHERE idempotency_key = ?', (key,)).fetchone()
         return None if row is None else (row[0], row[1], row[2], json.loads(row[3]), json.loads(row[4]))
 
+    def _contact_in_use(self, page_id: str) -> str:
+        """The Contact page that the Person of this one has now. One that belongs to no Person is given back as it is."""
+        page = normalize_page_id(page_id)
+        with self.registry._transaction() as db:
+            row = db.execute("SELECT now.page_id FROM bindings AS kept JOIN bindings AS now USING (system, project_id) "
+                             "WHERE kept.system = 'notion' AND kept.page_id = ? AND now.active = 1", (page,)).fetchone()
+        return page_id if row is None or row[0] == page else str(row[0])
+
+    def _compared(self, values: Mapping[str, Any]) -> dict[str, Any]:
+        """Kept values as two reads of them can be compared: Notion may write a page ID with or without hyphens, and a newer
+        Contact page may have replaced one."""
+        found = dict(values)
+        if 'lead_owner' in found:
+            found['lead_owner'] = sorted(normalize_page_id(self._contact_in_use(page)) for page in found['lead_owner'] or ())
+        if 'services' in found:
+            found['services'] = sorted(found['services'] or ())
+        return found
+
+    def _holds(self, facts: Facts, values: Mapping[str, Any]) -> bool:
+        """Whether Notion holds `values`, as a record keeps them. A Playdate that t6 sets has no end date."""
+        if 'playdate' in values:
+            values = {'playdate_end': None, **values}
+        return self._compared({name: _kept(getattr(facts, name)) for name in values}) == self._compared(values)
+
     def _to_write(self, changes: Mapping[str, Any]) -> dict[str, Any]:
-        """`ProjectsRow` values for `changes`, with options by ID. Services stay as members, in the studio's order."""
+        """`ProjectsRow` values for `changes`, with options by ID and the Lead Owner by the Contact page in use.
+
+        Services stay as members, in the studio's order.
+        """
         unknown = sorted(set(changes) - set(_ATTRIBUTES))
         if unknown or not changes:
             raise EntryRefused('input', f'Not a CRM field: {", ".join(unknown)}' if unknown else 'Nothing to write')
@@ -318,27 +347,11 @@ class CrmFields:
                 elif name == 'project_type' and value is not None:
                     value = OptionId(value)
                 elif name == 'lead_owner':
-                    value = tuple(value or ())
+                    value = tuple(self._contact_in_use(page) for page in value or ())
                 values[_ATTRIBUTES[name]] = value
         except ValueError as error:
             raise EntryRefused('input', str(error)) from error
         return values
-
-
-def _holds(facts: Facts, values: Mapping[str, Any]) -> bool:
-    """Whether Notion holds `values`, as a record keeps them. A Playdate that t6 sets has no end date."""
-    if 'playdate' in values:
-        values = {'playdate_end': None, **values}
-    return all(_compared(name, _kept(getattr(facts, name))) == _compared(name, value) for name, value in values.items())
-
-
-def _compared(name: str, value: Any) -> Any:
-    """A kept value as two reads of it can be compared: Notion may write a page ID with or without hyphens."""
-    if name == 'lead_owner':
-        return sorted(map(normalize_page_id, value or ()))
-    if name == 'services':
-        return sorted(value or ())
-    return value
 
 
 def _from_kept(name: str, value: Any) -> Any:

@@ -75,7 +75,7 @@ class CrmAsks:
         if project is None or project.notion_page is None:
             return None
         facts = CrmFields(notion, self.registry).read(ask.project_id)
-        questions = [q for q in asks.QUESTIONS[ask.moment] if _unfilled(q, facts) and (q != 'eps' or asks.is_series(facts.project_type.name if facts.project_type else None))]
+        questions = [q for q in asks.QUESTIONS[ask.moment] if facts.empty(q) and (q != 'eps' or asks.is_series(facts.project_type.name if facts.project_type else None))]
         if not questions:
             return None
         person, telegram = self._recipient(ask, facts, settings)
@@ -126,8 +126,3 @@ class CrmAsks:
         if telegram is None:
             raise Refused('CRM questions not sent: the default owner must be an active staff Person with a Telegram ID')
         return who, telegram
-
-
-def _unfilled(question: str, facts: Facts) -> bool:
-    value = getattr(facts, question)
-    return value is None or value == () or value == ''

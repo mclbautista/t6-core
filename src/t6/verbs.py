@@ -816,13 +816,8 @@ def _capture_value(field: str, value: str, open_notion: Callable[..., Any], toke
         from t6.domain import LeadType, LostReason
         members = LeadType if field == 'lead_type' else LostReason
         found = next((member.value for member in members if member.value.casefold() == text.casefold()), None)
-    elif field == 'playdate':
-        if (playdate := asks.parse_playdate(text)) is not None:
-            found, note = playdate[0], f' {asks.MONTH_NOTE}' if playdate[1] else ''
-    elif field == 'eps':
-        found = asks.parse_eps(text)
-    elif field == 'session_limits':
-        found = asks.parse_session_limits(text)
+    elif field in ('playdate', 'eps', 'session_limits'):
+        found, note = asks.parse(field, text)
     else:
         raise ValueError(f'The field must be one of {", ".join(asks.LABELS)}')
     if found is None:
@@ -859,7 +854,7 @@ def lead_capture(inputs: LeadCaptureInput, open_notion: Callable[..., Any]) -> O
     if isinstance(saved, NotSaved):
         return Refused(rule='notion', reason=asks.NOT_SAVED)
     return Done(result=LeadCaptureOutput(action=saved.action_id, project_id=project, field=inputs.field,
-                                         message=f'Saved {asks.LABELS[inputs.field]}.{note}').model_dump())
+                                         message=f'Saved {asks.LABELS[inputs.field]}. {note}'.rstrip()).model_dump())
 
 
 class LeadDeferInput(BaseModel):
