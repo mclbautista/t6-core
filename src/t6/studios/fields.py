@@ -33,6 +33,7 @@ ANSWER_CHANGED = 'Changed in Notion after this was first sent, so I did not save
 _ATTRIBUTES = {name: name for name in ('lead_owner', 'lead_type', 'lost_reason', 'session_limits', 'eps', 'playdate', 'project_type')} \
     | {'services': _SERVICES}
 """The name of each field here to its `ProjectsRow` attribute."""
+UNKNOWN_VALUE = 'Notion holds a value here that t6 does not know, so Undo could not put it back. Change it in Notion.'
 Claim = Callable[[sqlite3.Connection], bool]
 _LOCKS: dict[str, threading.Lock] = {}
 
@@ -125,6 +126,7 @@ class CrmFields:
         A later try of a write whose outcome is not known first reads Notion: what it asked for is saved already, the values
         before are sent again, and anything else is a newer edit, which is refused.
         With `keep_range`, a Playdate that has an end date in Notion is refused, on the same read that keeps the values before.
+        A Lead Type or Lost Reason that t6 does not know is not written over, because Undo could not put it back.
         `claim` runs in the transaction that records a new write. When it gives False, nothing is recorded or sent.
         """
         with _in_turn(project_id):
@@ -157,6 +159,9 @@ class CrmFields:
             if keep_range and 'playdate' in changes and facts.playdate_end is not None:
                 raise EntryRefused('input', 'The Playdate has an end date. Change it in Notion.')
         if record is None:
+            for name, known in (('lead_type', LeadType), ('lost_reason', LostReason)):
+                if name in changes and getattr(facts, name) is not None and not isinstance(getattr(facts, name), known):
+                    raise EntryRefused('unknown_value', UNKNOWN_VALUE)
             before = {name: _kept(getattr(facts, name)) for name in changes}
             if 'playdate' in changes:
                 before['playdate_end'] = _kept(facts.playdate_end)

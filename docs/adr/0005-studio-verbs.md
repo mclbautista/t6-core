@@ -215,7 +215,8 @@ and the verbs `bill add`, `bill update`, `bill remove` and `bill undo` that do t
 **Capturing a fact (#985).** `lead capture` and the answers on a question card set one Notion field of a Lead at once, with no
 preview: Lead Owner, Lead Type, Project Type, Eps, Playdate, session limits or Lost Reason. `lead undo` puts back the value before,
 and is refused when the field no longer holds what was written or a newer capture set it, unless that newer capture was itself undone; a field that already holds the value
-before counts as undone only after an earlier Undo that got no answer. A Playdate with an end date is never written over. `lead
+before counts as undone only after an earlier Undo that got no answer. A Playdate with an end date is never written over, nor is a Lead
+Type or Lost Reason that t6 does not know, because Undo could not put it back. `lead
 capture` does not check that the Project is a Lead. `lead capture` needs an idempotency key and is `alone` for an AI agent. A typed
 answer counts once per card, also after Undo: the gateway key of a reply, never its text, is kept before anything is written. The
 API server handles the taps and replies of one question card one at a time, and drops one whose card changed while it waited. It

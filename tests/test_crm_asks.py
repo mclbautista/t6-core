@@ -979,6 +979,17 @@ class VerbTests(AskCase):
         self.assertEqual(self.capture(project, 'lead_owner', DEE), first)
         self.assertEqual(self.writes(), writes)
 
+    def test_a_value_that_undo_could_not_put_back_is_not_written_over(self) -> None:
+        for field, column, value in (('lead_type', 'Lead Type', 'Referral'), ('lost_reason', 'Lost Reason', 'Price')):
+            self.notion._data_sources['projects']['properties'][column]['select']['options'].append({'id': f'old-{field}', 'name': 'Old one'})
+            properties: dict[str, Any] = {column: select('Old one')}
+            project = self.lead(f'Night {field}', **properties)
+            writes = self.writes()
+            refused = self.capture(project, field, value, field)
+            self.assertEqual((refused['outcome'], refused['rule']), ('refused', 'unknown_value'))
+            self.assertIn('Change it in Notion', refused['reason'])
+            self.assertEqual(self.writes(), writes)
+
     def test_captures_are_undone_step_by_step(self) -> None:
         project = self.lead('Night Ferry', Eps={'number': 3})
         first = self.capture(project, 'eps', '4', 'c1')['result']['action']
