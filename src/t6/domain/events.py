@@ -136,6 +136,8 @@ class JobKind(str, Enum):
     """An operator card is new or changed. A worker sends it to Sixto, or edits the one already sent."""
     CRM_DELIVER = "crm.deliver"
     """A CRM card is new or changed (#980). The main worker sends it, or edits the one already sent."""
+    CRM_ASK = "crm.ask"
+    """A Lead is new or moved, or such a move was taken back (#985). The main worker opens or closes the card of questions."""
     FRAMEIO_RESOLVE_COMMENT = "frameio.resolve_comment"
     """A Frame.io comment was created. The Frame.io worker reads it to learn the file and the author."""
     FRAMEIO_SHARE_VIEWED = "frameio.share_viewed"

@@ -674,16 +674,27 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   reminder seven days later, and its card asks for a link, a note, or both. A
   Lead's card moves it in one tap: the next stage first, and under **More**
   every other stage, In-Progress and Lost.
+- **Question card**: a CRM card that asks for the missing facts of a Lead, one at
+  a time (#985): Lead Owner, Lead Type and Project Type of a new Lead; Eps of a
+  series at Proposal Made (its Project Type has "Serial" or "Series" in its name);
+  Playdate and session limits at Onboarding; Lost Reason when lost. A filled field
+  is not asked. A new Lead's card goes to the default owner; after a move, to the
+  person who made it, or to the Lead Owner when made in Notion, else to the default
+  owner. Every question has Skip, and Back after the first. An answer is in Notion
+  before the card says saved. Taking the move back closes the card.
 - **Typed answer**: what a person types while their CRM card asks: a Lead name
   or Project name that finds it and is not kept, the note of the entry just
   logged, after Quote sent its link and note (the first `http` or `https`
-  address is the link and the other words are the note), or the name of a new
-  bill. A command closes the question (ADR 0007).
+  address is the link and the other words are the note), the name of a new bill,
+  or the answer to a question card: a staff name, Eps, a Playdate (a month is
+  saved as its first day) or session limits. A command closes the question
+  (ADR 0007).
 - **Undo record**: one row for each change made from a CRM card: who, when and
   the values before and after. `lead undo` takes it back: only its maker, at any
   time, and not after a newer change. Undoing a log entry cancels it; undoing a
   move puts back the stage and the Status. `bill undo` does the same for a bill,
-  and undoing an added bill removes it.
+  and undoing an added bill removes it. Undoing a captured fact (`lead capture`)
+  puts back the field.
 - **Quiet Lead**: on a CRM card, a Lead with no contact for 28 days (Leads), 7 (Negotiations),
   3 (Proposal Made) or 7 (Onboarding). The daily DM, sent while the CRM cards are
   off, still uses 2 for Onboarding.

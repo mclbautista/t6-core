@@ -47,6 +47,7 @@ from t6.domain.events import (
 )
 from t6.domain.studio_people import operator_ids
 from t6.integrations.frameio.hold import HeldActivity
+from t6.studios import asks
 from t6.apps.ops.operator import PREFIX as OPERATOR_PREFIX
 from t6.apps.ops.operator import Card, OperatorService, TapResult
 from t6.projects.registry import (
@@ -604,6 +605,11 @@ class WebhookApp:
             for intent in crm_intents:
                 self._inside.submit(MAIN_QUEUE, 'project.status_sync', f'project.status_sync:{intent.id}', {'crm_intent_id': intent.id})
             self._registry.mark_dispatched(intent.id for intent in (*intents, *jo_intents, *status_intents, *deliverable_intents, *crm_intents))
+            if isinstance(self._registry, SqliteProjectRegistry):
+                waiting = asks.undispatched(self._registry)
+                for ask_id, closed in waiting:
+                    self._inside.submit(MAIN_QUEUE, JobKind.CRM_ASK.value, f'crm.ask:{ask_id}:{closed}', {'ask': ask_id})
+                asks.mark_dispatched(self._registry, waiting)
         except RegistryUnavailable:
             return
 

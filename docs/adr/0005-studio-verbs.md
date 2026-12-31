@@ -142,6 +142,7 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | `agent usage` | `admin` or `agent_usage` | The owner, and the fleet page: weekly calls per verb and identity (and AI agent, #953) for the last 12 weeks, from the verb-call table (kept 90 days); `include_outcomes` adds `by_outcome`, split by outcome (#910). Also a `t6 mcp` tool; the API refuses it to any caller without `admin` or `agent_usage`, the `mcp` service included. |
 | `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` (#925) | `staff` | Any active staff Person. A billing entry exists only for a Person with `pipeline`: for anyone else it is not listed, and changing it answers "Entry not found". Anyone may log one. `project crm-links` and `project links` leave out billing links, and `project activity` leaves out the history of billing entries, in the same way. A `project links` lookup by chat never shows billing links. Without `pipeline` a note is left out of every `crm` answer and `note_hidden` says there is one, except a note the caller sent in that request. |
 | `lead move` (#982) | `staff` | Any active staff Person. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
+| `lead capture` (#985) | `staff` | Any active staff Person. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `lead defer` (#987) | `staff` | Any active staff Person. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `lead undo` (#981) | `staff` | Any active staff Person, and only for a change they made themselves. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `bill list`, `bill add`, `bill update`, `bill remove`, `bill undo` (#990) | `pipeline` | Only holders of `pipeline`; `admin` does not include it. Anyone else gets the same refusal whether or not a bill exists. `bill undo` takes back only the caller's own change. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset, and `bills_off` without `T6_CRM_BILL_PAYMENT_DAYS`. |
@@ -210,6 +211,21 @@ and the verbs `bill add`, `bill update`, `bill remove` and `bill undo` that do t
 - While `/bills` is on, `crm log`, `crm update` and the CRM Sheet's Import make no new billing reminder ("Use /bills for this").
 - t6 itself adds and dates the three stage bills, from a move and from the Notion `Stage` (#991). `lead undo` of a move takes back those
   it added that nobody changed since.
+
+**Capturing a fact (#985).** `lead capture` and the answers on a question card set one Notion field of a Lead at once, with no
+preview: Lead Owner, Lead Type, Project Type, Eps, Playdate, session limits or Lost Reason. `lead undo` puts back the value before,
+and is refused when the field no longer holds what was written or a newer capture set it, unless that newer capture was itself undone; a field that already holds the value
+before counts as undone only after an earlier Undo that got no answer. A Playdate with an end date is never written over, nor is a Lead
+Type or Lost Reason that t6 does not know, because Undo could not put it back. `lead
+capture` does not check that the Project is a Lead. `lead capture` needs an idempotency key and is `alone` for an AI agent. A typed
+answer counts once per card, also after Undo: the gateway key of a reply, never its text, is kept before anything is written. The
+API server handles the taps and replies of one question card one at a time, and drops one whose card changed while it waited. It
+also handles the captures and undos of one Project one at a time, so that a change asked for twice at once is written to Notion
+once. A write whose answer was lost reads Notion before it is tried again: the requested value counts as saved, the value before is
+written again unless a newer capture that was not undone set the field, and any other value is a newer edit, which is refused. An answer that waits for
+Try again and did reach Notion is kept as saved when its card moves on or closes, if Notion answers that check; otherwise its value
+is dropped. A card closed because its move was taken back keeps the Undo of every saved answer, also one saved while it was closing.
+A Lead Owner is written, tried again and put back as the Contact page that the Person has at that moment.
 
 **Asking about a Lead later (#987).** `lead defer` and the review card's **Ask in 2 weeks** and **Ask in 6 weeks** apply at once. It
 hides the Lead from the Monday message until that day; it is not a contact and the stage stays. `lead undo` ends it, and is refused when
