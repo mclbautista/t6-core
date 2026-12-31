@@ -862,8 +862,57 @@ def lead_capture(inputs: LeadCaptureInput, open_notion: Callable[..., Any]) -> O
                                          message=f'Saved {asks.LABELS[inputs.field]}.{note}').model_dump())
 
 
+class LeadDeferInput(BaseModel):
+    project: str
+    weeks: int
+    idempotency_key: str | None = None
+
+
+class LeadDeferOutput(BaseModel):
+    action: str
+    project_id: str
+    until: str
+    message: str
+
+
+def lead_defer(inputs: LeadDeferInput, open_notion: Callable[..., Any]) -> Outcome:
+    """Ask about a Lead again in 2 or 6 weeks: it leaves the Monday message until then. Not a contact; the stage stays."""
+    from t6.domain.project_rules import crm_stage, is_lead
+    from t6.integrations.notion import NotionError
+    from t6.projects.registry.sqlite import latest_stages
+    from t6.studios import moves, quiet
+    from t6.studios.config import card_settings
+    from t6.studios.entries import EntryRefused
+
+    if not card_settings(os.environ).on:
+        return Refused(rule='crm_cards_off', reason='CRM cards are off.')
+    registry, actor = _people().registry, _actor.get()
+    try:
+        key = _crm_request('lead defer', inputs).key
+        project = _crm_project(inputs.project)
+        with registry._transaction() as db:
+            made = quiet.replayed(db, key, actor, project, inputs.weeks)
+        if made is None:
+            token = os.environ.get('T6_NOTION_TOKEN')
+            if _notion_source.get() is None and not token:
+                return Refused(rule='credentials', reason='set T6_NOTION_TOKEN')
+            shown = moves.read_shown(_verb_notion_source(open_notion, token or ''), moves.page_of(registry, project))
+            with registry._transaction() as db:
+                recorded = latest_stages(db, project).get(project)
+            stage = crm_stage(recorded[0] if recorded else None, shown.status_name)
+            if stage is None or not is_lead(stage):
+                return Refused(rule='not_a_lead', reason='This Project is not an open Lead.')
+        result = made or quiet.defer(registry, project, inputs.weeks, actor=actor, source='api', key=key)
+    except (EntryRefused, moves.MoveRefused, quiet.DeferRefused) as error:
+        return Refused(rule=error.rule, reason=error.reason)
+    except NotionError as error:
+        return Refused(rule='notion', reason=str(error))
+    return Done(result=LeadDeferOutput(action=result.action_id, project_id=result.project_id, until=result.until.isoformat(),
+                                       message=f'Ask again from {result.until.isoformat()}.').model_dump())
+
+
 def lead_undo(inputs: LeadUndoInput, open_notion: Callable[..., Any]) -> Outcome:
-    """Take back one change made from a CRM card. A logged contact is cancelled, never deleted; a move or a fact goes back."""
+    """Take back one change made from a CRM card. A logged contact is cancelled, never deleted; a move or a fact goes back; a deferral ends."""
     from t6.integrations.notion import NotionError
     from t6.studios import moves
     from t6.studios.actions import Actions
@@ -1068,6 +1117,14 @@ class PersonTelegramInput(BaseModel):
     confirm: str | None = None
 
 
+class PersonGoogleInput(BaseModel):
+    person_id: str
+    email: str | None = None
+    remove: bool = False
+    idempotency_key: str | None = None
+    confirm: str | None = None
+
+
 class PersonRebindInput(BaseModel):
     person_id: str
     page_id: str
@@ -1146,12 +1203,12 @@ def _people() -> People:
     return People(registry, PreviewTokens(os.environ.get("T6_PREVIEW_SIGNING_KEY") or secrets.token_urlsafe(32)))
 
 
-def person_write(inputs: PersonAddInput | PersonTelegramInput | PersonRebindInput | PersonShiftInput | PersonClassifyInput | PersonMasterBriefInput | PersonPermissionInput, open_notion: Callable[..., Any]) -> Outcome:
+def person_write(inputs: PersonAddInput | PersonTelegramInput | PersonGoogleInput | PersonRebindInput | PersonShiftInput | PersonClassifyInput | PersonMasterBriefInput | PersonPermissionInput, open_notion: Callable[..., Any]) -> Outcome:
     if not os.environ.get("T6_PREVIEW_SIGNING_KEY"):
         return Refused(rule="config", reason="Set T6_PREVIEW_SIGNING_KEY")
     try:
         values = inputs.model_dump(exclude={"confirm", "idempotency_key"})
-        return _people().write("add" if isinstance(inputs, PersonAddInput) else "rebind" if isinstance(inputs, PersonRebindInput) else "shift" if isinstance(inputs, PersonShiftInput) else "classify" if isinstance(inputs, PersonClassifyInput) else "master-brief" if isinstance(inputs, PersonMasterBriefInput) else "set-telegram", values,
+        return _people().write("add" if isinstance(inputs, PersonAddInput) else "rebind" if isinstance(inputs, PersonRebindInput) else "shift" if isinstance(inputs, PersonShiftInput) else "classify" if isinstance(inputs, PersonClassifyInput) else "master-brief" if isinstance(inputs, PersonMasterBriefInput) else "set-google" if isinstance(inputs, PersonGoogleInput) else "set-telegram", values,
                                actor=_actor.get(),
                                idempotency_key=inputs.idempotency_key, confirm=inputs.confirm)
     except (ValueError, OSError) as error:
@@ -1261,6 +1318,8 @@ class PersonWriteOutput(BaseModel):
     action: str
     person_id: str
     idempotency_key: str
+    email: str | None = None
+    previous_email: str | None = None
     page_id: str | None = None
     kind: str | None = None
     departments: list[str] | None = None
@@ -2531,8 +2590,14 @@ class ProjectResolveOutput(BaseModel):
     candidates: list[ProjectCandidate]
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GotContact(ReadContact):
+    google_email: str | None = None
+    """Present only for a caller with `admin`, when the Person has one."""
+
+
 class PersonGetOutput(BaseModel):
-    person: ReadContact
+    person: GotContact
 
 
 class PersonListOutput(BaseModel):
@@ -4664,6 +4729,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("machine", "edit", "Edit other Bays properties on the Machines' rows", (), MachineEditInput, MachineEditOutput, "bays_edit", "Preview each Machine's row and old and new values for the editable properties, then confirm. Never creates a row; nothing is cleared.", api_write, ai_group='tap'),
     Verb("person", "create", "Create a Contact and register the Person", (), PersonCreateInput, PersonCreateOutput, "operator", "For someone with no Contacts page yet; an active Person uniquely holds a Telegram ID.", api_write, ai_group='tap'),
     Verb("person", "rebind", "Bind a replacement Contacts page", (), PersonRebindInput, PersonWriteOutput, "operator", "A page belongs to one Person.", person_write, ai_group='never'),
+    Verb("person", "set-google", "Set or remove the Google address a Person signs in to the CRM web app with", (), PersonGoogleInput, PersonWriteOutput, "admin", "The owner (`admin`) alone. An address belongs to one Person, in any letter case; only an active Person gets one. Changing or removing it clears the stored Google account ID.", person_write, ai_group='never'),
     Verb("person", "set-telegram", "Set a Person Telegram ID", (), PersonTelegramInput, PersonWriteOutput, "operator", "An active Person uniquely holds a Telegram ID.", person_write, ai_group='never'),
     Verb("person", "shift", "Set a Person shift", (), PersonShiftInput, PersonWriteOutput, "operator", "Set a day or night shift.", person_write, ai_group='alone'),
     Verb("person", "classify", "Classify a Person", (), PersonClassifyInput, PersonWriteOutput, "operator", "Set the reviewed Person kind.", person_write, ai_group='never'),
@@ -4676,6 +4742,7 @@ VERBS: tuple[Verb, ...] = (
     Verb("lead", "list", "List the open Leads with CRM stage and client roles", (), LeadListInput, LeadListOutput, "reader", "Read the Projects in a CRM stage other than Lost.", api_read, read_only=True),
     Verb("lead", "move", "Move a Lead to another CRM stage, or start its Project (In-Progress)", (), LeadMoveInput, LeadMoveOutput, "staff", "Applies at once and can be undone with lead undo. Sets the Notion Status; a TVC started gets In-Progress TVC.", lead_move, ai_group='tap'),
     Verb("lead", "capture", "Set one fact about a Lead that the CRM asks for", (), LeadCaptureInput, LeadCaptureOutput, "staff", "Applies at once and can be undone with lead undo. Fields: lead_owner, lead_type, project_type, eps, playdate, session_limits, lost_reason. A month given as the Playdate is saved as its first day.", lead_capture, ai_group='alone'),
+    Verb("lead", "defer", "Ask about a Lead again in 2 or 6 weeks", (), LeadDeferInput, LeadDeferOutput, "staff", "Applies at once and can be undone with lead undo. Hides the Lead from the Monday message until then; a contact or a stage change ends it.", lead_defer, ai_group='alone'),
     Verb("lead", "undo", "Take back one of your own changes from a CRM card", (), LeadUndoInput, LeadUndoOutput, "staff", "Applies at once. Only the Person who made the change can; refused after a newer change. There is no time limit.", lead_undo, ai_group='alone'),
     Verb("bill", "list", "List the bills to send, sent and paid", (), BillListInput, BillListOutput, "pipeline", "Needs the pipeline permission. Removed bills are included. Off without the CRM cards or the payment period.", bill_list, read_only=True),
     Verb("bill", "add", "Add a bill to a Project", (), BillAddInput, BillWriteOutput, "pipeline", "Applies at once. Kinds: down_payment, picture_lock, final_delivery (one of each on a Project) or other, which is due today unless a date is given. `bill undo` takes it back.", bill_add, ai_group='alone'),
@@ -5305,6 +5372,15 @@ def add_parsers(commands: Any) -> None:
             parser.add_argument('permission')
             parser.add_argument('--package')
             parser.add_argument('--until')
+            parser.add_argument('--idempotency-key')
+            parser.add_argument('--confirm')
+            parser.set_defaults(registered_verb=entry)
+            continue
+        if entry.input_model is PersonGoogleInput:
+            parser.add_argument('person_id')
+            change = parser.add_mutually_exclusive_group(required=True)
+            change.add_argument('--email')
+            change.add_argument('--remove', action='store_true')
             parser.add_argument('--idempotency-key')
             parser.add_argument('--confirm')
             parser.set_defaults(registered_verb=entry)

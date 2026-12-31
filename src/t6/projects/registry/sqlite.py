@@ -677,10 +677,25 @@ _MIGRATIONS = (
     ALTER TABLE crm_import_failures ADD COLUMN click TEXT"""),
     # The day an imported bill was paid (#993). The file that loads old bills has it; nothing else does.
     (98, False, "ALTER TABLE crm_bill_versions ADD COLUMN paid_on TEXT;"),
+    # The Google account a Person signs in to the CRM web app with (#1017). `email` is in lower case; `account_id` is Google's
+    # permanent ID, empty until the first sign-in.
+    (99, False, """CREATE TABLE person_google (
+        person_id TEXT PRIMARY KEY REFERENCES persons(id), email TEXT NOT NULL UNIQUE, account_id TEXT UNIQUE
+    )"""),
+    (100, False, """CREATE TABLE crm_sessions (
+        token_hash TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES persons(id), expires_at REAL NOT NULL
+    )"""),
+    # Quiet Leads (#987): the deferrals of `lead defer`, each with how far the CRM log and the stage history had come, and when each
+    # Person was last sent each Lead. The previous version ignores both.
+    (101, False, """CREATE TABLE crm_deferrals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, action_id TEXT NOT NULL UNIQUE REFERENCES crm_actions(id), project_id TEXT NOT NULL,
+        until TEXT NOT NULL, log_seen INTEGER NOT NULL, stage_seen INTEGER NOT NULL
+    );
+    CREATE TABLE crm_shown (person_id TEXT NOT NULL, project_id TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (person_id, project_id))"""),
     # The moments of a Lead that may need questions (#985): a new Lead, or a move that asks for facts. `actor` is NULL for a change
     # made in Notion; `closed` when the move was taken back; `dispatched` once a `crm.ask` job is queued. `crm_card_replies` holds the
     # gateway keys of the typed replies a question card took, never their text.
-    (99, False, """CREATE TABLE crm_asks (
+    (102, False, """CREATE TABLE crm_asks (
         id INTEGER PRIMARY KEY, cause TEXT NOT NULL UNIQUE, project_id TEXT NOT NULL, moment TEXT NOT NULL, actor TEXT, action_id TEXT,
         closed INTEGER NOT NULL DEFAULT 0, dispatched INTEGER NOT NULL DEFAULT 0
     );

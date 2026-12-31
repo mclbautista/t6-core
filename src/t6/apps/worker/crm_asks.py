@@ -63,7 +63,7 @@ class CrmAsks:
             state = dict(card.state)
             if 'pending' in state:
                 state = asks.settle(state, CrmFields(self._notion or self._connect(), self.registry))
-            self.cards.show(card, *asks.render({**state, 'closed': True}), card.tap_key or '', True)
+            self.cards.show(card, *asks.render({**state, 'closed': True}), card.tap_key or '', 'pending')
             latest = self.cards.get(card.token)
             assert latest is not None
             card = latest

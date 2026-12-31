@@ -40,7 +40,7 @@ def _show(api: VerbAPI, card: Card, state: Mapping[str, Any], key: str, notice: 
     from t6.apps.server.crm_cards import _deliver
 
     cards = CrmCards(api.people.registry)
-    while (version := cards.show(card, *asks.render(state, notice), key)) is None:
+    while (version := cards.show(card, *asks.render(state, notice), key, None)) is None:
         latest = cards.get(card.token)
         if latest is None or not latest.state.get('closed'):
             return Response(200, {'outcome': 'already_handled'})

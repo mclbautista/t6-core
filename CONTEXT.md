@@ -444,6 +444,17 @@ staff, freelancer, client or vendor.
 - **Client**: a person at the client of a Project.
 - **Vendor**: a person at an outside supplier.
 
+A Person can have one **Google account** for signing in to the CRM web app: its
+address, set by the owner with `person set-google`, and Google's permanent
+account ID, empty until the first sign-in. Changing or removing the address
+clears the ID and ends the Person's sessions. An address belongs to one Person,
+in any letter case. The email on the Notion Contact is not this address and does
+not change it.
+
+A **session** is one browser signed in to the CRM web app. It runs for 14 days
+from the sign-in, and ends sooner at sign-out, when the Google address is changed
+or removed, or once the Person is found to be inactive.
+
 ## Delivery links and the staff role
 
 A **Delivery link** is how a Delivery reaches the client: its carrier, one of a
@@ -649,7 +660,10 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   edited since, and adds entries logged elsewhere.
 - **Pipeline page**: the view-only staff page of open Leads, due quotes and
   billing, and Log rows that need fixing. Its access list is the `pipeline`
-  permission.
+  permission. It is becoming the page of the **CRM web app**, which a Person
+  opens in any browser and signs in to with their Google account. Until then
+  the web app shows only who is signed in, and the pipeline page opens from
+  Telegram.
 
 - **CRM card**: a Telegram message of the CRM that core keeps in the t6 database
   and edits as its buttons are tapped. It takes a tap only from the Person it was
@@ -681,9 +695,15 @@ The Leads side of a Project, before it is In-Progress (spec #705).
   move puts back the stage and the Status. `bill undo` does the same for a bill,
   and undoing an added bill removes it. Undoing a captured fact (`lead capture`)
   puts back the field.
-- **Quiet Lead**: on a CRM card, a Lead with no contact for 28 days (Leads), 7
-  (Negotiations), 3 (Proposal Made) or 7 (Onboarding). The daily DM still uses 2
-  for Onboarding.
+- **Quiet Lead**: on a CRM card, a Lead with no contact for 28 days (Leads), 7 (Negotiations),
+  3 (Proposal Made) or 7 (Onboarding). The daily DM, sent while the CRM cards are
+  off, still uses 2 for Onboarding.
+- **Monday message**: with the CRM cards on, the 10:00 AM message of at most five
+  quiet Leads for each person, with one button that opens a review card going
+  through them one at a time. It replaces the daily DM.
+- **Deferral**: "Ask in 2 weeks" or "Ask in 6 weeks" (`lead defer`): the Lead is
+  left out of the Monday message until that day. It is not a contact and the stage
+  stays. A contact or a stage change recorded after it ends it.
 - **Live role**: a CRM role (`post_producer`, `lead_owner`, `accountant`) listed
   in `T6_CRM_LIVE_ROLES`, so its people have left the trial.
 

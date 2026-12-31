@@ -143,10 +143,12 @@ the owner). A change to a row is a change to the verb's declaration and to this 
 | `crm log`, `crm update`, `crm done`, `crm cancel`, `crm entries` (#925) | `staff` | Any active staff Person. A billing entry exists only for a Person with `pipeline`: for anyone else it is not listed, and changing it answers "Entry not found". Anyone may log one. `project crm-links` and `project links` leave out billing links, and `project activity` leaves out the history of billing entries, in the same way. A `project links` lookup by chat never shows billing links. Without `pipeline` a note is left out of every `crm` answer and `note_hidden` says there is one, except a note the caller sent in that request. |
 | `lead move` (#982) | `staff` | Any active staff Person. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `lead capture` (#985) | `staff` | Any active staff Person. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
+| `lead defer` (#987) | `staff` | Any active staff Person. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `lead undo` (#981) | `staff` | Any active staff Person, and only for a change they made themselves. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset. |
 | `bill list`, `bill add`, `bill update`, `bill remove`, `bill undo` (#990) | `pipeline` | Only holders of `pipeline`; `admin` does not include it. Anyone else gets the same refusal whether or not a bill exists. `bill undo` takes back only the caller's own change. Refused `crm_cards_off` while `T6_CRM_CARDS` is unset, and `bills_off` without `T6_CRM_BILL_PAYMENT_DAYS`. |
 | `vfxprep plan` (#936) | `staff` | The owner, or a staff Person with a live `vfxprep_write` grant on the Package (`no_grant` otherwise). |
 | `vfxprep job` (#936) | `staff` | A staff Person, for the plan and apply jobs they started; the owner for all. Anyone else is told there is no such job. |
+| `person set-google` (#1017) | `admin` | The owner: who counts as whom at the CRM web app's sign-in. Never an AI agent. `person get` shows the address only to `admin`. |
 | `crm pipeline` (#925) | `pipeline` | Only the Persons on the pipeline page's access list; it shows billing. `admin` does not include it. |
 
 `agent_usage` (#872) is a read permission that allows `agent usage` and nothing else; `admin` includes it. The fleet page's service
@@ -189,7 +191,7 @@ The typed answer after **Quote sent** (#1004) puts a link, a note, or both on th
 - `lead undo` puts back what that action changed: for a logged contact it cancels the entry, as `crm cancel` does, and nothing is
   deleted. Only the Person who made the change can undo it, and there is no time limit. It is refused once anything newer changed
   the entry ("Changed after this, so I can't undo it.").
-- Each write and each tap has a key, so a retry changes nothing. A tap's key is its card and version, so one button saves once.
+- Each write and each tap has a key, so a retry changes nothing. A tap's key is its card and version, so one button saves once. A version of the review card (#987) also counts only the first button tapped, so two buttons tapped together save once.
 - `lead undo` is `alone` for an AI agent (owner, 2026-12-26).
 
 **Moving a Lead (#982).** `lead move` and the card's move buttons apply at once too. A move adds its stage history row and queues
@@ -212,16 +214,21 @@ and the verbs `bill add`, `bill update`, `bill remove` and `bill undo` that do t
 
 **Capturing a fact (#985).** `lead capture` and the answers on a question card set one Notion field of a Lead at once, with no
 preview: Lead Owner, Lead Type, Project Type, Eps, Playdate, session limits or Lost Reason. `lead undo` puts back the value before,
-and is refused when the field no longer holds what was written or a newer capture set it; a field that already holds the value
+and is refused when the field no longer holds what was written or a newer capture set it, unless that newer capture was itself undone; a field that already holds the value
 before counts as undone only after an earlier Undo that got no answer. A Playdate with an end date is never written over. `lead
 capture` does not check that the Project is a Lead. `lead capture` needs an idempotency key and is `alone` for an AI agent. A typed
 answer counts once per card, also after Undo: the gateway key of a reply, never its text, is kept before anything is written. The
 API server handles the taps and replies of one question card one at a time, and drops one whose card changed while it waited. It
 also handles the captures and undos of one Project one at a time, so that a change asked for twice at once is written to Notion
 once. A write whose answer was lost reads Notion before it is tried again: the requested value counts as saved, the value before is
-written again unless a newer capture set the field, and any other value is a newer edit, which is refused. An answer that waits for
+written again unless a newer capture that was not undone set the field, and any other value is a newer edit, which is refused. An answer that waits for
 Try again and did reach Notion is kept as saved when its card moves on or closes, if Notion answers that check; otherwise its value
 is dropped. A card closed because its move was taken back keeps the Undo of every saved answer, also one saved while it was closing.
+A Lead Owner is written, tried again and put back as the Contact page that the Person has at that moment.
+
+**Asking about a Lead later (#987).** `lead defer` and the review card's **Ask in 2 weeks** and **Ask in 6 weeks** apply at once. It
+hides the Lead from the Monday message until that day; it is not a contact and the stage stays. `lead undo` ends it, and is refused when
+the Lead was deferred again since, unless that newer deferral was itself undone. `lead defer` needs an idempotency key and is `alone` for an AI agent (owner, 2026-12-26).
 
 ## Amendment, 2026-12-23: AI agents change data through the API (#873)
 

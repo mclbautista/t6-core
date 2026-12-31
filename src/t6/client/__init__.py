@@ -42,7 +42,7 @@ from t6.verbs import (
     JoAssignInput, JoFormatInput, JoGetInput, JoNoteInput, JoRaiseInput, JoReassignInput,
     LLMDecideInput, LLMFilterInput, LLMRunInput, PersonAddInput, PersonCreateInput, PersonFindInput,
     PersonGetInput, PersonProjectRoleInput, PersonPermissionInput, PersonRebindInput, PersonShiftInput, PersonClassifyInput, PersonMasterBriefInput,
-    CrmCancelInput, CrmDoneInput, CrmEntriesInput, CrmLogInput, CrmPipelineInput, CrmSnoozeInput, CrmUnsnoozeInput, CrmUpdateInput, ScheduleSnapshotInput, LeadListInput, LeadCaptureInput, LeadMoveInput, LeadUndoInput, PersonTelegramInput, ProjectChatInput, ProjectCrmLinksInput, ProjectHoldInput, ProjectLinksInput, ProjectResolveInput, ProjectResumeInput, ProjectStartInput,
+    CrmCancelInput, CrmDoneInput, CrmEntriesInput, CrmLogInput, CrmPipelineInput, CrmSnoozeInput, CrmUnsnoozeInput, CrmUpdateInput, ScheduleSnapshotInput, LeadListInput, LeadCaptureInput, LeadMoveInput, LeadDeferInput, LeadUndoInput, PersonTelegramInput, PersonGoogleInput, ProjectChatInput, ProjectCrmLinksInput, ProjectHoldInput, ProjectLinksInput, ProjectResolveInput, ProjectResumeInput, ProjectStartInput,
 )
 
 
@@ -469,6 +469,9 @@ class Client:
     def approval_deny(self, inputs: ApprovalDenyInput) -> Result:
         return self.call('approval', 'deny', inputs)
 
+    def person_set_google(self, inputs: PersonGoogleInput) -> Result:
+        return self.call('person', 'set-google', inputs)
+
     def person_set_telegram(self, inputs: PersonTelegramInput) -> Result:
         return self.call('person', 'set-telegram', inputs)
 
@@ -684,6 +687,9 @@ class Client:
 
     def lead_capture(self, inputs: LeadCaptureInput) -> Result:
         return self.call('lead', 'capture', inputs)
+
+    def lead_defer(self, inputs: LeadDeferInput) -> Result:
+        return self.call('lead', 'defer', inputs)
 
     def lead_undo(self, inputs: LeadUndoInput) -> Result:
         return self.call('lead', 'undo', inputs)

@@ -2,6 +2,8 @@
 
 The API computes what a card shows; the main worker sends or edits it (`crm.deliver`). What a person types is used to find a Lead
 or kept as the note or the link of a log entry, and is stored nowhere else (ADR 0007).
+
+The Monday message of quiet Leads is a CRM card the main worker makes (#987, `t6.studios.reminder`); its button opens a review card.
 """
 from __future__ import annotations
 
@@ -28,8 +30,9 @@ from t6.studios import snooze
 from t6.studios.config import CardSettings
 from t6.studios.entries import EntryRefused, LogEntries, Request, Values
 from t6.studios.leads import OpenLead, found, open_leads, recent, view
-from t6.studios import moves
+from t6.studios import moves, quiet
 from t6.studios.reminder import project_stages
+from t6.concerns.concern import ConcernStore
 from t6.studios.snooze import Snoozes
 
 if TYPE_CHECKING:
@@ -326,31 +329,150 @@ def show_replaced(registry: Any, inside: Any, action_ids: Sequence[str]) -> None
     """Say on the card of each replaced move that Notion's Status was kept, and take its Undo away."""
     cards = CrmCards(registry)
     for action_id in action_ids:
-        for card in cards.by_action(action_id):
-            version = cards.show(card, {}, f'{card.text}\n\n{moves.REPLACED}', [], card.tap_key or '')
-            if version is not None:
+        todo = list(cards.by_action(action_id))
+        while todo:
+            card = todo.pop()
+            state: dict[str, Any] = {}
+            buttons: Buttons = []
+            if card.state.get('card') == quiet.REVIEW:  # the card goes on; only that answer changes
+                done = [{**d, 'label': 'move replaced'} if d['action'] == action_id else d for d in card.state['done']]
+                state = {**card.state, 'done': done, 'undo': card.state['undo'] and done[-1]['action'] != action_id}
+                buttons = [[(b['text'], c[2]) for b in row if (c := choices(b['payload'])) and (state['undo'] or c[2] != 'u')]
+                           for row in card.buttons]
+            version = cards.replaced(card, state, f'{card.text}\n\n{moves.REPLACED}', buttons)
+            if version is None:  # the card changed meanwhile: read it again
+                todo += [c for c in cards.by_action(action_id) if c.token == card.token]
+            elif version:
                 inside.submit(MAIN_QUEUE, JobKind.CRM_DELIVER.value, f'crm.deliver:{card.token}:{version}', {'token': card.token})
+
+
+def _take_back(api: VerbAPI, card: Card, action_id: str) -> None:
+    """`lead undo` from a button. The refusals are those of `Actions.undo`."""
+    request = Request(f'crm-card:{card.token}:{card.version}', json.dumps({'verb': 'lead undo', 'actor': card.person_id, 'action': action_id}))
+    registry = api.people.registry
+    moved = moves.project_of(registry, action_id)
+    status_now = None if moved is None else moves.read_shown(api.notion_source, moved[1]).status_id
+    names = {} if moved is None else _read_leads(api)[1]
+    Actions(registry).undo(action_id, actor=card.person_id, source='telegram', request=request, status_now=status_now,
+                           editor=names.get(card.person_id))
+    assert api.tap_app is not None
+    api.tap_app._dispatch_sync()
 
 
 def _undo(api: VerbAPI, card: Card, key: str) -> Response:
     """Undo has no time limit and needs no open Lead: it is the Person's own change."""
-    action_id = card.state['action']
-    request = Request(f'crm-card:{card.token}:{card.version}', json.dumps({'verb': 'lead undo', 'actor': card.person_id, 'action': action_id}))
     text = card.text.replace(f'\n{NOTE_PROMPT}', '').replace(f'\n{QUOTE_PROMPT}', '')
     try:
-        registry = api.people.registry
-        moved = moves.project_of(registry, action_id)
-        status_now = None if moved is None else moves.read_shown(api.notion_source, moved[1]).status_id
-        names = {} if moved is None else _read_leads(api)[1]
-        Actions(registry).undo(action_id, actor=card.person_id, source='telegram', request=request, status_now=status_now,
-                               editor=names.get(card.person_id))
-        assert api.tap_app is not None
-        api.tap_app._dispatch_sync()
+        _take_back(api, card, card.state['action'])
     except moves.MoveRefused as error:
         return _move(api, card, {}, f'{text}\n\n{error.reason}', [], key)
     except EntryRefused as error:
         return _move(api, card, {}, f'{text}\n\n{error.reason}', [], key)
     return _move(api, card, {}, f'{text}\n\nUndone.', [], key)
+
+
+def _may_review(api: VerbAPI, settings: CardSettings, card: Card, telegram: int) -> bool:
+    """Whether the Person may still use a Monday message: active staff, and during the trial in a role that has left it."""
+    if api.people.authorize(card.person_id, 'staff'):
+        return False
+    if settings.trial_person is None or card.person_id == settings.trial_person:
+        return True
+    return any(role in settings.live_roles and (role != 'post_producer' or telegram in settings.roles.post_producer)
+               for role in card.state['roles'])
+
+
+def _facts(api: VerbAPI, project_id: str) -> quiet.Facts | None:
+    lead = next((lead for lead in _read_leads(api)[0] if lead.project_id == project_id), None)
+    if lead is None:
+        return None
+    concerns = ConcernStore(api.people.registry, api.people.tokens).open_concerns(project_id)
+    missing = [label for label, value in (('Studio', lead.studio), ('client contact', lead.client_contacts)) if not value]
+    return quiet.Facts(lead.name, lead.stage, lead.days, [concern['text'] for concern in concerns], missing)
+
+
+def _review_view(api: VerbAPI, state: dict[str, Any]) -> tuple[dict[str, Any], str, Buttons]:
+    project_id = quiet.current(state)
+    return (state, *quiet.review(state, None if project_id is None else _facts(api, project_id)))
+
+
+def _project_name(api: VerbAPI, project_id: str) -> str:
+    """The name of any registered Project, open Lead or not."""
+    from t6.integrations.notion.reads import ProjectReader
+
+    projects = ProjectReader(api.notion_source, api.data_sources['projects']).list()
+    return next((project.name for found_id, project, _ in project_stages(api.people.registry, projects) if found_id == project_id), None) or '(untitled)'
+
+
+def _answer(api: VerbAPI, settings: CardSettings, card: Card, choice: str) -> tuple[str, str, str] | None:
+    """Save one answer on the review card: (name, what was done, its action), or None when the Lead is no longer open.
+
+    An answer this card version already saved is given again, also when that answer closed the Lead (a move to In-Progress).
+    """
+    registry, today = api.people.registry, _today(api)
+    every, names = _read_leads(api)
+    project_id = quiet.current(card.state)
+    lead = next((lead for lead in every if lead.project_id == project_id), None)
+    key, actor = f'crm-card:{card.token}:{card.version}', card.person_id
+    if project_id is None or (lead is None and Actions(registry).made(key) is None):
+        return None
+    name = _project_name(api, project_id) if lead is None else lead.name
+    if choice in KINDS:
+        values = Values(project_id, today, KINDS[choice], by=names.get(actor))
+        action = Actions(registry).log(values, actor=actor, source='telegram', key=key)
+        return name, f'{KINDS[choice]} logged', action.action_id
+    if choice[0] == 'd':
+        deferral = quiet.defer(registry, project_id, int(choice[1:]), actor=actor, source='telegram', key=key)
+        until = deferral.until
+        return name, f'ask again from {until:%a} {until.day} {until:%b}', deferral.action_id
+    shown = moves.read_shown(api.notion_source, moves.page_of(registry, project_id))
+    made = moves.move(registry, project_id, moves.TARGETS[int(choice[1:])], shown, actor=actor,
+                      editor=names.get(actor, actor), source='telegram', key=key, bills_on=settings.bills_on)
+    assert api.tap_app is not None
+    api.tap_app._dispatch_sync()
+    return name, f'moved to {made.status}', made.action_id
+
+
+def _review(api: VerbAPI, settings: CardSettings, card: Card, choice: str, key: str) -> Response:
+    """A button of the review card. One button of a card version counts, and its write is keyed by that version."""
+    if not CrmCards(api.people.registry).reserve(card, choice):
+        return Response(200, {'outcome': 'already_handled'})
+    state = dict(card.state)
+    try:
+        if choice == 'n':
+            state['at'] += 1
+        elif choice == 'u':
+            last = state['done'][-1]
+            _take_back(api, card, last['action'])
+            state.update(done=state['done'][:-1], at=last['at'], undo=False)
+        elif (answered := _answer(api, settings, card, choice)) is not None:
+            name, label, action_id = answered
+            state['done'] = [*state['done'], {'name': name, 'label': label, 'action': action_id, 'at': state['at']}]
+            state.update(at=state['at'] + 1, undo=True)
+    except (EntryRefused, moves.MoveRefused, quiet.DeferRefused) as error:
+        if error.rule == 'idempotency_key':  # another button of the same card was tapped first
+            return Response(200, {'outcome': 'already_handled'})
+        state['undo'] = state['undo'] and choice != 'u'
+        return _show_review(api, card, state, key, f'\n\n{error.reason}')
+    return _show_review(api, card, state, key)
+
+
+def _show_review(api: VerbAPI, card: Card, state: dict[str, Any], key: str, note: str = '') -> Response:
+    """Draw what a tap saved, keeping what `show_replaced` wrote on the card since the tap read it."""
+    cards = CrmCards(api.people.registry)
+    while True:
+        fresh = cards.get(card.token)
+        assert fresh is not None
+        if fresh.version != card.version:
+            return Response(200, {'outcome': 'already_handled'})
+        gone = {d['action'] for d in fresh.state['done'] if d['label'] == 'move replaced'}
+        done = [{**d, 'label': 'move replaced'} if d['action'] in gone else d for d in state['done']]
+        merged = {**state, 'done': done, 'undo': state['undo'] and done[-1]['action'] not in gone}
+        merged, text, buttons = _review_view(api, merged)
+        replaced = f'\n\n{moves.REPLACED}' if fresh.state['done'] != card.state['done'] else ''
+        version = cards.show(fresh, merged, f'{text}{note}{replaced}', buttons, key)
+        if version is not None:
+            _deliver(api, card.token, version)
+            return Response(200, {'outcome': 'shown'})
 
 
 def tap(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: int, key: object) -> Response:
@@ -396,6 +518,14 @@ def tap(api: VerbAPI, settings: CardSettings, body: dict[str, Any], telegram: in
         if api.people.authorize(card.person_id, 'staff'):
             return _rejected(api, telegram, detail)
         return crm_asks.tap(api, card, choice, key)
+    if card.state.get('card') in (quiet.MESSAGE, quiet.REVIEW):
+        if not _may_review(api, settings, card, telegram):
+            return _rejected(api, telegram, detail)
+        if card.state['card'] == quiet.REVIEW:
+            return _review(api, settings, card, choice, key)
+        review = cards.create(f'quiet:{card.token}:{key}', card.person_id, telegram, *_review_view(api, quiet.review_state(card.state)))
+        _deliver(api, review.token, review.version)
+        return Response(200, {'outcome': 'shown'})
     moving = choice[:1] == 'v' and choice[1:] in map(str, range(len(moves.TARGETS)))
     writes = choice in KINDS or choice == 'u' or moving
     if writes and api.people.authorize(card.person_id, 'staff'):

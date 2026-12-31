@@ -634,7 +634,68 @@ Two places do not use the permission: the reminders in the daily DM, notes inclu
 the roles below, who can finish them with its buttons, and the `Log` tab shows all
 entries to whoever can open the Sheet.
 
+### Google accounts for signing in
+
+The owner sets the Google address a Person signs in to the CRM web app with,
+and nobody else can (`admin`; no AI agent). Each command previews first; run it
+again with the preview's `--idempotency-key` and `--confirm` to save.
+
+    t6 person set-google PERSON_ID --email ADDRESS
+    t6 person set-google PERSON_ID --remove
+
+`person get` shows the address as `google_email` to a caller with `admin`.
+The address on the Notion Contact is not used.
+
+### CRM web app (spec #978)
+
+The API in full mode serves the web app on its public listener, under `/crm`. A
+person signs in with Google; the page shows their name and **Sign out**. The CRM
+data comes with #1019. The Telegram lists panel does not use it.
+
+| Path | Method | What it does |
+| --- | --- | --- |
+| `/crm` | GET | The page. It holds no data. Without a session it shows the sign-in screen. |
+| `/crm/sign-in` | GET | Sends the browser to Google. |
+| `/crm/callback` | GET | Google sends the browser back here. |
+| `/crm/data` | POST | What the page shows: today the signed-in Person's name. 401 without a session. |
+| `/crm/sign-out` | POST | Ends the session. |
+
+The web server must route all five to the API. The edge server
+(`T6_SERVER_MODE=edge`) does not serve them, and `load_routes` refuses a route
+file that names `/crm` or a path under it. The web server also sets the limits on
+the number of requests.
+
+Settings of the API:
+
+| Setting | Value |
+| --- | --- |
+| `T6_CRM_PAGE_URL` | The full `https` address of the page, ending in `/crm`, for example `https://crm.example.com/crm`. |
+| `T6_GOOGLE_SIGNIN_CLIENT_ID` | The client ID of the Google sign-in client (type "Web application"). |
+| `T6_GOOGLE_SIGNIN_CLIENT_SECRET` | Its secret (ADR 0003). |
+
+Register the page address plus `/callback` as the authorized redirect address of
+the Google client. The API reaches Google at the addresses of its
+[discovery document](https://developers.google.com/identity/openid-connect/openid-connect).
+With none of the three settings the page says "Sign-in is not set up." With only
+some of them, or an address that is not `https`, the API does not start. The
+server needs the `server` extra (`cryptography`, to check Google's signature).
+
+Who gets in: an active Person with the `pipeline` permission (`admin` alone is
+not enough) whose Google address is set as above. The first sign-in stores
+Google's account ID, and from then on only that ID decides. A session lasts 14
+days from the sign-in. It ends sooner at sign-out and when the Google address is
+changed or removed. The permission and whether the Person is active are checked
+on every request: an inactive Person gets nothing, and that request deletes their
+sessions. Each sign-in is in the history of the Person
+(`crm_sign_in`, with the time). No address, token, code or cookie is logged.
+`/crm/data` and `/crm/sign-out` take only requests whose `Origin` is the page's.
+Every answer under `/crm` is `no-store`, cannot be framed, and allows no script
+from elsewhere.
+
 ### Daily CRM DM
+
+**With `T6_CRM_CARDS=1` the daily DM stops** and a weekly message replaces it (#987): see Monday message below. The rest of this
+section, down to Snooze, is the DM sent while the switch is off.
 
 At 10:00 Manila the main worker sends each Lead Owner one Telegram DM through
 the gateway with their cold Leads (stage, days since last contact, open
@@ -669,6 +730,20 @@ An unset role gets no reminders, and a non-numeric ID stops the worker at
 startup. Set the three on the API too, with the same values: it accepts the
 buttons of a billing reminder only from these roles or a holder of the
 `pipeline` permission. A non-numeric ID there makes every button of the DM fail.
+
+### Monday message
+
+With `T6_CRM_CARDS=1`, the same job sends on Mondays at 10:00 AM Manila, and nothing on other days. Each person with quiet Leads
+(days since last contact: Leads 28, Negotiations 7, Proposal Made 3, Onboarding 7) gets one message naming at most five, with how many
+more there are, and one button, **Quiet Leads**. Up to three are from the later stages (Onboarding, Proposal Made, Negotiations), the
+rest from Leads; a place one group cannot fill goes to the other. Those shown longest ago come first, never shown before all; ties go to
+the later stage, then the quietest. A Lead counts as shown only when the gateway accepted the message.
+
+The button opens a review card for one Lead at a time, with **Call**, **Message**, **Meeting**, **Ask in 2 weeks**, **Ask in 6 weeks**,
+the move to the next stage, **Next** and **Undo last**. Leads go to the Lead Owner, else the default owner, with the snooze cover
+below. In a trial run a role listed in `T6_CRM_LIVE_ROLES` (`lead_owner`, or `post_producer` for covered Leads) gets its own message and
+the trial Person gets the rest. A `tg:` role holder gets the text without the button. Quote, billing and missing-code reminders are not
+in this message yet. The main worker needs the same settings as for the daily DM.
 
 ### Snooze
 

@@ -22,7 +22,7 @@ GROUPS = {
         'drive: mapping propose, receive, release, return, assign, unassign, add, edit, promote-serial, catalog-snapshot, approve, approve undo;'
         'movement: correct; contact: create; swing: assign, unassign, return; media: unlink; bay: book, stamps refresh; booking: move, extend;'
         'version: add; jo: draft, raise, assign, reassign, note, submit, block, unblock, delay, format; deliverable: define, edit;'
-        'meeting-notes: append; person: shift; crm: snooze, unsnooze, log, update, done, cancel; package: prepare; lead: capture, undo; bill: add, update, remove, undo;'
+        'meeting-notes: append; person: shift; crm: snooze, unsnooze, log, update, done, cancel; package: prepare; lead: capture, defer, undo; bill: add, update, remove, undo;'
         'concern: record-message, raise, note, resolve, reopen; camera: enrich; vfxprep: plan, job, read; change: confirm'),
     'tap': _group(
         'list: up, owner, close; drive: mapping apply, reload, retire, recycle; media: link; frameio: project link, project unlink;'
@@ -31,7 +31,7 @@ GROUPS = {
         'person: add, create, master-brief, assign, unassign; machine: edit;'
         'project: link-chat, unlink-chat, start, archive, hold, resume; queue: dismiss; package: check, handoff, accept, reject;'
         'jo: close, cancel; vfxprep: prepare, export, mark, nest, rename, check, undo; lead: move'),
-    'never': _group('abang: accept; approval: grant, deny; person: rebind, set-telegram, classify, grant, revoke; vfxprep: restore'),
+    'never': _group('abang: accept; approval: grant, deny; person: rebind, set-google, set-telegram, classify, grant, revoke; vfxprep: restore'),
     'not_offered': _group(
         'list: import; drive: capture, capture undo, capture photo, reference-photo; movement: photo-add, photo-get, photo-delete;'
         'bay: scan report; schedule: snapshot; meeting-notes: create; llm: run, decide, filter; machine: sync; concern: scan, observe'),
